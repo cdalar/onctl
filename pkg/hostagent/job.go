@@ -177,7 +177,7 @@ func (a *Agent) runJob(ctx context.Context, j Job) {
 	a.cfg.Logf("running job %s: %s", j.ID, j.logLine())
 	var res Result
 	if j.Op != "" {
-		res = a.runTyped(ctx, j)
+		res = RunTyped(a.cfg.NewClient, j)
 	} else {
 		out, err := j.command(ctx).CombinedOutput()
 		res = Result{Output: out}

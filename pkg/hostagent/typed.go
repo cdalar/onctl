@@ -2,7 +2,6 @@ package hostagent
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -29,16 +28,21 @@ const (
 // its template.
 var typedReadyTimeout = 5 * time.Minute
 
-// runTyped runs j's Op through pkg/box.
-func (a *Agent) runTyped(ctx context.Context, j Job) Result {
-	c, err := a.cfg.NewClient(j.provider())
+// RunTyped runs j's Op through pkg/box, on the Client newClient builds
+// for j's provider (box.New when nil): what the agent does with a typed
+// job, for a control plane that runs on the host itself.
+func RunTyped(newClient func(provider string) (*box.Client, error), j Job) Result {
+	if newClient == nil {
+		newClient = func(p string) (*box.Client, error) { return box.New(box.Options{Provider: p}) }
+	}
+	c, err := newClient(j.provider())
 	if err != nil {
 		return Result{Error: err.Error()}
 	}
 	var res Result
 	switch j.Op {
 	case OpCreate:
-		res, err = a.create(c, j)
+		res, err = create(c, j)
 	case OpList:
 		var running, paused cloud.VmList
 		running, paused, err = c.List()
@@ -78,7 +82,7 @@ func (a *Agent) runTyped(ctx context.Context, j Job) Result {
 // Template, runs it once the VM answers ssh, its output the Result's.
 // A template that fails leaves the VM: the server decides what to do
 // with a box whose setup didn't finish.
-func (a *Agent) create(c *box.Client, j Job) (Result, error) {
+func create(c *box.Client, j Job) (Result, error) {
 	if j.VM == nil {
 		return Result{}, errors.New("create needs a vm")
 	}
