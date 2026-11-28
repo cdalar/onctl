@@ -58,18 +58,6 @@ func TestAttachHint(t *testing.T) {
 	assert.Equal(t, "onctl -p ac claude --box b1 --workspace fix-ci", attachHint(ws, "b1"))
 }
 
-// Each workspace's WIP lives under its own ref so pushes from parallel workspaces
-// don't clobber each other; the main checkout keeps the bare ref.
-func TestBoxWorktreeWipRef(t *testing.T) {
-	main := boxWorktree{}
-	assert.Equal(t, wipRef, main.wipRef())
-	assert.Equal(t, "wip", main.wipName())
-
-	w := boxWorktree{name: "fix-ci"}
-	assert.Equal(t, wipRef+"-fix-ci", w.wipRef())
-	assert.Equal(t, "wip-fix-ci", w.wipName())
-}
-
 func TestClaudeTokenPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

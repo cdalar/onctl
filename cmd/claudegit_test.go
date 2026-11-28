@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
 func sh(t *testing.T, script string) string {
@@ -15,93 +17,6 @@ func sh(t *testing.T, script string) string {
 		t.Fatalf("%v: %s", err, out)
 	}
 	return strings.TrimSpace(string(out))
-}
-
-func gitOut(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
-	if err != nil {
-		t.Fatalf("git %v: %v", args, err)
-	}
-	return strings.TrimSpace(string(out))
-}
-
-// TestWipSnapshot runs the box-side script for real, in a local repo.
-func TestWipSnapshot(t *testing.T) {
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	dir := t.TempDir()
-	run(t, dir, "git", "init", "-q")
-	run(t, dir, "git", "config", "user.name", "Box User")
-	run(t, dir, "git", "config", "user.email", "box@example.com")
-	write(t, filepath.Join(dir, ".gitignore"), "build/\n")
-	write(t, filepath.Join(dir, "a.txt"), "a")
-	run(t, dir, "git", "add", "-A")
-	run(t, dir, "git", "commit", "-qm", "init")
-	head := gitOut(t, dir, "rev-parse", "HEAD")
-
-	// Clean: nothing to snapshot.
-	if got := sh(t, wipSnapshotScript(dir, wipRef)); got != "none" {
-		t.Fatalf("clean tree: got %q", got)
-	}
-
-	write(t, filepath.Join(dir, "a.txt"), "a, edited")
-	write(t, filepath.Join(dir, "new.txt"), "new")
-	write(t, filepath.Join(dir, "build/out.bin"), "ignored")
-	run(t, dir, "git", "add", "a.txt") // a staged change, to check the real index survives
-	indexBefore, _ := os.ReadFile(filepath.Join(dir, ".git", "index"))
-
-	c := sh(t, wipSnapshotScript(dir, wipRef))
-	if gitOut(t, dir, "rev-parse", wipRef) != c {
-		t.Fatalf("%s doesn't point at %s", wipRef, c)
-	}
-	if parent := gitOut(t, dir, "rev-parse", c+"^"); parent != head {
-		t.Errorf("wip parent %s, want HEAD %s", parent, head)
-	}
-	files := gitOut(t, dir, "ls-tree", "-r", "--name-only", c)
-	if !strings.Contains(files, "new.txt") || strings.Contains(files, "build/") {
-		t.Errorf("wip tree: %q (want untracked new.txt, not ignored build/)", files)
-	}
-	if got := gitOut(t, dir, "show", c+":a.txt"); got != "a, edited" {
-		t.Errorf("wip a.txt = %q", got)
-	}
-	if author := gitOut(t, dir, "log", "-1", "--format=%an <%ae>", c); author != "Box User <box@example.com>" {
-		t.Errorf("author %q", author)
-	}
-	// Nothing on the box changes: same index, same HEAD, same status.
-	indexAfter, _ := os.ReadFile(filepath.Join(dir, ".git", "index"))
-	if string(indexBefore) != string(indexAfter) {
-		t.Error("the real index changed")
-	}
-	if gitOut(t, dir, "rev-parse", "HEAD") != head {
-		t.Error("HEAD moved")
-	}
-	if st := gitOut(t, dir, "status", "--porcelain"); !strings.Contains(st, "M  a.txt") || !strings.Contains(st, "?? new.txt") {
-		t.Errorf("status changed: %q", st)
-	}
-
-	// Committing everything makes the snapshot go away again.
-	run(t, dir, "git", "add", "-A")
-	run(t, dir, "git", "commit", "-qm", "more")
-	if got := sh(t, wipSnapshotScript(dir, wipRef)); got != "none" {
-		t.Fatalf("after commit: %q", got)
-	}
-	if exec.Command("git", "-C", dir, "rev-parse", "-q", "--verify", wipRef).Run() == nil {
-		t.Errorf("%s survived a clean tree", wipRef)
-	}
-}
-
-func TestWipSnapshotWithoutCommits(t *testing.T) {
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	dir := t.TempDir()
-	run(t, dir, "git", "init", "-q")
-	write(t, filepath.Join(dir, "first.txt"), "x")
-	c := sh(t, wipSnapshotScript(dir, wipRef))
-	if n := gitOut(t, dir, "rev-list", "--count", c); n != "1" {
-		t.Fatalf("got %s commits", n)
-	}
-	if a := gitOut(t, dir, "log", "-1", "--format=%an", c); a != "onctl" {
-		t.Errorf("no identity: author %q, want onctl", a)
-	}
 }
 
 // TestProjectCheck runs the box-side project check for real.
@@ -130,7 +45,7 @@ func TestProjectCheck(t *testing.T) {
 }
 
 func TestBoxRemoteURL(t *testing.T) {
-	if got := boxRemoteURL("claude-web", "/Users/me/web"); got != "root@claude-web.box:/Users/me/web" {
+	if got := boxrun.BoxRemoteURL("claude-web", "/Users/me/web"); got != "root@claude-web.box:/Users/me/web" {
 		t.Fatal(got)
 	}
 	if sshProxyHost("claude-web.box") != "claude-web" {
