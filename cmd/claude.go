@@ -2,9 +2,8 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"log"
 	"os"
 	"os/exec"
@@ -12,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -266,7 +264,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 
 	// First: everything after this needs git on the box, and a VM made
 	// from a plain image has none.
-	if err := box.run(ctx, claudeSetupScript(), nil); err != nil {
+	if err := box.Run(ctx, claudeSetupScript(), nil); err != nil {
 		return fmt.Errorf("installing Claude Code on %s: %w", name, err)
 	}
 	// Before the project: a clone of a private repository needs the token.
@@ -300,7 +298,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	ws := newWorkspace(dir, claudeWorkspace)
 	ws.ephemeral = t.ephemeral
 	if ws.name != "" {
-		if err := box.run(ctx, worktreeScript(dir, ws.name), nil); err != nil {
+		if err := box.Run(ctx, worktreeScript(dir, ws.name), nil); err != nil {
 			return fmt.Errorf("making the %s worktree on %s: %w", ws.name, name, err)
 		}
 	}
@@ -310,7 +308,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	if err := copyGitIdentity(ctx, box, dir); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't set your git identity on %s: %v\n", name, err)
 	}
-	if err := box.run(ctx, claudeStateScript([]string{ws.dir}, localClaudeTheme(), apiKey), nil); err != nil {
+	if err := box.Run(ctx, claudeStateScript([]string{ws.dir}, localClaudeTheme(), apiKey), nil); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't skip Claude's first-run setup on %s: %v\n", name, err)
 	}
 
@@ -336,7 +334,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 			if _, ok := mux.(herdrMux); ok {
 				// Its pane would still stop herdr's server when Claude
 				// exits, and the box's other sessions with it.
-				if err := box.run(sctx, "rm -f "+shellQuote(herdrStopFile(ws)), nil); err != nil {
+				if err := box.Run(sctx, "rm -f "+shellQuote(herdrStopFile(ws)), nil); err != nil {
 					fmt.Fprintf(os.Stderr, "warning: couldn't keep herdr's server past this session on %s: %v\n", name, err)
 				}
 			}
@@ -366,7 +364,7 @@ func startSession(ctx context.Context, box *boxSSH, name string, ws workspace, e
 	line := ws.commandLine(claudePrompt, args)
 	if claudeDetach {
 		if !running {
-			if err := box.run(ctx, mux.start(ws, line, true), nil); err != nil {
+			if err := box.Run(ctx, mux.start(ws, line, true), nil); err != nil {
 				return fmt.Errorf("starting Claude on %s: %w", name, err)
 			}
 		}
@@ -389,7 +387,7 @@ func resolveMux(cmd *cobra.Command) error {
 // sessionRunning reports whether ws's Claude is running on the box, in
 // its multiplexer.
 func sessionRunning(ctx context.Context, box *boxSSH, ws workspace) bool {
-	return box.run(ctx, mux.running(ws), nil) == nil
+	return box.Run(ctx, mux.running(ws), nil) == nil
 }
 
 // attachHint is the command that comes back to this session, naming the
@@ -431,7 +429,7 @@ func resolveWorkspace() error {
 func attachClaude(ctx context.Context, box *boxSSH, ws workspace, command string) error {
 	extra, done := forwardGitHub(ctx, box, ws.ghSocket)
 	defer done()
-	return box.attach(ctx, command, extra)
+	return box.Attach(ctx, command, extra, terminal)
 }
 
 // forwardGitHub lends this machine's GitHub token to the box for one ssh
@@ -447,20 +445,20 @@ func forwardGitHub(ctx context.Context, box *boxSSH, socket string) (extra []str
 	if home, err := os.UserHomeDir(); err == nil {
 		logPath = filepath.Join(home, ".onctl", "claude", "github.log")
 	}
-	srv, err := startTokenServer(box.name, logPath)
+	srv, err := startTokenServer(box.Name, logPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: not forwarding GitHub credentials: %v\n", err)
 		return nil, func() {}
 	}
 	// A socket a dropped connection left behind would stop sshd binding
 	// the new one on an image without StreamLocalBindUnlink.
-	_ = box.run(ctx, "rm -f "+shellQuote(socket), nil)
+	_ = box.Run(ctx, "rm -f "+shellQuote(socket), nil)
 	return []string{"-R", socket + ":" + srv.socket}, func() {
 		// Without the socket the box's helpers say "attach to forward",
 		// rather than failing to reach a stale one.
-		_ = box.run(context.Background(), "rm -f "+shellQuote(socket), nil)
+		_ = box.Run(context.Background(), "rm -f "+shellQuote(socket), nil)
 		if given, refused := srv.close(); given+refused > 0 {
-			fmt.Fprintf(os.Stderr, "%s used your GitHub token %d time(s)", box.name, given)
+			fmt.Fprintf(os.Stderr, "%s used your GitHub token %d time(s)", box.Name, given)
 			if refused > 0 {
 				fmt.Fprintf(os.Stderr, ", %d refused", refused)
 			}
@@ -505,17 +503,17 @@ func openClaudeBox(ctx context.Context, create, setTTL bool) (*claudeTarget, err
 	if err != nil {
 		return nil, err
 	}
-	if err := box.run(ctx, "true", nil); err != nil {
-		box.close()
+	if err := box.Run(ctx, "true", nil); err != nil {
+		box.Close()
 		return nil, fmt.Errorf("can't ssh into %s: %w", name, err)
 	}
 	needsCopy, boxMux, err := checkProject(ctx, box, dir)
 	if err != nil {
-		box.close()
+		box.Close()
 		return nil, err
 	}
 	if err := useBoxMux(ctx, box, dir, boxMux); err != nil {
-		box.close()
+		box.Close()
 		return nil, err
 	}
 	return &claudeTarget{dir: dir, name: name, box: box, needsCopy: needsCopy}, nil
@@ -541,12 +539,12 @@ func useBoxMux(ctx context.Context, box *boxSSH, dir, name string) error {
 		mux = other
 		return nil
 	}
-	out, err := box.output(ctx, other.list())
+	out, err := box.Output(ctx, other.list())
 	if err != nil {
-		return fmt.Errorf("listing %s sessions on %s: %w", name, box.name, err)
+		return fmt.Errorf("listing %s sessions on %s: %w", name, box.Name, err)
 	}
 	if running := claudeSessions(other, string(out)); len(running) > 0 {
-		return fmt.Errorf("Claude is running in %s on %s (%s) -- use --mux %s, or quit them first", name, box.name, strings.Join(running, ", "), name)
+		return fmt.Errorf("Claude is running in %s on %s (%s) -- use --mux %s, or quit them first", name, box.Name, strings.Join(running, ", "), name)
 	}
 	return nil
 }
@@ -592,20 +590,20 @@ func connectClaudeBox(ctx context.Context, name string, create, setTTL bool) (*b
 // the box's sessions run in ("" if none has started). A box from before
 // the marker existed is taken to hold whichever project it has at dir.
 func checkProject(ctx context.Context, box *boxSSH, dir string) (needsCopy bool, boxMux string, err error) {
-	out, err := box.output(ctx, projectCheckScript(dir))
+	out, err := box.Output(ctx, projectCheckScript(dir))
 	status, boxMux := parseProjectCheck(string(out))
 	switch {
 	case err != nil:
-		return false, "", fmt.Errorf("checking %s's project: %w", box.name, err)
+		return false, "", fmt.Errorf("checking %s's project: %w", box.Name, err)
 	case status == "copy":
 		return true, boxMux, nil
 	case status == "ok":
 		return false, boxMux, nil
 	case strings.HasPrefix(status, "other "):
 		other := strings.TrimPrefix(status, "other ")
-		return false, "", fmt.Errorf("%s holds %s, not %s -- run onctl claude from there, or pick another box with --box", box.name, other, dir)
+		return false, "", fmt.Errorf("%s holds %s, not %s -- run onctl claude from there, or pick another box with --box", box.Name, other, dir)
 	default:
-		return false, "", fmt.Errorf("checking %s's project: unexpected %q", box.name, status)
+		return false, "", fmt.Errorf("checking %s's project: unexpected %q", box.Name, status)
 	}
 }
 
@@ -632,7 +630,7 @@ printf '%s\n' "$s"; cat ` + shellQuote(muxMarker) + ` 2>/dev/null || true`
 // Claude has uncommitted changes, rather than overwriting them).
 func markProject(ctx context.Context, box *boxSSH, dir string) error {
 	d := shellQuote(dir)
-	return box.run(ctx, `mkdir -p "$(dirname `+projectMarker+`)" && printf '%s' `+d+` >`+projectMarker+`
+	return box.Run(ctx, `mkdir -p "$(dirname `+projectMarker+`)" && printf '%s' `+d+` >`+projectMarker+`
 [ ! -d `+d+`/.git ] || git -C `+d+` config receive.denyCurrentBranch updateInstead`, nil)
 }
 
@@ -759,163 +757,37 @@ func authorizeKey(ctx context.Context, c *providerboxes.Client, name, key string
 	return nil
 }
 
-// boxSSH runs ssh to one box: through `onctl ssh-proxy`, as root, with
-// onctl's key, and over one shared connection (ControlMaster) so each
-// step after the first costs a round trip, not a new tunnel and
-// handshake.
-type boxSSH struct {
-	name string
-	// user, host and port are the ssh destination; host is the box's
-	// name (reached through the proxy) or a VM's address.
-	user, host string
-	port       int
-	args       []string // everything before the remote command
-}
+// boxSSH is run.SSH, its output to this process's stderr.
+type boxSSH = boxrun.SSH
 
 func newBoxSSH(name, key string) (*boxSSH, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	if _, err := exec.LookPath("ssh"); err != nil {
-		return nil, errors.New("onctl claude needs ssh on this machine")
-	}
-	control := filepath.Join(filepath.Dir(key), "cm-%C")
-	return &boxSSH{name: name, user: "root", host: name, port: 22, args: []string{
-		// None of the user's ssh config applies -- least of all macOS's
-		// SendEnv LC_*, which the box has no locales for.
-		"-F", "/dev/null",
-		"-i", key, "-o", "IdentitiesOnly=yes",
-		// The tunnel is already authenticated end to end (your boxes
-		// token, over TLS to the service), and every box has fresh host
-		// keys, so there's nothing for known_hosts to add.
-		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-		"-o", "ProxyCommand=" + shellQuote(self) + " ssh-proxy -p boxes " + shellQuote(name),
-		"-o", "ServerAliveInterval=30",
-		"-o", "ControlMaster=auto", "-o", "ControlPath=" + control, "-o", "ControlPersist=60s",
-		"root@" + name,
-	}}, nil
-}
-
-// newVMSSH is ssh to a VM at its own address, as user, with the key
-// onctl created it with: the same options as a box's, less the proxy.
-func newVMSSH(name, user, host string, port int, key string) (*boxSSH, error) {
-	if _, err := exec.LookPath("ssh"); err != nil {
-		return nil, errors.New("onctl claude needs ssh on this machine")
-	}
-	home, err := os.UserHomeDir()
+	b, err := boxrun.NewBoxSSH(name, key, self)
 	if err != nil {
 		return nil, err
 	}
-	control := filepath.Join(home, ".onctl", "claude", "cm-%C")
-	if err := os.MkdirAll(filepath.Dir(control), 0o700); err != nil {
+	b.Stderr = os.Stderr
+	return b, nil
+}
+
+// newVMSSH is ssh to a VM at its own address, as user, with the key
+// onctl created it with.
+func newVMSSH(name, user, host string, port int, key string) (*boxSSH, error) {
+	b, err := boxrun.NewVMSSH(name, user, host, port, key)
+	if err != nil {
 		return nil, err
 	}
-	return &boxSSH{name: name, user: user, host: host, port: port, args: []string{
-		"-F", "/dev/null",
-		"-i", key, "-o", "IdentitiesOnly=yes",
-		// A VM onctl made has host keys nothing here has seen; a resumed
-		// Hetzner VM has new ones at the same address.
-		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-		"-o", "ServerAliveInterval=30",
-		"-o", "ControlMaster=auto", "-o", "ControlPath=" + control, "-o", "ControlPersist=60s",
-		"-p", strconv.Itoa(port),
-		user + "@" + host,
-	}}, nil
+	b.Stderr = os.Stderr
+	return b, nil
 }
 
-// remoteURL is dir on the box as a git remote URL. A box's host is
-// <name>.box, which the ssh config the README suggests resolves through
-// the proxy too; a VM's is its address.
-func (b *boxSSH) remoteURL(dir string) string {
-	if b.host == b.name {
-		return boxRemoteURL(b.name, dir)
-	}
-	if b.port == 22 {
-		return b.user + "@" + b.host + ":" + dir
-	}
-	return fmt.Sprintf("ssh://%s@%s:%d%s", b.user, b.host, b.port, dir)
-}
+// terminal is this process's stdio, for an attach.
+var terminal = cloud.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}
 
-// run runs a command on the box, with stdin from in (nil for none) and
-// its output passed through to stderr.
-func (b *boxSSH) run(ctx context.Context, command string, in io.Reader) error {
-	cmd := exec.CommandContext(ctx, "ssh", append(append([]string{"-o", "BatchMode=yes"}, b.args...), command)...)
-	cmd.Stdin = in
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	return cmd.Run()
-}
-
-// runWith is run with extra ssh arguments -- a socket forward -- on a
-// connection of its own, like attach: the shared control master doesn't
-// carry a forward opened after it. Without extra it is run.
-func (b *boxSSH) runWith(ctx context.Context, extra []string, command string) error {
-	if len(extra) == 0 {
-		return b.run(ctx, command, nil)
-	}
-	cmd := exec.CommandContext(ctx, "ssh", b.runWithArgs(extra, command)...)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	return cmd.Run()
-}
-
-func (b *boxSSH) runWithArgs(extra []string, command string) []string {
-	argv := append([]string{"-o", "BatchMode=yes", "-o", "ControlPath=none", "-o", "ExitOnForwardFailure=no"}, extra...)
-	return append(append(argv, b.args...), command)
-}
-
-// output runs a command on the box and returns its stdout; stderr passes
-// through.
-func (b *boxSSH) output(ctx context.Context, command string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "ssh", append(append([]string{"-o", "BatchMode=yes"}, b.args...), command)...)
-	cmd.Stderr = os.Stderr
-	return cmd.Output()
-}
-
-// gitSSHCommand is ssh as git should run it to reach the box: everything
-// in b.args but the destination, which git adds from the remote's URL.
-func (b *boxSSH) gitSSHCommand() string {
-	words := []string{"ssh", "-o", "BatchMode=yes"}
-	for _, a := range b.args[:len(b.args)-1] {
-		words = append(words, shellQuote(a))
-	}
-	return strings.Join(words, " ")
-}
-
-// attach runs command on the box with a terminal, returning when it ends,
-// with extra ssh arguments (a socket forward). It gets a connection of its
-// own rather than sharing the control master, so a forward lives exactly
-// as long as the attach: ssh takes the first value of an option it's
-// given, so ControlPath=none here beats the shared one in b.args.
-func (b *boxSSH) attach(ctx context.Context, command string, extra []string) error {
-	cmd := exec.CommandContext(ctx, "ssh", b.attachArgs(command, extra)...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	// The box has terminfo for the common terminals, not for every one
-	// (xterm-ghostty, xterm-kitty), and tmux won't start without it.
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
-	err := cmd.Run()
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		// Detaching or quitting Claude ends ssh normally; anything else
-		// was already printed by ssh or the box.
-		return nil
-	}
-	return err
-}
-
-func (b *boxSSH) attachArgs(command string, extra []string) []string {
-	argv := append([]string{"-t", "-o", "ControlPath=none", "-o", "ExitOnForwardFailure=no"}, extra...)
-	return append(append(argv, b.args...), command)
-}
-
-// close ends the shared ssh connection.
-func (b *boxSSH) close() {
-	_ = exec.Command("ssh", append(append([]string{"-O", "exit"}, b.args[:len(b.args)-1]...), b.args[len(b.args)-1])...).Run()
-}
-
-// shellQuote quotes s for a POSIX shell.
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
+var shellQuote = boxrun.ShellQuote
 
 // newClient is the boxes API client: onctl claude runs on boxes, whatever
 // provider is otherwise selected (see claudeCmd's PersistentPreRunE).

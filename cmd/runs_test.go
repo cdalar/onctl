@@ -302,7 +302,7 @@ func TestRunStatusScriptOnABox(t *testing.T) {
 	b, err := newVMSSH("web", "root", "web", 22, "key")
 	assert.NoError(t, err)
 
-	out, err := b.output(context.Background(), runStatusScript())
+	out, err := b.Output(context.Background(), runStatusScript())
 	assert.NoError(t, err)
 	s, ok := parseRunStatus("web", string(out))
 	assert.True(t, ok)
@@ -310,7 +310,7 @@ func TestRunStatusScriptOnABox(t *testing.T) {
 		status: "blocked", pr: "https://github.com/acme/web/pull/1"}, s)
 
 	assert.NoError(t, os.Remove(filepath.Join(root, "boxctl", "project")))
-	out, err = b.output(context.Background(), runStatusScript())
+	out, err = b.Output(context.Background(), runStatusScript())
 	assert.NoError(t, err)
 	_, ok = parseRunStatus("web", string(out))
 	assert.False(t, ok)

@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -320,7 +321,7 @@ exec sh -c "$last"
 func TestStageClaudeEnv(t *testing.T) {
 	argsLog := fakeSSH(t)
 	_, runDir := boxPaths(t)
-	box := &boxSSH{name: "b", args: []string{"root@b"}}
+	box := boxrun.NewSSH("b", "root@b")
 	s := newWorkspace("/w/app", "auth")
 	env := "export CLAUDE_CODE_OAUTH_TOKEN='sk-ant-oat01-secret'\n"
 

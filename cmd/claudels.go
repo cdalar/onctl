@@ -78,11 +78,11 @@ func listBoxWorkspaces(ctx context.Context, tw *tabwriter.Writer, dir string) (i
 	if err != nil {
 		return 0, err
 	}
-	defer t.box.close()
+	defer t.box.Close()
 	if t.needsCopy {
 		return 0, nil
 	}
-	out, err := t.box.output(ctx, "git -C "+shellQuote(dir)+" worktree list --porcelain 2>/dev/null; echo '--sessions--'; "+mux.list())
+	out, err := t.box.Output(ctx, "git -C "+shellQuote(dir)+" worktree list --porcelain 2>/dev/null; echo '--sessions--'; "+mux.list())
 	if err != nil {
 		return 0, err
 	}

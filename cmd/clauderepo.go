@@ -98,8 +98,8 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer box.close()
-	if err := box.run(ctx, "true", nil); err != nil {
+	defer box.Close()
+	if err := box.Run(ctx, "true", nil); err != nil {
 		return fmt.Errorf("can't ssh into %s: %w", name, err)
 	}
 	resolveVMGitHub(ctx, box, cmd.Flags().Changed("github"))
@@ -112,7 +112,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	// First: the clone needs git, and a VM made from a plain image has none.
-	if err := box.run(ctx, claudeSetupScript(), nil); err != nil {
+	if err := box.Run(ctx, claudeSetupScript(), nil); err != nil {
 		return fmt.Errorf("installing Claude Code on %s: %w", name, err)
 	}
 	// -C "": git reads your global identity from wherever this runs.
@@ -127,7 +127,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	if needsClone {
 		branch := repoBranch()
 		fmt.Fprintf(os.Stderr, "Cloning %s on %s...\n", repo, name)
-		if err := box.run(ctx, cloneScript("https://github.com/"+repo+".git", dir, branch), nil); err != nil {
+		if err := box.Run(ctx, cloneScript("https://github.com/"+repo+".git", dir, branch), nil); err != nil {
 			if claudeGitHub != githubStore {
 				return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", repo, name, err)
 			}
@@ -143,7 +143,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	if err := copyClaudeConfig(ctx, box); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't copy your Claude configuration: %v\n", err)
 	}
-	if err := box.run(ctx, claudeStateScript([]string{dir}, localClaudeTheme(), apiKey), nil); err != nil {
+	if err := box.Run(ctx, claudeStateScript([]string{dir}, localClaudeTheme(), apiKey), nil); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't skip Claude's first-run setup on %s: %v\n", name, err)
 	}
 	ws := newWorkspace(dir, "")

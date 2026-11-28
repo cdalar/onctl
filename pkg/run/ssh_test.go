@@ -1,0 +1,69 @@
+package run
+
+import (
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// A forward rides on a connection of its own, like an attach: the shared
+// control master was opened without it.
+func TestRunWithArgs(t *testing.T) {
+	b := NewSSH("b", "-o", "ControlPath=/cm", "root@b")
+	got := strings.Join(b.runWithArgs([]string{"-R", "/r:/l"}, "git clone"), " ")
+	for _, want := range []string{"-o ControlPath=none", "-R /r:/l", "-o ControlPath=/cm root@b git clone"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in %q", want, got)
+		}
+	}
+	if !strings.Contains(got, "ControlPath=none -o ExitOnForwardFailure=no -R") || strings.Index(got, "ControlPath=none") > strings.Index(got, "ControlPath=/cm") {
+		t.Errorf("the connection's own options must come first: %q", got)
+	}
+}
+
+func TestGitSSHCommandLeavesTheHostToGit(t *testing.T) {
+	b := NewSSH("x", "-i", "/k ey", "-o", "ProxyCommand='/b' ssh-proxy 'x'", "root@x")
+	got := b.GitSSHCommand()
+	if strings.Contains(got, "root@x") {
+		t.Fatalf("%q includes the destination; git adds it from the URL", got)
+	}
+	// It must survive the shell git runs it through.
+	out, err := exec.Command("sh", "-c", "set -- "+strings.TrimPrefix(got, "ssh ")+`; printf '[%s]' "$@"`).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `[-o][BatchMode=yes][-i][/k ey][-o][ProxyCommand='/b' ssh-proxy 'x']`; string(out) != want {
+		t.Fatalf("got %s, want %s", out, want)
+	}
+}
+
+func TestAttachArgsGetTheirOwnConnection(t *testing.T) {
+	b := NewSSH("x", "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/cm", "root@x")
+	got := b.AttachArgs("tmux", []string{"-R", "/root/.boxctl/gh.sock:/tmp/s"})
+	none, shared := slices.Index(got, "ControlPath=none"), slices.Index(got, "ControlPath=/tmp/cm")
+	if none < 0 || shared < 0 || none > shared {
+		t.Fatalf("ssh takes an option's first value; ControlPath=none must come before the shared one: %v", got)
+	}
+	if got[len(got)-2] != "root@x" || got[len(got)-1] != "tmux" || !slices.Contains(got, "-R") {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// Git must reach a box through the proxy (the .box host) and a VM at its
+// address, with the port only when it isn't ssh's.
+func TestRemoteURL(t *testing.T) {
+	cases := []struct {
+		box  SSH
+		want string
+	}{
+		{SSH{Name: "claude-x", User: "root", Host: "claude-x", Port: 22}, "root@claude-x.box:/Users/me/x"},
+		{SSH{Name: "claude-x", User: "root", Host: "10.0.0.5", Port: 22}, "root@10.0.0.5:/Users/me/x"},
+		{SSH{Name: "claude-x", User: "root", Host: "10.0.0.5", Port: 2222}, "ssh://root@10.0.0.5:2222/Users/me/x"},
+	}
+	for _, c := range cases {
+		if got := c.box.RemoteURL("/Users/me/x"); got != c.want {
+			t.Errorf("%+v: got %q, want %q", c.box, got, c.want)
+		}
+	}
+}
