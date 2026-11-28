@@ -125,7 +125,7 @@ func TestClaudeEnvWithoutSavedToken(t *testing.T) {
 // mode hands the box -- not only one in the environment.
 func TestClaudeEnvUsesSavedToken(t *testing.T) {
 	noSavedClaudeToken(t)
-	p, err := claudeTokenPath()
+	p, err := boxrun.ClaudeTokenPath()
 	if err != nil {
 		t.Fatal(err)
 	}

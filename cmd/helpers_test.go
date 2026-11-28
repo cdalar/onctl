@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,9 +74,9 @@ func TestBoxWorktreeWipRef(t *testing.T) {
 func TestClaudeTokenPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	p, err := claudeTokenPath()
+	p, err := boxrun.ClaudeTokenPath()
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(home, ".onctl", "claude", claudeTokenFile), p)
+	assert.Equal(t, filepath.Join(home, ".onctl", "claude", boxrun.ClaudeTokenFile), p)
 }
 
 // With ONCTL_CLOUD unset, the provider is inferred from the credentials

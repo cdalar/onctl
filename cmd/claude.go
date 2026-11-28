@@ -303,7 +303,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	if err := boxrun.CopyClaudeConfig(ctx, box); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't copy your Claude configuration: %v\n", err)
 	}
-	if err := copyGitIdentity(ctx, box, dir); err != nil {
+	if err := boxrun.CopyGitIdentity(ctx, box, dir); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't set your git identity on %s: %v\n", name, err)
 	}
 	if err := box.Run(ctx, boxrun.StateScript([]string{ws.Dir}, boxrun.LocalClaudeTheme(), apiKey), nil); err != nil {
@@ -443,7 +443,7 @@ func forwardGitHub(ctx context.Context, box *boxSSH, socket string) (extra []str
 	if home, err := os.UserHomeDir(); err == nil {
 		logPath = filepath.Join(home, ".onctl", "claude", "github.log")
 	}
-	srv, err := startTokenServer(box.Name, logPath)
+	srv, err := boxrun.StartTokenServer(box.Name, logPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: not forwarding GitHub credentials: %v\n", err)
 		return nil, func() {}
@@ -451,11 +451,11 @@ func forwardGitHub(ctx context.Context, box *boxSSH, socket string) (extra []str
 	// A socket a dropped connection left behind would stop sshd binding
 	// the new one on an image without StreamLocalBindUnlink.
 	_ = box.Run(ctx, "rm -f "+shellQuote(socket), nil)
-	return []string{"-R", socket + ":" + srv.socket}, func() {
+	return []string{"-R", socket + ":" + srv.Socket}, func() {
 		// Without the socket the box's helpers say "attach to forward",
 		// rather than failing to reach a stale one.
 		_ = box.Run(context.Background(), "rm -f "+shellQuote(socket), nil)
-		if given, refused := srv.close(); given+refused > 0 {
+		if given, refused := srv.Close(); given+refused > 0 {
 			fmt.Fprintf(os.Stderr, "%s used your GitHub token %d time(s)", box.Name, given)
 			if refused > 0 {
 				fmt.Fprintf(os.Stderr, ", %d refused", refused)

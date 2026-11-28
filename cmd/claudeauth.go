@@ -4,33 +4,15 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"io"
 	"os"
 	"os/exec"
-	"os/user"
-	"path/filepath"
-	"regexp"
-	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
-
-// The Claude token every box's Claude is started with, so nobody logs in
-// on a box: a one-year subscription token from `claude setup-token`
-// (Claude Code reads it as CLAUDE_CODE_OAUTH_TOKEN), saved here once by
-// `onctl claude login` -- in the macOS Keychain, or a 0600 file
-// elsewhere. Not your normal Claude login copied around: that one's
-// refresh token rotates, so several machines sharing it would log each
-// other (and this one) out.
-
-const (
-	claudeTokenService = "onctl-claude-oauth-token"
-	claudeTokenFile    = "oauth-token" // in ~/.onctl/claude, off macOS
-)
-
-var claudeTokenPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{20,512}$`)
 
 var claudeLoginCmd = &cobra.Command{
 	Use:   "login",
@@ -40,7 +22,7 @@ claude starts is logged in without /login. It runs claude setup-token (a
 browser approval, for a Pro, Max, Team or Enterprise plan) and asks you
 to paste the token it prints; or pipe a token in.
 
-The token goes in the macOS Keychain (elsewhere ~/.onctl/claude/` + claudeTokenFile + `,
+The token goes in the macOS Keychain (elsewhere ~/.onctl/claude/` + boxrun.ClaudeTokenFile + `,
 mode 0600). Each box's Claude gets it in its environment when it starts,
 never on its disk. It can only make model requests: Remote Control and
 claude.ai connectors don't work with it -- use --claude-auth login on a
@@ -51,7 +33,7 @@ box that needs them.`,
 		if err != nil {
 			return err
 		}
-		where, err := saveClaudeToken(token)
+		where, err := boxrun.SaveClaudeToken(token)
 		if err != nil {
 			return err
 		}
@@ -65,7 +47,7 @@ var claudeLogoutCmd = &cobra.Command{
 	Short: "Forget the saved Claude token",
 	Args:  cobra.NoArgs,
 	RunE: func(_ *cobra.Command, _ []string) error {
-		removeClaudeToken()
+		boxrun.RemoveClaudeToken()
 		fmt.Fprintln(os.Stderr, "Forgot the saved Claude token. Boxes already running Claude keep it until that Claude exits.")
 		return nil
 	},
@@ -105,93 +87,11 @@ func readClaudeToken() (string, error) {
 		raw = string(b)
 	}
 	token := strings.TrimSpace(raw)
-	if !claudeTokenPattern.MatchString(token) {
+	if !boxrun.ClaudeTokenPattern.MatchString(token) {
 		return "", errors.New("that doesn't look like a token")
 	}
 	if !strings.HasPrefix(token, "sk-ant-") {
 		fmt.Fprintln(os.Stderr, "warning: Claude tokens start with sk-ant-; saving it anyway.")
 	}
 	return token, nil
-}
-
-// loadClaudeToken is the token Claude on a box is started with:
-// CLAUDE_CODE_OAUTH_TOKEN if it's set here, else the saved one, else "".
-func loadClaudeToken() (string, error) {
-	if t := strings.TrimSpace(os.Getenv("CLAUDE_CODE_OAUTH_TOKEN")); t != "" {
-		return t, nil
-	}
-	if runtime.GOOS == "darwin" {
-		out, err := exec.Command("security", "find-generic-password", "-s", claudeTokenService, "-a", tokenAccount(), "-w").Output()
-		if err == nil {
-			return strings.TrimSpace(string(out)), nil
-		}
-		// Not in the Keychain: fall through to the file, which is where a
-		// Keychain that refused the write sent it.
-	}
-	p, err := claudeTokenPath()
-	if err != nil {
-		return "", err
-	}
-	data, err := os.ReadFile(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	return strings.TrimSpace(string(data)), err
-}
-
-// saveClaudeToken stores token and says where.
-func saveClaudeToken(token string) (string, error) {
-	if !claudeTokenPattern.MatchString(token) {
-		return "", errors.New("invalid token")
-	}
-	if runtime.GOOS == "darwin" {
-		// security -i reads the command from stdin, so the token never
-		// appears on a command line.
-		c := exec.Command("security", "-i")
-		c.Stdin = strings.NewReader(fmt.Sprintf("add-generic-password -U -a %s -s %s -w %s\n", tokenAccount(), claudeTokenService, token))
-		if out, err := c.CombinedOutput(); err == nil && !strings.Contains(string(out), "error") {
-			return "in the macOS Keychain", nil
-		}
-	}
-	p, err := claudeTokenPath()
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(p, []byte(token+"\n"), 0o600); err != nil {
-		return "", err
-	}
-	return "in " + p, nil
-}
-
-// removeClaudeToken forgets the token where it's read from: the Keychain
-// and the file.
-func removeClaudeToken() {
-	if runtime.GOOS == "darwin" {
-		_ = exec.Command("security", "delete-generic-password", "-s", claudeTokenService, "-a", tokenAccount()).Run()
-	}
-	if p, err := claudeTokenPath(); err == nil {
-		_ = os.Remove(p)
-	}
-}
-
-// claudeTokenPath is the token file, ~/.onctl/claude/oauth-token.
-func claudeTokenPath() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".onctl", "claude", claudeTokenFile), nil
-}
-
-// tokenAccount is the Keychain account the token is filed under: this
-// user, so the entry reads as theirs in Keychain Access. Plain
-// characters only -- it's part of a security -i command line.
-func tokenAccount() string {
-	if u, err := user.Current(); err == nil && regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(u.Username) {
-		return u.Username
-	}
-	return "onctl"
 }
