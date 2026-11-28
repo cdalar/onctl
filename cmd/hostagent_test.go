@@ -44,6 +44,11 @@ func TestHostAgentConfigFromEnv(t *testing.T) {
 		assert.ErrorContains(t, err, missing)
 		env[missing] = saved
 	}
+	// Run by hand with nothing set, the error says what the command is and
+	// names every missing variable, not just the first.
+	_, err = hostAgentConfig(func(string) string { return "" })
+	assert.ErrorContains(t, err, "CONTROLLER_URL, HOST_NAME, AGENT_TOKEN not set")
+	assert.ErrorContains(t, err, "control plane")
 	env["MAX_CONCURRENT_JOBS"] = "0"
 	_, err = hostAgentConfig(func(k string) string { return env[k] })
 	assert.Error(t, err)

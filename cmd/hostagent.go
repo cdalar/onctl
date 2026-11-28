@@ -71,10 +71,22 @@ func hostAgentConfig(getenv func(string) string) (hostagent.Config, error) {
 			fmt.Fprintf(os.Stderr, "[onctl host-agent] "+format+"\n", args...)
 		},
 	}
-	for name, v := range map[string]*string{"CONTROLLER_URL": &cfg.ServerURL, "HOST_NAME": &cfg.Host, "AGENT_TOKEN": &cfg.Token} {
-		if *v == "" {
-			return cfg, fmt.Errorf("%s is required", name)
+	var missing []string
+	for _, r := range []struct {
+		name string
+		v    string
+	}{{"CONTROLLER_URL", cfg.ServerURL}, {"HOST_NAME", cfg.Host}, {"AGENT_TOKEN", cfg.Token}} {
+		if r.v == "" {
+			missing = append(missing, r.name)
 		}
+	}
+	if len(missing) > 0 {
+		// Usually someone trying the command by hand: say what it is,
+		// not just which variable is unset.
+		return cfg, fmt.Errorf("%s not set. host-agent runs this machine as a box host for a control plane "+
+			"(boxctl, onctl-runners), normally under systemd from the host installer, which writes "+
+			"CONTROLLER_URL, HOST_NAME and AGENT_TOKEN to its env file; see `onctl host-agent --help`",
+			strings.Join(missing, ", "))
 	}
 	var err error
 	if cfg.HeartbeatInterval, err = seconds(getenv, "HEARTBEAT_INTERVAL_SECONDS", 15); err != nil {
