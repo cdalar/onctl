@@ -36,9 +36,6 @@ const (
 	githubForward = "forward"
 	githubStore   = "store"
 	githubOff     = "off"
-
-	// boxGitHubSocket is where the image's helpers look for the socket.
-	boxGitHubSocket = "/root/.boxctl/gh.sock"
 )
 
 // ghToken returns the token gh has for host. A variable so tests can
@@ -192,22 +189,6 @@ func storeGitHubToken(ctx context.Context, box *boxSSH, repo string) error {
 	}
 	fmt.Fprintf(os.Stderr, "Stored the GitHub token on %s.\n", box.Name)
 	return nil
-}
-
-// githubRepo is the project's GitHub repository as owner/name, from its
-// origin, or "" -- only for telling the user what to scope a token to.
-func githubRepo(dir string) string {
-	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
-	if err != nil {
-		return ""
-	}
-	url := strings.TrimSpace(string(out))
-	for _, prefix := range []string{"git@github.com:", "ssh://git@github.com/", "https://github.com/"} {
-		if rest, ok := strings.CutPrefix(url, prefix); ok {
-			return strings.TrimSuffix(rest, ".git")
-		}
-	}
-	return ""
 }
 
 // copyGitIdentity gives git on the box your user.name and user.email, so

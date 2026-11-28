@@ -88,24 +88,3 @@ func TestTokenServer(t *testing.T) {
 		t.Error("the token was written to the log")
 	}
 }
-
-func TestGitHubRepo(t *testing.T) {
-	dir := t.TempDir()
-	run(t, dir, "git", "init", "-q")
-	if githubRepo(dir) != "" {
-		t.Error("no origin should give no repo")
-	}
-	run(t, dir, "git", "remote", "add", "origin", "https://example.com/placeholder")
-	for url, want := range map[string]string{
-		"git@github.com:cdalar/boxctl.git":       "cdalar/boxctl",
-		"https://github.com/cdalar/boxctl":       "cdalar/boxctl",
-		"ssh://git@github.com/cdalar/boxctl.git": "cdalar/boxctl",
-		"https://gitlab.com/x/y.git":             "",
-	} {
-		run(t, dir, "git", "remote", "remove", "origin")
-		run(t, dir, "git", "remote", "add", "origin", url)
-		if got := githubRepo(dir); got != want {
-			t.Errorf("%s: got %q, want %q", url, got, want)
-		}
-	}
-}

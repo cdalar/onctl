@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	boxrun "github.com/cdalar/onctl/pkg/run"
 	"log"
 	"os"
 	"os/exec"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/cdalar/onctl/internal/providerboxes"
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -36,9 +37,6 @@ import (
 const (
 	claudeDefaultImage = "claude-agent"
 	claudeDefaultSize  = "medium"
-	// claudeSession is the session Claude runs in on the box (in tmux, or
-	// herdr): one per box, so a second `onctl claude` attaches to it.
-	claudeSession = "claude"
 	// claudeInstall is Anthropic's installer, run on first use on an image
 	// without Claude Code (a cloud VM's; the claude-agent image has it
 	// baked in). It installs to ~/.local/bin and keeps itself updated.
@@ -222,7 +220,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		if transcript, err = findTranscript(filepath.Join(home, ".claude", "projects"), claudeHandoff); err != nil {
+		if transcript, err = boxrun.FindTranscript(filepath.Join(home, ".claude", "projects"), claudeHandoff); err != nil {
 			return err
 		}
 	}
@@ -269,12 +267,12 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	}
 	// Before the project: a clone of a private repository needs the token.
 	if claudeGitHub == githubStore {
-		if err := storeGitHubToken(ctx, box, githubRepo(dir)); err != nil {
+		if err := storeGitHubToken(ctx, box, boxrun.GitHubRepo(dir)); err != nil {
 			return err
 		}
 	}
 	if t.needsCopy {
-		if url := cloneURL(dir); url != "" {
+		if url := boxrun.CloneURL(dir); url != "" {
 			branch := claudeBranch
 			if branch == "" {
 				branch = "onctl/" + strings.TrimPrefix(name, "claude-")
@@ -282,7 +280,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 			if err := cloneProject(ctx, box, dir, url, branch); err != nil {
 				return err
 			}
-		} else if err := copyProject(ctx, box, dir); err != nil {
+		} else if err := boxrun.CopyProject(ctx, box, dir, os.Stderr); err != nil {
 			return err
 		}
 		if err := markProject(ctx, box, dir); err != nil {
@@ -295,20 +293,20 @@ func runClaude(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "Your local changes since then aren't on the box: commit them and run onctl claude push, or hand off to a fresh box with --box.\n")
 		}
 	}
-	ws := newWorkspace(dir, claudeWorkspace)
-	ws.ephemeral = t.ephemeral
-	if ws.name != "" {
-		if err := box.Run(ctx, worktreeScript(dir, ws.name), nil); err != nil {
-			return fmt.Errorf("making the %s worktree on %s: %w", ws.name, name, err)
+	ws := boxrun.NewWorkspace(dir, claudeWorkspace)
+	ws.Ephemeral = t.ephemeral
+	if ws.Name != "" {
+		if err := box.Run(ctx, boxrun.WorktreeScript(dir, ws.Name), nil); err != nil {
+			return fmt.Errorf("making the %s worktree on %s: %w", ws.Name, name, err)
 		}
 	}
-	if err := copyClaudeConfig(ctx, box); err != nil {
+	if err := boxrun.CopyClaudeConfig(ctx, box); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't copy your Claude configuration: %v\n", err)
 	}
 	if err := copyGitIdentity(ctx, box, dir); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't set your git identity on %s: %v\n", name, err)
 	}
-	if err := box.Run(ctx, claudeStateScript([]string{ws.dir}, localClaudeTheme(), apiKey), nil); err != nil {
+	if err := box.Run(ctx, boxrun.StateScript([]string{ws.Dir}, boxrun.LocalClaudeTheme(), apiKey), nil); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't skip Claude's first-run setup on %s: %v\n", name, err)
 	}
 
@@ -317,7 +315,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		if running {
 			return fmt.Errorf("a Claude session is already running there -- attach with %s and quit it, then hand off again", attachHint(ws, name))
 		}
-		if err := copyTranscript(ctx, box, ws.dir, transcript, claudeHandoff); err != nil {
+		if err := boxrun.CopyTranscript(ctx, box, ws.Dir, transcript, claudeHandoff, os.Stderr); err != nil {
 			return err
 		}
 		args = append([]string{"--resume", claudeHandoff}, args...)
@@ -331,10 +329,10 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		defer cancel()
 		if sessionRunning(sctx, box, ws) {
 			t.ephemeral = false
-			if _, ok := mux.(herdrMux); ok {
+			if _, ok := mux.(boxrun.Herdr); ok {
 				// Its pane would still stop herdr's server when Claude
 				// exits, and the box's other sessions with it.
-				if err := box.Run(sctx, "rm -f "+shellQuote(herdrStopFile(ws)), nil); err != nil {
+				if err := box.Run(sctx, "rm -f "+shellQuote(boxrun.HerdrStopFile(ws)), nil); err != nil {
 					fmt.Fprintf(os.Stderr, "warning: couldn't keep herdr's server past this session on %s: %v\n", name, err)
 				}
 			}
@@ -357,21 +355,21 @@ func startSession(ctx context.Context, box *boxSSH, name string, ws workspace, e
 		if env == "" && claudeAuth == claudeAuthAuto {
 			fmt.Fprintln(os.Stderr, "Log Claude in on the box with /login -- or run onctl claude login once, and every box's Claude is logged in.")
 		}
-		if err := stageClaudeEnv(ctx, box, ws, env); err != nil {
+		if err := boxrun.StageEnv(ctx, box, ws, env); err != nil {
 			return fmt.Errorf("passing Claude its credentials: %w", err)
 		}
 	}
-	line := ws.commandLine(claudePrompt, args)
+	line := ws.CommandLine(claudePrompt, args)
 	if claudeDetach {
 		if !running {
-			if err := box.Run(ctx, mux.start(ws, line, true), nil); err != nil {
+			if err := box.Run(ctx, mux.Start(ws, line, true), nil); err != nil {
 				return fmt.Errorf("starting Claude on %s: %w", name, err)
 			}
 		}
 		fmt.Fprintf(os.Stderr, "Claude is running on %s; attach with: %s\n", name, hint)
 		return nil
 	}
-	return attachClaude(ctx, box, ws, mux.start(ws, line, false))
+	return attachClaude(ctx, box, ws, mux.Start(ws, line, false))
 }
 
 // resolveMux makes --mux's multiplexer the running command's.
@@ -387,13 +385,13 @@ func resolveMux(cmd *cobra.Command) error {
 // sessionRunning reports whether ws's Claude is running on the box, in
 // its multiplexer.
 func sessionRunning(ctx context.Context, box *boxSSH, ws workspace) bool {
-	return box.Run(ctx, mux.running(ws), nil) == nil
+	return box.Run(ctx, mux.Running(ws), nil) == nil
 }
 
 // attachHint is the command that comes back to this session, naming the
 // provider when it isn't the default.
 func attachHint(ws workspace, box string) string {
-	hint := ws.attachHint(box)
+	hint := workspaceAttachHint(ws, box)
 	if onBoxes() {
 		return hint
 	}
@@ -404,7 +402,7 @@ func attachHint(ws workspace, box string) string {
 // into the workspace's own box: claude-<project>-<name>, where it's the
 // main checkout.
 func resolveWorkspace() error {
-	if claudeWorkspace != "" && !workspaceNamePattern.MatchString(claudeWorkspace) {
+	if claudeWorkspace != "" && !boxrun.WorkspaceNamePattern.MatchString(claudeWorkspace) {
 		return fmt.Errorf("--workspace %q: use lowercase letters, digits and dashes, at most 30", claudeWorkspace)
 	}
 	if !claudeOwnBox {
@@ -427,7 +425,7 @@ func resolveWorkspace() error {
 // attachClaude attaches to Claude on the box, lending it GitHub
 // credentials for as long as the attach lasts unless --github says not to.
 func attachClaude(ctx context.Context, box *boxSSH, ws workspace, command string) error {
-	extra, done := forwardGitHub(ctx, box, ws.ghSocket)
+	extra, done := forwardGitHub(ctx, box, ws.GHSocket)
 	defer done()
 	return box.Attach(ctx, command, extra, terminal)
 }
@@ -528,7 +526,7 @@ func openClaudeBox(ctx context.Context, create, setTTL bool) (*claudeTarget, err
 // A box with no record (nothing started yet, or from before the record)
 // takes --mux or its default.
 func useBoxMux(ctx context.Context, box *boxSSH, dir, name string) error {
-	if name == "" || name == mux.name() {
+	if name == "" || name == mux.Name() {
 		return nil
 	}
 	other, err := muxNamed(name)
@@ -539,7 +537,7 @@ func useBoxMux(ctx context.Context, box *boxSSH, dir, name string) error {
 		mux = other
 		return nil
 	}
-	out, err := box.Output(ctx, other.list())
+	out, err := box.Output(ctx, other.List())
 	if err != nil {
 		return fmt.Errorf("listing %s sessions on %s: %w", name, box.Name, err)
 	}
@@ -553,8 +551,8 @@ func useBoxMux(ctx context.Context, box *boxSSH, dir, name string) error {
 // claude and claude-<workspace>, not whatever else runs in the multiplexer.
 func claudeSessions(m multiplexer, out string) []string {
 	var names []string
-	for name := range m.parseList(out) {
-		if name == claudeSession || strings.HasPrefix(name, claudeSession+"-") {
+	for name := range m.ParseList(out) {
+		if name == boxrun.MainSession || strings.HasPrefix(name, boxrun.MainSession+"-") {
 			names = append(names, name)
 		}
 	}
@@ -621,7 +619,7 @@ func projectCheckScriptAt(marker, dir string) string {
 	return `m=` + shellQuote(marker) + `; s=copy
 if [ -s "$m" ] && [ "$(cat "$m")" != ` + d + ` ]; then s="other $(cat "$m")"
 elif [ -e ` + d + ` ]; then mkdir -p "$(dirname "$m")" && printf '%s' ` + d + ` >"$m"; s=ok; fi
-printf '%s\n' "$s"; cat ` + shellQuote(muxMarker) + ` 2>/dev/null || true`
+printf '%s\n' "$s"; cat ` + shellQuote(boxrun.MuxMarker) + ` 2>/dev/null || true`
 }
 
 // markProject records dir as the box's project, and lets onctl claude
@@ -647,7 +645,7 @@ if [ -n "$missing" ]; then
   ! command -v cloud-init >/dev/null || cloud-init status --wait >/dev/null 2>&1 || true
   echo "Installing$missing..." >&2; apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $missing >/dev/null
 fi
-` + mux.setup() + `
+` + mux.Setup() + `
 command -v claude >/dev/null || { echo "Installing Claude Code..." >&2; ` + claudeInstall + ` >&2; }`
 }
 

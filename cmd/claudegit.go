@@ -242,7 +242,7 @@ func parseWorktrees(porcelain, project string) []boxWorktree {
 			continue
 		}
 		name, ok := strings.CutPrefix(path, project+"@")
-		if ok && workspaceNamePattern.MatchString(name) {
+		if ok && boxrun.WorkspaceNamePattern.MatchString(name) {
 			worktrees = append(worktrees, boxWorktree{name: name, dir: path})
 		}
 	}

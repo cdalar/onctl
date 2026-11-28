@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,7 +67,7 @@ func runStatusScript() string {
 	return `d=$(cat ` + projectMarker + ` 2>/dev/null); [ -n "$d" ] || exit 0
 gh=` + shellQuote(boxGH) + `; [ -x "$gh" ] || gh=gh
 echo "dir=$d"
-echo "mux=$(cat ` + muxMarker + ` 2>/dev/null)"
+echo "mux=$(cat ` + boxrun.MuxMarker + ` 2>/dev/null)"
 echo "origin=$(git -C "$d" remote get-url origin 2>/dev/null)"
 echo "branch=$(git -C "$d" branch --show-current 2>/dev/null)"
 echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
@@ -88,7 +89,7 @@ func parseRunStatus(box, out string) (s boxRun, ok bool) {
 	s = boxRun{box: box, dir: kv["dir"], branch: kv["branch"], mux: kv["mux"], pr: kv["pr"], repo: originRepo(kv["origin"])}
 	switch s.mux {
 	case "herdr":
-		s.status = herdrMux{}.parseList(kv["herdr"])[claudeSession]
+		s.status = boxrun.Herdr{}.ParseList(kv["herdr"])[boxrun.MainSession]
 		if s.status == "" {
 			s.status = "stopped"
 		}
@@ -249,9 +250,9 @@ func runStartArgs(repo, box, task string) []string {
 // the run's herdr workspace, or its tmux session.
 func runAttachScript(s boxRun) string {
 	if s.mux != "herdr" {
-		return "exec tmux -u attach -t =" + claudeSession
+		return "exec tmux -u attach -t =" + boxrun.MainSession
 	}
-	return `ws=$(herdr workspace list 2>/dev/null | grep -o ` + shellQuote(`"label":"`+claudeSession+`"[^}]*"workspace_id":"[^"]*"`) + ` | sed 's/.*"workspace_id":"//; s/"$//')
+	return `ws=$(herdr workspace list 2>/dev/null | grep -o ` + shellQuote(`"label":"`+boxrun.MainSession+`"[^}]*"workspace_id":"[^"]*"`) + ` | sed 's/.*"workspace_id":"//; s/"$//')
 [ -z "$ws" ] || herdr workspace focus "$ws" >/dev/null
 exec herdr`
 }

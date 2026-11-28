@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 
+	boxrun "github.com/cdalar/onctl/pkg/run"
+
 	"github.com/spf13/cobra"
 )
 
@@ -127,7 +129,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	if needsClone {
 		branch := repoBranch()
 		fmt.Fprintf(os.Stderr, "Cloning %s on %s...\n", repo, name)
-		if err := box.Run(ctx, cloneScript("https://github.com/"+repo+".git", dir, branch), nil); err != nil {
+		if err := box.Run(ctx, boxrun.CloneScript("https://github.com/"+repo+".git", dir, branch), nil); err != nil {
 			if claudeGitHub != githubStore {
 				return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", repo, name, err)
 			}
@@ -140,13 +142,13 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	} else {
 		fmt.Fprintf(os.Stderr, "%s is already on %s; working with the box's copy (it isn't cloned again).\n", repo, name)
 	}
-	if err := copyClaudeConfig(ctx, box); err != nil {
+	if err := boxrun.CopyClaudeConfig(ctx, box); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't copy your Claude configuration: %v\n", err)
 	}
-	if err := box.Run(ctx, claudeStateScript([]string{dir}, localClaudeTheme(), apiKey), nil); err != nil {
+	if err := box.Run(ctx, boxrun.StateScript([]string{dir}, boxrun.LocalClaudeTheme(), apiKey), nil); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't skip Claude's first-run setup on %s: %v\n", name, err)
 	}
-	ws := newWorkspace(dir, "")
+	ws := boxrun.NewWorkspace(dir, "")
 	running := sessionRunning(ctx, box, ws)
 	return startSession(ctx, box, name, ws, env, running, repoAttachHint(repo), args)
 }
