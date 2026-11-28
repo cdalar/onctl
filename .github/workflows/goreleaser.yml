@@ -12,7 +12,10 @@ permissions:
 
 jobs:
   goreleaser:
-    runs-on: onctl-2
+    # GitHub-hosted, like edge.yml (and boxctl-cli's release.yml): nothing
+    # here needs a machine of our own, and the self-hosted onctl-2 runner
+    # went offline.
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
@@ -50,8 +53,10 @@ jobs:
           version: "~> v2"
           # --parallelism=1: onctl-2 can't build all targets at once without
           # OOM-killing the compiler (see edge.yml); one target at a time.
-          args: release --timeout 120m --parallelism=1
+          args: release --timeout 120m
         env:
-          GITHUB_TOKEN: ${{ secrets.GORELEASER_GH_TOKEN }}
+          # The default token: the release only goes to this repo's own
+          # Releases page (no Homebrew tap or other repo to push to).
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Your GoReleaser Pro key, if you are using the 'goreleaser-pro' distribution
           # GORELEASER_KEY: ${{ secrets.GORELEASER_KEY }}
