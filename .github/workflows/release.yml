@@ -1,0 +1,74 @@
+name: release
+
+# Tagged releases (v*): scripts/release-build.sh builds the archives and
+# checksums.txt -- the same script edge.yml uses -- the checksums are
+# GPG-signed (checksums.txt.sig, GPG_PRIVATE_KEY), and the release is
+# created on this repo with GitHub's generated notes since the previous
+# release. get.sh installs from it. Pushed by scripts/release.sh.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release (must already exist, e.g. v0.1.36)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Build the archives
+        run: scripts/release-build.sh "$TAG"
+
+      - name: Sign the checksums
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --import --no-tty --batch
+          fingerprint=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ { print $10; exit }')
+          gpg --batch -u "$fingerprint" --output dist/checksums.txt.sig --detach-sign dist/checksums.txt
+          gpg --verify dist/checksums.txt.sig dist/checksums.txt
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Notes from the latest published release up to this tag (edge, a
+          # prerelease, is never the latest).
+          previous=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          flags=()
+          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" dist/*.tar.gz dist/*.zip dist/checksums.txt dist/checksums.txt.sig \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
+            --generate-notes --notes-start-tag "$previous" "${flags[@]}"

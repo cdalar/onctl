@@ -39,7 +39,7 @@
   "vulnerability_report_response_status": "N/A",
   "vulnerability_report_response_justification": "No vulnerability reports were received in the last 6 months. SECURITY.md commits to an acknowledgement within 7 days.",
   "build_floss_tools_status": "Met",
-  "build_floss_tools_justification": "Built with the Go toolchain, make and GoReleaser, all FLOSS.",
+  "build_floss_tools_justification": "Built with the Go toolchain, make and shell (scripts/release-build.sh), all FLOSS.",
   "test_status": "Met",
   "test_justification": "An automated test suite using Go's standard `go test` framework is part of the repository; how to run it is documented in <https://github.com/cdalar/onctl/blob/main/CONTRIBUTING.md>.",
   "test_invocation_status": "Met",
