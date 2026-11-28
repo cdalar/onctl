@@ -126,19 +126,37 @@ jobs:
           name: edge-dist
           path: dist
 
-      - name: Replace the rolling edge release
+      - name: Update the rolling edge release in place
+        # Moved, not recreated: deleting and recreating the release on
+        # every push left releases/download/edge/* answering 404 for up
+        # to a minute, breaking get-edge.sh for anyone installing right
+        # after a merge (boxctl-cli's edge.yml, dc8e2c0). The tag is
+        # force-moved, assets overwritten with --clobber, and the title
+        # and notes edited.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # The latest stable release (edge, a prerelease, is never "latest"):
-          # the notes list every PR merged since it, GitHub's way.
-          stable=$(gh release view --repo cdalar/onctl --json tagName -q .tagName)
-          gh release delete edge --yes --cleanup-tag --repo cdalar/onctl 2>/dev/null || true
-          gh release create edge dist/*.tar.gz dist/*.zip dist/checksums.txt \
-            --repo cdalar/onctl \
-            --target "${{ github.sha }}" \
-            --title "edge ($(date -u +%Y-%m-%d))" \
-            --notes "Automated, unsigned build of main @ ${{ github.sha }}. Not a tagged release -- see the Releases page for stable, signed versions." \
-            --generate-notes --notes-start-tag "$stable" \
-            --prerelease
+          repo=cdalar/onctl
+          title="edge ($(date -u +%Y-%m-%d))"
+          exists=false
+          if gh release view edge --repo "$repo" >/dev/null 2>&1; then
+            exists=true
+            # First, so the notes below are generated up to this commit.
+            gh api -X PATCH "repos/$repo/git/refs/tags/edge" -f sha="${{ github.sha }}" -F force=true >/dev/null
+          fi
+          # The latest stable release (edge, a prerelease, is never
+          # "latest"): the notes list every PR merged since it.
+          stable=$(gh release view --repo "$repo" --json tagName -q .tagName)
+          changes=$(gh api "repos/$repo/releases/generate-notes" -f tag_name=edge \
+            -f target_commitish="${{ github.sha }}" -f previous_tag_name="$stable" -q .body)
+          notes="Automated, unsigned build of main @ ${{ github.sha }}. Not a tagged release -- see the Releases page for stable, signed versions.
+
+          $changes"
+          if $exists; then
+            gh release upload edge dist/*.tar.gz dist/*.zip dist/checksums.txt --repo "$repo" --clobber
+            gh release edit edge --repo "$repo" --title "$title" --notes "$notes" --prerelease
+          else
+            gh release create edge dist/*.tar.gz dist/*.zip dist/checksums.txt --repo "$repo" \
+              --target "${{ github.sha }}" --title "$title" --notes "$notes" --prerelease
+          fi
