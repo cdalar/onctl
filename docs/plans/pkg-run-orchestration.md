@@ -1,0 +1,146 @@
+# pkg/run: the run itself
+
+The last part of `pkg/run` (control-plane plan, step 4, decision 8): the
+code that takes a project here to a running agent on a box. Today it's
+`runClaude` and the functions it calls in onctl's `cmd`, and a larger,
+diverged copy in boxctl-cli's `cmd`. This plan proposes its API, so both
+CLIs can call one package. Merged so far (#1373 to #1380): everything
+that already took its inputs as parameters.
+
+## What's left in cmd
+
+| onctl `cmd` | What it does | Reads |
+|---|---|---|
+| `runClaude` (161 lines) | the whole run, in order | ~20 `--flag` globals |
+| `openClaudeBox` | finds or makes the box, checks the project there | `--box`, the provider |
+| `connectClaudeBox` / `ensureClaudeBox` | a boxes box: resume or create, idle TTL, authorize onctl's key | the boxes API client |
+| `connectClaudeVM` / `ensureClaudeVM` | any other provider: create or resume a VM, wait for ssh, let root in | `cmd`'s global `provider`, viper |
+| `startSession`, `sessionRunning`, `useBoxMux` | the multiplexer session | the global `mux` |
+| `saveBoxWork`, `discardBox`, `end` | an ephemeral run: fetch its work, delete its box | `--keep`, `--detach` |
+| `runRepo` | `--repo`: clone a GitHub repository on a new box | `--repo`, `--github` |
+
+The problem isn't size, it's inputs. Every one of these reads the
+command's flags or `cmd`'s selected provider directly, so none can be
+called from another program.
+
+## How boxctl-cli's copy differs
+
+boxctl-cli has gone further, and the package should start from its
+shape, not onctl's:
+
+- **Agents.** `boxAgent` (name, installer, binary, default multiplexer,
+  prompt flag): Claude today, others later. Box names are
+  `<agent>-<project slug>`.
+- **Harnesses and models.** Managed rules and config applied to the box
+  before the session (`claudeharness.go`, `claudemodel.go`).
+- **A split run.** `openSession` (box and project), `prepareSession`
+  (worktree, identity, config, token) and `startSession`, with the
+  agent's own setup running in parallel with the project copy
+  (`alongside`).
+- **Project check.** It names the other project a box holds
+  (`"other <dir>"`), and knows box-only projects (`--repo` clones in
+  `/root`).
+- **Image choice.** Picked from the project's stack (`imageFor`).
+- **Boxes only.** There's no VM path. onctl's is the only one.
+
+## Proposal
+
+### Where a box comes from: `Boxes`
+
+```go
+// Boxes is where a run's box comes from: the boxes service, or any
+// provider through pkg/box.
+type Boxes interface {
+	// Open finds name, resuming it if it's paused, or makes it when create
+	// is set, and returns root ssh to it with created reporting whether it
+	// was made now.
+	Open(ctx context.Context, name string, spec BoxSpec, create bool) (ssh *SSH, created bool, err error)
+	Destroy(ctx context.Context, name string) error
+	List(ctx context.Context) ([]BoxInfo, error) // name, state
+}
+
+type BoxSpec struct {
+	Image, Size string
+	IdleTTL     time.Duration // boxes only; 0 keeps the service's
+}
+
+func ServiceBoxes(c *providerboxes.Client, readyTimeout time.Duration) Boxes // ssh-proxy, EnsureKey/AuthorizeKey
+func VMBoxes(c *box.Client, readyTimeout time.Duration) Boxes                // pkg/box Create/Resume, WaitForSSH, RootLoginScript
+```
+
+This replaces `onBoxes()` and `cmd`'s global `provider`. The CLI picks
+one from `-p`, and boxctl-cli always uses `ServiceBoxes`.
+
+### What a run is: `Options`
+
+```go
+type Options struct {
+	Dir      string // the project here ("" with Repo)
+	Repo     string // owner/name to clone on the box instead (--repo)
+	Box      string // "" for BoxName(Dir)
+	Spec     BoxSpec
+	Workspace, Branch string
+	Agent    *Agent       // from boxctl-cli's boxAgent; Claude by default
+	Mux      Multiplexer  // nil: the box's, else the agent's default
+	GitHub   GitHubMode   // Forward, Store, Off
+	GitHubToken func() (string, error) // for Store: the CLI's prompt or env
+	Env, APIKey string    // the agent's credentials, from the CLI's --claude-auth
+	Handoff  string       // a session to resume (its transcript is copied)
+	Prompt   string
+	Args     []string     // passed to the agent
+	Detach, Ephemeral bool
+	Progress io.Writer    // the lines the CLI prints today
+	Terminal cloud.Stdio  // for the attach
+}
+```
+
+### The run: three steps, as boxctl-cli has them
+
+```go
+func Open(ctx context.Context, b Boxes, o Options) (*Session, error) // box, project, multiplexer
+func (s *Session) Prepare(ctx context.Context) error                  // worktree, config, identity, token, handoff
+func (s *Session) Start(ctx context.Context) error                    // start or attach; returns when detached or the agent exits
+func (s *Session) End()                                               // ephemeral: fetch its work, then destroy the box
+```
+
+`runClaude` becomes flag parsing into `Options`, then
+`Open`/`Prepare`/`Start`/`End`. boxctl-cli runs its harness between
+`Prepare` and `Start` until harnesses move too.
+
+### Stays in the CLIs
+
+- Flags, their defaults and validation messages.
+- Policy that differs per CLI:
+  - onctl: `goImage` and `vmClaudeImage`
+  - boxctl-cli: `imageFor`
+  Each passes the result in `Spec`.
+- Prompts: the `--github store` token, `onctl claude login`.
+- `--claude-auth`: the CLI turns it into `Env` and `APIKey`.
+- Hints that name commands (`onctl claude --box …`, `boxctl …`).
+
+## Steps
+
+1. `Boxes` with `ServiceBoxes` and `VMBoxes`, moving `connectClaudeBox`,
+   `ensureClaudeBox`, `connectClaudeVM`, `ensureClaudeVM`,
+   `resumeClaudeVM` and `waitSSH`. `openClaudeBox` calls it.
+2. `Agent`, from boxctl-cli's `boxAgent`, with Claude as the only one.
+   The setup script takes the agent.
+3. `Options`, `Session`, `Open`/`Prepare`/`Start`/`End`. `runClaude` and
+   `runRepo` call them, and the ephemeral flow moves in.
+4. boxctl-cli imports `pkg/run` and drops its copies, one file at a
+   time. It brings its differences into the package first (the
+   project check's `other`, box-only projects, parallel setup), each as
+   an onctl PR.
+
+Each step is one PR with no behaviour change, checked the same way as
+#1373 to #1380: the test count, unchanged script strings, and lint.
+
+## Open questions
+
+1. **Agents and harnesses in `pkg/run`, or a separate `pkg/agent`?** I'd
+   keep them in `pkg/run` until a second agent exists.
+2. **Should onctl's default multiplexer become herdr**, as boxctl-cli's
+   is? This plan keeps tmux, the default today.
+3. **Should `VMBoxes` let root in on every provider** (what onctl does
+   now), or connect as the provider's user? Root is simpler, and every
+   script assumes it.
