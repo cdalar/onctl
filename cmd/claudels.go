@@ -7,7 +7,8 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
-	"time"
+
+	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/spf13/cobra"
 )
@@ -82,23 +83,23 @@ func listBoxWorkspaces(ctx context.Context, tw *tabwriter.Writer, dir string) (i
 	if t.needsCopy {
 		return 0, nil
 	}
-	out, err := t.box.Output(ctx, "git -C "+shellQuote(dir)+" worktree list --porcelain 2>/dev/null; echo '--sessions--'; "+mux.list())
+	out, err := t.box.Output(ctx, "git -C "+shellQuote(dir)+" worktree list --porcelain 2>/dev/null; echo '--sessions--'; "+mux.List())
 	if err != nil {
 		return 0, err
 	}
 	porcelain, sessions, _ := strings.Cut(string(out), "--sessions--")
 	branches := worktreeBranches(porcelain)
-	activity := mux.parseList(sessions)
+	activity := mux.ParseList(sessions)
 	worktrees := parseWorktrees(porcelain, dir)
 	sort.SliceStable(worktrees, func(i, j int) bool { return worktrees[i].name < worktrees[j].name })
 	for _, w := range worktrees {
-		s := newWorkspace(dir, w.name)
+		s := boxrun.NewWorkspace(dir, w.name)
 		name := w.name
 		if name == "" {
 			name = "(main)"
 		}
 		state, active := "stopped", "-"
-		if a, ok := activity[s.session]; ok {
+		if a, ok := activity[s.Session]; ok {
 			state, active = "running", a
 		}
 		branch := branches[w.dir]
@@ -123,17 +124,4 @@ func worktreeBranches(porcelain string) map[string]string {
 		}
 	}
 	return branches
-}
-
-func ago(t time.Time) string {
-	d := time.Since(t).Round(time.Second)
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	}
-	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 }

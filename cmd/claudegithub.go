@@ -36,9 +36,6 @@ const (
 	githubForward = "forward"
 	githubStore   = "store"
 	githubOff     = "off"
-
-	// boxGitHubSocket is where the image's helpers look for the socket.
-	boxGitHubSocket = "/root/.boxctl/gh.sock"
 )
 
 // ghToken returns the token gh has for host. A variable so tests can

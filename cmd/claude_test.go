@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -28,36 +27,6 @@ func TestSSHProxyHost(t *testing.T) {
 		if got := sshProxyHost(in); got != want {
 			t.Errorf("sshProxyHost(%q) = %q, want %q", in, got, want)
 		}
-	}
-}
-
-// TestSessionCommandQuoting runs the generated command line through a
-// real shell, so a prompt with quotes or $ reaches claude intact.
-func TestSessionCommandQuoting(t *testing.T) {
-	s := newWorkspace("/Users/me/my proj", "")
-	prompt := `fix "it" -- don't touch $HOME`
-	line := s.commandLine(prompt, []string{"--model", "opus"})
-	cmd := (tmuxMux{}).start(s, line, false)
-	if !strings.Contains(cmd, "; tmux -u new-session -A -s claude -c '/Users/me/my proj' ") {
-		t.Fatalf("got %q", cmd)
-	}
-	if !strings.Contains((tmuxMux{}).start(s, line, true), " -d -s claude ") {
-		t.Fatal("detached mode doesn't use -d")
-	}
-	// Replay what tmux hands sh -c, with a claude that prints its words.
-	bin := t.TempDir()
-	write(t, filepath.Join(bin, "claude"), "#!/bin/sh\nprintf '[%s]' \"$@\"\n")
-	if err := os.Chmod(filepath.Join(bin, "claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	c := exec.Command("sh", "-c", line)
-	c.Env = append(os.Environ(), "HOME="+t.TempDir(), "PATH="+bin+":/usr/bin:/bin")
-	out, err := c.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `[--model][opus][` + prompt + `]`; string(out) != want {
-		t.Fatalf("claude would get %s, want %s", out, want)
 	}
 }
 
