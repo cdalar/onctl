@@ -1,12 +1,8 @@
 package cmd
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"os"
-	"path"
-	"regexp"
 	"strings"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
@@ -21,37 +17,6 @@ import (
 // box like any other: run with the same --repo again, onctl claude comes
 // back to it (the clone isn't made again), and onctl pause/destroy apply.
 // After boxctl's --repo, without its goals and ephemeral boxes.
-
-// repoCloneRoot is where a repository is cloned on the box: /root/<name>.
-const repoCloneRoot = "/root"
-
-var repoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-
-// parseRepo checks owner/name, accepting a trailing .git, and returns it
-// without.
-func parseRepo(s string) (string, error) {
-	s = strings.TrimSuffix(strings.TrimSpace(s), ".git")
-	if !repoPattern.MatchString(s) {
-		return "", fmt.Errorf("--repo %q: use owner/name", s)
-	}
-	return s, nil
-}
-
-// repoDir is where repo is cloned on the box.
-func repoDir(repo string) string {
-	_, name, _ := strings.Cut(repo, "/")
-	return path.Join(repoCloneRoot, name)
-}
-
-// repoBranch is the branch Claude works on: onctl/<6 hex digits>, new
-// each time a repository is cloned.
-func repoBranch() string {
-	var b [3]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "onctl/work"
-	}
-	return "onctl/" + hex.EncodeToString(b[:])
-}
 
 // repoConflicts names the claude flags that make no sense with --repo:
 // the ones about a project here, or a box that holds one.
@@ -75,7 +40,7 @@ func repoConflicts() []string {
 // GitHub on the box in place of a copy from here.
 func runRepo(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
-	repo, err := parseRepo(claudeRepo)
+	repo, err := boxrun.ParseRepo(claudeRepo)
 	if err != nil {
 		return err
 	}
@@ -86,10 +51,10 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	dir := repoDir(repo)
+	dir := boxrun.RepoDir(repo)
 	name := claudeBox
 	if name == "" {
-		name = claudeBoxName(dir)
+		name = boxrun.BoxName(dir)
 	}
 	var box *boxSSH
 	if onBoxes() {
@@ -106,7 +71,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	}
 	resolveVMGitHub(ctx, box, cmd.Flags().Changed("github"))
 	// A box that holds another project is refused, as with --box.
-	needsClone, boxMux, err := checkProject(ctx, box, dir)
+	needsClone, boxMux, err := boxrun.CheckProject(ctx, box, dir)
 	if err != nil {
 		return err
 	}
@@ -127,7 +92,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if needsClone {
-		branch := repoBranch()
+		branch := boxrun.RepoBranch()
 		fmt.Fprintf(os.Stderr, "Cloning %s on %s...\n", repo, name)
 		if err := box.Run(ctx, boxrun.CloneScript("https://github.com/"+repo+".git", dir, branch), nil); err != nil {
 			if claudeGitHub != githubStore {
@@ -135,7 +100,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 			}
 			return fmt.Errorf("cloning %s on %s: %w", repo, name, err)
 		}
-		if err := markProject(ctx, box, dir); err != nil {
+		if err := boxrun.MarkProject(ctx, box, dir); err != nil {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "On branch %s. Come back to Claude with: %s\n", branch, repoAttachHint(repo))

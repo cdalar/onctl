@@ -7,21 +7,6 @@ import (
 	"testing"
 )
 
-func TestClaudeBoxName(t *testing.T) {
-	cases := map[string]string{
-		"/Users/cd/src/boxctl-vms":                "claude-boxctl-vms",
-		"/home/x/My Project":                      "claude-my-project",
-		"/tmp/a-very-long-project-directory-name": "claude-a-very-long-project",
-		"/tmp/--weird--":                          "claude-weird",
-		"/tmp/日本":                                 "claude-project",
-	}
-	for dir, want := range cases {
-		if got := claudeBoxName(dir); got != want {
-			t.Errorf("claudeBoxName(%q) = %q, want %q", dir, got, want)
-		}
-	}
-}
-
 func TestSSHProxyHost(t *testing.T) {
 	for in, want := range map[string]string{"my-box.box": "my-box", "my-box": "my-box", ".box": ""} {
 		if got := sshProxyHost(in); got != want {

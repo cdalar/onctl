@@ -2,47 +2,11 @@ package cmd
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
-
-func sh(t *testing.T, script string) string {
-	t.Helper()
-	out, err := exec.Command("sh", "-c", script).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
-// TestProjectCheck runs the box-side project check for real.
-func TestProjectCheck(t *testing.T) {
-	root := t.TempDir()
-	marker := filepath.Join(root, "boxctl", "project")
-	proj := filepath.Join(root, "work", "my proj")
-
-	if got := sh(t, projectCheckScriptAt(marker, proj)); got != "copy" {
-		t.Fatalf("empty box: %q", got)
-	}
-	// After a copy (or on a box from before the marker): recorded.
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if got := sh(t, projectCheckScriptAt(marker, proj)); got != "ok" {
-		t.Fatalf("project there: %q", got)
-	}
-	if b, _ := os.ReadFile(marker); string(b) != proj {
-		t.Fatalf("marker = %q", b)
-	}
-	other := filepath.Join(root, "elsewhere")
-	if got := sh(t, projectCheckScriptAt(marker, other)); got != "other "+proj {
-		t.Fatalf("another project: %q", got)
-	}
-}
 
 func TestBoxRemoteURL(t *testing.T) {
 	if got := boxrun.BoxRemoteURL("claude-web", "/Users/me/web"); got != "root@claude-web.box:/Users/me/web" {

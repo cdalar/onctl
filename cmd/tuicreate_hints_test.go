@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"regexp"
 	"testing"
 
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -115,22 +114,5 @@ func TestFlashTenses(t *testing.T) {
 		if got := pastTense(verb); got != want[1] {
 			t.Errorf("pastTense(%q) = %q, want %q", verb, got, want[1])
 		}
-	}
-}
-
-// TestRepoBranch: every clone gets a branch of its own, so two runs on
-// one box can't collide.
-func TestRepoBranch(t *testing.T) {
-	re := regexp.MustCompile(`^onctl/[0-9a-f]{6}$`)
-	seen := map[string]bool{}
-	for i := 0; i < 20; i++ {
-		b := repoBranch()
-		if !re.MatchString(b) {
-			t.Fatalf("repoBranch() = %q, want onctl/<6 hex>", b)
-		}
-		seen[b] = true
-	}
-	if len(seen) < 2 {
-		t.Errorf("repoBranch returned the same branch %d times", 20)
 	}
 }
