@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	boxrun "github.com/cdalar/onctl/pkg/run"
 	"log"
 	"os"
 	"os/exec"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/cdalar/onctl/internal/providerboxes"
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -222,7 +223,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		if transcript, err = findTranscript(filepath.Join(home, ".claude", "projects"), claudeHandoff); err != nil {
+		if transcript, err = boxrun.FindTranscript(filepath.Join(home, ".claude", "projects"), claudeHandoff); err != nil {
 			return err
 		}
 	}
@@ -269,12 +270,12 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	}
 	// Before the project: a clone of a private repository needs the token.
 	if claudeGitHub == githubStore {
-		if err := storeGitHubToken(ctx, box, githubRepo(dir)); err != nil {
+		if err := storeGitHubToken(ctx, box, boxrun.GitHubRepo(dir)); err != nil {
 			return err
 		}
 	}
 	if t.needsCopy {
-		if url := cloneURL(dir); url != "" {
+		if url := boxrun.CloneURL(dir); url != "" {
 			branch := claudeBranch
 			if branch == "" {
 				branch = "onctl/" + strings.TrimPrefix(name, "claude-")
@@ -282,7 +283,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 			if err := cloneProject(ctx, box, dir, url, branch); err != nil {
 				return err
 			}
-		} else if err := copyProject(ctx, box, dir); err != nil {
+		} else if err := boxrun.CopyProject(ctx, box, dir, os.Stderr); err != nil {
 			return err
 		}
 		if err := markProject(ctx, box, dir); err != nil {
@@ -302,7 +303,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("making the %s worktree on %s: %w", ws.name, name, err)
 		}
 	}
-	if err := copyClaudeConfig(ctx, box); err != nil {
+	if err := boxrun.CopyClaudeConfig(ctx, box); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't copy your Claude configuration: %v\n", err)
 	}
 	if err := copyGitIdentity(ctx, box, dir); err != nil {
@@ -317,7 +318,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		if running {
 			return fmt.Errorf("a Claude session is already running there -- attach with %s and quit it, then hand off again", attachHint(ws, name))
 		}
-		if err := copyTranscript(ctx, box, ws.dir, transcript, claudeHandoff); err != nil {
+		if err := boxrun.CopyTranscript(ctx, box, ws.dir, transcript, claudeHandoff, os.Stderr); err != nil {
 			return err
 		}
 		args = append([]string{"--resume", claudeHandoff}, args...)

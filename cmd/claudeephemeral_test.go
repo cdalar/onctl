@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"os/exec"
 	"testing"
 )
 
@@ -31,37 +30,6 @@ func TestEphemeralRun(t *testing.T) {
 		if got := ephemeralRun(); got != (name == "default") {
 			t.Errorf("%s: ephemeralRun() = %v", name, got)
 		}
-	}
-}
-
-// TestCloneURL: a GitHub origin of any shape is cloned over https (the
-// box's credential helper serves that); another origin as it is; no
-// origin means the project is copied, not cloned.
-func TestCloneURL(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	repo := func(origin string) string {
-		dir := t.TempDir()
-		run(t, dir, "git", "init", "-q")
-		if origin != "" {
-			run(t, dir, "git", "remote", "add", "origin", origin)
-		}
-		return dir
-	}
-	for origin, want := range map[string]string{
-		"git@github.com:acme/api.git":         "https://github.com/acme/api.git",
-		"ssh://git@github.com/acme/api":       "https://github.com/acme/api.git",
-		"https://github.com/acme/api.git":     "https://github.com/acme/api.git",
-		"git@gitlab.example.com:acme/api.git": "git@gitlab.example.com:acme/api.git",
-		"":                                    "",
-	} {
-		if got := cloneURL(repo(origin)); got != want {
-			t.Errorf("cloneURL(origin %q) = %q, want %q", origin, got, want)
-		}
-	}
-	if got := cloneURL(t.TempDir()); got != "" {
-		t.Errorf("cloneURL(not a repository) = %q", got)
 	}
 }
 
