@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os"
 	"os/exec"
 	"strings"
@@ -32,14 +33,14 @@ var runsView = &tableView{
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
 		for _, s := range m.runs {
-			status, state := s.status, s.status
-			if s.err != "" {
-				status, state = "error: "+s.err, "dead"
+			status, state := s.Status, s.Status
+			if s.Err != "" {
+				status, state = "error: "+s.Err, "dead"
 			}
 			rows = append(rows, tableRow{
-				key:   s.box,
+				key:   s.Box,
 				state: state,
-				cells: []string{s.box, orDash(s.repo), orDash(s.branch), status, orDash(s.pr)},
+				cells: []string{s.Box, orDash(s.Repo), orDash(s.Branch), status, orDash(s.PR)},
 			})
 		}
 		return rows
@@ -47,9 +48,9 @@ var runsView = &tableView{
 }
 
 // runOn is the run on the box named box, nil when there's none.
-func (m *tuiModel) runOn(box string) *boxRun {
+func (m *tuiModel) runOn(box string) *boxrun.Run {
 	for i := range m.runs {
-		if m.runs[i].box == box {
+		if m.runs[i].Box == box {
 			return &m.runs[i]
 		}
 	}
@@ -58,13 +59,13 @@ func (m *tuiModel) runOn(box string) *boxRun {
 
 // gotRuns takes a poll's runs, notifying for each that started
 // waiting since the last one.
-func (m *tuiModel) gotRuns(runs []boxRun) {
-	for _, s := range newlyWaiting(m.runStatuses, runs) {
-		go notifyDesktop("Claude is waiting: "+s.box, orDash(s.repo)+" -- "+s.status)
+func (m *tuiModel) gotRuns(runs []boxrun.Run) {
+	for _, s := range boxrun.NewlyWaiting(m.runStatuses, runs) {
+		go notifyDesktop("Claude is waiting: "+s.Box, orDash(s.Repo)+" -- "+s.Status)
 	}
 	m.runStatuses = map[string]string{}
 	for _, s := range runs {
-		m.runStatuses[s.box] = s.status
+		m.runStatuses[s.Box] = s.Status
 	}
 	m.runs = runs
 }
@@ -73,7 +74,7 @@ func (m *tuiModel) gotRuns(runs []boxRun) {
 // keys every table has.
 func (m tuiModel) handleRunsKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
 	r := m.currentRow()
-	var s *boxRun
+	var s *boxrun.Run
 	if r != nil {
 		s = m.runOn(r.key)
 	}
@@ -90,17 +91,17 @@ func (m tuiModel) handleRunsKey(key string) (next tea.Model, cmd tea.Cmd, ok boo
 	case "o":
 		switch {
 		case s == nil:
-		case s.pr == "":
-			return m, m.fail("%s has no pull request yet", s.box), true
+		case s.PR == "":
+			return m, m.fail("%s has no pull request yet", s.Box), true
 		default:
-			openbrowser(s.pr)
+			openbrowser(s.PR)
 		}
 		return m, nil, true
 	case "P":
 		if s == nil {
 			return m, nil, true
 		}
-		return m, tea.Batch(m.openPR(*s), m.say("pushing %s and opening a pull request…", s.box)), true
+		return m, tea.Batch(m.openPR(*s), m.say("pushing %s and opening a pull request…", s.Box)), true
 	}
 	return m, nil, false
 }
@@ -152,7 +153,7 @@ func (m tuiModel) startRun(repo, task string) (tea.Model, tea.Cmd) {
 		return m, m.fail("naming a box for %s: %v", repo, err)
 	}
 	box := n.box()
-	if err := addToAgentsRegistry(box, repo); err != nil {
+	if err := boxrun.AddToRegistry(box, repo); err != nil {
 		return m, m.fail("remembering %s: %v", box, err)
 	}
 	if m.pickedForRun() {
@@ -162,33 +163,33 @@ func (m tuiModel) startRun(repo, task string) (tea.Model, tea.Cmd) {
 }
 
 // attachRun hands the terminal to the run on its box.
-func (m tuiModel) attachRun(s boxRun) (tea.Model, tea.Cmd) {
-	b := agentConn(context.Background(), s.box)
+func (m tuiModel) attachRun(s boxrun.Run) (tea.Model, tea.Cmd) {
+	b := agentConn(context.Background(), s.Box)
 	if b == nil {
-		return m, m.fail("can't reach %s", s.box)
+		return m, m.fail("can't reach %s", s.Box)
 	}
-	c := exec.Command("ssh", b.AttachArgs(runAttachScript(s), nil)...)
+	c := exec.Command("ssh", b.AttachArgs(boxrun.AttachScript(s), nil)...)
 	c.Env = append(os.Environ(), "TERM=xterm-256color")
 	return m, tea.ExecProcess(c, func(err error) tea.Msg {
 		// Leaving herdr or tmux ends ssh with their status; there's
 		// nothing to tell then.
-		return tuiChildDoneMsg{verb: "attach", name: s.box}
+		return tuiChildDoneMsg{verb: "attach", name: s.Box}
 	})
 }
 
 // openPR is P: the box's branch pushed and a pull request opened from
 // it, its URL flashed.
-func (m tuiModel) openPR(s boxRun) tea.Cmd {
+func (m tuiModel) openPR(s boxrun.Run) tea.Cmd {
 	return func() tea.Msg {
-		msg := tuiActionMsg{name: s.box, verb: "push"}
-		b := agentConn(context.Background(), s.box)
+		msg := tuiActionMsg{name: s.Box, verb: "push"}
+		b := agentConn(context.Background(), s.Box)
 		if b == nil {
 			msg.err = errUnreachable
 			return msg
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		out, err := b.Output(ctx, openPRScript(s.dir))
+		out, err := b.Output(ctx, boxrun.OpenPRScript(s.Dir))
 		if err != nil {
 			msg.err = err
 			return msg

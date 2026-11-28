@@ -61,10 +61,6 @@ const (
 	// working on its own makes none, so the server's 6h would pause it
 	// mid-task.
 	claudeDefaultIdleTTL = 24 * time.Hour
-	// projectMarker on the box records which project it holds, so a box
-	// is never handed a second one by running onctl claude --box from
-	// another directory.
-	projectMarker = "/root/.boxctl/project"
 )
 
 var (
@@ -612,7 +608,7 @@ func parseProjectCheck(out string) (status, boxMux string) {
 	return strings.TrimSpace(status), strings.TrimSpace(boxMux)
 }
 
-func projectCheckScript(dir string) string { return projectCheckScriptAt(projectMarker, dir) }
+func projectCheckScript(dir string) string { return projectCheckScriptAt(boxrun.ProjectMarker, dir) }
 
 func projectCheckScriptAt(marker, dir string) string {
 	d := shellQuote(dir)
@@ -628,7 +624,7 @@ printf '%s\n' "$s"; cat ` + shellQuote(boxrun.MuxMarker) + ` 2>/dev/null || true
 // Claude has uncommitted changes, rather than overwriting them).
 func markProject(ctx context.Context, box *boxSSH, dir string) error {
 	d := shellQuote(dir)
-	return box.Run(ctx, `mkdir -p "$(dirname `+projectMarker+`)" && printf '%s' `+d+` >`+projectMarker+`
+	return box.Run(ctx, `mkdir -p "$(dirname `+boxrun.ProjectMarker+`)" && printf '%s' `+d+` >`+boxrun.ProjectMarker+`
 [ ! -d `+d+`/.git ] || git -C `+d+` config receive.denyCurrentBranch updateInstead`, nil)
 }
 

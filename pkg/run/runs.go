@@ -1,0 +1,166 @@
+package run
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// ProjectMarker on the box records which project it holds, so a box is
+// never handed a second one by running onctl claude --box from another
+// directory.
+const ProjectMarker = "/root/.boxctl/project"
+
+// Claude's runs on boxes, as the tui's :runs view lists them: a
+// proof of concept of working the way herdr does, each run a box of
+// its own. A new run is `onctl claude --repo` detached on a new box,
+// in herdr (whose agent status says when Claude is waiting) with a
+// GitHub token stored there (so Claude can open the PR it's asked to
+// open when it's done). The view polls every box over ssh, and a desktop
+// notification goes out when a Claude starts waiting for you. On a
+// provider other than boxes only the VMs started from the view are
+// polled: connecting to a VM gives root ssh on it (connectClaudeVM),
+// which isn't for VMs onctl claude never touched.
+
+// PRInstruction is added to every task's description: making the PR
+// is the point of the run, and writing its title and body is Claude's to do.
+const PRInstruction = "\n\nWhen the task is done: commit your work on the current branch, push it to origin, and open a pull request with `gh pr create`, with a clear title and a body that says what changed and why. Then reply with the pull request's URL."
+
+// Run is a run: a box with a Claude project on it, as the list shows
+// it. (Not `run`: the package's tests have a run helper.)
+type Run struct {
+	Box, Repo, Dir, Branch, Mux, Status, PR, Err string
+}
+
+// Waiting reports whether Claude needs you: herdr's blocked (asking for
+// a permission, a question) or done (finished its turn).
+func (s Run) Waiting() bool { return s.Status == "blocked" || s.Status == "done" }
+
+// NewlyWaiting is the runs that started waiting since the last poll,
+// whose statuses were prev (nil on the first poll: nothing is new then,
+// or every waiting run would notify each time the view opens).
+func NewlyWaiting(prev map[string]string, now []Run) []Run {
+	if prev == nil {
+		return nil
+	}
+	var out []Run
+	for _, s := range now {
+		if was, seen := prev[s.Box]; s.Waiting() && (!seen || was != s.Status) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// BoxGH is the box's own gh, not the image's wrapper (as in
+// claudegithub.go). A var so tests can point it at a stand-in: CI runners
+// have a real gh at /usr/bin/gh.
+var BoxGH = "/usr/bin/gh"
+
+// StatusScript prints what the list shows of the box's project as
+// key=value lines, or nothing on a box without one.
+func StatusScript() string {
+	return `d=$(cat ` + ProjectMarker + ` 2>/dev/null); [ -n "$d" ] || exit 0
+gh=` + ShellQuote(BoxGH) + `; [ -x "$gh" ] || gh=gh
+echo "dir=$d"
+echo "mux=$(cat ` + MuxMarker + ` 2>/dev/null)"
+echo "origin=$(git -C "$d" remote get-url origin 2>/dev/null)"
+echo "branch=$(git -C "$d" branch --show-current 2>/dev/null)"
+echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
+echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"`
+}
+
+// ParseStatus reads runStatusScript's output for the box named
+// box; ok is false when the box holds no project.
+func ParseStatus(box, out string) (s Run, ok bool) {
+	kv := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		if k, v, found := strings.Cut(line, "="); found {
+			kv[k] = strings.TrimSpace(v)
+		}
+	}
+	if kv["dir"] == "" {
+		return s, false
+	}
+	s = Run{Box: box, Dir: kv["dir"], Branch: kv["branch"], Mux: kv["mux"], PR: kv["pr"], Repo: originRepo(kv["origin"])}
+	switch s.Mux {
+	case "herdr":
+		s.Status = Herdr{}.ParseList(kv["herdr"])[MainSession]
+		if s.Status == "" {
+			s.Status = "stopped"
+		}
+	case "":
+		s.Status = "not started"
+	default:
+		s.Status = s.Mux // tmux tells nothing of what Claude is doing
+	}
+	return s, true
+}
+
+// originRepo is a GitHub remote URL as owner/name, or the URL itself.
+func originRepo(url string) string {
+	for _, prefix := range []string{"git@github.com:", "ssh://git@github.com/", "https://github.com/"} {
+		if rest, ok := strings.CutPrefix(url, prefix); ok {
+			return strings.TrimSuffix(rest, ".git")
+		}
+	}
+	return url
+}
+
+// RegistryPath, ~/.onctl/agents.json, lists the boxes started from
+// this view (box name -> repo). A variable for tests.
+var RegistryPath = func() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".onctl", "agents.json"), nil
+}
+
+func ReadRegistry() map[string]string {
+	reg := map[string]string{}
+	if p, err := RegistryPath(); err == nil {
+		if data, err := os.ReadFile(p); err == nil {
+			_ = json.Unmarshal(data, &reg)
+		}
+	}
+	return reg
+}
+
+func AddToRegistry(box, repo string) error {
+	p, err := RegistryPath()
+	if err != nil {
+		return err
+	}
+	reg := ReadRegistry()
+	reg[box] = repo
+	data, err := json.Marshal(reg)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(p, data, 0o600)
+}
+
+// AttachScript is what attaching runs on the box: herdr focused on
+// the run's herdr workspace, or its tmux session.
+func AttachScript(s Run) string {
+	if s.Mux != "herdr" {
+		return "exec tmux -u attach -t =" + MainSession
+	}
+	return `ws=$(herdr workspace list 2>/dev/null | grep -o ` + ShellQuote(`"label":"`+MainSession+`"[^}]*"workspace_id":"[^"]*"`) + ` | sed 's/.*"workspace_id":"//; s/"$//')
+[ -z "$ws" ] || herdr workspace focus "$ws" >/dev/null
+exec herdr`
+}
+
+// OpenPRScript pushes the box's branch and opens a pull request from
+// what's committed, printing its URL (the existing one's, if there is).
+func OpenPRScript(dir string) string {
+	return `cd ` + ShellQuote(dir) + ` || exit 1
+gh=` + ShellQuote(BoxGH) + `; [ -x "$gh" ] || gh=gh
+git push -u origin HEAD >&2 || exit 1
+url=$("$gh" pr view --json url -q .url 2>/dev/null) || { "$gh" pr create --fill >&2 && url=$("$gh" pr view --json url -q .url); } && echo "$url"`
+}
