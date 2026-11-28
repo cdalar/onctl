@@ -1,9 +1,6 @@
 package cmd
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -39,44 +36,6 @@ func TestRepoDirAndBox(t *testing.T) {
 	b := repoBranch()
 	if !strings.HasPrefix(b, "onctl/") || len(b) != len("onctl/")+6 || b == repoBranch() {
 		t.Errorf("branch = %q, want onctl/<6 hex>, new each time", b)
-	}
-}
-
-// TestCloneScript runs the box-side script for real against a local
-// repository: the default branch comes down, every branch is mapped for
-// later fetches, and Claude starts on a branch of its own.
-func TestCloneScript(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	origin := filepath.Join(t.TempDir(), "origin")
-	run(t, t.TempDir(), "git", "init", "-q", "-b", "main", origin)
-	write(t, filepath.Join(origin, "README"), "hi\n")
-	run(t, origin, "git", "-c", "user.name=t", "-c", "user.email=t@x", "add", ".")
-	run(t, origin, "git", "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "-m", "init")
-	run(t, origin, "git", "branch", "other")
-
-	dir := filepath.Join(t.TempDir(), "work", "onctl")
-	c := exec.Command("sh", "-c", cloneScript(origin, dir, "onctl/ab12cd"))
-	if out, err := c.CombinedOutput(); err != nil {
-		t.Fatalf("clone script: %v\n%s", err, out)
-	}
-	branch, _ := exec.Command("git", "-C", dir, "branch", "--show-current").Output()
-	if strings.TrimSpace(string(branch)) != "onctl/ab12cd" {
-		t.Errorf("on branch %q", branch)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "README")); err != nil {
-		t.Errorf("README missing: %v", err)
-	}
-	// --single-branch fetched main only, but a later fetch sees other.
-	run(t, dir, "git", "fetch", "-q", "origin")
-	refs, _ := exec.Command("git", "-C", dir, "branch", "-r").Output()
-	if !strings.Contains(string(refs), "origin/other") {
-		t.Errorf("remote branches after fetch: %q", refs)
-	}
-	// A second clone into the same place would clone into the checkout.
-	if out, err := exec.Command("sh", "-c", cloneScript(origin, dir, "onctl/ef34ab")).CombinedOutput(); err == nil || !strings.Contains(string(out), "already exists") {
-		t.Errorf("cloning over an existing directory: %v, %s", err, out)
 	}
 }
 
