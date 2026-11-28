@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/cdalar/onctl/pkg/box"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"io"
 	"log"
 	"os"
@@ -232,7 +233,7 @@ type (
 		images   []cloud.CloudImage
 		sizes    []cloud.CloudSize
 		repos    []ghRepo
-		runs     []boxRun
+		runs     []boxrun.Run
 		err      error
 	}
 	tuiActionMsg struct {
@@ -324,7 +325,7 @@ type tuiModel struct {
 	// doesn't open it again every 15 seconds.
 	listErrShown map[string]string
 
-	runs        []boxRun          // :runs (tuiruns.go)
+	runs        []boxrun.Run      // :runs (tuiruns.go)
 	runStatuses map[string]string // each box's status at the last poll; nil before the first
 	tasking     bool              // typing a new run's task description
 	task        textinput.Model
