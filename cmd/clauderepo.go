@@ -118,7 +118,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("installing Claude Code on %s: %w", name, err)
 	}
 	// -C "": git reads your global identity from wherever this runs.
-	if err := copyGitIdentity(ctx, box, ""); err != nil {
+	if err := boxrun.CopyGitIdentity(ctx, box, ""); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't set your git identity on %s: %v\n", name, err)
 	}
 	if claudeGitHub == githubStore {

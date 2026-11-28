@@ -4,14 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"net/http"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
-	"sync"
-	"time"
 
 	"golang.org/x/term"
 )
@@ -38,124 +33,6 @@ const (
 	githubOff     = "off"
 )
 
-// ghToken returns the token gh has for host. A variable so tests can
-// stand in for gh.
-var ghToken = func(ctx context.Context, host string) (string, error) {
-	out, err := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", host).Output()
-	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return "", errors.New("gh isn't installed on this machine")
-		}
-		return "", fmt.Errorf("gh has no token for %s here (gh auth login --hostname %s)", host, host)
-	}
-	token := strings.TrimSpace(string(out))
-	if token == "" {
-		return "", fmt.Errorf("gh has no token for %s here", host)
-	}
-	return token, nil
-}
-
-// tokenServer serves GitHub tokens to one box on a local Unix socket:
-//
-//	GET /token?host=<host>&for=<what>  ->  200 and the token, or 403 and why
-//
-// Every request is appended to log, not printed: the terminal belongs to
-// Claude's interface while you're attached.
-type tokenServer struct {
-	box    string
-	socket string
-	dir    string
-	srv    *http.Server
-	log    *os.File
-
-	mu      sync.Mutex
-	given   int
-	refused int
-}
-
-// startTokenServer listens in a fresh private directory: macOS caps a
-// Unix socket path at 104 bytes, so it goes under the system temp dir
-// rather than somewhere deeper.
-func startTokenServer(box, logPath string) (*tokenServer, error) {
-	dir, err := os.MkdirTemp("", "onctl-gh-")
-	if err != nil {
-		return nil, err
-	}
-	s := &tokenServer{box: box, dir: dir, socket: filepath.Join(dir, "gh.sock")}
-	ln, err := net.Listen("unix", s.socket)
-	if err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, err
-	}
-	if err := os.Chmod(s.socket, 0o600); err != nil {
-		_ = ln.Close()
-		_ = os.RemoveAll(dir)
-		return nil, err
-	}
-	if logPath != "" {
-		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
-			s.log = f
-		}
-	}
-	s.srv = &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = s.srv.Serve(ln) }()
-	return s, nil
-}
-
-func (s *tokenServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	host, what := r.URL.Query().Get("host"), r.URL.Query().Get("for")
-	if what == "" {
-		what = "?"
-	}
-	var token string
-	var err error
-	switch {
-	case r.Method != http.MethodGet || r.URL.Path != "/token":
-		err = errors.New("unknown request")
-	case host == "" || strings.ContainsAny(host, "/ \t"):
-		err = errors.New("no host")
-	default:
-		token, err = ghToken(r.Context(), host)
-	}
-
-	s.mu.Lock()
-	if err == nil {
-		s.given++
-	} else {
-		s.refused++
-	}
-	s.mu.Unlock()
-	if s.log != nil {
-		outcome := "given"
-		if err != nil {
-			outcome = "refused: " + err.Error()
-		}
-		_, _ = fmt.Fprintf(s.log, "%s %s asked for a %s token for %s: %s\n", time.Now().Format(time.RFC3339), s.box, host, what, outcome)
-	}
-
-	w.Header().Set("Content-Type", "text/plain")
-	if err != nil {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = fmt.Fprintln(w, err)
-		return
-	}
-	_, _ = fmt.Fprint(w, token)
-}
-
-// close stops serving and reports what the box asked for.
-func (s *tokenServer) close() (given, refused int) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	_ = s.srv.Shutdown(ctx)
-	_ = os.RemoveAll(s.dir)
-	if s.log != nil {
-		_ = s.log.Close()
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.given, s.refused
-}
-
 // storeGitHubToken logs a token in to gh on the box and makes gh git's
 // credential helper there, for --github store. The token comes from
 // ONCTL_GITHUB_TOKEN, or is asked for -- never from `gh auth token`,
@@ -180,32 +57,9 @@ func storeGitHubToken(ctx context.Context, box *boxSSH, repo string) error {
 			return errors.New("no token given")
 		}
 	}
-	// /usr/bin/gh, not the image's wrapper: with a forwarded token around,
-	// the wrapper would set GH_TOKEN, and gh refuses to log in over it.
-	err := box.Run(ctx, `gh=/usr/bin/gh; [ -x "$gh" ] || gh=gh
-"$gh" auth login --hostname github.com --with-token && "$gh" auth setup-git --hostname github.com`, strings.NewReader(token+"\n"))
-	if err != nil {
-		return fmt.Errorf("storing the GitHub token on %s: %w", box.Name, err)
+	if err := boxrun.StoreGitHubToken(ctx, box, token); err != nil {
+		return err
 	}
 	fmt.Fprintf(os.Stderr, "Stored the GitHub token on %s.\n", box.Name)
 	return nil
-}
-
-// copyGitIdentity gives git on the box your user.name and user.email, so
-// Claude's commits there are yours and git doesn't refuse to commit.
-func copyGitIdentity(ctx context.Context, box *boxSSH, dir string) error {
-	var script []string
-	for _, key := range []string{"user.name", "user.email"} {
-		out, err := exec.Command("git", "-C", dir, "config", "--get", key).Output()
-		if err != nil {
-			continue
-		}
-		if v := strings.TrimSpace(string(out)); v != "" {
-			script = append(script, "git config --global "+key+" "+shellQuote(v))
-		}
-	}
-	if len(script) == 0 {
-		return nil
-	}
-	return box.Run(ctx, strings.Join(script, " && "), nil)
 }

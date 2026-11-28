@@ -36,7 +36,7 @@ const (
 func claudeEnv(mode string) (env, apiKey string, err error) {
 	switch mode {
 	case claudeAuthAuto, claudeAuthToken:
-		token, err := loadClaudeToken()
+		token, err := boxrun.LoadClaudeToken()
 		if err != nil {
 			return "", "", err
 		}
