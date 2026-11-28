@@ -88,13 +88,13 @@ func listBoxWorkspaces(ctx context.Context, tw *tabwriter.Writer, dir string) (i
 		return 0, err
 	}
 	porcelain, sessions, _ := strings.Cut(string(out), "--sessions--")
-	branches := worktreeBranches(porcelain)
+	branches := boxrun.WorktreeBranches(porcelain)
 	activity := mux.ParseList(sessions)
-	worktrees := parseWorktrees(porcelain, dir)
-	sort.SliceStable(worktrees, func(i, j int) bool { return worktrees[i].name < worktrees[j].name })
+	worktrees := boxrun.ParseWorktrees(porcelain, dir)
+	sort.SliceStable(worktrees, func(i, j int) bool { return worktrees[i].Name < worktrees[j].Name })
 	for _, w := range worktrees {
-		s := boxrun.NewWorkspace(dir, w.name)
-		name := w.name
+		s := boxrun.NewWorkspace(dir, w.Name)
+		name := w.Name
 		if name == "" {
 			name = "(main)"
 		}
@@ -102,26 +102,11 @@ func listBoxWorkspaces(ctx context.Context, tw *tabwriter.Writer, dir string) (i
 		if a, ok := activity[s.Session]; ok {
 			state, active = "running", a
 		}
-		branch := branches[w.dir]
+		branch := branches[w.Dir]
 		if branch == "" {
 			branch = "-"
 		}
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", name, branch, state, active, t.name)
 	}
 	return len(worktrees), nil
-}
-
-// worktreeBranches maps each worktree's path to its branch, from `git
-// worktree list --porcelain`.
-func worktreeBranches(porcelain string) map[string]string {
-	branches := map[string]string{}
-	path := ""
-	for _, line := range strings.Split(porcelain, "\n") {
-		if p, ok := strings.CutPrefix(line, "worktree "); ok {
-			path = p
-		} else if b, ok := strings.CutPrefix(line, "branch refs/heads/"); ok {
-			branches[path] = b
-		}
-	}
-	return branches
 }

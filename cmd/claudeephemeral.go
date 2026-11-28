@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
 // An ephemeral run -- onctl claude without --keep, --box, --detach or
@@ -46,11 +48,10 @@ func saveBoxWork(ctx context.Context, t *claudeTarget) bool {
 	if t.needsCopy || exec.CommandContext(ctx, "git", "-C", t.dir, "rev-parse", "--git-dir").Run() != nil {
 		return true
 	}
-	g := &claudeGitTarget{t}
 	fmt.Fprintf(os.Stderr, "Fetching %s's work...\n", t.name)
-	err := g.ensureRemote(ctx)
+	err := boxrun.EnsureRemote(ctx, t.box, t.dir)
 	if err == nil {
-		err = fetchBox(ctx, g)
+		err = boxrun.Fetch(ctx, t.box, t.dir, os.Stderr)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Couldn't fetch %s's work (%v), so it's kept: get it with %s, then %s.\n",

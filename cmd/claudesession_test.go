@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -162,73 +161,5 @@ func TestClaudeEnvAPIKeyIsSourcedExactly(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "   \n")
 	if _, _, err := claudeEnv(claudeAuthAPIKey); err == nil {
 		t.Error("a whitespace-only ANTHROPIC_API_KEY was accepted")
-	}
-}
-
-func TestWorktreeScript(t *testing.T) {
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	// git reports real paths; macOS's temp dir is behind a symlink.
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	proj := filepath.Join(root, "app")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	run(t, proj, "git", "init", "-q", "-b", "main")
-	write(t, filepath.Join(proj, "a.txt"), "a")
-	run(t, proj, "git", "add", "-A")
-	run(t, proj, "git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init")
-
-	sh(t, boxrun.WorktreeScript(proj, "auth"))
-	if gitOut(t, boxrun.WorkspaceDir(proj, "auth"), "branch", "--show-current") != "auth" {
-		t.Fatal("workspace worktree isn't on branch auth")
-	}
-	sh(t, boxrun.WorktreeScript(proj, "auth")) // again: already there, no error
-	// An existing branch is checked out, not recreated.
-	run(t, proj, "git", "branch", "billing")
-	sh(t, boxrun.WorktreeScript(proj, "billing"))
-	if gitOut(t, boxrun.WorkspaceDir(proj, "billing"), "branch", "--show-current") != "billing" {
-		t.Fatal("billing worktree")
-	}
-
-	ws := parseWorktrees(gitOut(t, proj, "worktree", "list", "--porcelain"), proj)
-	var names []string
-	for _, w := range ws {
-		names = append(names, w.name+"="+w.wipName())
-	}
-	if want := []string{"=wip", "auth=wip-auth", "billing=wip-billing"}; !reflect.DeepEqual(names, want) {
-		t.Fatalf("worktrees %v, want %v", names, want)
-	}
-	branches := worktreeBranches(gitOut(t, proj, "worktree", "list", "--porcelain"))
-	if branches[boxrun.WorkspaceDir(proj, "auth")] != "auth" {
-		t.Errorf("branches %v", branches)
-	}
-}
-
-// Project paths come from the local machine, where spaces are common;
-// the script must quote them everywhere or git gets split arguments.
-func TestWorktreeScriptProjectWithSpace(t *testing.T) {
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	proj := filepath.Join(root, "my app")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	run(t, proj, "git", "init", "-q", "-b", "main")
-	write(t, filepath.Join(proj, "a.txt"), "a")
-	run(t, proj, "git", "add", "-A")
-	run(t, proj, "git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init")
-
-	sh(t, boxrun.WorktreeScript(proj, "auth"))
-	if gitOut(t, boxrun.WorkspaceDir(proj, "auth"), "branch", "--show-current") != "auth" {
-		t.Fatal("workspace worktree isn't on branch auth")
-	}
-	if _, err := os.Stat(filepath.Join(root, "my")); !os.IsNotExist(err) {
-		t.Error("the path was split at the space")
 	}
 }
