@@ -10,7 +10,8 @@
 //	GET  /hosts/{name}/jobs/next       200 a Job, or 204 none waiting
 //	POST /hosts/{name}/jobs/{id}/result  Result; the reply may say {"abandoned": true}
 //
-// all with "Authorization: Bearer <token>".
+// all with "Authorization: Bearer <token>". PROTOCOL.md has the whole
+// contract and how each control plane uses it.
 package hostagent
 
 import (

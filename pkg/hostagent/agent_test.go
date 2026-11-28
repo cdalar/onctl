@@ -218,6 +218,24 @@ func TestReportsVMsOfProvidersThatAnswer(t *testing.T) {
 	assert.Nil(t, New(cfg).facts(nil).Providers, "before any report the providers aren't known: null, not []")
 }
 
+// onctl-runners' controller has no /vms-report: with the report off (its
+// unit sets VMS_REPORT_INTERVAL_SECONDS=0) the agent runs jobs without
+// ever calling it, not even after a job.
+func TestNoVMReportForAControllerWithout(t *testing.T) {
+	f, srv := newFakeServer(t, Job{ID: "j", Bin: "sh", Args: []string{"-c", "true"}})
+	cfg := testConfig(srv.URL)
+	cfg.ReportInterval = 0
+	cfg.ReportProviders = []string{"fc"}
+	cfg.NewClient = func(string) (*box.Client, error) { return box.Wrap("fc", &listProvider{}), nil }
+	stop := runAgent(t, cfg)
+	f.waitResults(t, 1)
+	stop()
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	assert.Empty(t, f.reports)
+}
+
 // A runner's create carries its GitHub credential as -e JIT_CONFIG=...;
 // the line logged for it keeps the key and hides the value.
 func TestLogLineMasksEnvValues(t *testing.T) {
