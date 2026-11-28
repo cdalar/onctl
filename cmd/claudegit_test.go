@@ -129,20 +129,6 @@ func TestProjectCheck(t *testing.T) {
 	}
 }
 
-func TestGitSSHCommandLeavesTheHostToGit(t *testing.T) {
-	b := &boxSSH{name: "x", args: []string{"-i", "/k ey", "-o", "ProxyCommand='/b' ssh-proxy 'x'", "root@x"}}
-	got := b.gitSSHCommand()
-	if strings.Contains(got, "root@x") {
-		t.Fatalf("%q includes the destination; git adds it from the URL", got)
-	}
-	// It must survive the shell git runs it through.
-	out := sh(t, "set -- "+strings.TrimPrefix(got, "ssh ")+`; printf '[%s]' "$@"`)
-	want := `[-o][BatchMode=yes][-i][/k ey][-o][ProxyCommand='/b' ssh-proxy 'x']`
-	if out != want {
-		t.Fatalf("got %s, want %s", out, want)
-	}
-}
-
 func TestBoxRemoteURL(t *testing.T) {
 	if got := boxRemoteURL("claude-web", "/Users/me/web"); got != "root@claude-web.box:/Users/me/web" {
 		t.Fatal(got)

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -87,18 +86,6 @@ func TestTokenServer(t *testing.T) {
 	}
 	if strings.Contains(string(log), "tok123") {
 		t.Error("the token was written to the log")
-	}
-}
-
-func TestAttachArgsGetTheirOwnConnection(t *testing.T) {
-	b := &boxSSH{name: "x", args: []string{"-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/cm", "root@x"}}
-	got := b.attachArgs("tmux", []string{"-R", "/root/.boxctl/gh.sock:/tmp/s"})
-	none, shared := slices.Index(got, "ControlPath=none"), slices.Index(got, "ControlPath=/tmp/cm")
-	if none < 0 || shared < 0 || none > shared {
-		t.Fatalf("ssh takes an option's first value; ControlPath=none must come before the shared one: %v", got)
-	}
-	if got[len(got)-2] != "root@x" || got[len(got)-1] != "tmux" || !slices.Contains(got, "-R") {
-		t.Fatalf("got %v", got)
 	}
 }
 

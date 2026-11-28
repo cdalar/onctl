@@ -170,7 +170,7 @@ func storeGitHubToken(ctx context.Context, box *boxSSH, repo string) error {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return errors.New("--github store needs a token: set ONCTL_GITHUB_TOKEN")
 		}
-		fmt.Fprintf(os.Stderr, "--github store keeps a GitHub token on %s until it's destroyed, so give it one that can do little:\n", box.name)
+		fmt.Fprintf(os.Stderr, "--github store keeps a GitHub token on %s until it's destroyed, so give it one that can do little:\n", box.Name)
 		fmt.Fprintf(os.Stderr, "a fine-grained token for %s only, with Contents and Pull requests read/write and an expiry\n", repo)
 		fmt.Fprintf(os.Stderr, "(https://github.com/settings/personal-access-tokens/new).\nToken: ")
 		raw, err := term.ReadPassword(int(os.Stdin.Fd()))
@@ -185,12 +185,12 @@ func storeGitHubToken(ctx context.Context, box *boxSSH, repo string) error {
 	}
 	// /usr/bin/gh, not the image's wrapper: with a forwarded token around,
 	// the wrapper would set GH_TOKEN, and gh refuses to log in over it.
-	err := box.run(ctx, `gh=/usr/bin/gh; [ -x "$gh" ] || gh=gh
+	err := box.Run(ctx, `gh=/usr/bin/gh; [ -x "$gh" ] || gh=gh
 "$gh" auth login --hostname github.com --with-token && "$gh" auth setup-git --hostname github.com`, strings.NewReader(token+"\n"))
 	if err != nil {
-		return fmt.Errorf("storing the GitHub token on %s: %w", box.name, err)
+		return fmt.Errorf("storing the GitHub token on %s: %w", box.Name, err)
 	}
-	fmt.Fprintf(os.Stderr, "Stored the GitHub token on %s.\n", box.name)
+	fmt.Fprintf(os.Stderr, "Stored the GitHub token on %s.\n", box.Name)
 	return nil
 }
 
@@ -226,5 +226,5 @@ func copyGitIdentity(ctx context.Context, box *boxSSH, dir string) error {
 	if len(script) == 0 {
 		return nil
 	}
-	return box.run(ctx, strings.Join(script, " && "), nil)
+	return box.Run(ctx, strings.Join(script, " && "), nil)
 }

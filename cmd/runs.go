@@ -208,7 +208,7 @@ func pollRuns() ([]boxRun, error) {
 			if b == nil {
 				return
 			}
-			raw, err := b.output(ctx, runStatusScript())
+			raw, err := b.Output(ctx, runStatusScript())
 			s, ok := parseRunStatus(name, string(raw))
 			if err != nil {
 				s, ok = boxRun{box: name, repo: reg[name], err: lastLine(err.Error())}, true

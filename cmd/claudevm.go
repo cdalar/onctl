@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -102,7 +101,7 @@ func resolveVMGitHub(ctx context.Context, box *boxSSH, explicit bool) {
 	if onBoxes() || claudeGitHub != githubForward {
 		return
 	}
-	if box.run(ctx, forwardHelpersCheck, nil) == nil {
+	if box.Run(ctx, forwardHelpersCheck, nil) == nil {
 		return
 	}
 	claudeGitHub = vmGitHubWithoutHelpers(explicit)
@@ -156,11 +155,11 @@ func connectClaudeVM(ctx context.Context, name string, create bool) (box *boxSSH
 	// from here on.
 	pub, err := os.ReadFile(publicKeyFile)
 	if err != nil {
-		ssh.close()
+		ssh.Close()
 		return nil, false, err
 	}
-	err = ssh.run(ctx, rootLoginScript(strings.TrimSpace(string(pub))), nil)
-	ssh.close()
+	err = ssh.Run(ctx, rootLoginScript(strings.TrimSpace(string(pub))), nil)
+	ssh.Close()
 	if err != nil {
 		return nil, false, fmt.Errorf("letting root in on %s as %s: %w", name, user, err)
 	}
@@ -168,8 +167,8 @@ func connectClaudeVM(ctx context.Context, name string, create bool) (box *boxSSH
 	if err != nil {
 		return nil, false, err
 	}
-	if err := root.probe(ctx); err != nil {
-		root.close()
+	if err := root.Probe(ctx); err != nil {
+		root.Close()
 		return nil, false, fmt.Errorf("can't ssh into %s as root after enabling it (%s allows key logins for root?); set %s.vm.username to root in onctl.yaml, or allow PermitRootLogin prohibit-password there", name, cloudProvider, cloudProvider)
 	}
 	return root, created, nil
@@ -235,10 +234,10 @@ func resumeClaudeVM(name, keyID string) (cloud.Vm, bool, error) {
 // waitSSH tries ssh to the VM until it answers or timeout passes: a VM
 // just created or resumed may still be booting.
 func waitSSH(ctx context.Context, ssh *boxSSH, timeout time.Duration) error {
-	if ssh.probe(ctx) == nil {
+	if ssh.Probe(ctx) == nil {
 		return nil
 	}
-	fmt.Fprintf(os.Stderr, "Waiting for ssh on %s (%s)...\n", ssh.name, ssh.host)
+	fmt.Fprintf(os.Stderr, "Waiting for ssh on %s (%s)...\n", ssh.Name, ssh.Host)
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		select {
@@ -246,17 +245,11 @@ func waitSSH(ctx context.Context, ssh *boxSSH, timeout time.Duration) error {
 			return ctx.Err()
 		case <-time.After(claudeSSHPoll):
 		}
-		if ssh.probe(ctx) == nil {
+		if ssh.Probe(ctx) == nil {
 			return nil
 		}
 	}
-	return fmt.Errorf("%s didn't answer ssh at %s within %s", ssh.name, ssh.host, timeout)
-}
-
-// probe checks the connection, quietly: a booting VM refuses or resets it.
-func (b *boxSSH) probe(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, "ssh", append(append([]string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}, b.args...), "true")...)
-	return cmd.Run()
+	return fmt.Errorf("%s didn't answer ssh at %s within %s", ssh.Name, ssh.Host, timeout)
 }
 
 // rootLoginScript lets root in with pubkey, run with sudo as the

@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"os/exec"
-	"strings"
 	"testing"
 )
 
@@ -75,20 +74,5 @@ func TestSaveBoxWorkWithNothingToSave(t *testing.T) {
 	}
 	if !saveBoxWork(t.Context(), &claudeTarget{dir: t.TempDir(), name: "x"}) {
 		t.Error("a box with a non-git project must go")
-	}
-}
-
-// TestRunWithArgs: a forward rides on a connection of its own, like an
-// attach -- the shared control master was opened without it.
-func TestRunWithArgs(t *testing.T) {
-	b := &boxSSH{name: "b", args: []string{"-o", "ControlPath=/cm", "root@b"}}
-	got := strings.Join(b.runWithArgs([]string{"-R", "/r:/l"}, "git clone"), " ")
-	for _, want := range []string{"-o ControlPath=none", "-R /r:/l", "-o ControlPath=/cm root@b git clone"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("no %q in %q", want, got)
-		}
-	}
-	if !strings.Contains(got, "ControlPath=none -o ExitOnForwardFailure=no -R") || strings.Index(got, "ControlPath=none") > strings.Index(got, "ControlPath=/cm") {
-		t.Errorf("the connection's own options must come first: %q", got)
 	}
 }

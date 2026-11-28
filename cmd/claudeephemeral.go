@@ -70,7 +70,7 @@ func (t *claudeTarget) end() {
 		discard = saveBoxWork(ctx, t)
 		cancel()
 	}
-	t.box.close()
+	t.box.Close()
 	if discard {
 		discardBox(t.name)
 	}

@@ -141,7 +141,7 @@ func stageClaudeEnv(ctx context.Context, box *boxSSH, s workspace, env string) e
 	if env == "" {
 		return nil
 	}
-	return box.run(ctx, "umask 077 && mkdir -p "+shellQuote(muxRunDir)+" && cat >"+shellQuote(s.envFile()), strings.NewReader(env))
+	return box.Run(ctx, "umask 077 && mkdir -p "+shellQuote(muxRunDir)+" && cat >"+shellQuote(s.envFile()), strings.NewReader(env))
 }
 
 // claudeStateScript marks what a person would otherwise click through on

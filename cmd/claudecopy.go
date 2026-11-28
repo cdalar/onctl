@@ -33,7 +33,7 @@ func copyProject(ctx context.Context, box *boxSSH, dir string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Copying %s to %s (%d files)...\n", dir, box.name, len(files))
+	fmt.Fprintf(os.Stderr, "Copying %s to %s (%d files)...\n", dir, box.Name, len(files))
 	return streamTar(ctx, box, "mkdir -p "+shellQuote(dir)+" && tar -xzf - -C "+shellQuote(dir),
 		func(tw *tar.Writer) error { return addFiles(tw, dir, files) })
 }
@@ -171,7 +171,7 @@ func streamTar(ctx context.Context, box *boxSSH, remote string, fill func(*tar.W
 		}
 		pw.CloseWithError(err)
 	}()
-	err := box.run(ctx, remote, pr)
+	err := box.Run(ctx, remote, pr)
 	_ = pr.Close()
 	return err
 }
@@ -308,7 +308,7 @@ func copyTranscript(ctx context.Context, box *boxSSH, dir, jsonl, id string) err
 	}
 	files = append(files, sub...)
 	key := claudeProjectKey(dir)
-	fmt.Fprintf(os.Stderr, "Copying this session (%s) to %s...\n", id, box.name)
+	fmt.Fprintf(os.Stderr, "Copying this session (%s) to %s...\n", id, box.Name)
 	return streamTar(ctx, box, "mkdir -p ~/.claude/projects/"+shellQuote(key)+" && tar -xzf - -C ~/.claude/projects/"+shellQuote(key),
 		func(tw *tar.Writer) error { return addFiles(tw, src, files) })
 }
@@ -332,14 +332,14 @@ func cloneURL(dir string) string {
 // machine's GitHub token for the clone when --github forward (the box's
 // helpers read the main session's socket).
 func cloneProject(ctx context.Context, box *boxSSH, dir, url, branch string) error {
-	fmt.Fprintf(os.Stderr, "Cloning %s on %s...\n", url, box.name)
+	fmt.Fprintf(os.Stderr, "Cloning %s on %s...\n", url, box.Name)
 	extra, done := forwardGitHub(ctx, box, boxGitHubSocket)
 	defer done()
-	if err := box.runWith(ctx, extra, cloneScript(url, dir, branch)); err != nil {
+	if err := box.RunWith(ctx, extra, cloneScript(url, dir, branch)); err != nil {
 		if claudeGitHub == githubOff {
-			return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", url, box.name, err)
+			return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", url, box.Name, err)
 		}
-		return fmt.Errorf("cloning %s on %s: %w", url, box.name, err)
+		return fmt.Errorf("cloning %s on %s: %w", url, box.Name, err)
 	}
 	fmt.Fprintf(os.Stderr, "On branch %s.\n", branch)
 	return nil

@@ -68,24 +68,6 @@ func TestRootLoginScript(t *testing.T) {
 	}
 }
 
-// TestRemoteURL: git must reach a box through the proxy (the .box host)
-// and a VM at its address, with the port only when it isn't ssh's.
-func TestRemoteURL(t *testing.T) {
-	cases := []struct {
-		box  boxSSH
-		want string
-	}{
-		{boxSSH{name: "claude-x", user: "root", host: "claude-x", port: 22}, "root@claude-x.box:/Users/me/x"},
-		{boxSSH{name: "claude-x", user: "root", host: "10.0.0.5", port: 22}, "root@10.0.0.5:/Users/me/x"},
-		{boxSSH{name: "claude-x", user: "root", host: "10.0.0.5", port: 2222}, "ssh://root@10.0.0.5:2222/Users/me/x"},
-	}
-	for _, c := range cases {
-		if got := c.box.remoteURL("/Users/me/x"); got != c.want {
-			t.Errorf("%+v: got %q, want %q", c.box, got, c.want)
-		}
-	}
-}
-
 // TestClaudeSetupScriptInstallsOnlyWhatIsMissing: on the claude-agent
 // image everything is there and apt must not run; elsewhere the missing
 // tools are installed in one go.

@@ -167,7 +167,7 @@ func (m tuiModel) attachRun(s boxRun) (tea.Model, tea.Cmd) {
 	if b == nil {
 		return m, m.fail("can't reach %s", s.box)
 	}
-	c := exec.Command("ssh", b.attachArgs(runAttachScript(s), nil)...)
+	c := exec.Command("ssh", b.AttachArgs(runAttachScript(s), nil)...)
 	c.Env = append(os.Environ(), "TERM=xterm-256color")
 	return m, tea.ExecProcess(c, func(err error) tea.Msg {
 		// Leaving herdr or tmux ends ssh with their status; there's
@@ -188,7 +188,7 @@ func (m tuiModel) openPR(s boxRun) tea.Cmd {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		out, err := b.output(ctx, openPRScript(s.dir))
+		out, err := b.Output(ctx, openPRScript(s.dir))
 		if err != nil {
 			msg.err = err
 			return msg
