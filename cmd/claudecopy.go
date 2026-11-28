@@ -13,7 +13,7 @@ import (
 // helpers read the main session's socket).
 func cloneProject(ctx context.Context, box *boxSSH, dir, url, branch string) error {
 	fmt.Fprintf(os.Stderr, "Cloning %s on %s...\n", url, box.Name)
-	extra, done := forwardGitHub(ctx, box, boxGitHubSocket)
+	extra, done := forwardGitHub(ctx, box, boxrun.GitHubSocket)
 	defer done()
 	if err := box.RunWith(ctx, extra, boxrun.CloneScript(url, dir, branch)); err != nil {
 		if claudeGitHub == githubOff {

@@ -145,10 +145,10 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	if err := boxrun.CopyClaudeConfig(ctx, box); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't copy your Claude configuration: %v\n", err)
 	}
-	if err := box.Run(ctx, claudeStateScript([]string{dir}, localClaudeTheme(), apiKey), nil); err != nil {
+	if err := box.Run(ctx, boxrun.StateScript([]string{dir}, boxrun.LocalClaudeTheme(), apiKey), nil); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: couldn't skip Claude's first-run setup on %s: %v\n", name, err)
 	}
-	ws := newWorkspace(dir, "")
+	ws := boxrun.NewWorkspace(dir, "")
 	running := sessionRunning(ctx, box, ws)
 	return startSession(ctx, box, name, ws, env, running, repoAttachHint(repo), args)
 }

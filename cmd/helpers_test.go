@@ -11,25 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ago rounds to the unit a reader scans for: under two days it stays in
-// hours ("47h ago"), because "1d ago" hides whether a session is 25 or
-// 47 hours old.
-func TestAgo(t *testing.T) {
-	now := time.Now()
-	for _, tc := range []struct {
-		since time.Duration
-		want  string
-	}{
-		{30 * time.Second, "just now"},
-		{5 * time.Minute, "5m ago"},
-		{3 * time.Hour, "3h ago"},
-		{47 * time.Hour, "47h ago"},
-		{72 * time.Hour, "3d ago"},
-	} {
-		assert.Equal(t, tc.want, ago(now.Add(-tc.since)), "since %s", tc.since)
-	}
-}
-
 // The tui's flash line refreshes every second, so anything under two
 // seconds reads "just now" instead of flickering "0s ago"/"1s ago".
 func TestShortAgo(t *testing.T) {
@@ -67,7 +48,7 @@ func TestStateStyle(t *testing.T) {
 func TestAttachHint(t *testing.T) {
 	orig := cloudProvider
 	t.Cleanup(func() { cloudProvider = orig })
-	ws := workspace{name: "fix-ci"}
+	ws := workspace{Name: "fix-ci"}
 
 	withProvider(t, &cloud.ProviderBoxes{})
 	assert.Equal(t, "onctl claude --box b1 --workspace fix-ci", attachHint(ws, "b1"))
@@ -95,20 +76,6 @@ func TestClaudeTokenPath(t *testing.T) {
 	p, err := claudeTokenPath()
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(home, ".onctl", "claude", claudeTokenFile), p)
-}
-
-// A missing or unreadable ~/.claude.json must not block the session: the
-// theme is a nicety, so every failure is an empty string, never an error.
-func TestLocalClaudeTheme(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	cfg := filepath.Join(home, ".claude.json")
-
-	assert.Equal(t, "", localClaudeTheme(), "no file")
-	require.NoError(t, os.WriteFile(cfg, []byte("{not json"), 0o600))
-	assert.Equal(t, "", localClaudeTheme(), "bad json")
-	require.NoError(t, os.WriteFile(cfg, []byte(`{"theme":"dark-daltonized"}`), 0o600))
-	assert.Equal(t, "dark-daltonized", localClaudeTheme())
 }
 
 // With ONCTL_CLOUD unset, the provider is inferred from the credentials
