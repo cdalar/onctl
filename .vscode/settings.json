@@ -1,7 +1,7 @@
 {
     "go.testEnvFile": "${workspaceFolder}/test.env",
     "yaml.schemas": {
-        "https://json.schemastore.org/github-workflow.json": "${workspaceFolder}/.github/workflows/goreleaser.yml"
+        "https://json.schemastore.org/github-workflow.json": "${workspaceFolder}/.github/workflows/release.yml"
     },
     "svg.preview.background": "transparent"
 }

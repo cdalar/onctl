@@ -66,7 +66,7 @@ if [ "$os" = "darwin" ] && [ "$arch" = "amd64" ] && [ "$(sysctl -n sysctl.proc_t
     arch="arm64"
 fi
 
-# Must match the archive name_template in .goreleaser.yml / .goreleaser.edge.yml
+# Must match the archive names scripts/release-build.sh makes
 archive="onctl-${os}-${arch}.tar.gz"
 base_url="$GITHUB/$REPO/releases/download/$tag"
 

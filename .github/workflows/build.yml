@@ -92,14 +92,11 @@ jobs:
       - name: Go Build
         run: go build -o /dev/null ./...
 
-      # The edge and release builds also make macOS and Windows binaries
-      # (.goreleaser*.yml); building for them here catches a Linux-only
-      # import before it reaches main and breaks edge.
-      - name: Go Build (other release targets)
-        run: |
-          for target in darwin/amd64 darwin/arm64 windows/amd64 linux/arm64; do
-            GOOS=${target%/*} GOARCH=${target#*/} go build -o /dev/null . || exit 1
-          done
+      # The edge and release builds also make macOS and Windows binaries;
+      # running their script here (scripts/release-build.sh) catches a
+      # Linux-only import, or a broken script, before it reaches main.
+      - name: Release build (every target)
+        run: scripts/release-build.sh v0.0.0-check
 
       - name: Go Compile Tests
         if: ${{ inputs.skipTests }}
