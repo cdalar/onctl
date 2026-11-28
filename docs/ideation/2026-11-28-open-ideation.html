@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ideation: onctl — Open Exploration (surprise-me)</title>
+<style>
+  :root {
+    --ink: #1c2330; --muted: #5a6472; --line: #dfe3ea; --bg: #f7f8fa;
+    --card: #ffffff; --accent: #2f5fd0; --accent-soft: #e8eefc;
+    --warn: #8a5a19; --warn-soft: #faf1de; --good: #256b46; --good-soft: #e6f2ea;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  header.doc { max-width: 860px; margin: 0 auto; padding: 2.5rem 1.25rem 1rem; }
+  h1 { font-size: 1.9rem; line-height: 1.25; margin: 0 0 .4rem; letter-spacing: -.01em; }
+  .dateline { color: var(--muted); font-size: .92rem; }
+  main { max-width: 860px; margin: 0 auto; padding: 0 1.25rem 3rem; }
+  section { margin-top: 2.25rem; }
+  h2 { font-size: 1.3rem; border-bottom: 2px solid var(--line); padding-bottom: .35rem; letter-spacing: -.01em; }
+  h3 { font-size: 1.05rem; margin-top: 1.75rem; }
+  p, li { max-width: 74ch; }
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    padding: .5rem .9rem; margin-top: .8rem; font-size: .9rem; }
+  summary { cursor: pointer; color: var(--muted); }
+  dl.meta { margin: .35rem 0 0; }
+  dl.meta dt { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; color: var(--muted); margin-top: .45rem; }
+  dl.meta dd { margin: 0 0 .2rem; }
+  article.idea { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 1.1rem 1.3rem; margin-top: 1.4rem; }
+  article.idea h3 { margin: 0 0 .6rem; font-size: 1.12rem; }
+  article.idea dl.fields dt { font-weight: 600; font-size: .85rem; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .04em; margin-top: .7rem; }
+  article.idea dl.fields dd { margin: .15rem 0 0; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .86em;
+    background: #eef0f4; padding: .08em .35em; border-radius: 4px; }
+  .chip { display: inline-block; border-radius: 999px; padding: .1rem .7rem; font-size: .8rem; font-weight: 600; margin-right: .4rem; }
+  .chip.conf { background: var(--accent-soft); color: var(--accent); }
+  .chip.cx { background: var(--warn-soft); color: var(--warn); }
+  .jump { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1.1rem; }
+  .jump ol { margin: .3rem 0 0; padding-left: 1.4rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; background: var(--card); }
+  th, td { border: 1px solid var(--line); padding: .45rem .7rem; text-align: left; vertical-align: top; }
+  th { background: #eef1f6; font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .diagram { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .7rem; margin: .8rem 0 0; overflow-x: auto; }
+  .diagram svg { display: block; margin: 0 auto; }
+  svg text { font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--ink); }
+  svg .lbl-mute { fill: var(--muted); }
+  .tag { font-weight: 600; color: var(--good); }
+  .ground dl.meta dt { color: var(--muted); }
+  footer.composition-signal { max-width: 860px; margin: 2rem auto 0; padding: 1rem 1.25rem 2rem;
+    color: var(--muted); font-size: .82rem; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header class="doc">
+  <h1>Ideation: onctl — Open Exploration</h1>
+  <div class="dateline">2026-11-28 · surprise-me run, no focus specified · 45 raw ideas from 6 divergent frames → 26 after dedupe → 7 survivors</div>
+  <details>
+    <summary>Document metadata</summary>
+    <dl class="meta">
+      <dt>topic</dt><dd>open-ideation</dd>
+      <dt>mode</dt><dd>repo-grounded</dd>
+    </dl>
+  </details>
+</header>
+
+<main>
+
+<section id="grounding-context">
+  <h2>Grounding Context</h2>
+  <p><strong>Codebase Context.</strong> <code>onctl</code> is a Go CLI + k9s-style TUI managing VMs and microVMs across 11 backends (aws, azure, gcp, hetzner, ovh, boxes/e2b, firecracker, cloud-hypervisor, apple container, openshell, static-ssh) plus <code>onctl claude</code>, a harness that runs Claude Code sessions on disposable boxes. The core is one interface — <code>cloud.CloudProviderInterface</code> (<code>pkg/cloud/cloud.go:248-275</code>) — whose lifecycle methods take no <code>context.Context</code> (77 <code>context.TODO()</code> sites verified), behind a <code>Vm</code> union whose fields mean different things per provider (three documented <code>SSHReady</code> semantics at <code>cloud.go:46-58</code>). A refactor is in flight routing all lifecycle calls through <code>pkg/box</code> — "onctl as a library" for the boxctl.io host service (PRs #1348→#1363) — but the facade admits <em>one process gets one set of Settings</em> (<code>pkg/box/box.go:50-51</code>). Activity is near-daily (390 commits/3mo), concentrated in <code>pkg/cloud</code>, CI, and <code>pkg/box</code>; the Azure/GCP/OVH adapters have zero tests; the runs board is honest that on most providers it cannot see what agents are doing (<code>cmd/runs.go:24-26</code>); idle-TTL is a boxes-only trick (<code>cmd/claude.go:181</code>).</p>
+  <p><strong>External Context (web research, value: high).</strong> Compute rates have converged ($0.0504/vCPU-hr at E2B and Daytona) and differentiation moved to lifecycle semantics (memory-preserving pause, VM fork), billing-on-idle, and self-host/BYOC. Snapshot/branch is an emerging agent primitive (Morph Infinibranch, Daytona fork, CodeSandbox hibernate) but transcript-level replay tooling is commoditizing while nothing forks the whole machine. exe.dev proves SSH-as-control-plane; k9s proves one-window fleet UX; no OSS tool spans public clouds <em>and</em> local microVMs in one fleet surface, unified fork semantics across heterogeneous backends, or a backend-routing agent harness with egress-brokered credentials — the three gaps onctl sits at the intersection of.</p>
+</section>
+
+<section id="topic-axes">
+  <h2>Topic Axes</h2>
+  <p>Decomposition skipped — surprise-me mode.</p>
+</section>
+
+<section id="ranked-ideas">
+  <h2>Ranked Ideas</h2>
+  <nav class="jump">
+    <strong>Jump to:</strong>
+    <ol>
+      <li><a href="#i1">Make pkg/box a true kernel: one process, N providers</a></li>
+      <li><a href="#i2"><code>onctl fork</code>: branch a run, don't restart it</a></li>
+      <li><a href="#i3">One fleet view across all 11 backends</a></li>
+      <li><a href="#i4">Context-first interface: cancellable cloud operations, now</a></li>
+      <li><a href="#i5">Wake-on-SSH: always reachable, almost never running</a></li>
+      <li><a href="#i6">The machine-first contract: onctl for agents</a></li>
+      <li><a href="#i7">Prove the breadth: conformance suite + declared capabilities</a></li>
+    </ol>
+  </nav>
+
+  <article class="idea" id="i1">
+    <h3>1. Make pkg/box a true kernel: one process, N providers</h3>
+    <dl class="fields">
+      <dt>Description</dt>
+      <dd>Replace the process-wide viper write in <code>box.New()</code> with per-client scoped config and credentials, so a single embedded process can hold a Hetzner client and an AWS client and a local fc client at once. Decide it now, while the in-flight refactor is already rewriting every lifecycle call site.</dd>
+      <dt>Basis</dt>
+      <dd><span class="tag">direct:</span> <code>pkg/box/box.go:50-51</code> states the ceiling in its own doc comment — "one process gets one set of Settings, whatever the number of Clients" — implemented as a <code>viper.Set(k, v)</code> loop over global state (<code>box.go:74-76</code>); <code>cmd/root.go:96-118</code> resolves exactly one provider per command, exiting 1 otherwise. Verified by the fresh-context verifier.</dd>
+      <dt>Rationale</dt>
+      <dd>Every other ambition in this document — fleet view, cost routing, a single-process MCP server, boxctl's multi-tenant control plane — silently depends on two providers being live in one process. The library facade exists precisely so external programs don't shell out per provider; the first non-trivial embedder hits this wall. Cheapest moment it will ever have: the call sites are moving anyway.</dd>
+      <dt>Downsides</dt>
+      <dd>Touches every adapter and the config-resolution plumbing at once; risk of widening the #1348–#1363 refactor; viper's globals are referenced widely.</dd>
+      <dt>Confidence / Complexity</dt>
+      <dd><span class="chip conf">Confidence 85%</span><span class="chip cx">Complexity High</span></dd>
+    </dl>
+    <div class="diagram">
+      <svg width="700" height="150" viewBox="0 0 700 150" role="img" aria-label="Before: one process, one provider. After: one process, many providers">
+        <text x="70" y="18" class="lbl-mute">today — per provider</text>
+        <rect x="20" y="28" width="180" height="46" rx="8" fill="#eef0f4" stroke="#c6ccd6"/>
+        <text x="48" y="56">process + viper</text>
+        <line x1="110" y1="74" x2="110" y2="98" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar)"/>
+        <rect x="60" y="100" width="100" height="30" rx="6" fill="#e8eefc" stroke="#9db6e8"/>
+        <text x="88" y="120">hetzner</text>
+        <line x1="350" y1="20" x2="350" y2="135" stroke="#dfe3ea" stroke-dasharray="4 4"/>
+        <text x="450" y="18" class="lbl-mute">proposed — one kernel</text>
+        <rect x="400" y="28" width="270" height="46" rx="8" fill="#e6f2ea" stroke="#8fbfa2"/>
+        <text x="452" y="56">pkg/box: per-client config</text>
+        <line x1="450" y1="74" x2="450" y2="98" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar)"/>
+        <line x1="535" y1="74" x2="535" y2="98" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar)"/>
+        <line x1="620" y1="74" x2="620" y2="98" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar)"/>
+        <rect x="415" y="100" width="70" height="30" rx="6" fill="#e8eefc" stroke="#9db6e8"/><text x="432" y="120">hetz</text>
+        <rect x="500" y="100" width="70" height="30" rx="6" fill="#e8eefc" stroke="#9db6e8"/><text x="521" y="120">aws</text>
+        <rect x="585" y="100" width="70" height="30" rx="6" fill="#e8eefc" stroke="#9db6e8"/><text x="608" y="120">fc</text>
+        <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#9aa3b0"/></marker></defs>
+      </svg>
+    </div>
+  </article>
+
+  <article class="idea" id="i2">
+    <h3>2. <code>onctl fork</code>: branch a run, don't restart it</h3>
+    <dl class="fields">
+      <dt>Description</dt>
+      <dd>Add a <code>Forker</code> capability interface and <code>onctl fork &lt;vm&gt; [--n 4]</code> — snapshot a live box and spawn N new boxes from its disk state (memory snapshot where the backend supports it) — wired into <code>onctl claude</code> so parallel fix-attempts branch from one in-progress machine state instead of cold-restarting.</dd>
+      <dt>Basis</dt>
+      <dd><span class="tag">direct:</span> the repo already records clone lineage for fc/ch (<code>pkg/cloud/cloud.go:39-42</code>: BaseImage is the rootfs the disk "was cloned from at Deploy time"), its own interface docs enumerate three lifecycle modes with the fourth missing (<code>cloud.go:209-212</code>), and Hetzner's pause already builds disk-snapshot machinery per provider (<code>cloud.go:253-256</code>). <span class="tag">external:</span> Morph Infinibranch's snapshot→branch→parallel-attempts (&lt;250ms) and Daytona's VM-fork snapshots; the research flags "unified snapshot/fork semantics across heterogeneous backends" as an open gap nothing OSS covers.</dd>
+      <dt>Rationale</dt>
+      <dd>Four of six frames landed here independently — the strongest cross-frame convergence of the run. Disposable compute for parallel attempt exploration is the emerging workload shape, and onctl is positioned to fork the <em>whole machine</em> — repo, dotfiles, running services, memory — across backends no one else spans.</dd>
+      <dt>Downsides</dt>
+      <dd>Cross-backend resume needs snapshot-compatibility typing before it is trustworthy (see combinations, C1); snapshot storage and uniqueness-regen costs; per-provider support will be lumpy at first.</dd>
+      <dt>Confidence / Complexity</dt>
+      <dd><span class="chip conf">Confidence 75%</span><span class="chip cx">Complexity High</span></dd>
+    </dl>
+    <div class="diagram">
+      <svg width="620" height="150" viewBox="0 0 620 150" role="img" aria-label="Fork lineage: one golden state branching into parallel attempts that merge back">
+        <circle cx="40" cy="75" r="9" fill="#2f5fd0"/>
+        <text x="26" y="105" class="lbl-mute">golden box</text>
+        <line x1="49" y1="75" x2="160" y2="75" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar2)"/>
+        <line x1="170" y1="75" x2="330" y2="30" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar2)"/>
+        <line x1="170" y1="75" x2="330" y2="75" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar2)"/>
+        <line x1="170" y1="75" x2="330" y2="120" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar2)"/>
+        <rect x="160" y="60" width="12" height="30" rx="3" fill="#8a5a19"/>
+        <text x="150" y="140" class="lbl-mute">fork point (snapshot)</text>
+        <circle cx="345" cy="30" r="8" fill="#256b46"/><text x="360" y="34">attempt A — merge</text>
+        <circle cx="345" cy="75" r="8" fill="#c0504d"/><text x="360" y="79">attempt B — discard</text>
+        <circle cx="345" cy="120" r="8" fill="#256b46"/><text x="360" y="124">attempt C — merge</text>
+        <defs><marker id="ar2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#9aa3b0"/></marker></defs>
+      </svg>
+    </div>
+  </article>
+
+  <article class="idea" id="i3">
+    <h3>3. One fleet view across all 11 backends</h3>
+    <dl class="fields">
+      <dt>Description</dt>
+      <dd>A concurrent <code>onctl ls --all</code> and one TUI window that fans out to every configured provider, each row stamped with its provider and declared capabilities, plus a persisted kubectl-style "current context" promoted from the TUI's internal last-picked-provider memory to a real user concept.</dd>
+      <dt>Basis</dt>
+      <dd><span class="tag">direct:</span> <code>cmd/root.go:85</code> initializes exactly one provider per command; <code>root.go:66-69</code> shows a de-facto context already exists — the provider last picked in the TUI — but only for the TUI's convenience. <span class="tag">external:</span> the research's stated open gap verbatim: nothing OSS ships one fleet TUI spanning public clouds and local microVMs; k9s's one-window playbook; exe.dev proves single-surface fleet consumption works.</dd>
+      <dt>Rationale</dt>
+      <dd>"Where did I leave a box running (and paying)?" is the most common operator question a fleet tool answers, and no current onctl surface can answer it in one invocation. This converts the 11-backend breadth from maintenance liability into the headline product claim — the single pane the outside world does not have.</dd>
+      <dt>Downsides</dt>
+      <dd>Architecturally depends on idea 1; concurrent fan-out must degrade gracefully when providers are slow or credentialed-out; one column set over divergent semantics needs idea 7.</dd>
+      <dt>Confidence / Complexity</dt>
+      <dd><span class="chip conf">Confidence 80%</span><span class="chip cx">Complexity Medium</span></dd>
+    </dl>
+    <div class="diagram">
+      <svg width="640" height="160" viewBox="0 0 640 160" role="img" aria-label="Many provider-scoped windows collapse into one fleet window">
+        <text x="30" y="18" class="lbl-mute">today — one window per provider</text>
+        <rect x="25" y="28" width="110" height="60" rx="6" fill="#eef0f4" stroke="#c6ccd6"/><text x="52" y="55">ls -p hetz</text>
+        <rect x="25" y="96" width="110" height="40" rx="6" fill="#eef0f4" stroke="#c6ccd6"/><text x="45" y="120">ls -p boxes</text>
+        <rect x="150" y="45" width="110" height="60" rx="6" fill="#eef0f4" stroke="#c6ccd6"/><text x="185" y="72">ls -p fc</text>
+        <text x="150" y="125" class="lbl-mute">+ azure, gcp, ovh, ch, ac…</text>
+        <line x1="275" y1="80" x2="345" y2="80" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar3)"/>
+        <text x="380" y="18" class="lbl-mute">proposed — one fleet window</text>
+        <rect x="360" y="28" width="255" height="105" rx="8" fill="#e6f2ea" stroke="#8fbfa2"/>
+        <text x="380" y="52">ls --all</text>
+        <text x="380" y="72" class="lbl-mute">hetz · web-3   running  €0.004/hr</text>
+        <text x="380" y="90" class="lbl-mute">fc   · dev-box paused    disk only</text>
+        <text x="380" y="108" class="lbl-mute">boxes· claude-2 running  $0.05/hr</text>
+        <defs><marker id="ar3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#9aa3b0"/></marker></defs>
+      </svg>
+    </div>
+  </article>
+
+  <article class="idea" id="i4">
+    <h3>4. Context-first interface: cancellable cloud operations, now</h3>
+    <dl class="fields">
+      <dt>Description</dt>
+      <dd>Thread <code>context.Context</code> through <code>Deploy/Destroy/Pause/Resume/List</code> as the first parameter and put retry/timeout middleware at the <code>pkg/box</code> chokepoint, retiring the 77 <code>context.TODO()</code> call sites while the refactor is already touching every one of them.</dd>
+      <dt>Basis</dt>
+      <dd><span class="tag">direct:</span> no lifecycle method takes ctx (<code>pkg/cloud/cloud.go:248-275</code>) while the newer <code>Dialer</code> does (<code>cloud.go:237-239</code>) — the repo already knows the pattern; unbounded waiter polls live at <code>pkg/cloud/aws.go:275</code> and <code>hetzner.go:205</code>. <span class="tag">external:</span> AGENTS.md mandates checking cancellation in long-running cloud calls — the interface currently makes the convention unimplementable.</dd>
+      <dt>Rationale</dt>
+      <dd>Ctrl-C today can't stop an in-flight provisioning without orphaning resources. Freezing a context-less API into the public library surface strands every embedder's HTTP handler with no way to cancel a wedged call. The cost of retrofitting grows monotonically with each consumer that lands — the window is now.</dd>
+      <dt>Downsides</dt>
+      <dd>A breaking change across all 11 adapters on a schedule that must sync with the #1348–#1363 refactor; cancellation mid-provision needs careful partial-resource cleanup semantics.</dd>
+      <dt>Confidence / Complexity</dt>
+      <dd><span class="chip conf">Confidence 85%</span><span class="chip cx">Complexity Medium</span></dd>
+    </dl>
+  </article>
+
+  <article class="idea" id="i5">
+    <h3>5. Wake-on-SSH: always reachable, almost never running</h3>
+    <dl class="fields">
+      <dt>Description</dt>
+      <dd>Promote the boxes-only idle trick to fleet policy: onctl owns an idle reaper (keyed to real agent work, not ssh relay bytes), and because every connection already funnels through <code>onctl ssh-proxy</code>, connecting to a paused box transparently resumes it — on any provider that implements Pause/Resume.</dd>
+      <dt>Basis</dt>
+      <dd><span class="tag">direct:</span> <code>cmd/claude.go:181</code> gates <code>--idle-ttl</code> to "boxes only" and <code>claude.go:501</code> warns other providers' VMs "aren't paused on their own"; the wake half already exists at <code>cmd/sshproxy.go:32</code> ("A paused box is resumed first"); <code>cloud.go:253</code> documents Pause as stopping cost accrual. <span class="tag">external:</span> kindling-style "sleep on disk at 0 RAM, wake ~30ms" and the market's billing-on-idle shift.</dd>
+      <dt>Rationale</dt>
+      <dd>Compute rates have commoditized; lifecycle semantics are where products differentiate. A fleet where 95% of boxes are frozen but indistinguishable from running — serverless SSH — lets hundreds of parked agent sessions live overnight at near-zero cost, on hardware you own or rent anywhere.</dd>
+      <dt>Downsides</dt>
+      <dd>Pause semantics genuinely differ per backend (Hetzner snapshots-and-deletes; some bill stopped instances); needs a work-aware idle signal (the reaper's traffic-count flaw is admitted at <code>claude.go:64-65</code>); a daemon or host-agent job must own the policy.</dd>
+      <dt>Confidence / Complexity</dt>
+      <dd><span class="chip conf">Confidence 70%</span><span class="chip cx">Complexity Medium</span></dd>
+    </dl>
+    <div class="diagram">
+      <svg width="660" height="120" viewBox="0 0 660 120" role="img" aria-label="ssh to a paused box: proxy resumes it, then hands off the connection">
+        <rect x="15" y="45" width="90" height="34" rx="6" fill="#eef0f4" stroke="#c6ccd6"/><text x="38" y="67">user/agent</text>
+        <line x1="105" y1="62" x2="170" y2="62" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar4)"/><text x="112" y="52" class="lbl-mute">ssh box7</text>
+        <rect x="170" y="45" width="110" height="34" rx="6" fill="#e8eefc" stroke="#9db6e8"/><text x="192" y="67">ssh-proxy</text>
+        <line x1="280" y1="62" x2="345" y2="62" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar4)"/><text x="285" y="52" class="lbl-mute">paused?</text>
+        <rect x="345" y="45" width="120" height="34" rx="6" fill="#faf1de" stroke="#d9b779"/><text x="362" y="67">Resume(snapshot)</text>
+        <line x1="465" y1="62" x2="530" y2="62" stroke="#9aa3b0" stroke-width="1.5" marker-end="url(#ar4)"/><text x="472" y="52" class="lbl-mute">handoff</text>
+        <rect x="530" y="45" width="105" height="34" rx="6" fill="#e6f2ea" stroke="#8fbfa2"/><text x="548" y="67">live session</text>
+        <defs><marker id="ar4" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#9aa3b0"/></marker></defs>
+      </svg>
+    </div>
+  </article>
+
+  <article class="idea" id="i6">
+    <h3>6. The machine-first contract: onctl for agents</h3>
+    <dl class="fields">
+      <dt>Description</dt>
+      <dd>Declare a versioned machine-facing surface: complete <code>--output json</code> coverage, an <code>errors.Is</code>-matchable error taxonomy, idempotency keys on lifecycle verbs, runtime-enumerable capabilities, and <code>onctl mcp</code> exposing box verbs as tools. The human TUI becomes a generated view of that contract, not the product's heart.</dd>
+      <dt>Basis</dt>
+      <dd><span class="tag">direct:</span> the library's own header names non-CLI callers as the point (<code>pkg/box/box.go:3-5</code>); <code>cloud.Vm.Stdio</code> already anticipates "a server passes buffers to capture the output instead" (<code>cloud.go:277-283</code>); capabilities are already discovered by enumerable interface assertion (<code>pkg/box/capabilities.go:32-50</code>) and negotiated machine-to-machine in host-agent facts — the shape exists, no wire surface exports it. <span class="tag">external:</span> the agent-experience discourse (CLIs win because agents consume CLIs); ComputeSDK/VibeKit abstraction layers forming; thin human-wrapper harnesses dying (Vibe Kanban's shutdown) while agent-facing APIs grow.</dd>
+      <dt>Rationale</dt>
+      <dd>onctl's own biggest consumer is already an agent (<code>onctl claude</code> is a bespoke single-agent harness over a CLI designed for a human keyboard). Productizing the contract makes every agent framework a client of the 11-backend kernel — the compounding consumer base the pkg/box pivot is betting on, made visible.</dd>
+      <dt>Downsides</dt>
+      <dd>Public-contract maintenance burden; agent-operated fleet ops raises the security bar (pairs with the zero-credential idea); single-provider coupling must fall first (idea 1).</dd>
+      <dt>Confidence / Complexity</dt>
+      <dd><span class="chip conf">Confidence 70%</span><span class="chip cx">Complexity Medium</span></dd>
+    </dl>
+  </article>
+
+  <article class="idea" id="i7">
+    <h3>7. Prove the breadth: conformance suite + declared capabilities</h3>
+    <dl class="fields">
+      <dt>Description</dt>
+      <dd>One parametrized contract suite every adapter must pass — pause/resume round-trips, the SSHReady truth table, List/ListPaused disjointness — run against recorded mocks in CI and cheap real instances nightly, with results exposed as a declarable per-provider capability set the CLI and TUI gray actions against (absorbing the <code>onctl doctor</code> readiness-report idea).</dd>
+      <dt>Basis</dt>
+      <dd><span class="tag">direct:</span> interface comments document divergent semantics in prose only (<code>cloud.go:46-58</code> — three meanings of one field; <code>cloud.go:262-265</code> — the ListPaused contract is a sentence); zero test files in <code>internal/providerazure/gcp/ovh</code> confirmed this run; <code>pkg/box/capabilities.go</code> probes abilities one-at-a-time instead of enumerating them. <span class="tag">external:</span> the OCI runtime conformance-suite pattern; the repo's own accepted mocked-client testing direction (PR #1344).</dd>
+      <dt>Rationale</dt>
+      <dd>onctl's moat is 11-backend breadth, and breadth is only credible if uniformity is provable. Per-backend bespoke tests cost O(backends × capabilities) to keep honest; a conformance gate costs O(capabilities) plus one registration per backend — the curve flips at exactly the scale onctl is at, and turns "does provider X support pause?" from folklore into a fact every surface (fleet view, MCP contract, boxctl dashboard) can branch on.</dd>
+      <dt>Downsides</dt>
+      <dd>Writing the contract forces hard semantics decisions (where idea 4 and this interact); fixture maintenance; nightly real-cloud spend.</dd>
+      <dt>Confidence / Complexity</dt>
+      <dd><span class="chip conf">Confidence 80%</span><span class="chip cx">Complexity Medium</span></dd>
+    </dl>
+  </article>
+
+  <h3>Cross-cutting combinations</h3>
+  <p>Surprise-me frames found overlapping and complementary subjects; these combinations span multiple frame-chosen subjects:</p>
+  <table>
+    <thead><tr><th>ID</th><th>Combination</th><th>Fuses</th></tr></thead>
+    <tbody>
+      <tr><td>C1</td><td>Git-for-machines: fork as primary verb with typed snapshot-compatibility manifests ("transplant crossmatch" from Firecracker's documented host-matching rules) so resume-anywhere is a promise, not folklore</td><td>#2 + compatibility typing</td></tr>
+      <tr><td>C2</td><td>Serverless-SSH fleet: wake-on-connect + declared teardown cascades + work-aware idle TTL — the economics engine for parked agent fleets</td><td>#5 + teardown receipts</td></tr>
+      <tr><td>C3</td><td>Agent-operable kernel: the machine-first contract standing on per-client multi-provider config — every downstream surface becomes a skin of one kernel</td><td>#6 + #1</td></tr>
+      <tr><td>C4</td><td>Fleet-trust engine: conformance suite + canonical state machine + local intent ledger ("providers send statements, onctl keeps the books") — 11-backend breadth as a verifiable property</td><td>#7 + state machine + ledger</td></tr>
+      <tr><td>C6</td><td>Enterprise agent sandbox: zero-credential boxes (egress-brokered secrets), the host-agent as universal session-status channel, durable runs — nothing to leak, everything inspectable, survives terminal disconnect</td><td>credential brokering + #6</td></tr>
+      <tr><td>C7</td><td>Bisectable agents: rollback-netcode-style replay (transcript + environment snapshot pairs; real prior art: Gauge's gaffer, LangGraph time-travel — none fork the machine) + fork + consensus runs</td><td>#2 + replay + ensemble</td></tr>
+      <tr><td>C8</td><td>BYOC import wedge: import-first parity (auction/dedicated/home-lab hosts gain lifecycle via the host-agent) + dial-out networking + wake-on-SSH — the self-host story managed sandboxes cannot copy</td><td>#5 + import-first + dial-out</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="rejection-summary">
+  <h2>Rejection Summary</h2>
+  <p style="color:var(--muted);font-size:.9rem">All 45 raw candidates were checked by a fresh-context verifier; <code>direct:</code> citations were spot-read against the repo. Corrections applied to survivors are folded into their cards above. Ideas listed here were cut, merged, or deferred with reasons.</p>
+  <table>
+    <thead><tr><th>#</th><th>Idea</th><th>Reason Rejected</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Price-following scheduler (relocate fleet to cheapest backend)</td><td>Basis refuted by verification — "cost fields inert" is false (Hetzner fills them, AWS/Azure zero them); live-workload relocation across backends skips the feasibility step; below ambition floor.</td></tr>
+      <tr><td>2</td><td>Provider-driver plugin ABI</td><td>Premise refuted — providers are a two-layer split (pkg/cloud + internal helpers), not duplicated drivers; the ABI solves a distribution problem the repo doesn't have.</td></tr>
+      <tr><td>3</td><td>Ensemble runs (disagreement-as-signal)</td><td>Mechanism citation failed verification; the variance-is-output step is asserted, not grounded — lives on inside combination C7.</td></tr>
+      <tr><td>4</td><td>Replayable agent runs</td><td>Transcript+environment-snapshot pairing lacks repo grounding standalone; survives inside C7 with corrected prior art (gaugeio/gaffer, LangGraph).</td></tr>
+      <tr><td>5</td><td>Snapshot compatibility typing</td><td>Sound after citation fix, but it is a dependency of fork, not a direction on its own — folded into C1.</td></tr>
+      <tr><td>6</td><td>Zero-credential boxes (egress-brokered secrets)</td><td>Valid, corrected cite (agent_test.go:225); outscored on leverage as a standalone — the security half of combination C6.</td></tr>
+      <tr><td>7</td><td><code>onctl doctor</code> readiness command</td><td>Practical but absorbed: capability declarations from idea 7 produce the same report almost free.</td></tr>
+      <tr><td>8</td><td>Harness-is-the-product positioning pivot</td><td>Interesting but better handled as a brainstorm variant, not a product improvement — a strategy conversation for ce-brainstorm.</td></tr>
+      <tr><td>9</td><td>Import-first fleet parity</td><td>Sound on corrected cites; heavy and depends on ideas 1 + dial-out networking; carried by combination C8.</td></tr>
+      <tr><td>10</td><td>Dial-out-first networking (no public IPs)</td><td>Strong security payoff but the largest infrastructure lift of the set; deferred into C8.</td></tr>
+      <tr><td>11</td><td>Durable runs (mutation = observable Run object)</td><td>Already half-shipped in host-agent typed jobs; natural later extension once ideas 1 and 4 land; part of C6.</td></tr>
+      <tr><td>12</td><td>Runtime Capabilities() enumeration</td><td>Merged into idea 6 (machine-first contract) and idea 7 (declared capabilities).</td></tr>
+      <tr><td>13</td><td>Normalized lifecycle state machine</td><td>Correct diagnosis; a component of C4 rather than a direction on its own.</td></tr>
+      <tr><td>14</td><td>Fleet ledger + reconcile drift view</td><td>Sound and architecturally heavy; its payoff ships with C4 — largest pivot on the table, needs its own conversation.</td></tr>
+      <tr><td>15</td><td><code>onctl recall</code> (airworthiness directives)</td><td>Good idea that needs template-lineage discipline (digest-pinned images) before it can enumerate anything.</td></tr>
+      <tr><td>16</td><td>Teardown cascades + receipts</td><td>Real hygiene (destroy swallows per-VM errors, verified); lands naturally as part of C2's idle economics.</td></tr>
+      <tr><td>17</td><td>Consolidate local-VMM duplication</td><td>Premise refuted by two agents and the verifier: the cited cmd/fc.go, cmd/ch.go split no longer exists in this checkout.</td></tr>
+      <tr><td>18</td><td>Docs pages for undocumented commands</td><td>True gap but listicle-grade — below the ambition floor for this document.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+</main>
+
+<footer class="composition-signal">Composed 2026-11-28T20:04Z by ce-ideate (surprise-me, repo-grounded) from the user's open-ended request against onctl @ <code>543b437</code>. Grounding: repo scan + fresh web research (12 sources across the agent-sandbox, microVM, and fleet-TUI landscape).</footer>
+</body>
+</html>
