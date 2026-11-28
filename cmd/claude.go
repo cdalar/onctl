@@ -8,8 +8,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"regexp"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -279,7 +277,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		} else if err := boxrun.CopyProject(ctx, box, dir, os.Stderr); err != nil {
 			return err
 		}
-		if err := markProject(ctx, box, dir); err != nil {
+		if err := boxrun.MarkProject(ctx, box, dir); err != nil {
 			return err
 		}
 		t.needsCopy = false
@@ -412,7 +410,7 @@ func resolveWorkspace() error {
 		if err != nil {
 			return err
 		}
-		claudeBox = claudeBoxName(dir) + "-" + claudeWorkspace
+		claudeBox = boxrun.BoxName(dir) + "-" + claudeWorkspace
 	}
 	claudeWorkspace = ""
 	return nil
@@ -483,7 +481,7 @@ func openClaudeBox(ctx context.Context, create, setTTL bool) (*claudeTarget, err
 	}
 	name := claudeBox
 	if name == "" {
-		name = claudeBoxName(dir)
+		name = boxrun.BoxName(dir)
 	}
 	var box *boxSSH
 	if onBoxes() {
@@ -501,7 +499,7 @@ func openClaudeBox(ctx context.Context, create, setTTL bool) (*claudeTarget, err
 		box.Close()
 		return nil, fmt.Errorf("can't ssh into %s: %w", name, err)
 	}
-	needsCopy, boxMux, err := checkProject(ctx, box, dir)
+	needsCopy, boxMux, err := boxrun.CheckProject(ctx, box, dir)
 	if err != nil {
 		box.Close()
 		return nil, err
@@ -537,23 +535,10 @@ func useBoxMux(ctx context.Context, box *boxSSH, dir, name string) error {
 	if err != nil {
 		return fmt.Errorf("listing %s sessions on %s: %w", name, box.Name, err)
 	}
-	if running := claudeSessions(other, string(out)); len(running) > 0 {
+	if running := boxrun.Sessions(other, string(out)); len(running) > 0 {
 		return fmt.Errorf("Claude is running in %s on %s (%s) -- use --mux %s, or quit them first", name, box.Name, strings.Join(running, ", "), name)
 	}
 	return nil
-}
-
-// claudeSessions is the Claude sessions in m's list output, sorted --
-// claude and claude-<workspace>, not whatever else runs in the multiplexer.
-func claudeSessions(m multiplexer, out string) []string {
-	var names []string
-	for name := range m.ParseList(out) {
-		if name == boxrun.MainSession || strings.HasPrefix(name, boxrun.MainSession+"-") {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	return names
 }
 
 // connectClaudeBox is openClaudeBox's boxes half: the box resumed or
@@ -569,63 +554,14 @@ func connectClaudeBox(ctx context.Context, name string, create, setTTL bool) (*b
 			fmt.Fprintf(os.Stderr, "warning: couldn't set %s's idle TTL: %v\n", name, err)
 		}
 	}
-	key, err := ensureClaudeKey()
+	key, err := boxrun.EnsureKey()
 	if err != nil {
 		return nil, err
 	}
-	if err := authorizeKey(ctx, c, name, key); err != nil {
+	if err := boxrun.AuthorizeKey(ctx, c, name, key); err != nil {
 		return nil, err
 	}
 	return newBoxSSH(name, key)
-}
-
-// checkProject reports whether dir still has to be copied to the box,
-// refusing a box that holds a different project, and the multiplexer
-// the box's sessions run in ("" if none has started). A box from before
-// the marker existed is taken to hold whichever project it has at dir.
-func checkProject(ctx context.Context, box *boxSSH, dir string) (needsCopy bool, boxMux string, err error) {
-	out, err := box.Output(ctx, projectCheckScript(dir))
-	status, boxMux := parseProjectCheck(string(out))
-	switch {
-	case err != nil:
-		return false, "", fmt.Errorf("checking %s's project: %w", box.Name, err)
-	case status == "copy":
-		return true, boxMux, nil
-	case status == "ok":
-		return false, boxMux, nil
-	case strings.HasPrefix(status, "other "):
-		other := strings.TrimPrefix(status, "other ")
-		return false, "", fmt.Errorf("%s holds %s, not %s -- run onctl claude from there, or pick another box with --box", box.Name, other, dir)
-	default:
-		return false, "", fmt.Errorf("checking %s's project: unexpected %q", box.Name, status)
-	}
-}
-
-// parseProjectCheck splits projectCheckScript's output: the project's
-// status on the first line, the box's multiplexer on the second.
-func parseProjectCheck(out string) (status, boxMux string) {
-	status, boxMux, _ = strings.Cut(strings.TrimSpace(out), "\n")
-	return strings.TrimSpace(status), strings.TrimSpace(boxMux)
-}
-
-func projectCheckScript(dir string) string { return projectCheckScriptAt(boxrun.ProjectMarker, dir) }
-
-func projectCheckScriptAt(marker, dir string) string {
-	d := shellQuote(dir)
-	return `m=` + shellQuote(marker) + `; s=copy
-if [ -s "$m" ] && [ "$(cat "$m")" != ` + d + ` ]; then s="other $(cat "$m")"
-elif [ -e ` + d + ` ]; then mkdir -p "$(dirname "$m")" && printf '%s' ` + d + ` >"$m"; s=ok; fi
-printf '%s\n' "$s"; cat ` + shellQuote(boxrun.MuxMarker) + ` 2>/dev/null || true`
-}
-
-// markProject records dir as the box's project, and lets onctl claude
-// push update the branch checked out there (receive.denyCurrentBranch
-// updateInstead: the working tree follows the push, and git refuses it if
-// Claude has uncommitted changes, rather than overwriting them).
-func markProject(ctx context.Context, box *boxSSH, dir string) error {
-	d := shellQuote(dir)
-	return box.Run(ctx, `mkdir -p "$(dirname `+boxrun.ProjectMarker+`)" && printf '%s' `+d+` >`+boxrun.ProjectMarker+`
-[ ! -d `+d+`/.git ] || git -C `+d+` config receive.denyCurrentBranch updateInstead`, nil)
 }
 
 // claudeSetupScript makes sure the box can run Claude in its multiplexer.
@@ -672,22 +608,6 @@ func projectDir() (string, error) {
 	return start, nil
 }
 
-var slugUnsafe = regexp.MustCompile(`[^a-z0-9-]+`)
-
-// claudeBoxName is the project's box, named like the Claude Code plugin's
-// project-mode box: claude-<directory name, slugged, at most 20 chars>.
-func claudeBoxName(dir string) string {
-	slug := slugUnsafe.ReplaceAllString(strings.ToLower(filepath.Base(dir)), "-")
-	if len(slug) > 20 {
-		slug = slug[:20]
-	}
-	slug = strings.Trim(slug, "-")
-	if slug == "" {
-		slug = "project"
-	}
-	return "claude-" + slug
-}
-
 // ensureClaudeBox resumes name if it exists, or creates it when create
 // is set, reporting whether it did.
 func ensureClaudeBox(ctx context.Context, c *providerboxes.Client, name string, create bool) (created bool, err error) {
@@ -709,46 +629,6 @@ func ensureClaudeBox(ctx context.Context, c *providerboxes.Client, name string, 
 	}
 	_, err = c.WaitReady(ctx, name, claudeReadyTimeout)
 	return true, err
-}
-
-// ensureClaudeKey returns the private key onctl uses for boxes it runs
-// Claude on, ~/.onctl/claude/id_ed25519, generating it the first time.
-func ensureClaudeKey() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	key := filepath.Join(home, ".onctl", "claude", "id_ed25519")
-	if _, err := os.Stat(key); err == nil {
-		return key, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(key), 0o700); err != nil {
-		return "", err
-	}
-	out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "onctl-claude", "-f", key).CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("ssh-keygen: %w: %s", err, out)
-	}
-	return key, nil
-}
-
-// authorizeKey adds key's public half to the box's root authorized_keys
-// over the boxes exec endpoint -- the one way in that needs no key.
-func authorizeKey(ctx context.Context, c *providerboxes.Client, name, key string) error {
-	pub, err := os.ReadFile(key + ".pub")
-	if err != nil {
-		return err
-	}
-	line := shellQuote(strings.TrimSpace(string(pub)))
-	script := "mkdir -p ~/.ssh && chmod 700 ~/.ssh && { grep -qxF " + line + " ~/.ssh/authorized_keys 2>/dev/null || echo " + line + " >>~/.ssh/authorized_keys; }"
-	res, err := c.Exec(ctx, name, script, 30*time.Second)
-	if err != nil {
-		return fmt.Errorf("authorizing onctl's key on %s: %w", name, err)
-	}
-	if res.Error != "" || res.ExitCode != 0 {
-		return fmt.Errorf("authorizing onctl's key on %s: %s%s", name, res.Error, res.Stderr)
-	}
-	return nil
 }
 
 // boxSSH is run.SSH, its output to this process's stderr.

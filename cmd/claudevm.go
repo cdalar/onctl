@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,7 +69,7 @@ func goImage(image string) string {
 // go.mod at its top: --repo's on GitHub, else the local project's.
 func projectHasGoMod(ctx context.Context) bool {
 	if claudeRepo != "" {
-		repo, err := parseRepo(claudeRepo)
+		repo, err := boxrun.ParseRepo(claudeRepo)
 		return err == nil && repoHasGoMod(ctx, repo)
 	}
 	dir, err := projectDir()
@@ -158,7 +159,7 @@ func connectClaudeVM(ctx context.Context, name string, create bool) (box *boxSSH
 		ssh.Close()
 		return nil, false, err
 	}
-	err = ssh.Run(ctx, rootLoginScript(strings.TrimSpace(string(pub))), nil)
+	err = ssh.Run(ctx, boxrun.RootLoginScript(strings.TrimSpace(string(pub))), nil)
 	ssh.Close()
 	if err != nil {
 		return nil, false, fmt.Errorf("letting root in on %s as %s: %w", name, user, err)
@@ -250,33 +251,6 @@ func waitSSH(ctx context.Context, ssh *boxSSH, timeout time.Duration) error {
 		}
 	}
 	return fmt.Errorf("%s didn't answer ssh at %s within %s", ssh.Name, ssh.Host, timeout)
-}
-
-// rootLoginScript lets root in with pubkey, run with sudo as the
-// provider's user. Cloud images that make a user put the launch key in
-// root's authorized_keys too, prefixed with command="echo Please login as
-// ..." -- and sshd takes the first line that matches a key, so a line of
-// ours after it would never be reached: lines for this key are replaced,
-// not added to. PermitRootLogin is set to prohibit-password (keys only)
-// in a drop-in that sorts first, and in sshd_config itself where there is
-// no drop-in directory.
-func rootLoginScript(pubkey string) string {
-	return rootLoginScriptAt("/root", "/etc/ssh", pubkey)
-}
-
-func rootLoginScriptAt(home, sshd, pubkey string) string {
-	body := pubkey
-	if fields := strings.Fields(pubkey); len(fields) >= 2 {
-		body = fields[1]
-	}
-	ak := shellQuote(home + "/.ssh/authorized_keys")
-	return `set -e
-sudo -n mkdir -p ` + shellQuote(home+"/.ssh") + ` && sudo -n chmod 700 ` + shellQuote(home+"/.ssh") + `
-{ sudo -n cat ` + ak + ` 2>/dev/null | grep -vF ` + shellQuote(body) + ` || true; echo ` + shellQuote(pubkey) + `; } | sudo -n tee ` + ak + `.onctl >/dev/null
-sudo -n mv ` + ak + `.onctl ` + ak + ` && sudo -n chmod 600 ` + ak + `
-if [ -d ` + shellQuote(sshd+"/sshd_config.d") + ` ]; then echo 'PermitRootLogin prohibit-password' | sudo -n tee ` + shellQuote(sshd+"/sshd_config.d/00-onctl-claude.conf") + ` >/dev/null; fi
-sudo -n sh -c 'sed "s/^#*[[:space:]]*PermitRootLogin.*/PermitRootLogin prohibit-password/" "$1" >"$1.onctl" && mv "$1.onctl" "$1"' sh ` + shellQuote(sshd+"/sshd_config") + `
-sudo -n systemctl reload ssh 2>/dev/null || sudo -n systemctl reload sshd 2>/dev/null || sudo -n service ssh reload 2>/dev/null || true`
 }
 
 // claudeVM is a VM of the provider as onctl claude ls shows it.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"io"
 	"os"
 	"os/exec"
@@ -809,7 +810,7 @@ func (m tuiModel) claude(name string) (tea.Model, tea.Cmd) {
 		if err != nil {
 			return m, m.fail("claude: %v", err)
 		}
-		name = claudeBoxName(dir)
+		name = boxrun.BoxName(dir)
 	}
 	return m.runChild("claude", name, claudeArgs(name))
 }

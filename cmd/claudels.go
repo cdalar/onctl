@@ -37,7 +37,7 @@ func claudeList(ctx context.Context) error {
 	}
 	main := claudeBox
 	if main == "" {
-		main = claudeBoxName(dir)
+		main = boxrun.BoxName(dir)
 	}
 	vms, err := listClaudeVMs(ctx)
 	if err != nil {
