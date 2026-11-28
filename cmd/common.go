@@ -50,68 +50,17 @@ func GenerateIDToken() uuid.UUID {
 // lookup in resolveConfigDir. Set by rootCmd's persistent flag in root.go.
 var flagConfigFile string
 
-// resolveConfigDir finds the .onctl directory to use: an explicit
-// --config/-c file's directory takes precedence, then the current working
-// directory's .onctl, then the one in the user's home directory.
+// resolveConfigDir is box.ConfigDir for the --config/-c file, if any.
 func resolveConfigDir() (string, error) {
-	if flagConfigFile != "" {
-		if _, err := os.Stat(flagConfigFile); err != nil {
-			return "", fmt.Errorf("config file %s: %w", flagConfigFile, err)
-		}
-		return filepath.Dir(flagConfigFile), nil
-	}
-
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("failed to get working directory: %v", err)
-	}
-
-	localConfigPath := filepath.Join(dir, ".onctl")
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("failed to get home directory: %v", err)
-	}
-	homeConfigPath := filepath.Join(homeDir, ".onctl")
-
-	log.Println("[DEBUG] Local Config Path:", localConfigPath)
-	log.Println("[DEBUG] Home Config Path:", homeConfigPath)
-	if _, err := os.Stat(localConfigPath); err == nil {
-		log.Println("[DEBUG] Using local config directory")
-		return localConfigPath, nil
-	}
-	if _, err := os.Stat(homeConfigPath); err == nil {
-		log.Println("[DEBUG] Using home config directory")
-		return homeConfigPath, nil
-	}
-	return "", fmt.Errorf("no configuration directory found in current directory or home directory. Please run `onctl init` first")
+	return box.ConfigDir(flagConfigFile)
 }
 
 func ReadConfig() error {
-	if flagConfigFile != "" {
-		viper.SetConfigFile(flagConfigFile)
-		if err := viper.ReadInConfig(); err != nil {
-			return fmt.Errorf("failed to read config file %s: %w", flagConfigFile, err)
-		}
-		warnLegacyProviderConfigFiles(filepath.Dir(flagConfigFile))
-		log.Println("[DEBUG] Loaded Settings:", viper.AllSettings())
-		return nil
-	}
-
-	configDir, err := resolveConfigDir()
+	dir, err := box.LoadConfig(flagConfigFile)
 	if err != nil {
 		return err
 	}
-
-	viper.SetConfigName("onctl") // single config file holds settings for every provider
-	viper.AddConfigPath(configDir)
-
-	if err := viper.ReadInConfig(); err != nil {
-		return fmt.Errorf("failed to read onctl.yaml in %s: %w", configDir, err)
-	}
-
-	warnLegacyProviderConfigFiles(configDir)
-
-	log.Println("[DEBUG] Loaded Settings:", viper.AllSettings())
+	warnLegacyProviderConfigFiles(dir)
 	return nil
 }
 
