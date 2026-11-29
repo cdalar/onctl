@@ -89,6 +89,28 @@ Use it with: onctl --provider static ssh myauctionbox
 ```
 Imported hosts only support `ssh`/`ls`/`destroy` — `destroy` just forgets the host locally, it never touches the real machine, since onctl didn't create it and has no lifecycle API for it.
 
+## Provider capabilities
+
+What each provider can do; `onctl capabilities` prints the same table, and the [docs](https://onctl.sh/docs/capabilities) explain each column.
+
+<!-- capabilities:start -->
+| PROVIDER | PAUSE | PAUSED IN | SSH READY | DEAD | NO CONFIG | --SIZE | --IMAGE | IMAGES | SIZES | RESTART | SNAPSHOT RM | TUNNEL | ADD KEY |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ac | stop | List | status | — ? | — ? | ✅ | ✅ | — | — | — | — | — | — |
+| aws | stop | List | never | — ? | — ? | ✅ ? | via aws.vm.image ? | — | — | — | — | — | — |
+| azure | stop | List | never | — ? | — ? | via azure.vm.type ? | — ? | — | — | — | — | — | — |
+| boxes | snapshot memory ? | List | status | — ? | ✅ ? | ✅ | ✅ | ✅ | ✅ | — | — | ✅ | ✅ |
+| ch | — | — | probe ? | ✅ | — ? | ✅ ? | ✅ ? | — | — | — | — | — | — |
+| fc | snapshot memory | ListPaused | status | ✅ | — ? | ✅ ? | ✅ ? | — | — | ✅ | — | — | — |
+| gcp | stop | List ? | never ? | — ? | — ? | via gcp.type ? | — ? | — | ✅ | — | — | — | — |
+| hetzner | snapshot, delete | ListPaused | never ? | — ? | — ? | ✅ ? | ✅ ? | ✅ | ✅ | — | ✅ | — | — |
+| openshell | stop | List | status | — ? | ✅ ? | — ? | ✅ ? | — | — | — | — | ✅ | — |
+| ovh | stop | both | never | — ? | — ? | ✅ ? | ✅ ? | — | ✅ | — | — | — | — |
+| static | — | — | never ? | — ? | — ? | — | — | — | — | — | — | — | — |
+
+? = declared from the provider's code, not yet proven by the contract suite.
+<!-- capabilities:end -->
+
 ## Installation
 
 ### macOS and Linux
@@ -152,6 +174,7 @@ Usage:
 
 Available Commands:
   action        Execute a custom action from GitHub
+  capabilities  Show what each provider can do
   claude        Run Claude Code on a box, with this project on it
   completion    Generate the autocompletion script for the specified shell
   create        Create a VM

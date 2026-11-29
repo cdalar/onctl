@@ -115,6 +115,7 @@ Examples:
 
 Available Commands:
   action       Execute a custom action from GitHub
+  capabilities Show what each provider can do
   claude       Run Claude Code on a box, with this project on it
   completion   Generate the autocompletion script for the specified shell
   create       Create a VM
