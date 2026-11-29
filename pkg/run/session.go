@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/cdalar/onctl/pkg/cloud"
 )
 
 // GitHubMode is how the agent on a box gets GitHub credentials.
@@ -101,7 +99,7 @@ type Options struct {
 	// Progress gets the lines the run says as it goes; nil for none.
 	Progress io.Writer
 	// Terminal is the attach's.
-	Terminal cloud.Stdio
+	Terminal Stdio
 }
 
 // Session is one run's box, reached over ssh, with the project on it (or
@@ -265,16 +263,17 @@ func (s *Session) Prepare(ctx context.Context) error {
 	return nil
 }
 
-// resolveGitHub settles GitHubForward on a VM: it stays where the VM has
+// resolveGitHub settles GitHubForward on a VM (Boxes with a Provider):
+// it stays where the VM has
 // the box image's helpers (the claude-agent image, on ac) and becomes off
 // where it doesn't -- the helpers are what the forwarded socket is for.
 // Boxes always have them.
 func (s *Session) resolveGitHub(ctx context.Context) {
-	vms, ok := s.boxes.(*VMBoxes)
+	vms, ok := s.boxes.(interface{ Provider() string })
 	if !ok || s.o.GitHub != GitHubForward || s.Box.Run(ctx, ForwardHelpersCheck, nil) == nil {
 		return
 	}
-	id := vms.Client.ID()
+	id := vms.Provider()
 	if s.o.GitHubSet {
 		say(s.o.Progress, "--github forward needs the box image's helpers, which this %s VM doesn't have; %s gets no GitHub credentials (--github store keeps a token there).", id, s.o.agent().Title)
 	} else {

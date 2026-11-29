@@ -15,8 +15,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/cdalar/onctl/pkg/cloud"
 )
 
 // SSH runs OpenSSH to one box: as root through `onctl ssh-proxy` for a
@@ -36,6 +34,12 @@ type SSH struct {
 	Stderr io.Writer
 
 	args []string // everything before the remote command
+}
+
+// Stdio is the terminal an attach runs on.
+type Stdio struct {
+	In       io.Reader
+	Out, Err io.Writer
 }
 
 // ErrNoSSH: there's no ssh binary on this machine.
@@ -182,7 +186,7 @@ func (b *SSH) GitSSHCommand() string {
 // forward lives exactly as long as the attach: ssh takes the first value
 // of an option it's given, so ControlPath=none here beats the shared one.
 // The command exiting non-zero (detaching, quitting) isn't an error.
-func (b *SSH) Attach(ctx context.Context, command string, extra []string, stdio cloud.Stdio) error {
+func (b *SSH) Attach(ctx context.Context, command string, extra []string, stdio Stdio) error {
 	cmd := exec.CommandContext(ctx, "ssh", b.AttachArgs(command, extra)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdio.In, stdio.Out, stdio.Err
 	// The box has terminfo for the common terminals, not for every one

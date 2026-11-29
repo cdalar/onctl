@@ -371,7 +371,7 @@ func newVMSSH(name, user, host string, port int, key string) (*boxSSH, error) {
 }
 
 // terminal is this process's stdio, for an attach.
-var terminal = cloud.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}
+var terminal = boxrun.Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}
 
 var shellQuote = boxrun.ShellQuote
 
