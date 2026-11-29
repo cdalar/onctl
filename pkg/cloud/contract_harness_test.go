@@ -293,3 +293,21 @@ func staticHarness(t *testing.T) map[string]any {
 		"image":      deploy,
 	}
 }
+
+func hetznerHarness(t *testing.T) map[string]any {
+	p, calls := fakeHetznerLifecycle(t)
+	// A server powered off outside onctl is listed, as "off".
+	_, offStatuses := listing(t, p, "off")
+	must(t, p.Pause(Vm{Name: "web"}, true))
+	pause := PauseKind("unknown")
+	joined := strings.Join(calls(), "\n")
+	if strings.Contains(joined, "POST /servers/3/actions/create_image") && strings.Contains(joined, "DELETE /servers/3") {
+		pause = PauseSnapshotDelete
+	}
+	where, _ := listing(t, p, "web")
+	return map[string]any{
+		"pause":           pause,
+		"stopped-in":      where,
+		"paused-statuses": offStatuses,
+	}
+}

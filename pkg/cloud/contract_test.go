@@ -61,6 +61,7 @@ var harnesses = map[string]harness{
 	"ch":        chHarness,
 	"fc":        fcHarness,
 	"gcp":       gcpHarness,
+	"hetzner":   hetznerHarness,
 	"openshell": openshellHarness,
 	"ovh":       ovhHarness,
 	"static":    staticHarness,

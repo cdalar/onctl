@@ -375,7 +375,7 @@ var provenCells = map[string][]string{
 	"ch":        {"pause", "stopped-in", "reports-dead"},
 	"fc":        {"pause", "stopped-in", "paused-statuses", "ssh-ready", "reports-dead"},
 	"gcp":       {"pause"},
-	"hetzner":   {},
+	"hetzner":   {"pause", "stopped-in", "paused-statuses"},
 	"openshell": {"pause", "stopped-in", "paused-statuses", "ssh-ready"},
 	"ovh":       {"pause", "stopped-in", "paused-statuses", "ssh-ready"},
 	"static":    {"pause", "stopped-in", "size", "image"},
