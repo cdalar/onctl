@@ -90,8 +90,10 @@ Checked at onctl `ffdae50` and boxctl-cli `171b88d`.
 
 Each is one onctl PR, then a boxctl-cli PR where it applies.
 
-1. `pkg/forge` `Code` for GitHub/GHES over HTTP. boxctl's dispatcher and
-   tui switch from `ghRun` to it.
+1. `pkg/forge` `Code` for GitHub/GHES over HTTP: observe a PR, re-run its
+   failed checks, update its branch, merge at a head. boxctl's dispatcher
+   switches from `ghRun` to it. The tui's `gh` calls (listing PRs,
+   opening one in the browser) follow when step 5 moves the tui.
 2. `pkg/backlog`: the engine moved. boxctl-cli imports it.
 3. The runner opens the PR. Prompts in both CLIs stop saying `gh pr
    create`.
