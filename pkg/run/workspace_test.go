@@ -21,6 +21,7 @@ import (
 func TestSessionCommandTakesItsSecrets(t *testing.T) {
 	root := t.TempDir()
 	s := NewWorkspace("/w/app", "auth")
+	s.Ephemeral = true // no shell after: just what claude sees
 	envFile := filepath.Join(root, "claude-auth.env")
 	line := strings.ReplaceAll(s.CommandLine(Claude, "", nil), ShellQuote(s.EnvFile()), ShellQuote(envFile))
 	write(t, envFile, "export CLAUDE_CODE_OAUTH_TOKEN="+ShellQuote("sk-ant-oat01-secret")+"\n")

@@ -1,5 +1,7 @@
 package run
 
+import "strings"
+
 // Agent is a coding agent run on a box -- Claude Code today -- or rather
 // the little that is its own: what it's called, and how it's installed
 // and started. The box, the project, the multiplexer, workspaces, GitHub
@@ -17,6 +19,9 @@ type Agent struct {
 	// Mux is the multiplexer its sessions run in when the CLI isn't told
 	// otherwise.
 	Mux string
+	// Continue is its flag that picks the last conversation back up; ""
+	// when it has none.
+	Continue string
 }
 
 // Claude is Claude Code. Its installer is Anthropic's, which installs to
@@ -25,7 +30,7 @@ type Agent struct {
 var Claude = &Agent{
 	Name: "claude", Title: "Claude", Product: "Claude Code",
 	Bin: "claude", BinDir: ".local/bin", Install: "curl -fsSL https://claude.ai/install.sh | bash",
-	Mux: "herdr",
+	Mux: "herdr", Continue: "--continue",
 }
 
 // path is shell that puts the agent's directory on PATH.
@@ -52,10 +57,42 @@ fi
 command -v ` + a.Bin + ` >/dev/null || { echo "Installing ` + a.Product + `..." >&2; ` + a.Install + ` >&2; }`
 }
 
-// command is the agent started with args, then prompt as its first
-// message: after PromptFlag, or as a plain argument.
-func (a *Agent) command(prompt string, args []string) []string {
-	words := []string{a.path(), "exec", a.Bin}
+// commandLine is the agent started with args, then prompt as its first
+// message: after PromptFlag, or as a plain argument. With shellAfter, a
+// shell is left when the agent exits, so the session -- and a box that
+// outlives the run -- keeps a place to start it again. An agent's Continue
+// with no conversation to continue exits at once, so it's tried again
+// without.
+func (a *Agent) commandLine(prompt string, args []string, shellAfter bool) string {
+	var fresh []string
+	for _, arg := range args {
+		if a.Continue == "" || arg != a.Continue {
+			fresh = append(fresh, arg)
+		}
+	}
+	retry := len(fresh) != len(args)
+	line := a.path() + " exec " + a.invocation(prompt, args)
+	if shellAfter || retry {
+		// No exec, and PATH exported, for the shell that follows or the
+		// retry.
+		line = "export " + a.path() + "; " + a.invocation(prompt, args)
+	}
+	if retry {
+		line += " || " + a.invocation(prompt, fresh)
+	}
+	if shellAfter {
+		hint := ""
+		if a.Continue != "" {
+			hint = " (" + a.Continue + " resumes the conversation)"
+		}
+		line += "; echo; echo " + ShellQuote(a.Title+" exited. This shell keeps the session; "+a.Bin+" starts it again"+hint+".") + "; exec bash"
+	}
+	return line
+}
+
+// invocation is the agent's command with args and prompt, quoted.
+func (a *Agent) invocation(prompt string, args []string) string {
+	words := []string{a.Bin}
 	for _, arg := range args {
 		words = append(words, ShellQuote(arg))
 	}
@@ -65,5 +102,5 @@ func (a *Agent) command(prompt string, args []string) []string {
 		}
 		words = append(words, ShellQuote(prompt))
 	}
-	return words
+	return strings.Join(words, " ")
 }
