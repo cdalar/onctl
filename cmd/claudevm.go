@@ -86,36 +86,6 @@ var repoHasGoMod = func(ctx context.Context, repo string) bool {
 	return err == nil
 }
 
-// forwardHelpersCheck tells whether a VM has the box image's GitHub
-// forwarding helpers (git-credential-boxctl and the gh wrapper beside it).
-const forwardHelpersCheck = "test -x /usr/local/bin/git-credential-boxctl"
-
-// resolveVMGitHub settles --github forward on a VM once it's reachable:
-// it stays where the VM has the box image's helpers (the claude-agent
-// image, on ac) and becomes off where it doesn't -- the helpers are what
-// the forwarded socket is for. explicit is whether --github was given.
-// Boxes always have them.
-func resolveVMGitHub(ctx context.Context, box *boxSSH, explicit bool) {
-	if onBoxes() || claudeGitHub != githubForward {
-		return
-	}
-	if box.Run(ctx, forwardHelpersCheck, nil) == nil {
-		return
-	}
-	claudeGitHub = vmGitHubWithoutHelpers(explicit)
-}
-
-// vmGitHubWithoutHelpers is what --github forward becomes on a VM without
-// the helpers, said more pointedly when forward was asked for.
-func vmGitHubWithoutHelpers(explicit bool) string {
-	if explicit {
-		fmt.Fprintf(os.Stderr, "--github forward needs the box image's helpers, which this %s VM doesn't have; Claude gets no GitHub credentials (--github store keeps a token there).\n", cloudProvider)
-	} else {
-		fmt.Fprintf(os.Stderr, "Claude on %s gets no GitHub credentials (--github store keeps a token there).\n", cloudProvider)
-	}
-	return githubOff
-}
-
 // claudeBoxes is where onctl claude's boxes come from: the boxes
 // service with -p boxes (the default), else the selected provider's VMs,
 // with the key pair onctl.yaml names (ssh.privateKey).
@@ -134,10 +104,9 @@ func claudeBoxes() (boxrun.Boxes, error) {
 		Where: providerWhere(), Progress: os.Stderr, Stderr: os.Stderr}, nil
 }
 
-// openBox is root ssh to the box named name, resumed, or created from
-// --image and --size when create is set; setTTL sets --idle-ttl on a box
-// that's already there.
-func openBox(ctx context.Context, name string, create, setTTL bool) (*boxSSH, error) {
+// openBoxes is claudeBoxes for opening one: a VM needs the key pair it's
+// reached with.
+func openBoxes() (boxrun.Boxes, error) {
 	boxes, err := claudeBoxes()
 	if err != nil {
 		return nil, err
@@ -147,16 +116,32 @@ func openBox(ctx context.Context, name string, create, setTTL bool) (*boxSSH, er
 			return nil, fmt.Errorf("ssh key for %s VMs (ssh.privateKey in onctl.yaml): %w", cloudProvider, err)
 		}
 	}
-	spec := boxrun.BoxSpec{Image: claudeImage, Size: claudeSize, IdleTTL: claudeIdle, SetIdleTTL: setTTL}
-	box, _, err := boxes.Open(ctx, name, spec, create)
-	switch {
-	case !errors.Is(err, boxrun.ErrNoBox):
-		return box, err
-	case onBoxes():
-		return nil, fmt.Errorf("no box %s -- start one with onctl claude", name)
-	default:
-		return nil, fmt.Errorf("no VM %s on %s -- start one with onctl -p %s claude", name, cloudProvider, cloudProvider)
+	return boxes, nil
+}
+
+// noBoxHint is err, or for a box that isn't there the command that
+// starts one; name "" is the project dir's.
+func noBoxHint(err error, name, dir string) error {
+	if !errors.Is(err, boxrun.ErrNoBox) {
+		return err
 	}
+	if name == "" {
+		name = boxrun.BoxName(dir)
+	}
+	if onBoxes() {
+		return fmt.Errorf("no box %s -- start one with onctl claude", name)
+	}
+	return fmt.Errorf("no VM %s on %s -- start one with onctl -p %s claude", name, cloudProvider, cloudProvider)
+}
+
+// openBox is root ssh to the box named name, which is there.
+func openBox(ctx context.Context, name string) (*boxSSH, error) {
+	boxes, err := openBoxes()
+	if err != nil {
+		return nil, err
+	}
+	box, _, err := boxes.Open(ctx, name, boxrun.BoxSpec{}, false)
+	return box, noBoxHint(err, name, "")
 }
 
 // claudeVM is a VM of the provider as onctl claude ls shows it.

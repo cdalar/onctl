@@ -62,8 +62,8 @@ func claudeFetch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer t.box.Close()
-	return boxrun.Fetch(ctx, t.box, t.dir, os.Stderr)
+	defer t.Box.Close()
+	return boxrun.Fetch(ctx, t.Box, t.Dir, os.Stderr)
 }
 
 func claudePush(ctx context.Context, refspecs []string) error {
@@ -71,14 +71,14 @@ func claudePush(ctx context.Context, refspecs []string) error {
 	if err != nil {
 		return err
 	}
-	defer t.box.Close()
-	return boxrun.Push(ctx, t.box, t.dir, refspecs, os.Stderr)
+	defer t.Box.Close()
+	return boxrun.Push(ctx, t.Box, t.Dir, refspecs, os.Stderr)
 }
 
 // openClaudeGit opens the project's box for fetch and push: the project
 // is a git repository on both sides, with the box set up as its box
 // remote.
-func openClaudeGit(ctx context.Context) (*claudeTarget, error) {
+func openClaudeGit(ctx context.Context) (*boxrun.Session, error) {
 	dir, err := projectDir()
 	if err != nil {
 		return nil, err
@@ -86,16 +86,16 @@ func openClaudeGit(ctx context.Context) (*claudeTarget, error) {
 	if err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--git-dir").Run(); err != nil {
 		return nil, fmt.Errorf("%s isn't a git repository", dir)
 	}
-	t, err := openClaudeBox(ctx, false, false)
+	t, err := openClaudeBox(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if t.needsCopy {
-		t.box.Close()
-		return nil, fmt.Errorf("%s doesn't have %s yet -- run onctl claude first", t.name, t.dir)
+	if t.NeedsCopy {
+		t.Box.Close()
+		return nil, fmt.Errorf("%s doesn't have %s yet -- run onctl claude first", t.Name, t.Dir)
 	}
-	if err := boxrun.EnsureRemote(ctx, t.box, t.dir); err != nil {
-		t.box.Close()
+	if err := boxrun.EnsureRemote(ctx, t.Box, t.Dir); err != nil {
+		t.Box.Close()
 		return nil, err
 	}
 	return t, nil

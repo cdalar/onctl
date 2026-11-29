@@ -32,15 +32,3 @@ func TestEphemeralRun(t *testing.T) {
 		}
 	}
 }
-
-// TestSaveBoxWorkWithNothingToSave: a box the project never reached, or a
-// project that isn't a repository, has nothing to fetch -- the box can go
-// without a connection to it (box is nil here and must not be touched).
-func TestSaveBoxWorkWithNothingToSave(t *testing.T) {
-	if !saveBoxWork(t.Context(), &claudeTarget{dir: t.TempDir(), name: "x", needsCopy: true}) {
-		t.Error("a box without the project must go")
-	}
-	if !saveBoxWork(t.Context(), &claudeTarget{dir: t.TempDir(), name: "x"}) {
-		t.Error("a box with a non-git project must go")
-	}
-}
