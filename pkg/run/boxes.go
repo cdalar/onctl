@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/cdalar/onctl/internal/providerboxes"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 )
 
 // Boxes is where a run's box comes from: the boxes service
@@ -52,7 +52,7 @@ var ErrNoBox = errors.New("no such box")
 // ServiceBoxes is boxes boxes, reached as root through `onctl ssh-proxy`
 // with onctl's own key (EnsureKey), which Open authorizes on each.
 type ServiceBoxes struct {
-	Client *providerboxes.Client
+	Client *boxesapi.Client
 	// Proxy is the shell command ssh reaches a box through, with the
 	// box's name after it: an onctl binary's `ssh-proxy -p boxes`.
 	Proxy string
@@ -73,7 +73,7 @@ func NewServiceBoxes(apiURL, token string) (*ServiceBoxes, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ServiceBoxes{Client: providerboxes.New(apiURL, token), Proxy: ShellQuote(self) + " ssh-proxy -p boxes", ReadyTimeout: 3 * time.Minute}, nil
+	return &ServiceBoxes{Client: boxesapi.New(apiURL, token), Proxy: ShellQuote(self) + " ssh-proxy -p boxes", ReadyTimeout: 3 * time.Minute}, nil
 }
 
 // Open resumes or creates the box, sets its idle TTL (see BoxSpec), and
@@ -119,7 +119,7 @@ func (s *ServiceBoxes) ensure(ctx context.Context, name string, spec BoxSpec, cr
 		return false, ErrNoBox
 	}
 	say(s.Progress, "Creating %s %s (%s, %s)...", name, s.Where, spec.Image, spec.Size)
-	if _, err := s.Client.Create(ctx, name, spec.Image, spec.Size); err != nil {
+	if _, err := s.Client.Create(ctx, name, "", spec.Image, spec.Size, nil); err != nil {
 		return false, fmt.Errorf("creating %s: %w", name, err)
 	}
 	_, err = s.Client.WaitReady(ctx, name, s.ReadyTimeout)
@@ -128,7 +128,7 @@ func (s *ServiceBoxes) ensure(ctx context.Context, name string, spec BoxSpec, cr
 
 // running resumes vm if it's paused and waits for it to be ready; a ready
 // one returns at once.
-func (s *ServiceBoxes) running(ctx context.Context, vm providerboxes.VM) error {
+func (s *ServiceBoxes) running(ctx context.Context, vm boxesapi.VM) error {
 	switch vm.State {
 	case "running":
 		if vm.Ready {

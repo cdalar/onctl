@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cdalar/onctl/internal/providerboxes"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // fakeBoxesAPI is the boxes API's list and resume, over boxes in the
 // given states; resuming makes one running and ready.
-func fakeBoxesAPI(t *testing.T, vms ...providerboxes.VM) (*ServiceBoxes, *[]string) {
+func fakeBoxesAPI(t *testing.T, vms ...boxesapi.VM) (*ServiceBoxes, *[]string) {
 	var mu sync.Mutex
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -35,13 +35,13 @@ func fakeBoxesAPI(t *testing.T, vms ...providerboxes.VM) (*ServiceBoxes, *[]stri
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return &ServiceBoxes{Client: providerboxes.New(srv.URL, "tok"), ReadyTimeout: 5 * time.Second}, &calls
+	return &ServiceBoxes{Client: boxesapi.New(srv.URL, "tok"), ReadyTimeout: 5 * time.Second}, &calls
 }
 
 // A paused box is resumed, and nothing else is asked of the service: no
 // create beside it.
 func TestServiceBoxesResumesAPausedBox(t *testing.T) {
-	s, calls := fakeBoxesAPI(t, providerboxes.VM{Name: "claude-onctl", State: "paused"})
+	s, calls := fakeBoxesAPI(t, boxesapi.VM{Name: "claude-onctl", State: "paused"})
 	created, err := s.ensure(context.Background(), "claude-onctl", BoxSpec{}, false)
 	require.NoError(t, err)
 	assert.False(t, created)
@@ -50,7 +50,7 @@ func TestServiceBoxesResumesAPausedBox(t *testing.T) {
 
 // Without create, a box that isn't there is ErrNoBox, and none is made.
 func TestServiceBoxesMissingIsErrNoBox(t *testing.T) {
-	s, calls := fakeBoxesAPI(t, providerboxes.VM{Name: "other", State: "running", Ready: true})
+	s, calls := fakeBoxesAPI(t, boxesapi.VM{Name: "other", State: "running", Ready: true})
 	_, err := s.ensure(context.Background(), "claude-onctl", BoxSpec{}, false)
 	assert.ErrorIs(t, err, ErrNoBox)
 	assert.Empty(t, *calls)
@@ -59,7 +59,7 @@ func TestServiceBoxesMissingIsErrNoBox(t *testing.T) {
 // A box in a state a run can't use (stopping, failed) is an error naming
 // it, not a wait.
 func TestServiceBoxesRefusesABoxInAnotherState(t *testing.T) {
-	s, _ := fakeBoxesAPI(t, providerboxes.VM{Name: "claude-onctl", State: "failed"})
+	s, _ := fakeBoxesAPI(t, boxesapi.VM{Name: "claude-onctl", State: "failed"})
 	_, err := s.ensure(context.Background(), "claude-onctl", BoxSpec{}, false)
 	assert.EqualError(t, err, "claude-onctl is failed")
 }

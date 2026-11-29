@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cdalar/onctl/internal/providerboxes"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 )
 
 // CheckProject reports whether dir still has to be copied to the box,
@@ -126,7 +126,7 @@ func EnsureKey() (string, error) {
 
 // AuthorizeKey adds key's public half to the box's root authorized_keys
 // over the boxes exec endpoint -- the one way in that needs no key.
-func AuthorizeKey(ctx context.Context, c *providerboxes.Client, name, key string) error {
+func AuthorizeKey(ctx context.Context, c *boxesapi.Client, name, key string) error {
 	pub, err := os.ReadFile(key + ".pub")
 	if err != nil {
 		return err
