@@ -1,6 +1,6 @@
 # Step 3: the control plane interface
 
-Status: proposal, for review. Step 3 of [control-plane.md](control-plane.md):
+Status: decided (see the end); being built. Step 3 of [control-plane.md](control-plane.md):
 one Go interface, `pkg/controlplane`, with a local implementation in the
 same process and a remote one over the server, which the CLI and tui use
 instead of reaching boxes directly.
@@ -79,11 +79,11 @@ Each one PR in onctl, then one in boxctl-cli where it applies.
 3. Runs, Local and Remote; the tui's `:runs` uses it, and boxctl-cli's
    `runs` and `claude ls`.
 
-## To decide
+## Decided (2026-11-29)
 
-- Tasks with step 4, not now (recommended), or a placeholder interface
-  now.
-- One run-status source per side (recommended), or every box reporting
-  status the same way (labels and a status file on local providers too).
-- The server client's package: `pkg/boxesapi` (recommended), or kept
-  internal with the control plane as its only caller.
+- Tasks come with step 4, designed with `pkg/forge`; step 3 has Boxes
+  and Runs.
+- One run-status source per side: ssh polling for local boxes, the
+  server's labels and `run_status` for remote ones.
+- The server client is `pkg/boxesapi`, exported, and boxctl-cli imports
+  it.
