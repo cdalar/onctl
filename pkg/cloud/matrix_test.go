@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -80,4 +81,15 @@ func TestProvenOnly(t *testing.T) {
 	assert.True(t, p.Dial.Value)
 	assert.Equal(t, PauseKind(""), p.Pause.Value)
 	assert.Equal(t, "x", p.Provider)
+}
+
+// The contract suite walks Cells() and nothing else, so a cell added to
+// Capabilities but not to Cells() would never be checked or reported.
+func TestCellsCoverEveryField(t *testing.T) {
+	var c Capabilities
+	fields := reflect.TypeOf(c).NumField() - 1 // all but Provider
+	assert.Len(t, c.Cells(), fields)
+	for _, nc := range c.Cells() {
+		c.markProven(nc.Name) // panics on a name markProven doesn't know
+	}
 }
