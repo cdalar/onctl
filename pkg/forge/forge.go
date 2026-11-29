@@ -52,6 +52,11 @@ type Tasks interface {
 	Relabel(ctx context.Context, repo string, n int, add, remove []string) error
 	// Comment comments on issue n.
 	Comment(ctx context.Context, repo string, n int, body string) error
+	// Close closes issue n.
+	Close(ctx context.Context, repo string, n int) error
+	// Me is the user the forge is spoken to as: whose comments are the
+	// backlog's own.
+	Me(ctx context.Context) (string, error)
 }
 
 // Issue is an issue with its labels and comments, oldest first.

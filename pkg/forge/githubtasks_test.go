@@ -134,3 +134,20 @@ func TestComment(t *testing.T) {
 	assert.Equal(t, 404, e.Status)
 	assert.Equal(t, "GitHub: Not Found (404)", fmt.Sprint(err))
 }
+
+func TestCloseAndMe(t *testing.T) {
+	g, seen, bodies := routedGitHub(t, map[string]func(int) (int, string){
+		"PATCH /repos/acme/api/issues/3": answer(`{}`),
+		"GET /user":                      answer(`{"login":"cd"}`),
+	})
+	require.NoError(t, g.Close(t.Context(), "acme/api", 3))
+	assert.Equal(t, map[string]any{"state": "closed"}, (*bodies)[0])
+	me, err := g.Me(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "cd", me)
+	assert.Equal(t, []string{"PATCH /repos/acme/api/issues/3", "GET /user"}, *seen)
+
+	g, _, _ = routedGitHub(t, map[string]func(int) (int, string){"GET /user": answer(`{}`)})
+	_, err = g.Me(t.Context())
+	assert.Error(t, err, "no login is no one")
+}

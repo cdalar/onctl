@@ -156,3 +156,26 @@ func (g *GitHub) Comment(ctx context.Context, repo string, n int, body string) e
 	_, err := g.do(ctx, http.MethodPost, fmt.Sprintf("%s/repos/%s/issues/%d/comments", g.API, repo, n), req)
 	return err
 }
+
+func (g *GitHub) Close(ctx context.Context, repo string, n int) error {
+	if _, _, err := splitRepo(repo); err != nil {
+		return err
+	}
+	req, _ := json.Marshal(map[string]string{"state": "closed"})
+	_, err := g.do(ctx, http.MethodPatch, fmt.Sprintf("%s/repos/%s/issues/%d", g.API, repo, n), req)
+	return err
+}
+
+func (g *GitHub) Me(ctx context.Context) (string, error) {
+	raw, err := g.do(ctx, http.MethodGet, g.API+"/user", nil)
+	if err != nil {
+		return "", err
+	}
+	var u struct {
+		Login string `json:"login"`
+	}
+	if err := json.Unmarshal(raw, &u); err != nil || u.Login == "" {
+		return "", fmt.Errorf("reading who GitHub says you are: %v", err)
+	}
+	return u.Login, nil
+}
