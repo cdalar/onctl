@@ -187,7 +187,9 @@ func TestALabelledIssueIsATask(t *testing.T) {
 }
 
 // A merged item's issue is closed and a cancelled one leaves the backlog
-// (its onctl label goes), so neither is read on every pass from then on.
+// (its onctl label goes), so neither is read on every pass from then on
+// -- but only once a pass has seen it finished, since that pass deletes
+// its boxes: gone at once, they'd be left running.
 func TestDoneAndCancelledLeaveTheBacklog(t *testing.T) {
 	f := newMemForge()
 	s := issueStore(t, f, "acme/api")
@@ -201,9 +203,15 @@ func TestDoneAndCancelledLeaveTheBacklog(t *testing.T) {
 		q.Item(2).State = Cancelled
 		return nil
 	}))
+	q, err := s.Load(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, q.Items, 2, "still there for the pass that deletes their boxes")
+	assert.NotContains(t, f.calls, "close acme/api#1")
+
+	require.NoError(t, s.Update(t.Context(), func(q *Backlog) error { return nil }))
 	assert.Contains(t, f.calls, "close acme/api#1")
 	assert.Equal(t, []string{"onctl:cancelled"}, f.issue("acme/api", 2).Labels)
-	q, err := s.Load(t.Context())
+	q, err = s.Load(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, q.Items)
 }

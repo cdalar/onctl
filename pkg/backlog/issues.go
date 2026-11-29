@@ -271,7 +271,11 @@ func (s *Issues) Import(ctx context.Context, from *Backlog) (int, error) {
 // write writes what fn changed of an item back to its issue.
 func (s *Issues) write(ctx context.Context, r read, was, now *Item) error {
 	repo, n := now.Repo, r.issue.Number
-	want := wantLabels(now, now.State != Cancelled)
+	// A finished item stays in the backlog until a pass has seen it so:
+	// that's the pass that deletes its boxes. Then a done one's issue is
+	// closed and a cancelled one's loses Label.
+	finished := was.State == now.State && (now.State == Done || now.State == Cancelled)
+	want := wantLabels(now, !(finished && now.State == Cancelled))
 	var add, remove []string
 	for _, l := range want {
 		if !slices.Contains(r.issue.Labels, l) {
@@ -306,7 +310,7 @@ func (s *Issues) write(ctx context.Context, r read, was, now *Item) error {
 			return err
 		}
 	}
-	if now.State == Done && was.State != Done {
+	if finished && now.State == Done {
 		return s.Tasks.Close(ctx, repo, n)
 	}
 	return nil
