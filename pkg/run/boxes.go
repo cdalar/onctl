@@ -37,6 +37,9 @@ type BoxSpec struct {
 	// paused on their own, so they have none.
 	IdleTTL    time.Duration
 	SetIdleTTL bool
+	// Labels go on a boxes box when it's created (RunLabels): how the
+	// server, and Runs, tell what runs there. VMs have none.
+	Labels map[string]string
 }
 
 // BoxInfo is a box as Boxes.List reports it.
@@ -119,7 +122,7 @@ func (s *ServiceBoxes) ensure(ctx context.Context, name string, spec BoxSpec, cr
 		return false, ErrNoBox
 	}
 	say(s.Progress, "Creating %s %s (%s, %s)...", name, s.Where, spec.Image, spec.Size)
-	if _, err := s.Client.Create(ctx, name, "", spec.Image, spec.Size, nil); err != nil {
+	if _, err := s.Client.Create(ctx, name, "", spec.Image, spec.Size, spec.Labels); err != nil {
 		return false, fmt.Errorf("creating %s: %w", name, err)
 	}
 	_, err = s.Client.WaitReady(ctx, name, s.ReadyTimeout)

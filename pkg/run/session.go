@@ -199,7 +199,11 @@ func Open(ctx context.Context, b Boxes, o Options) (*Session, error) {
 }
 
 func (s *Session) open(ctx context.Context) error {
-	box, created, err := s.boxes.Open(ctx, s.Name, s.o.Spec, s.o.Create)
+	spec := s.o.Spec
+	if spec.Labels == nil {
+		spec.Labels = s.labels()
+	}
+	box, created, err := s.boxes.Open(ctx, s.Name, spec, s.o.Create)
 	if err != nil {
 		return err
 	}
@@ -486,6 +490,25 @@ func (s *Session) repoTrust() []string {
 		return nil
 	}
 	return s.RepoDirs
+}
+
+// labels are what a box made for this run is labelled with
+// (RunLabels): an ephemeral run's box, the project's own, or one with
+// repositories cloned from GitHub.
+func (s *Session) labels() map[string]string {
+	kind, project, repos := RunBox, s.Dir, s.o.Repos
+	switch {
+	case len(repos) > 0:
+		kind, project = RunRepo, ""
+	case s.ephemeral:
+		kind = RunSession
+	}
+	if len(repos) == 0 {
+		if r := GitHubRepo(s.Dir); r != "" {
+			repos = []string{r}
+		}
+	}
+	return RunLabels(kind, s.o.agent().Name, project, repos, s.o.Branch)
 }
 
 // Running reports whether the workspace's agent is running on the box.
