@@ -65,11 +65,14 @@ type BoxSpec struct {
 }
 
 func ServiceBoxes(apiURL, token string, readyTimeout time.Duration) Boxes  // ssh-proxy, EnsureKey/AuthorizeKey
-func VMBoxes(c *box.Client, readyTimeout time.Duration) Boxes                // pkg/box Create/Resume, WaitForSSH, RootLoginScript
+// in pkg/run/vm: pkg/box Create/Resume, WaitForSSH, RootLoginScript
+type vm.Boxes struct{ Client *box.Client; User, PublicKey, PrivateKey string; ... }
 ```
 
 `ServiceBoxes` takes the API's URL and token, not a client: the client
-is `internal/providerboxes`, which boxctl-cli can't import. This replaces
+is `internal/providerboxes`, which boxctl-cli can't import. A VM's `Boxes` is in `pkg/run/vm`, not `pkg/run`: it
+needs `pkg/box`, which links every provider's SDK, and boxctl-cli only
+talks to the service (#1387; a test keeps `pkg/run` free of them). This replaces
 `onBoxes()` and `cmd`'s global `provider`. The CLI picks
 one from `-p`, and boxctl-cli always uses `ServiceBoxes`.
 
@@ -104,6 +107,11 @@ func (s *Session) Prepare(ctx context.Context) error                  // worktre
 func (s *Session) Start(ctx context.Context) error                    // start or attach; returns when detached or the agent exits
 func (s *Session) End()                                               // ephemeral: fetch its work, then destroy the box
 ```
+
+As built (#1385), `Options` also has `Create` (fetch, push and ls don't
+make a box), `MuxSet` and `GitHubSet` (onctl treats an explicit flag
+differently), `GitHubLog`, and the CLI's command names for hints:
+`Command`, `Destroy`, `AttachHint`, `LoginHint`.
 
 `runClaude` becomes flag parsing into `Options`, then
 `Open`/`Prepare`/`Start`/`End`. boxctl-cli runs its harness between
