@@ -258,25 +258,37 @@ func TestAFailedUpdateWritesNothing(t *testing.T) {
 
 // Importing a backlog file carries its open items on as issues, runs and
 // all, so attempts already used stay used; what's finished stays behind.
+// The file keeps every item, the moved ones cancelled with where they
+// went, so going back to the file never runs one twice.
 func TestImportCarriesTheFileOn(t *testing.T) {
 	f := newMemForge()
 	s := issueStore(t, f, "acme/api")
 	now := s.now()
 	ended := now.Add(-time.Hour)
-	file := &Backlog{Items: []*Item{
+	file := []*Item{
 		{ID: 4, Repo: "acme/api", Goal: "fix it", State: Active, PR: 3, Branch: "boxctl/fix", Created: now,
 			Runs: []Run{{Kind: Code, Box: "q4-code-1", Started: now.Add(-2 * time.Hour), Ended: &ended, Outcome: OutcomeFailed}, {Kind: Code, Box: "q4-code-2", Started: now}}},
 		{ID: 5, Repo: "acme/api", Goal: "merged", State: Done},
 		{ID: 6, Repo: "acme/other", Goal: "elsewhere", State: Queued},
-	}}
-	n, err := s.Import(t.Context(), file)
+	}
+	require.NoError(t, Update(s.Path, func(q *Backlog) error { q.Items, q.Next = file, 6; return nil }))
+	opened, err := s.Import(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, 1, n)
+	assert.Equal(t, []string{"acme/api#1"}, opened)
+
 	q, err := s.Load(t.Context())
 	require.NoError(t, err)
 	require.Len(t, q.Items, 1)
-	want := cloneItem(file.Items[0])
-	want.ID = 1
+	want := cloneItem(file[0])
+	want.ID = 7
 	sameItem(t, want, q.Items[0])
 	assert.Equal(t, 1, q.Items[0].Used(Code), "the failed attempt still counts")
+
+	left, err := Load(s.Path)
+	require.NoError(t, err)
+	states := map[int]string{}
+	for _, it := range left.Items {
+		states[it.ID] = string(it.State) + " " + it.Note
+	}
+	assert.Equal(t, map[int]string{4: "cancelled moved to acme/api#1", 5: "done ", 6: "queued "}, states)
 }
