@@ -64,11 +64,13 @@ type BoxSpec struct {
 	IdleTTL     time.Duration // boxes only; 0 keeps the service's
 }
 
-func ServiceBoxes(c *providerboxes.Client, readyTimeout time.Duration) Boxes // ssh-proxy, EnsureKey/AuthorizeKey
+func ServiceBoxes(apiURL, token string, readyTimeout time.Duration) Boxes  // ssh-proxy, EnsureKey/AuthorizeKey
 func VMBoxes(c *box.Client, readyTimeout time.Duration) Boxes                // pkg/box Create/Resume, WaitForSSH, RootLoginScript
 ```
 
-This replaces `onBoxes()` and `cmd`'s global `provider`. The CLI picks
+`ServiceBoxes` takes the API's URL and token, not a client: the client
+is `internal/providerboxes`, which boxctl-cli can't import. This replaces
+`onBoxes()` and `cmd`'s global `provider`. The CLI picks
 one from `-p`, and boxctl-cli always uses `ServiceBoxes`.
 
 ### What a run is: `Options`
