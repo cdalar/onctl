@@ -1,7 +1,7 @@
 # Step 4: the agent layer behind the interface
 
-Status: being built in the order below; steps 1-3 done (onctl #1419,
-#1420; boxctl-cli #224, #225, #226). Step 4 of
+Status: being built in the order below; steps 1-4 done (onctl #1419,
+#1420, #1422, #1425, #1426; boxctl-cli #224, #225, #226, #227). Step 4 of
 [control-plane.md](control-plane.md): a forge interface (`pkg/forge`),
 tasks as the forge's issues, the runner opening pull requests, and the
 backlog dispatcher moved from the boxctl CLI into onctl.
@@ -151,6 +151,12 @@ Each is one onctl PR, then a boxctl-cli PR where it applies.
   forge with no `gh`). onctl's attended runs (`:runs`, in herdr) have
   no runner and still tell the agent to open it, until step 5 moves the
   unattended runner into onctl.
+- Step 4: two things found while building it. Only the store's own
+  comments are read back (`forge.Tasks.Me`): a marker in anyone else's
+  could set the head a PR is merged at. And a finished item stays listed
+  until a pass has seen it finished, since that pass deletes its boxes.
+  The issue store is opt-in: `boxctl backlog repos add` switches it on,
+  and with no repositories the file stays the store.
 - Item history lives in issue comments, with a machine-readable marker,
   not in hidden issue fields. Every forge has comments, and people can
   read them.
