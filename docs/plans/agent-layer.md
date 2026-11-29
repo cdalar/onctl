@@ -1,0 +1,116 @@
+# Step 4: the agent layer behind the interface
+
+Status: proposed; being built in the order below. Step 4 of
+[control-plane.md](control-plane.md): a forge interface (`pkg/forge`),
+tasks as the forge's issues, the runner opening pull requests, and the
+backlog dispatcher moved from the boxctl CLI into onctl.
+
+## What's there (compared 2026-11-29)
+
+Checked at onctl `ffdae50` and boxctl-cli `171b88d`.
+
+- **The backlog is boxctl-cli's.** `internal/backlog` (about 1,500
+  lines) is a JSON file (`backlog.json`) and an engine: `Decide(backlog,
+  observations) []Action` is pure, with no I/O, and is well tested. The
+  file holds each item's goal, repo, priority, model, harness, state,
+  branch, PR number, runs (kind, box, outcome), attempt budget, CI
+  reruns, branch updates, the head it's ready at, and a change you asked
+  for. It also holds limits, a backoff, and which process holds the
+  dispatch loop.
+- **The dispatcher is boxctl-cli's `cmd`.** `cmd/backlogdispatch.go`
+  (440 lines) observes boxes (server labels and `run_status`) and PRs,
+  calls `Decide`, and carries out its actions. It launches runs by
+  running `boxctl claude --task` as a child process.
+- **Every forge call is the `gh` CLI**, through `ghRun`, five of them:
+  - one GraphQL query for a PR's state, mergeability, head, base,
+    behind-by and checks;
+  - `gh run rerun --failed`;
+  - the REST update-branch call;
+  - `gh pr merge --match-head-commit`;
+  - in the tui, `gh pr list`, `gh pr view` and `gh api`.
+- **The agent opens the pull request.** Both CLIs tell it to run `gh pr
+  create` (onctl's `run.PRInstruction`, boxctl's goal prompts), so every
+  image needs `gh` and a token on the box.
+- **onctl has the GitHub pieces for a run** in `pkg/run`: `GitHubRepo`,
+  the token server, and storing a token on a box. It has no API client.
+
+## Proposal
+
+1. **`pkg/forge`, two interfaces, one per job (decision 5).**
+   - `Code`: open a pull request; observe it (state, mergeable, head,
+     base, behind-by, checks with their failed runs); re-run failed
+     checks; update its branch; merge at a head; list open ones.
+   - `Tasks`: list issues with a label, with their labels and
+     comments; add and remove labels; comment.
+   - A forge is chosen by the repository's host. GitHub and GitHub
+     Enterprise Server share one implementation (the base URL differs).
+     GitLab and Azure DevOps Server come later, each its own.
+   - It speaks the forge's HTTP API itself, not `gh`. A token comes from
+     `GH_TOKEN` or `GITHUB_TOKEN`, then `gh auth token`, so nothing
+     changes for someone already logged in with `gh`. The same package
+     then works on the server and for forges with no `gh`.
+2. **The backlog engine moves into onctl as `pkg/backlog`, as it is.**
+   `Decide` and its tests move unchanged, the way `pkg/boxesapi` moved.
+   boxctl-cli imports it, and its `internal/backlog` goes. This step
+   keeps `backlog.json` as the store, so it changes nothing for users.
+3. **The runner opens the pull request.** The agent's instructions say
+   to commit and push, then stop. When the run ends, the runner opens
+   the PR through `forge.Code`, with the task under "## Task" and the
+   agent's summary under "## Summary", as the prompts ask today. The run
+   status a box reports keeps its PR URL, written by the runner.
+4. **Tasks become issues.** What an item holds goes to the forge:
+   - state and priority: onctl's own labels, `onctl:queued`,
+     `onctl:active`, `onctl:needs-you`, `onctl:done`, and `onctl:p1` to
+     `onctl:p3` (Azure DevOps: tags). The forge's own workflow state is
+     never read or set.
+   - the goal: the issue's title and body.
+   - model and harness: a fenced block at the top of the body,
+     `onctl: model=... harness=...`, so they can be edited.
+   - each run, rerun, branch update and change request: a comment the
+     dispatcher writes. Its first line is for people, and an HTML comment
+     after it, `<!-- onctl {json} -->`, is parsed back. An item is the fold
+     of its issue's labels and these comments, so attempt counts survive
+     any process and any machine.
+   - the branch and PR: from the run comments, checked against the
+     forge's PR.
+
+   Limits, the backoff and the dispatch-loop claim are not task data, so
+   they stay local (`~/.onctl/backlog.json` shrinks to them). `backlog
+   add` opens an issue; `backlog import` turns an existing
+   `backlog.json`'s open items into issues once.
+5. **The dispatcher moves into onctl**, behind `pkg/controlplane`
+   `Tasks`, which is written in this step (step 3 left it for now).
+   - Runs launch through `run.Session`, in-process, not by running a CLI.
+   - Boxes come from `controlplane.Runs`.
+   - `onctl backlog` and `boxctl backlog` are the same code. The server
+     gains no task or run endpoints.
+6. **One-off runs** (`--task "<text>"`) stay as they are: no issue.
+
+## Steps
+
+Each is one onctl PR, then a boxctl-cli PR where it applies.
+
+1. `pkg/forge` `Code` for GitHub/GHES over HTTP: observe a PR, re-run its
+   failed checks, update its branch, merge at a head. boxctl's dispatcher
+   switches from `ghRun` to it. The tui's `gh` calls (listing PRs,
+   opening one in the browser) follow when step 5 moves the tui.
+2. `pkg/backlog`: the engine moved. boxctl-cli imports it.
+3. The runner opens the PR. Prompts in both CLIs stop saying `gh pr
+   create`.
+4. `forge.Tasks` for GitHub, and the backlog's items on issues, with
+   `backlog import`.
+5. The dispatcher in onctl, behind `controlplane.Tasks`. boxctl's goes.
+6. GitLab, then Azure DevOps Server: `Code` first, `Tasks` after
+   (decision 5).
+
+## Decided (2026-11-29)
+
+- The forge client speaks HTTP, with `gh`'s token as a fallback, rather
+  than shelling out to `gh`. Azure DevOps and GitLab have no `gh`, and
+  the server can't count on one.
+- The engine moves before the store changes, so steps 2 and 4 can each
+  be checked on their own: a pure move, then a new store under the same
+  `Decide`.
+- Item history lives in issue comments, with a machine-readable marker,
+  not in hidden issue fields. Every forge has comments, and people can
+  read them.
