@@ -82,11 +82,9 @@ func discardBox(name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	fmt.Fprintf(os.Stderr, "Deleting %s...\n", name)
-	var err error
-	if onBoxes() {
-		err = newClient().Destroy(ctx, name)
-	} else {
-		err = boxClient().Destroy(name)
+	boxes, err := claudeBoxes()
+	if err == nil {
+		err = boxes.Destroy(ctx, name)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Couldn't delete %s: %v -- delete it with %s\n", name, err, destroyHint(name))

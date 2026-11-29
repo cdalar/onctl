@@ -31,12 +31,7 @@ var agentConn = func(ctx context.Context, name string) *boxSSH {
 	if tried {
 		return b
 	}
-	var err error
-	if onBoxes() {
-		b, err = connectClaudeBox(ctx, name, false, false)
-	} else {
-		b, _, err = connectClaudeVM(ctx, name, false)
-	}
+	b, err := openBox(ctx, name, false, false)
 	if err != nil {
 		b = nil
 	}

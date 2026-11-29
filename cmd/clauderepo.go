@@ -56,12 +56,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	if name == "" {
 		name = boxrun.BoxName(dir)
 	}
-	var box *boxSSH
-	if onBoxes() {
-		box, err = connectClaudeBox(ctx, name, true, cmd.Flags().Changed("idle-ttl"))
-	} else {
-		box, _, err = connectClaudeVM(ctx, name, true)
-	}
+	box, err := openBox(ctx, name, true, cmd.Flags().Changed("idle-ttl"))
 	if err != nil {
 		return err
 	}
