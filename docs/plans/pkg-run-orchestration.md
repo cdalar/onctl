@@ -141,11 +141,7 @@ Each step is one PR with no behaviour change, checked the same way as
 
 - **The default multiplexer is herdr**, as boxctl-cli's is (#1382).
   `Options.Mux` nil means the box's, else herdr.
+- **Agents and harnesses live in `pkg/run`**, not a separate
+  `pkg/agent`, until a second agent exists.
 - **`VMBoxes` lets root in on every provider**, as onctl does now: the
   box-side scripts all assume root.
-
-## Open question
-
-**Agents and harnesses in `pkg/run`, or a separate `pkg/agent`?** I'd
-keep them in `pkg/run` until a second agent exists: `Agent` is a small
-struct, and its only user is the run.
