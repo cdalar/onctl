@@ -454,7 +454,64 @@ func (s *Session) start(ctx context.Context, running bool, args []string) error 
 	}
 	extra, done := s.forwardGitHub(ctx, ws.GHSocket)
 	defer done()
-	return s.Box.Attach(ctx, s.Mux.Start(ws, line, false), extra, s.o.Terminal)
+	command := s.Mux.Start(ws, line, false)
+	err := s.Box.Attach(ctx, command, extra, s.o.Terminal)
+	for errors.Is(err, ErrConnectionLost) {
+		// The connection dropped under the attach (on a train, through a
+		// tunnel); the agent runs in a multiplexer, so it never noticed.
+		// Attach again once the box answers, while the session runs.
+		running, werr := s.awaitBox(ctx)
+		if werr != nil {
+			// Given up on (Ctrl-C): the session is still running there,
+			// so an ephemeral box isn't this run's to end.
+			s.ephemeral = false
+			return fmt.Errorf("lost the connection to %s, where %s is still running -- attach again with: %s", s.Name, a.Title, s.attachHint())
+		}
+		if !running {
+			say(s.o.Progress, "%s ended on %s while the connection was down.", a.Title, s.Name)
+			return nil
+		}
+		say(s.o.Progress, "Reconnected to %s.", s.Name)
+		if extra != nil {
+			// The dropped connection's forward left its socket behind.
+			_ = s.Box.Run(ctx, "rm -f "+ShellQuote(ws.GHSocket), nil)
+		}
+		err = s.Box.Attach(ctx, command, extra, s.o.Terminal)
+	}
+	return err
+}
+
+// reconnectProbeTimeout bounds one check whether the box is reachable
+// again, so a connection that hangs rather than fails is retried;
+// ReconnectMaxDelay caps the wait between checks. Variables for tests.
+var (
+	reconnectProbeTimeout = 20 * time.Second
+	reconnectMaxDelay     = 15 * time.Second
+	reconnectFirstDelay   = time.Second
+)
+
+// awaitBox waits until the box can be reached again and reports whether
+// the workspace's agent is still running there. It stops waiting only
+// when ctx is cancelled.
+func (s *Session) awaitBox(ctx context.Context) (bool, error) {
+	// The shared connection rode the same network: start a new one.
+	s.Box.Close()
+	say(s.o.Progress, "Lost the connection to %s -- reconnecting (Ctrl-C to stop)...", s.Name)
+	delay := reconnectFirstDelay
+	for {
+		probe, cancel := context.WithTimeout(ctx, reconnectProbeTimeout)
+		running, err := s.Box.Reachable(probe, s.Mux.Running(s.Workspace))
+		cancel()
+		if err == nil {
+			return running, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(delay):
+		}
+		delay = min(2*delay, reconnectMaxDelay)
+	}
 }
 
 // forwardGitHub lends this machine's GitHub token to the box for one ssh
