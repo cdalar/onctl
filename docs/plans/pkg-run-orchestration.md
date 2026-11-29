@@ -154,6 +154,23 @@ Each step is one PR with no behaviour change, checked the same way as
 - **`VMBoxes` lets root in on every provider**, as onctl does now: the
   box-side scripts all assume root.
 
+## Status (2026-11-29): done
+
+All four steps are merged, and onctl v0.1.38 has them.
+
+- onctl: #1383–#1397, #1400, #1406–#1410. The last three added what
+  boxctl-cli's run needed: `Options.Configure` (its harness),
+  `Options.NewSession` (its model), `Session.Created`, several
+  repositories side by side in `/root/workspace` (`Options.Repos`), and
+  a pull request's branch (`Options.BranchExists`).
+- boxctl-cli: #210–#220. Every `boxctl claude` run, `fetch`, `push` and
+  `ls` goes through `run.Session` on `claudeBoxes`, its own `Boxes`.
+  Only the unattended `--task` runner starts on its own, on the
+  session's box, as planned below.
+- The three conflicts went as recommended: onctl's herdr stop,
+  boxctl's tmux fallback with onctl's strict `--mux`, and a failed
+  `--github store` is an error.
+
 ## Step 4 in detail (compared 2026-11-29)
 
 Steps 1-3 are merged (#1383, #1384, #1385), and #1387 keeps the
