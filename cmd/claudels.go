@@ -75,15 +75,15 @@ func claudeList(ctx context.Context) error {
 // listBoxWorkspaces writes a row per workspace on the project's
 // (running) box.
 func listBoxWorkspaces(ctx context.Context, tw *tabwriter.Writer, dir string) (int, error) {
-	t, err := openClaudeBox(ctx, false, false)
+	t, err := openClaudeBox(ctx)
 	if err != nil {
 		return 0, err
 	}
-	defer t.box.Close()
-	if t.needsCopy {
+	defer t.Box.Close()
+	if t.NeedsCopy {
 		return 0, nil
 	}
-	out, err := t.box.Output(ctx, "git -C "+shellQuote(dir)+" worktree list --porcelain 2>/dev/null; echo '--sessions--'; "+mux.List())
+	out, err := t.Box.Output(ctx, "git -C "+shellQuote(dir)+" worktree list --porcelain 2>/dev/null; echo '--sessions--'; "+mux.List())
 	if err != nil {
 		return 0, err
 	}
@@ -106,7 +106,7 @@ func listBoxWorkspaces(ctx context.Context, tw *tabwriter.Writer, dir string) (i
 		if branch == "" {
 			branch = "-"
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", name, branch, state, active, t.name)
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", name, branch, state, active, t.Name)
 	}
 	return len(worktrees), nil
 }

@@ -31,7 +31,7 @@ var agentConn = func(ctx context.Context, name string) *boxSSH {
 	if tried {
 		return b
 	}
-	b, err := openBox(ctx, name, false, false)
+	b, err := openBox(ctx, name)
 	if err != nil {
 		b = nil
 	}

@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
@@ -39,7 +38,6 @@ func repoConflicts() []string {
 // runRepo is onctl claude --repo: runClaude's shape, with a clone from
 // GitHub on the box in place of a copy from here.
 func runRepo(cmd *cobra.Command, args []string) error {
-	ctx := cmd.Context()
 	repo, err := boxrun.ParseRepo(claudeRepo)
 	if err != nil {
 		return err
@@ -51,66 +49,17 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	dir := boxrun.RepoDir(repo)
-	name := claudeBox
-	if name == "" {
-		name = boxrun.BoxName(dir)
-	}
-	box, err := openBox(ctx, name, true, cmd.Flags().Changed("idle-ttl"))
+	o := claudeOptions(cmd, env, apiKey, args)
+	o.Repo, o.Branch, o.AttachHint = repo, boxrun.RepoBranch(), repoAttachHint(repo)
+	s, err := openSession(cmd.Context(), o)
 	if err != nil {
 		return err
 	}
-	defer box.Close()
-	if err := box.Run(ctx, "true", nil); err != nil {
-		return fmt.Errorf("can't ssh into %s: %w", name, err)
-	}
-	resolveVMGitHub(ctx, box, cmd.Flags().Changed("github"))
-	// A box that holds another project is refused, as with --box.
-	needsClone, boxMux, err := boxrun.CheckProject(ctx, box, dir)
-	if err != nil {
+	defer s.End()
+	if err := s.Prepare(cmd.Context()); err != nil {
 		return err
 	}
-	if err := useBoxMux(ctx, box, dir, boxMux); err != nil {
-		return err
-	}
-	// First: the clone needs git, and a VM made from a plain image has none.
-	if err := box.Run(ctx, boxrun.Claude.SetupScript(mux), nil); err != nil {
-		return fmt.Errorf("installing Claude Code on %s: %w", name, err)
-	}
-	// -C "": git reads your global identity from wherever this runs.
-	if err := boxrun.CopyGitIdentity(ctx, box, ""); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: couldn't set your git identity on %s: %v\n", name, err)
-	}
-	if claudeGitHub == githubStore {
-		if err := storeGitHubToken(ctx, box, repo); err != nil {
-			return err
-		}
-	}
-	if needsClone {
-		branch := boxrun.RepoBranch()
-		fmt.Fprintf(os.Stderr, "Cloning %s on %s...\n", repo, name)
-		if err := box.Run(ctx, boxrun.CloneScript("https://github.com/"+repo+".git", dir, branch), nil); err != nil {
-			if claudeGitHub != githubStore {
-				return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", repo, name, err)
-			}
-			return fmt.Errorf("cloning %s on %s: %w", repo, name, err)
-		}
-		if err := boxrun.MarkProject(ctx, box, dir); err != nil {
-			return err
-		}
-		fmt.Fprintf(os.Stderr, "On branch %s. Come back to Claude with: %s\n", branch, repoAttachHint(repo))
-	} else {
-		fmt.Fprintf(os.Stderr, "%s is already on %s; working with the box's copy (it isn't cloned again).\n", repo, name)
-	}
-	if err := boxrun.CopyClaudeConfig(ctx, box); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: couldn't copy your Claude configuration: %v\n", err)
-	}
-	if err := box.Run(ctx, boxrun.StateScript([]string{dir}, boxrun.LocalClaudeTheme(), apiKey), nil); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: couldn't skip Claude's first-run setup on %s: %v\n", name, err)
-	}
-	ws := boxrun.NewWorkspace(dir, "")
-	running := sessionRunning(ctx, box, ws)
-	return startSession(ctx, box, name, ws, env, running, repoAttachHint(repo), args)
+	return s.Start(cmd.Context())
 }
 
 // repoAttachHint is the command that comes back to a --repo box: the

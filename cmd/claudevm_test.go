@@ -69,15 +69,6 @@ func TestProjectHasGoMod(t *testing.T) {
 	assert.Equal(t, []string{"acme/web", "acme/api"}, asked)
 }
 
-// TestVMGitHubWithoutHelpers: without the box image's helpers the
-// forwarded socket has no reader, so forward turns into off whether it
-// was the default or asked for.
-func TestVMGitHubWithoutHelpers(t *testing.T) {
-	assert.Equal(t, githubOff, vmGitHubWithoutHelpers(false))
-	assert.Equal(t, githubOff, vmGitHubWithoutHelpers(true))
-	assert.Contains(t, forwardHelpersCheck, "git-credential-boxctl")
-}
-
 func TestClaudeSetupScriptInstallsOnlyWhatIsMissing(t *testing.T) {
 	run := func(t *testing.T, tools ...string) string {
 		bin := t.TempDir()

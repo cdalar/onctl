@@ -44,19 +44,23 @@ func TestStateStyle(t *testing.T) {
 	assert.False(t, ok, "unknown statuses keep the row's default colour")
 }
 
-// The hint printed after a session must bring the user back to the same
-// box, so it names the provider unless it's boxes, the default.
-func TestAttachHint(t *testing.T) {
+// The hints printed after a session must bring the user back to the same
+// box, so the commands they're made from name the provider unless it's
+// boxes, the default.
+func TestClaudeOptionsHintsNameTheProvider(t *testing.T) {
 	orig := cloudProvider
 	t.Cleanup(func() { cloudProvider = orig })
-	ws := workspace{Name: "fix-ci"}
 
 	withProvider(t, &cloud.ProviderBoxes{})
-	assert.Equal(t, "onctl claude --box b1 --workspace fix-ci", attachHint(ws, "b1"))
+	o := claudeOptions(claudeCmd, "", "", nil)
+	assert.Equal(t, "onctl claude", o.Command)
+	assert.Equal(t, "onctl destroy", o.Destroy)
 
 	withProvider(t, &cloud.ProviderStatic{})
 	cloudProvider = "ac"
-	assert.Equal(t, "onctl -p ac claude --box b1 --workspace fix-ci", attachHint(ws, "b1"))
+	o = claudeOptions(claudeCmd, "", "", nil)
+	assert.Equal(t, "onctl -p ac claude", o.Command)
+	assert.Equal(t, "onctl -p ac destroy", o.Destroy)
 }
 
 func TestClaudeTokenPath(t *testing.T) {
