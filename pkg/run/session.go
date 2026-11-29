@@ -263,7 +263,7 @@ func (s *Session) Prepare(ctx context.Context) error {
 			return fmt.Errorf("making the %s worktree on %s: %w", s.Workspace.Name, s.Name, err)
 		}
 	}
-	if err := CopyClaudeConfig(ctx, s.Box); err != nil {
+	if err := CopyClaudeConfig(ctx, s.Box, s.o.Progress, s.o.Uploads); err != nil {
 		say(s.o.Progress, "warning: couldn't copy your Claude configuration: %v", err)
 	}
 	// With Repo, "": git reads your global identity from wherever this
