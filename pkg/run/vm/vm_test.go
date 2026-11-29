@@ -1,0 +1,80 @@
+package vm
+
+import (
+	"testing"
+
+	"github.com/cdalar/onctl/pkg/box"
+	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/cdalar/onctl/pkg/run"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// fakeVMProvider is a provider with the VMs it lists, recording what's
+// done to them; what Boxes doesn't call panics (the nil interface).
+type fakeVMProvider struct {
+	cloud.CloudProviderInterface
+	vms   []cloud.Vm
+	calls []string
+}
+
+func (f *fakeVMProvider) List() (cloud.VmList, error)       { return cloud.VmList{List: f.vms}, nil }
+func (f *fakeVMProvider) ListPaused() (cloud.VmList, error) { return cloud.VmList{}, nil }
+func (f *fakeVMProvider) CreateSSHKey(string) (string, error) {
+	f.calls = append(f.calls, "sshkey")
+	return "key-1", nil
+}
+func (f *fakeVMProvider) Deploy(v cloud.Vm) (cloud.Vm, error) {
+	f.calls = append(f.calls, "deploy "+v.Name)
+	return v, nil
+}
+func (f *fakeVMProvider) Resume(v cloud.Vm) (cloud.Vm, error) {
+	f.calls = append(f.calls, "resume "+v.Name+" key="+v.SSHKeyID)
+	return cloud.Vm{Name: v.Name, IP: "10.0.0.9"}, nil
+}
+
+func vmBoxes(id string, vms ...cloud.Vm) (*Boxes, *fakeVMProvider) {
+	fake := &fakeVMProvider{vms: vms}
+	return &Boxes{Client: box.Wrap(id, fake), PublicKey: "/dev/null"}, fake
+}
+
+// A stopped VM that List returns (ac, aws) has no address: Open must
+// resume it, not hand it back as is and fail to ssh (seen with a paused
+// ac box: "claude-onctl has no address to ssh to").
+func TestBoxesResumesAStoppedVMFromList(t *testing.T) {
+	v, fake := vmBoxes("ac", cloud.Vm{Name: "claude-onctl", Status: "stopped", Provider: "ac"})
+	vm, created, err := v.ensure("claude-onctl", run.BoxSpec{}, false)
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, "10.0.0.9", vm.IP, "the resumed VM's address, not the stopped record's")
+	assert.Equal(t, []string{"sshkey", "resume claude-onctl key=key-1"}, fake.calls)
+}
+
+func TestBoxesUsesARunningVMAsIs(t *testing.T) {
+	v, fake := vmBoxes("ac", cloud.Vm{Name: "claude-onctl", Status: "running", IP: "192.168.65.4", Provider: "ac"})
+	vm, created, err := v.ensure("claude-onctl", run.BoxSpec{}, false)
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, "192.168.65.4", vm.IP)
+	assert.Empty(t, fake.calls, "a running VM is used as is")
+}
+
+// A dead fc microVM (its firecracker process gone, e.g. after a host
+// reboot) can't be used or resumed: a new one is made in its place, as
+// onctl create does, rather than the name being refused as taken.
+func TestBoxesRecreatesADeadMicroVM(t *testing.T) {
+	v, fake := vmBoxes("fc", cloud.Vm{Name: "claude-onctl", Status: "dead", Provider: "fc"})
+	_, created, err := v.ensure("claude-onctl", run.BoxSpec{}, true)
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Equal(t, []string{"sshkey", "deploy claude-onctl"}, fake.calls)
+}
+
+// A VM that isn't there is run.ErrNoBox without create, so the CLI can say
+// how to start one; nothing is made.
+func TestBoxesMissingIsErrNoBox(t *testing.T) {
+	v, fake := vmBoxes("hetzner")
+	_, _, err := v.ensure("claude-onctl", run.BoxSpec{}, false)
+	assert.ErrorIs(t, err, run.ErrNoBox)
+	assert.Equal(t, []string{"sshkey"}, fake.calls)
+}

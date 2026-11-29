@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	"github.com/cdalar/onctl/pkg/run/vm"
 	"os"
 	"path/filepath"
 	"time"
@@ -99,7 +100,7 @@ func claudeBoxes() (boxrun.Boxes, error) {
 			Where: providerWhere(), Progress: os.Stderr, Stderr: os.Stderr}, nil
 	}
 	publicKeyFile, privateKeyFile := getSSHKeyFilePaths("")
-	return &boxrun.VMBoxes{Client: boxClient(), User: viper.GetString(cloudProvider + ".vm.username"),
+	return &vm.Boxes{Client: boxClient(), User: viper.GetString(cloudProvider + ".vm.username"),
 		PublicKey: publicKeyFile, PrivateKey: privateKeyFile, ReadyTimeout: claudeReadyTimeout,
 		Where: providerWhere(), Progress: os.Stderr, Stderr: os.Stderr}, nil
 }
@@ -111,7 +112,7 @@ func openBoxes() (boxrun.Boxes, error) {
 	if err != nil {
 		return nil, err
 	}
-	if vms, ok := boxes.(*boxrun.VMBoxes); ok {
+	if vms, ok := boxes.(*vm.Boxes); ok {
 		if _, err := os.Stat(vms.PrivateKey); err != nil {
 			return nil, fmt.Errorf("ssh key for %s VMs (ssh.privateKey in onctl.yaml): %w", cloudProvider, err)
 		}

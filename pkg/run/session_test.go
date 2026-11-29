@@ -1,9 +1,9 @@
 package run
 
 import (
+	"context"
 	"testing"
 
-	"github.com/cdalar/onctl/pkg/box"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -35,7 +35,7 @@ func TestSaveWorkWithNothingToSave(t *testing.T) {
 // them, and isn't even asked.
 func TestResolveGitHubOnAVMWithoutHelpers(t *testing.T) {
 	unreachable := NewSSH("x", "-o", "ConnectTimeout=2", "root@x.invalid")
-	vm := &Session{o: Options{GitHub: GitHubForward}, boxes: &VMBoxes{Client: box.Wrap("hetzner", nil)}, Box: unreachable}
+	vm := &Session{o: Options{GitHub: GitHubForward}, boxes: fakeVMs("hetzner"), Box: unreachable}
 	vm.resolveGitHub(t.Context())
 	assert.Equal(t, GitHubOff, vm.o.GitHub)
 
@@ -44,3 +44,14 @@ func TestResolveGitHubOnAVMWithoutHelpers(t *testing.T) {
 	assert.Equal(t, GitHubForward, svc.o.GitHub)
 	assert.Contains(t, ForwardHelpersCheck, "git-credential-boxctl")
 }
+
+// fakeVMs is Boxes for a provider's VMs, as far as a Session tells them
+// apart from the service's.
+type fakeVMs string
+
+func (f fakeVMs) Provider() string { return string(f) }
+func (fakeVMs) Open(context.Context, string, BoxSpec, bool) (*SSH, bool, error) {
+	return nil, false, ErrNoBox
+}
+func (fakeVMs) Destroy(context.Context, string) error   { return nil }
+func (fakeVMs) List(context.Context) ([]BoxInfo, error) { return nil, nil }
