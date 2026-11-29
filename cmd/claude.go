@@ -483,15 +483,10 @@ func openClaudeBox(ctx context.Context, create, setTTL bool) (*claudeTarget, err
 	if name == "" {
 		name = boxrun.BoxName(dir)
 	}
-	var box *boxSSH
-	if onBoxes() {
-		box, err = connectClaudeBox(ctx, name, create, setTTL)
-	} else {
-		if setTTL {
-			fmt.Fprintf(os.Stderr, "warning: --idle-ttl is for boxes; %s VMs aren't paused on their own\n", cloudProvider)
-		}
-		box, _, err = connectClaudeVM(ctx, name, create)
+	if setTTL && !onBoxes() {
+		fmt.Fprintf(os.Stderr, "warning: --idle-ttl is for boxes; %s VMs aren't paused on their own\n", cloudProvider)
 	}
+	box, err := openBox(ctx, name, create, setTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -541,29 +536,6 @@ func useBoxMux(ctx context.Context, box *boxSSH, dir, name string) error {
 	return nil
 }
 
-// connectClaudeBox is openClaudeBox's boxes half: the box resumed or
-// created, with its idle TTL set, and onctl's key authorized on it.
-func connectClaudeBox(ctx context.Context, name string, create, setTTL bool) (*boxSSH, error) {
-	c := newClient()
-	created, err := ensureClaudeBox(ctx, c, name, create)
-	if err != nil {
-		return nil, err
-	}
-	if created || setTTL {
-		if _, err := c.SetIdleTTL(ctx, name, claudeIdle); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: couldn't set %s's idle TTL: %v\n", name, err)
-		}
-	}
-	key, err := boxrun.EnsureKey()
-	if err != nil {
-		return nil, err
-	}
-	if err := boxrun.AuthorizeKey(ctx, c, name, key); err != nil {
-		return nil, err
-	}
-	return newBoxSSH(name, key)
-}
-
 // claudeSetupScript makes sure the box can run Claude in its multiplexer.
 // On the claude-agent image only the Claude Code install (and herdr's,
 // with --mux herdr) does anything, once; other images (a cloud VM's) get
@@ -608,44 +580,8 @@ func projectDir() (string, error) {
 	return start, nil
 }
 
-// ensureClaudeBox resumes name if it exists, or creates it when create
-// is set, reporting whether it did.
-func ensureClaudeBox(ctx context.Context, c *providerboxes.Client, name string, create bool) (created bool, err error) {
-	vms, err := c.List(ctx)
-	if err != nil {
-		return false, err
-	}
-	for _, vm := range vms {
-		if vm.Name == name {
-			return false, ensureRunning(ctx, c, name, claudeReadyTimeout)
-		}
-	}
-	if !create {
-		return false, fmt.Errorf("no box %s -- start one with onctl claude", name)
-	}
-	fmt.Fprintf(os.Stderr, "Creating %s %s (%s, %s)...\n", name, providerWhere(), claudeImage, claudeSize)
-	if _, err := c.Create(ctx, name, claudeImage, claudeSize); err != nil {
-		return false, fmt.Errorf("creating %s: %w", name, err)
-	}
-	_, err = c.WaitReady(ctx, name, claudeReadyTimeout)
-	return true, err
-}
-
 // boxSSH is run.SSH, its output to this process's stderr.
 type boxSSH = boxrun.SSH
-
-func newBoxSSH(name, key string) (*boxSSH, error) {
-	self, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
-	b, err := boxrun.NewBoxSSH(name, key, self)
-	if err != nil {
-		return nil, err
-	}
-	b.Stderr = os.Stderr
-	return b, nil
-}
 
 // newVMSSH is ssh to a VM at its own address, as user, with the key
 // onctl created it with.
@@ -674,34 +610,4 @@ func newClient() *providerboxes.Client {
 		log.Fatalln(err)
 	}
 	return providerboxes.New(creds.APIURL, creds.Token)
-}
-
-// ensureRunning resumes name if it's paused and waits for it to be
-// ready; a running box returns at once.
-func ensureRunning(ctx context.Context, c *providerboxes.Client, name string, timeout time.Duration) error {
-	vms, err := c.List(ctx)
-	if err != nil {
-		return err
-	}
-	for _, vm := range vms {
-		if vm.Name != name {
-			continue
-		}
-		switch vm.State {
-		case "running":
-			if vm.Ready {
-				return nil
-			}
-		case "paused":
-			fmt.Fprintf(os.Stderr, "Resuming %s...\n", name)
-			if _, err := c.Resume(ctx, name); err != nil {
-				return fmt.Errorf("resuming %s: %w", name, err)
-			}
-		default:
-			return fmt.Errorf("%s is %s", name, vm.State)
-		}
-		_, err := c.WaitReady(ctx, name, timeout)
-		return err
-	}
-	return fmt.Errorf("no box named %s", name)
 }

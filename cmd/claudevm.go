@@ -2,11 +2,11 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -26,9 +26,6 @@ import (
 // to the same absolute path and the box-side scripts stay the same. Where
 // the provider's user isn't root (aws's ubuntu, gcp, azure), the first
 // connection uses that user to let root in with the same key.
-
-// claudeSSHPoll is how often a booting VM is tried.
-const claudeSSHPoll = 3 * time.Second
 
 // onBoxes reports whether the selected provider is boxes.
 func onBoxes() bool {
@@ -119,138 +116,47 @@ func vmGitHubWithoutHelpers(explicit bool) string {
 	return githubOff
 }
 
-// connectClaudeVM finds or creates the VM named name on the selected
-// provider and returns a root ssh connection to it, reporting whether it
-// created it.
-func connectClaudeVM(ctx context.Context, name string, create bool) (box *boxSSH, created bool, err error) {
+// claudeBoxes is where onctl claude's boxes come from: the boxes
+// service with -p boxes (the default), else the selected provider's VMs,
+// with the key pair onctl.yaml names (ssh.privateKey).
+func claudeBoxes() (boxrun.Boxes, error) {
+	if onBoxes() {
+		self, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		return &boxrun.ServiceBoxes{Client: newClient(), ProxyBin: self, ReadyTimeout: claudeReadyTimeout,
+			Where: providerWhere(), Progress: os.Stderr, Stderr: os.Stderr}, nil
+	}
 	publicKeyFile, privateKeyFile := getSSHKeyFilePaths("")
-	if _, err := os.Stat(privateKeyFile); err != nil {
-		return nil, false, fmt.Errorf("ssh key for %s VMs (ssh.privateKey in onctl.yaml): %w", cloudProvider, err)
-	}
-	vm, created, err := ensureClaudeVM(name, publicKeyFile, create)
-	if err != nil {
-		return nil, false, err
-	}
-	if vm.IP == "" {
-		return nil, false, fmt.Errorf("%s has no address to ssh to", name)
-	}
-	user := viper.GetString(cloudProvider + ".vm.username")
-	if user == "" {
-		user = "root"
-	}
-	port := vm.SSHPort
-	if port == 0 {
-		port = 22
-	}
-	ssh, err := newVMSSH(name, user, vm.IP, port, privateKeyFile)
-	if err != nil {
-		return nil, false, err
-	}
-	if err := waitSSH(ctx, ssh, claudeReadyTimeout); err != nil {
-		return nil, false, err
-	}
-	if user == "root" {
-		return ssh, created, nil
-	}
-	// The provider's user gets root in with the same key, then it's root
-	// from here on.
-	pub, err := os.ReadFile(publicKeyFile)
-	if err != nil {
-		ssh.Close()
-		return nil, false, err
-	}
-	err = ssh.Run(ctx, boxrun.RootLoginScript(strings.TrimSpace(string(pub))), nil)
-	ssh.Close()
-	if err != nil {
-		return nil, false, fmt.Errorf("letting root in on %s as %s: %w", name, user, err)
-	}
-	root, err := newVMSSH(name, "root", vm.IP, port, privateKeyFile)
-	if err != nil {
-		return nil, false, err
-	}
-	if err := root.Probe(ctx); err != nil {
-		root.Close()
-		return nil, false, fmt.Errorf("can't ssh into %s as root after enabling it (%s allows key logins for root?); set %s.vm.username to root in onctl.yaml, or allow PermitRootLogin prohibit-password there", name, cloudProvider, cloudProvider)
-	}
-	return root, created, nil
+	return &boxrun.VMBoxes{Client: boxClient(), User: viper.GetString(cloudProvider + ".vm.username"),
+		PublicKey: publicKeyFile, PrivateKey: privateKeyFile, ReadyTimeout: claudeReadyTimeout,
+		Where: providerWhere(), Progress: os.Stderr, Stderr: os.Stderr}, nil
 }
 
-// ensureClaudeVM returns the provider's VM named name: the existing one,
-// a paused one resumed, or -- when create is set -- a new one from --size
-// and --image where given, else the provider's configured defaults.
-func ensureClaudeVM(name, publicKeyFile string, create bool) (vm cloud.Vm, created bool, err error) {
-	c := boxClient()
-	// Stopped VMs some providers (ac, aws) list with the running ones are
-	// in paused, beside Hetzner-style snapshots: they have no address
-	// until resumed.
-	running, paused, err := c.List()
+// openBox is root ssh to the box named name, resumed, or created from
+// --image and --size when create is set; setTTL sets --idle-ttl on a box
+// that's already there.
+func openBox(ctx context.Context, name string, create, setTTL bool) (*boxSSH, error) {
+	boxes, err := claudeBoxes()
 	if err != nil {
-		return cloud.Vm{}, false, err
+		return nil, err
 	}
-	for _, vm := range running.List {
-		// A "dead" fc/ch record is a VMM process that died out of band;
-		// Create makes a new one in its place (as onctl create does).
-		if vm.Name == name && vm.Status != "dead" {
-			return vm, false, nil
+	if vms, ok := boxes.(*boxrun.VMBoxes); ok {
+		if _, err := os.Stat(vms.PrivateKey); err != nil {
+			return nil, fmt.Errorf("ssh key for %s VMs (ssh.privateKey in onctl.yaml): %w", cloudProvider, err)
 		}
 	}
-	keyID, err := c.AddSSHKey(publicKeyFile)
-	if err != nil {
-		return cloud.Vm{}, false, err
+	spec := boxrun.BoxSpec{Image: claudeImage, Size: claudeSize, IdleTTL: claudeIdle, SetIdleTTL: setTTL}
+	box, _, err := boxes.Open(ctx, name, spec, create)
+	switch {
+	case !errors.Is(err, boxrun.ErrNoBox):
+		return box, err
+	case onBoxes():
+		return nil, fmt.Errorf("no box %s -- start one with onctl claude", name)
+	default:
+		return nil, fmt.Errorf("no VM %s on %s -- start one with onctl -p %s claude", name, cloudProvider, cloudProvider)
 	}
-	for _, vm := range paused.List {
-		if vm.Name == name {
-			return resumeClaudeVM(name, keyID)
-		}
-	}
-	if !create {
-		return cloud.Vm{}, false, fmt.Errorf("no VM %s on %s -- start one with onctl -p %s claude", name, cloudProvider, cloudProvider)
-	}
-	want := cloud.Vm{Name: name, SSHKeyID: keyID, SSHPort: 22, Type: claudeSize, Image: claudeImage}
-	// Some providers read these from the config rather than the Vm.
-	if claudeSize != "" {
-		viper.Set(cloudProvider+".vm.type", claudeSize)
-	}
-	if claudeImage != "" {
-		viper.Set(cloudProvider+".vm.image", claudeImage)
-	}
-	fmt.Fprintln(os.Stderr, creatingMessage(name))
-	vm, err = c.Create(want)
-	if err != nil {
-		return cloud.Vm{}, false, fmt.Errorf("creating %s: %w", name, err)
-	}
-	return vm, true, nil
-}
-
-// resumeClaudeVM resumes the paused VM named name through the provider.
-func resumeClaudeVM(name, keyID string) (cloud.Vm, bool, error) {
-	fmt.Fprintf(os.Stderr, "Resuming %s...\n", name)
-	vm, err := boxClient().Resume(name, keyID)
-	if err != nil {
-		return cloud.Vm{}, false, fmt.Errorf("resuming %s: %w", name, err)
-	}
-	return vm, false, nil
-}
-
-// waitSSH tries ssh to the VM until it answers or timeout passes: a VM
-// just created or resumed may still be booting.
-func waitSSH(ctx context.Context, ssh *boxSSH, timeout time.Duration) error {
-	if ssh.Probe(ctx) == nil {
-		return nil
-	}
-	fmt.Fprintf(os.Stderr, "Waiting for ssh on %s (%s)...\n", ssh.Name, ssh.Host)
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(claudeSSHPoll):
-		}
-		if ssh.Probe(ctx) == nil {
-			return nil
-		}
-	}
-	return fmt.Errorf("%s didn't answer ssh at %s within %s", ssh.Name, ssh.Host, timeout)
 }
 
 // claudeVM is a VM of the provider as onctl claude ls shows it.
@@ -261,24 +167,17 @@ type claudeVM struct {
 // listClaudeVMs lists the provider's VMs with their state, "running" for
 // one Claude can be reached on.
 func listClaudeVMs(ctx context.Context) ([]claudeVM, error) {
-	if onBoxes() {
-		vms, err := newClient().List(ctx)
-		if err != nil {
-			return nil, err
-		}
-		var out []claudeVM
-		for _, vm := range vms {
-			out = append(out, claudeVM{name: vm.Name, state: vm.State})
-		}
-		return out, nil
+	boxes, err := claudeBoxes()
+	if err != nil {
+		return nil, err
 	}
-	running, paused, err := boxClient().List()
+	list, err := boxes.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []claudeVM
-	for _, vm := range append(running.List, paused.List...) {
-		out = append(out, claudeVM{name: vm.Name, state: strings.ToLower(vm.Status)})
+	for _, b := range list {
+		out = append(out, claudeVM{name: b.Name, state: b.State})
 	}
 	return out, nil
 }
