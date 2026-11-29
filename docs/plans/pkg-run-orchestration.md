@@ -153,3 +153,61 @@ Each step is one PR with no behaviour change, checked the same way as
   `pkg/agent`, until a second agent exists.
 - **`VMBoxes` lets root in on every provider**, as onctl does now: the
   box-side scripts all assume root.
+
+## Step 4 in detail (compared 2026-11-29)
+
+Steps 1-3 are merged (#1383, #1384, #1385), and #1387 keeps the
+provider SDKs out of `pkg/run`. Comparing boxctl-cli's `cmd` with
+`pkg/run` function by function found three kinds of work.
+
+**Parameters.** `pkg/run` hardcodes onctl's names where boxctl-cli has
+its own:
+
+- the key `~/.onctl/claude/id_ed25519` (boxctl's is shared with the
+  Claude Code plugin, so its path must stay)
+- the control sockets `~/.onctl/claude/cm-%C`
+- the Keychain service `onctl-claude-oauth-token`
+- the branch prefix `onctl/`
+- the wip fallback identity `onctl`
+- the ssh-proxy argv: boxctl's is `ssh-proxy --running [--api-url]`
+- "onctl claude" in a few errors
+- the session and box prefix `claude` / `claude-`, and herdr's
+  `integration install claude`: boxctl takes these from the agent's name
+
+The box-side paths (`/root/.boxctl`, `/run/boxctl`, `refs/boxctl/wip`)
+are already the same.
+
+**boxctl-cli behaviours to bring into `pkg/run`**, one onctl PR each:
+
+- the copy's progress bar and size, `checkCopy` (a non-git directory
+  needs `--force`; at most 1 GiB)
+- the Claude config copy skipping `node_modules`/`.git` and following
+  CLAUDE.md `@imports`
+- `shellAfter`, the `--continue` retry
+- herdr's onboarding off, and its fixed server launch redirect
+- the setup script's `~/.bashrc` PATH line
+- reconnecting after a dropped attach
+- parallel setup (`alongside`)
+- labels at create
+- a box-only project with `--box`
+- keeping an attended `--repo` box with unpushed work
+
+**Stays in boxctl-cli:**
+
+- run status: server labels and status.json over vsock, against onctl's
+  ssh polling. The two designs don't swap.
+- goals (`--task`/`--issue`), `--pr`, harnesses, model/effort,
+  backlog, dashboard, the tui
+- boxctl-cli implements `Boxes` with its own boxes client, for its
+  labels.
+
+**Conflicts to decide** (each side does it differently):
+
+1. herdr's stop: boxctl stops the server whenever an attached session
+   ends; onctl stops it only for an ephemeral run, and not when the box
+   is kept.
+2. The multiplexer on a box with no record: boxctl attaches to a tmux
+   session if one is running; onctl uses the default. With `--mux`,
+   boxctl refuses only when this workspace runs in the other
+   multiplexer; onctl refuses when any session does.
+3. A failed `--github store`: a warning in boxctl, and an error in onctl.
