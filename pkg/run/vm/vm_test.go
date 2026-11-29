@@ -3,6 +3,8 @@ package vm
 import (
 	"testing"
 
+	"github.com/spf13/viper"
+
 	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/cdalar/onctl/pkg/run"
@@ -77,4 +79,38 @@ func TestBoxesMissingIsErrNoBox(t *testing.T) {
 	_, _, err := v.ensure("claude-onctl", run.BoxSpec{}, false)
 	assert.ErrorIs(t, err, run.ErrNoBox)
 	assert.Equal(t, []string{"sshkey"}, fake.calls)
+}
+
+// A stopped openshell sandbox is listed with status "paused": Open must
+// resume it, not hand back a box that has no running sandbox behind it.
+func TestBoxesResumesAPausedSandbox(t *testing.T) {
+	v, fake := vmBoxes("openshell", cloud.Vm{Name: "claude-onctl", Status: "paused", Provider: "openshell"})
+	vm, created, err := v.ensure("claude-onctl", run.BoxSpec{}, false)
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, "10.0.0.9", vm.IP)
+	assert.Equal(t, []string{"sshkey", "resume claude-onctl key=key-1"}, fake.calls)
+}
+
+// gcp's Deploy reads its machine type from gcp.type, so a size asked for
+// has to land there or the box gets the default size.
+func TestBoxesSizeOnGCPGoesToItsConfigKey(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	v, fake := vmBoxes("gcp")
+	_, created, err := v.ensure("claude-onctl", run.BoxSpec{Size: "e2-standard-4"}, true)
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Equal(t, "e2-standard-4", viper.GetString("gcp.type"))
+	assert.Equal(t, []string{"sshkey", "deploy claude-onctl"}, fake.calls)
+}
+
+// gcp always deploys its own image: an image asked for must fail before
+// anything is made, not be dropped silently.
+func TestBoxesImageOnGCPIsUnsupported(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	v, fake := vmBoxes("gcp")
+	_, _, err := v.ensure("claude-onctl", run.BoxSpec{Image: "ubuntu-24.04"}, true)
+	assert.ErrorIs(t, err, box.ErrUnsupported)
+	assert.ErrorContains(t, err, "ubuntu-24.04")
+	assert.NotContains(t, fake.calls, "deploy claude-onctl")
 }
