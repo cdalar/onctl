@@ -503,12 +503,18 @@ func (s *Session) labels() map[string]string {
 	case s.ephemeral:
 		kind = RunSession
 	}
+	branch := s.o.Branch
 	if len(repos) == 0 {
 		if r := GitHubRepo(s.Dir); r != "" {
 			repos = []string{r}
 		}
+		// The branch is made only when the project is cloned; a copy
+		// stays on whatever it's on.
+		if CloneURL(s.Dir) == "" {
+			branch = ""
+		}
 	}
-	return RunLabels(kind, s.o.agent().Name, project, repos, s.o.Branch)
+	return RunLabels(kind, s.o.agent().Name, project, repos, branch)
 }
 
 // Running reports whether the workspace's agent is running on the box.

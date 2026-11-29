@@ -51,6 +51,9 @@ func TestOpenLabelsTheBox(t *testing.T) {
 	repo := open(Options{Repos: []string{"acme/api", "acme/web"}, Branch: "onctl/y", Create: true})
 	assert.Equal(t, map[string]string{LabelRun: RunRepo, LabelAgent: "claude", LabelRepo: "acme/api,acme/web", LabelBranch: "onctl/y"}, repo)
 	assert.Equal(t, map[string]string{"mine": "1"}, open(Options{Dir: dir, Create: true, Spec: BoxSpec{Labels: map[string]string{"mine": "1"}}}))
+	plain := t.TempDir()
+	assert.NotContains(t, open(Options{Dir: plain, Branch: "onctl/z", Create: true, Force: true}), LabelBranch,
+		"a copied project is on its own branch, not the one a clone would get")
 }
 
 // The server keeps a label's value up to 255 characters: a longer one
