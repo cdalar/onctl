@@ -30,6 +30,7 @@ import (
 	"github.com/cdalar/onctl/internal/provideropenshell"
 	"github.com/cdalar/onctl/internal/providerovh"
 	"github.com/cdalar/onctl/internal/tools"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 
 	"github.com/spf13/viper"
@@ -409,7 +410,7 @@ func build(id, onctlBin string) (cloud.CloudProviderInterface, error) {
 			return nil, err
 		}
 		return &cloud.ProviderBoxes{
-			Client: providerboxes.New(creds.APIURL, creds.Token),
+			Client: boxesapi.New(creds.APIURL, creds.Token),
 			Config: cloud.BoxesConfig{
 				VMType:   viper.GetString("boxes.vm.type"),
 				Image:    viper.GetString("boxes.vm.image"),

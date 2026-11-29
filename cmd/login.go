@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/cdalar/onctl/internal/providerboxes"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -39,7 +40,7 @@ overrides the saved token without logging in, for CI.`,
 		if err != nil {
 			return err
 		}
-		if _, err := providerboxes.New(apiURL, token).List(cmd.Context()); err != nil {
+		if _, err := boxesapi.New(apiURL, token).List(cmd.Context()); err != nil {
 			return fmt.Errorf("that token didn't work against %s: %w", apiURL, err)
 		}
 		if err := providerboxes.SaveCredentials(&providerboxes.Credentials{APIURL: apiURL, Token: token}); err != nil {
@@ -93,4 +94,7 @@ func init() {
 	loginCmd.Flags().StringVar(&loginAPIURL, "api-url", "", "boxes service URL (default "+providerboxes.DefaultAPIURL+")")
 	rootCmd.AddCommand(loginCmd)
 	rootCmd.AddCommand(logoutCmd)
+	// What the boxes service's errors tell you to run, in onctl's words.
+	boxesapi.Commands.Login, boxesapi.Commands.Destroy = "onctl login", "onctl destroy"
+	boxesapi.Commands.PortForward, boxesapi.Commands.SSHDetached = "onctl port-forward", ""
 }

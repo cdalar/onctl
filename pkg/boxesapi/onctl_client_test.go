@@ -1,4 +1,4 @@
-package providerboxes
+package boxesapi
 
 import (
 	"context"
@@ -39,13 +39,16 @@ func TestClientErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := New(srv.URL, "tok")
+	saved := Commands.Login
+	t.Cleanup(func() { Commands.Login = saved })
+	Commands.Login = "onctl login"
 
 	_, err := c.List(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "onctl login") {
 		t.Fatalf("a 401 should say to log in again, got %v", err)
 	}
 	status = http.StatusBadRequest
-	_, err = c.Create(context.Background(), "a", "nope", "")
+	_, err = c.Create(context.Background(), "a", "", "nope", "", nil)
 	if err == nil || err.Error() != "no such image (HTTP 400)" {
 		t.Fatalf("got %v", err)
 	}
@@ -59,7 +62,7 @@ func TestCreateOmitsEmptySize(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if _, err := New(srv.URL, "t").Create(context.Background(), "a", "debian-slim", ""); err != nil {
+	if _, err := New(srv.URL, "t").Create(context.Background(), "a", "", "debian-slim", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, has := body["size"]; has || body["image"] != "debian-slim" {
@@ -115,10 +118,11 @@ func TestDialPortIsAByteStream(t *testing.T) {
 	srv := echoTunnel(t)
 	defer srv.Close()
 
-	conn, err := New(srv.URL, "t").DialPort(context.Background(), "a", 22)
+	ws, err := New(srv.URL, "t").DialPort(context.Background(), "a", 22)
 	if err != nil {
 		t.Fatal(err)
 	}
+	conn := NewWSConn(ws)
 	defer func() { _ = conn.Close() }()
 	if _, err := conn.Write([]byte("hello, ")); err != nil {
 		t.Fatal(err)

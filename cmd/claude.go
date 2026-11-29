@@ -15,6 +15,7 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/cdalar/onctl/internal/providerboxes"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -381,7 +382,7 @@ var shellQuote = boxrun.ShellQuote
 
 // newClient is the boxes API client: onctl claude runs on boxes, whatever
 // provider is otherwise selected (see claudeCmd's PersistentPreRunE).
-func newClient() *providerboxes.Client {
+func newClient() *boxesapi.Client {
 	if p, ok := provider.(*cloud.ProviderBoxes); ok {
 		return p.Client
 	}
@@ -389,5 +390,5 @@ func newClient() *providerboxes.Client {
 	if err != nil {
 		log.Fatalln(err)
 	}
-	return providerboxes.New(creds.APIURL, creds.Token)
+	return boxesapi.New(creds.APIURL, creds.Token)
 }

@@ -20,7 +20,9 @@ func TestRunDoesNotLinkTheProviders(t *testing.T) {
 	}
 	for _, dep := range strings.Fields(string(out)) {
 		for _, banned := range []string{"github.com/cdalar/onctl/pkg/cloud", "github.com/cdalar/onctl/pkg/box", "github.com/aws/", "github.com/Azure/", "github.com/hetznercloud/", "google.golang.org/api"} {
-			if strings.HasPrefix(dep, banned) {
+			// A package and what's under it, not every path that starts the
+			// same (pkg/boxesapi isn't pkg/box).
+			if dep == banned || strings.HasPrefix(dep, strings.TrimSuffix(banned, "/")+"/") {
 				t.Errorf("pkg/run depends on %s", dep)
 			}
 		}
