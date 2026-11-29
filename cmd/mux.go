@@ -7,10 +7,7 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
-const (
-	muxEnv     = "ONCTL_MUX"
-	muxDefault = "herdr"
-)
+const muxEnv = "ONCTL_MUX"
 
 var (
 	// mux is the running command's multiplexer: --mux, or the box's.
@@ -32,10 +29,10 @@ func muxNamed(name string) (multiplexer, error) {
 	return m, nil
 }
 
-// defaultMux is --mux's default: ONCTL_MUX, else herdr.
+// defaultMux is --mux's default: ONCTL_MUX, else the agent's (herdr).
 func defaultMux() string {
 	if v := os.Getenv(muxEnv); v != "" {
 		return v
 	}
-	return muxDefault
+	return boxrun.Claude.Mux
 }

@@ -27,11 +27,11 @@ func TestSetupScriptInstallsTheMux(t *testing.T) {
 	old := mux
 	t.Cleanup(func() { mux = old })
 	mux = boxrun.Herdr{}
-	if s := claudeSetupScript(); !strings.Contains(s, "herdr.dev/install.sh") || !strings.Contains(s, "command -v herdr") {
+	if s := boxrun.Claude.SetupScript(mux); !strings.Contains(s, "herdr.dev/install.sh") || !strings.Contains(s, "command -v herdr") {
 		t.Errorf("herdr setup missing:\n%s", s)
 	}
 	mux = boxrun.Tmux{}
-	if s := claudeSetupScript(); strings.Contains(s, "herdr") {
+	if s := boxrun.Claude.SetupScript(mux); strings.Contains(s, "herdr") {
 		t.Errorf("tmux setup mentions herdr:\n%s", s)
 	}
 }
