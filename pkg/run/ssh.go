@@ -228,6 +228,9 @@ const terminalReset = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l" 
 // network is down, ssh's complaints would only repeat that.
 func (b *SSH) Reachable(ctx context.Context, command string) (bool, error) {
 	err := exec.CommandContext(ctx, "ssh", append(append([]string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=15"}, b.args...), command)...).Run()
+	if ctx.Err() != nil {
+		return false, ctx.Err() // ssh was killed, not answered
+	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() != 255 {
 		return false, nil // reached the box; the command said no

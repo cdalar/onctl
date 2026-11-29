@@ -67,3 +67,17 @@ func TestAwaitBoxStopsWhenCancelled(t *testing.T) {
 	_, err := s.awaitBox(ctx)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
+
+// An ssh killed by Ctrl-C mid-probe didn't reach the box: read as
+// "reached, and the session is gone", the run would end as if the box
+// had answered.
+func TestReachableCancelledMidProbeIsNotAnAnswer(t *testing.T) {
+	bin := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nexec sleep 5\n"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	running, err := NewSSH("x", "root@x").Reachable(ctx, "true")
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.False(t, running)
+}
