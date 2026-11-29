@@ -205,8 +205,18 @@ func (s *Session) open(ctx context.Context) error {
 // Not just this run's: starting would move the record, and later runs
 // would look for the others in the wrong multiplexer -- ls shows them
 // stopped, and attaching starts a second agent beside one. A box with no
-// record (nothing started yet, or from before the record) takes Mux.
+// record (nothing started yet, or from before the record) takes Mux --
+// except that, unless MuxSet, a tmux session of this workspace already
+// running there (from before herdr was the default) is attached rather
+// than started again in herdr beside it.
 func (s *Session) useBoxMux(ctx context.Context, box *SSH, name string) error {
+	if name == "" && !s.o.MuxSet && s.Mux.Name() != "tmux" {
+		t := Tmux{}
+		if box.Run(ctx, t.Running(NewWorkspace(s.Dir, s.o.Workspace)), nil) == nil {
+			s.Mux = t
+		}
+		return nil
+	}
 	if name == "" || name == s.Mux.Name() {
 		return nil
 	}
