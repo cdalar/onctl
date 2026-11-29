@@ -80,6 +80,17 @@ type Options struct {
 	// Env is the agent's environment, a sourceable file (its credentials),
 	// and APIKey an API key in it, to pre-approve.
 	Env, APIKey string
+	// Configure, unless nil, puts the CLI's own agent configuration on
+	// the box (boxctl's harness), on top of yours: it runs once
+	// CopyClaudeConfig is done, so it wins where they overlap. Its error
+	// ends Prepare -- an agent isn't started without the rules it was
+	// meant to have.
+	Configure func(ctx context.Context, box *SSH) error
+	// NewSession, unless nil, runs when the agent is about to start in a
+	// new session, not one already running there: the CLI's own steps for
+	// it (a model chosen, and the box labelled with it). What it returns
+	// goes before Args.
+	NewSession func(ctx context.Context) ([]string, error)
 	// Handoff is a session here to carry on with on the box: its
 	// transcript is copied, and the agent resumes it.
 	Handoff string
@@ -122,6 +133,8 @@ type Session struct {
 	Mux       Multiplexer
 	// NeedsCopy: the project isn't on the box yet.
 	NeedsCopy bool
+	// Created: Open made the box.
+	Created bool
 	// Workspace is the run's, once Prepare has made it.
 	Workspace  Workspace
 	ephemeral  bool
@@ -180,10 +193,11 @@ func Open(ctx context.Context, b Boxes, o Options) (*Session, error) {
 }
 
 func (s *Session) open(ctx context.Context) error {
-	box, _, err := s.boxes.Open(ctx, s.Name, s.o.Spec, s.o.Create)
+	box, created, err := s.boxes.Open(ctx, s.Name, s.o.Spec, s.o.Create)
 	if err != nil {
 		return err
 	}
+	s.Created = created
 	if err := box.Run(ctx, "true", nil); err != nil {
 		box.Close()
 		return fmt.Errorf("can't ssh into %s: %w", s.Name, err)
@@ -287,12 +301,15 @@ func (s *Session) Prepare(ctx context.Context) error {
 	s.Workspace.Ephemeral = s.ephemeral
 
 	var wg sync.WaitGroup
-	var setupErr error
+	var setupErr, configureErr error
 	alongside := []func(){
 		func() {
 			// No bar of its own: the project's has the line.
 			if err := CopyClaudeConfig(ctx, s.Box, s.o.Progress, nil); err != nil {
 				say(s.o.Progress, "warning: couldn't copy your Claude configuration: %v", err)
+			}
+			if s.o.Configure != nil {
+				configureErr = s.o.Configure(ctx, s.Box)
 			}
 		},
 		func() {
@@ -324,6 +341,9 @@ func (s *Session) Prepare(ctx context.Context) error {
 	wg.Wait()
 	if err != nil {
 		return err
+	}
+	if configureErr != nil {
+		return configureErr
 	}
 	return setupErr
 }
@@ -486,6 +506,13 @@ func (s *Session) start(ctx context.Context, running bool, args []string) error 
 			say(s.o.Progress, "%s is already running there; attaching to it (--prompt and %s arguments only apply to a new session).", a.Title, a.Bin)
 		}
 	} else {
+		if s.o.NewSession != nil {
+			more, err := s.o.NewSession(ctx)
+			if err != nil {
+				return err
+			}
+			args = append(more, args...)
+		}
 		if s.o.Env == "" && s.o.LoginHint != "" {
 			say(s.o.Progress, "%s", s.o.LoginHint)
 		}
