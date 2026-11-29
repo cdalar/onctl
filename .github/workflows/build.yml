@@ -92,11 +92,14 @@ jobs:
       - name: Go Build
         run: go build -o /dev/null ./...
 
-      # The edge and release builds also make macOS and Windows binaries;
-      # running their script here (scripts/release-build.sh) catches a
-      # Linux-only import, or a broken script, before it reaches main.
-      - name: Release build (every target)
-        run: scripts/release-build.sh v0.0.0-check
+      # The edge and release builds also make macOS and Windows binaries, so
+      # a Linux-only import has to fail here, before it reaches main. Only
+      # compile: the full release build (scripts/release-build.sh, every
+      # target, archives) took ~9 minutes and runs on main in edge.yml.
+      - name: Cross-compile (windows, darwin)
+        run: |
+          GOOS=windows GOARCH=amd64 go build -o /dev/null ./...
+          GOOS=darwin GOARCH=arm64 go build -o /dev/null ./...
 
       - name: Go Compile Tests
         if: ${{ inputs.skipTests }}
