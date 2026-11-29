@@ -91,24 +91,22 @@ Imported hosts only support `ssh`/`ls`/`destroy` — `destroy` just forgets the 
 
 ## Provider capabilities
 
-What each provider can do; `onctl capabilities` prints the same table, and the [docs](https://onctl.sh/docs/capabilities) explain each column.
+What each provider can do. `onctl capabilities` prints the same table, and `onctl capabilities <provider>` shows one provider in detail; the [docs](https://onctl.sh/docs/capabilities) explain each column.
 
 <!-- capabilities:start -->
-| PROVIDER | PAUSE | PAUSED IN | SSH READY | DEAD | NO CONFIG | --SIZE | --IMAGE | IMAGES | SIZES | RESTART | SNAPSHOT RM | TUNNEL | ADD KEY |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ac | stop | List | status | — ? | — ? | ✅ | ✅ | — | — | — | — | — | — |
-| aws | stop | List | never | — ? | — ? | ✅ ? | via aws.vm.image ? | — | — | — | — | — | — |
-| azure | stop | List | never | — ? | — ? | via azure.vm.type ? | — ? | — | — | — | — | — | — |
-| boxes | snapshot memory ? | List | status | — ? | ✅ ? | ✅ | ✅ | ✅ | ✅ | — | — | ✅ | ✅ |
-| ch | — | — | probe ? | ✅ | — ? | ✅ ? | ✅ ? | — | — | — | — | — | — |
-| fc | snapshot memory | ListPaused | status | ✅ | — ? | ✅ ? | ✅ ? | — | — | ✅ | — | — | — |
-| gcp | stop | List ? | never ? | — ? | — ? | via gcp.type ? | — ? | — | ✅ | — | — | — | — |
-| hetzner | snapshot, delete | ListPaused | never ? | — ? | — ? | ✅ ? | ✅ ? | ✅ | ✅ | — | ✅ | — | — |
-| openshell | stop | List | status | — ? | ✅ ? | — ? | ✅ ? | — | — | — | — | ✅ | — |
-| ovh | stop | both | never | — ? | — ? | ✅ ? | ✅ ? | — | ✅ | — | — | — | — |
-| static | — | — | never ? | — ? | — ? | — | — | — | — | — | — | — | — |
-
-? = declared from the provider's code, not yet proven by the contract suite.
+| Provider | `onctl pause` | Needs `onctl.yaml` | `--size` | `--image` | Extra commands |
+| --- | --- | --- | --- | --- | --- |
+| ac | stops the VM | yes | yes | yes | none |
+| aws | stops the VM | yes | yes | no, set aws.vm.image | none |
+| azure | stops the VM | yes | no, set azure.vm.type | no | none |
+| boxes | snapshots memory | no | yes | yes | images, sizes |
+| ch | no | yes | yes | yes | none |
+| fc | snapshots memory | yes | yes | yes | restart |
+| gcp | stops the VM | yes | no, set gcp.type | no | sizes |
+| hetzner | snapshots, deletes server | yes | yes | yes | images, sizes |
+| openshell | stops the VM | no | no | yes | none |
+| ovh | stops the VM | yes | yes | yes | sizes |
+| static | no | yes | no | no | none |
 <!-- capabilities:end -->
 
 ## Installation

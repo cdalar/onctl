@@ -10,24 +10,27 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var capabilitiesMarkdown bool
+var (
+	capabilitiesMarkdown bool
+	capabilitiesAll      bool
+)
 
 var capabilitiesCmd = &cobra.Command{
 	Use:     "capabilities [provider]",
 	Aliases: []string{"caps"},
 	Short:   "Show what each provider can do",
-	Long: `Shows each provider's declared capabilities: what pause does, where a
-paused VM is listed, how ssh readiness is known, whether a VM can be dead,
-whether it needs an onctl.yaml, where --size and --image go, and which
-optional features (images, sizes, restart, snapshot delete, tunnel, adding
-a key) it has.
+	Long: `Shows what each provider can do: what onctl pause does there, whether
+it needs an onctl.yaml, whether create takes --size and --image, and which
+extra commands (images, sizes, restart) work with it.
 
-A value marked ? is declared from the provider's code but not yet proven
-by the contract suite (go test -tags contract ./pkg/cloud/).
-
-With a provider name, lists that provider's capabilities one per line.`,
+With a provider name, shows that provider alone, and the implementation
+details below it. --all shows those details for every provider: how a
+paused VM is listed, how ssh readiness is known, and so on. There, a value
+marked ? is declared from the provider's code but not yet proven by the
+contract suite (go test -tags contract ./pkg/cloud/).`,
 	Example: `  onctl capabilities
   onctl capabilities hetzner
+  onctl capabilities --all
   onctl capabilities --markdown`,
 	Args:      cobra.MaximumNArgs(1),
 	ValidArgs: providerIDs(),
@@ -41,17 +44,21 @@ With a provider name, lists that provider's capabilities one per line.`,
 			writeProviderCapabilities(out, c)
 			return nil
 		}
-		if capabilitiesMarkdown {
+		switch {
+		case capabilitiesMarkdown:
 			writeCapabilitiesMarkdown(out, cloud.Matrix())
-			return nil
+		case capabilitiesAll:
+			writeDetailsTable(out, cloud.Matrix())
+		default:
+			writeCapabilitiesTable(out, cloud.Matrix())
 		}
-		writeCapabilitiesTable(out, cloud.Matrix())
 		return nil
 	},
 }
 
 func init() {
 	capabilitiesCmd.Flags().BoolVar(&capabilitiesMarkdown, "markdown", false, "print the table as markdown (for the docs)")
+	capabilitiesCmd.Flags().BoolVar(&capabilitiesAll, "all", false, "show every provider's implementation details")
 	rootCmd.AddCommand(capabilitiesCmd)
 }
 
@@ -63,10 +70,116 @@ func providerIDs() []string {
 	return ids
 }
 
-// capabilityColumns are the table's columns: a heading and the cell it
-// shows. Paused statuses are left to the per-provider view, where a list
-// fits.
-var capabilityColumns = []struct{ heading, cell string }{
+// summaryHeadings are the columns of the table a user reads to pick a
+// provider; summaryRow fills them.
+var summaryHeadings = []string{"PROVIDER", "PAUSE", "NEEDS ONCTL.YAML", "--size", "--image", "EXTRA COMMANDS"}
+
+// markdownHeadings are summaryHeadings as the docs show them.
+var markdownHeadings = []string{"Provider", "`onctl pause`", "Needs `onctl.yaml`", "`--size`", "`--image`", "Extra commands"}
+
+// summaryRow is one provider's row in words a user acts on: what pause
+// does, whether create works without an onctl.yaml, whether --size and
+// --image are taken (or the config key to set instead), and the optional
+// commands it supports.
+func summaryRow(c cloud.Capabilities) []string {
+	var extra []string
+	for _, e := range []struct {
+		has  bool
+		name string
+	}{
+		{c.ListImages.Value, "images"},
+		{c.ListSizes.Value, "sizes"},
+		{c.Restart.Value, "restart"},
+	} {
+		if e.has {
+			extra = append(extra, e.name)
+		}
+	}
+	return []string{
+		c.Provider,
+		pauseInWords(c.Pause.Value),
+		wordYesNo(!c.ConfigOptional.Value),
+		sourceInWords(c.Size.Value),
+		sourceInWords(c.Image.Value),
+		orNone(strings.Join(extra, ", ")),
+	}
+}
+
+func pauseInWords(p cloud.PauseKind) string {
+	switch p {
+	case cloud.PauseStop:
+		return "stops the VM"
+	case cloud.PauseSnapshotMemory:
+		return "snapshots memory"
+	case cloud.PauseSnapshotDelete:
+		return "snapshots, deletes server"
+	default:
+		return "no"
+	}
+}
+
+func sourceInWords(s cloud.Source) string {
+	switch s.Kind {
+	case cloud.FromRequest:
+		return "yes"
+	case cloud.FromConfig:
+		return "no, set " + s.Key
+	default:
+		return "no"
+	}
+}
+
+func wordYesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
+}
+
+func summaryRows(matrix []cloud.Capabilities) [][]string {
+	rows := [][]string{summaryHeadings}
+	for _, c := range matrix {
+		rows = append(rows, summaryRow(c))
+	}
+	return rows
+}
+
+const capabilitiesFooter = "onctl capabilities <provider> or --all shows the implementation details."
+
+func writeCapabilitiesTable(w io.Writer, matrix []cloud.Capabilities) {
+	writeTabbed(w, summaryRows(matrix), "")
+	_, _ = fmt.Fprintln(w, "\n"+capabilitiesFooter)
+}
+
+func writeCapabilitiesMarkdown(w io.Writer, matrix []cloud.Capabilities) {
+	rows := summaryRows(matrix)
+	rows[0] = markdownHeadings
+	for i, row := range rows {
+		_, _ = fmt.Fprintln(w, "| "+strings.Join(row, " | ")+" |")
+		if i == 0 {
+			_, _ = fmt.Fprintln(w, "|"+strings.Repeat(" --- |", len(row)))
+		}
+	}
+}
+
+func writeTabbed(w io.Writer, rows [][]string, indent string) {
+	tw := tabwriter.NewWriter(w, 2, 2, 3, ' ', 0)
+	for _, row := range rows {
+		_, _ = fmt.Fprintln(tw, indent+strings.Join(row, "\t"))
+	}
+	_ = tw.Flush()
+}
+
+// detailColumns are the implementation details --all shows: a heading
+// and the matrix cell under it.
+var detailColumns = []struct{ heading, cell string }{
 	{"PAUSE", "pause"},
 	{"PAUSED IN", "stopped-in"},
 	{"SSH READY", "ssh-ready"},
@@ -82,9 +195,9 @@ var capabilityColumns = []struct{ heading, cell string }{
 	{"ADD KEY", "authorize-key"},
 }
 
-// capabilityValue is a cell's value in words, with ? when the contract
-// suite doesn't prove it yet.
-func capabilityValue(c cloud.NamedCell) string {
+// detailValue is a cell's value as the matrix declares it, with ? when
+// the contract suite doesn't prove it yet.
+func detailValue(c cloud.NamedCell) string {
 	var s string
 	switch v := c.Value.(type) {
 	case bool:
@@ -131,70 +244,52 @@ func capabilityValue(c cloud.NamedCell) string {
 	return s
 }
 
-// capabilityRows is the table: a heading row, then one row per provider.
-func capabilityRows(matrix []cloud.Capabilities) [][]string {
+// detailRows is the --all table: a heading row, then one row per provider.
+func detailRows(matrix []cloud.Capabilities) [][]string {
 	head := []string{"PROVIDER"}
-	for _, col := range capabilityColumns {
+	for _, col := range detailColumns {
 		head = append(head, col.heading)
 	}
 	rows := [][]string{head}
 	for _, c := range matrix {
 		row := []string{c.Provider}
-		for _, col := range capabilityColumns {
+		for _, col := range detailColumns {
 			cell, _ := c.Cell(col.cell)
-			row = append(row, capabilityValue(cell))
+			row = append(row, detailValue(cell))
 		}
 		rows = append(rows, row)
 	}
 	return rows
 }
 
-const capabilitiesLegend = "? = declared from the provider's code, not yet proven by the contract suite"
+const detailsLegend = "? = declared from the provider's code, not yet proven by the contract suite"
 
-func writeCapabilitiesTable(w io.Writer, matrix []cloud.Capabilities) {
-	tw := tabwriter.NewWriter(w, 2, 2, 3, ' ', 0)
-	for _, row := range capabilityRows(matrix) {
-		_, _ = fmt.Fprintln(tw, strings.Join(row, "\t"))
-	}
-	_ = tw.Flush()
-	_, _ = fmt.Fprintln(w, "\n"+capabilitiesLegend)
+func writeDetailsTable(w io.Writer, matrix []cloud.Capabilities) {
+	writeTabbed(w, detailRows(matrix), "")
+	_, _ = fmt.Fprintln(w, "\n"+detailsLegend)
 }
 
-// markdownCell is a table value as the docs show it: a check for yes and
-// a dash for none.
-var markdownCell = strings.NewReplacer("yes", "✅", "-", "—")
-
-func writeCapabilitiesMarkdown(w io.Writer, matrix []cloud.Capabilities) {
-	rows := capabilityRows(matrix)
-	for i, row := range rows {
-		if i > 0 {
-			for j := 1; j < len(row); j++ {
-				if !strings.HasPrefix(row[j], "via ") {
-					row[j] = markdownCell.Replace(row[j])
-				}
-			}
-		}
-		_, _ = fmt.Fprintln(w, "| "+strings.Join(row, " | ")+" |")
-		if i == 0 {
-			_, _ = fmt.Fprintln(w, "|"+strings.Repeat(" --- |", len(row)))
-		}
-	}
-	_, _ = fmt.Fprintln(w, "\n"+capabilitiesLegend+".")
-}
-
-// writeProviderCapabilities lists one provider's capabilities, one per
-// line under the table's headings, with its paused statuses too.
+// writeProviderCapabilities shows one provider: its summary, then its
+// implementation details, paused statuses included.
 func writeProviderCapabilities(w io.Writer, c cloud.Capabilities) {
-	tw := tabwriter.NewWriter(w, 2, 2, 3, ' ', 0)
-	_, _ = fmt.Fprintf(tw, "%s\t\n", c.Provider)
-	for _, col := range capabilityColumns {
+	_, _ = fmt.Fprintln(w, c.Provider)
+	row := summaryRow(c)
+	var summary [][]string
+	for i := 1; i < len(row); i++ {
+		summary = append(summary, []string{summaryHeadings[i], row[i]})
+	}
+	writeTabbed(w, summary, "  ")
+
+	_, _ = fmt.Fprintln(w, "\nDetails")
+	var details [][]string
+	for _, col := range detailColumns {
 		cell, _ := c.Cell(col.cell)
-		_, _ = fmt.Fprintf(tw, "  %s\t%s\n", col.heading, capabilityValue(cell))
+		details = append(details, []string{col.heading, detailValue(cell)})
 		if col.cell == "stopped-in" {
 			statuses, _ := c.Cell("paused-statuses")
-			_, _ = fmt.Fprintf(tw, "  %s\t%s\n", "PAUSED STATUS", capabilityValue(statuses))
+			details = append(details, []string{"PAUSED STATUS", detailValue(statuses)})
 		}
 	}
-	_ = tw.Flush()
-	_, _ = fmt.Fprintln(w, "\n"+capabilitiesLegend)
+	writeTabbed(w, details, "  ")
+	_, _ = fmt.Fprintln(w, "\n"+detailsLegend)
 }
