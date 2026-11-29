@@ -14,7 +14,6 @@ import (
 	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/cdalar/onctl/pkg/run"
-	"github.com/spf13/viper"
 )
 
 // Boxes is VMs of any provider through pkg/box, reached over plain ssh
@@ -108,17 +107,17 @@ func (v *Boxes) ssh(name, user, host string, port int) (*run.SSH, error) {
 // one resumed, or -- when create is set -- a new one from spec, where it
 // says, else the provider's configured defaults.
 func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm, created bool, err error) {
-	// Stopped VMs some providers (ac, aws) list with the running ones are
-	// in paused, beside Hetzner-style snapshots: they have no address
-	// until resumed.
+	// Stopped VMs some providers list with the running ones (by the
+	// statuses they declare) are in paused, beside Hetzner-style
+	// snapshots: they have no address until resumed.
 	running, paused, err := v.Client.List()
 	if err != nil {
 		return cloud.Vm{}, false, err
 	}
 	for _, vm := range running.List {
-		// A "dead" fc/ch record is a VMM process that died out of band;
-		// Create makes a new one in its place (as onctl create does).
-		if vm.Name == name && vm.Status != "dead" {
+		// A dead record (a local VMM process that died out of band) is
+		// replaced: Create makes a new one in its place, as onctl create does.
+		if vm.Name == name && !v.Client.IsDead(vm) {
 			return vm, false, nil
 		}
 	}
@@ -139,13 +138,11 @@ func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm,
 	if !create {
 		return cloud.Vm{}, false, run.ErrNoBox
 	}
-	want := cloud.Vm{Name: name, SSHKeyID: keyID, SSHPort: 22, Type: spec.Size, Image: spec.Image}
-	// Some providers read these from the config rather than the Vm.
-	if spec.Size != "" {
-		viper.Set(v.Client.ID()+".vm.type", spec.Size)
-	}
-	if spec.Image != "" {
-		viper.Set(v.Client.ID()+".vm.image", spec.Image)
+	// Where the provider reads them: on the Vm or in its config. One it
+	// can't take fails here, before anything is made.
+	want, err := v.Client.WithSizeAndImage(cloud.Vm{Name: name, SSHKeyID: keyID, SSHPort: 22}, spec.Size, spec.Image)
+	if err != nil {
+		return cloud.Vm{}, false, err
 	}
 	say(v.Progress, "Creating %s %s...", name, v.Where)
 	vm, err = v.Client.Create(want)
