@@ -313,7 +313,7 @@ func TestHerdrStartAfterServerRestart(t *testing.T) {
 func TestSessionCommandQuoting(t *testing.T) {
 	s := NewWorkspace("/Users/me/my proj", "")
 	prompt := `fix "it" -- don't touch $HOME`
-	line := s.CommandLine(prompt, []string{"--model", "opus"})
+	line := s.CommandLine(Claude, prompt, []string{"--model", "opus"})
 	cmd := (Tmux{}).Start(s, line, false)
 	if !strings.Contains(cmd, "; tmux -u new-session -A -s claude -c '/Users/me/my proj' ") {
 		t.Fatalf("got %q", cmd)

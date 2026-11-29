@@ -72,7 +72,7 @@ func (Tmux) Name() string       { return "tmux" }
 func (Tmux) DetachKeys() string { return "Ctrl-b d" }
 
 // Setup: the claude-agent image has tmux; other images get it from apt
-// (claudeSetupScript installs it with git and curl, in one apt run).
+// (Agent.SetupScript installs it with git and curl, in one apt run).
 func (Tmux) Setup() string {
 	return `command -v tmux >/dev/null || { echo "Installing tmux..." >&2; apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tmux >/dev/null; }`
 }

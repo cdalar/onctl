@@ -35,10 +35,6 @@ import (
 const (
 	claudeDefaultImage = "claude-agent"
 	claudeDefaultSize  = "medium"
-	// claudeInstall is Anthropic's installer, run on first use on an image
-	// without Claude Code (a cloud VM's; the claude-agent image has it
-	// baked in). It installs to ~/.local/bin and keeps itself updated.
-	claudeInstall = "curl -fsSL https://claude.ai/install.sh | bash"
 	// acClaudeImage is what a sandbox for Claude boots from on the ac
 	// provider unless --image says otherwise: boxctl's claude-agent image
 	// (images/claude-agent in boxctl-io/boxctl-images), published to ghcr
@@ -256,7 +252,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 
 	// First: everything after this needs git on the box, and a VM made
 	// from a plain image has none.
-	if err := box.Run(ctx, claudeSetupScript(), nil); err != nil {
+	if err := box.Run(ctx, boxrun.Claude.SetupScript(mux), nil); err != nil {
 		return fmt.Errorf("installing Claude Code on %s: %w", name, err)
 	}
 	// Before the project: a clone of a private repository needs the token.
@@ -353,7 +349,7 @@ func startSession(ctx context.Context, box *boxSSH, name string, ws workspace, e
 			return fmt.Errorf("passing Claude its credentials: %w", err)
 		}
 	}
-	line := ws.CommandLine(claudePrompt, args)
+	line := ws.CommandLine(boxrun.Claude, claudePrompt, args)
 	if claudeDetach {
 		if !running {
 			if err := box.Run(ctx, mux.Start(ws, line, true), nil); err != nil {
@@ -534,23 +530,6 @@ func useBoxMux(ctx context.Context, box *boxSSH, dir, name string) error {
 		return fmt.Errorf("Claude is running in %s on %s (%s) -- use --mux %s, or quit them first", name, box.Name, strings.Join(running, ", "), name)
 	}
 	return nil
-}
-
-// claudeSetupScript makes sure the box can run Claude in its multiplexer.
-// On the claude-agent image only the Claude Code install (and herdr's,
-// with --mux herdr) does anything, once; other images (a cloud VM's) get
-// tmux, git and curl from apt -- after cloud-init is done with apt, on a
-// VM that was just created -- and the multiplexer its own way (mux.setup).
-func claudeSetupScript() string {
-	return `set -e
-export PATH="$HOME/.local/bin:$PATH"
-missing=""; for t in tmux git curl; do command -v $t >/dev/null || missing="$missing $t"; done
-if [ -n "$missing" ]; then
-  ! command -v cloud-init >/dev/null || cloud-init status --wait >/dev/null 2>&1 || true
-  echo "Installing$missing..." >&2; apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $missing >/dev/null
-fi
-` + mux.Setup() + `
-command -v claude >/dev/null || { echo "Installing Claude Code..." >&2; ` + claudeInstall + ` >&2; }`
 }
 
 // projectDir is the git repository's top level, or the directory itself

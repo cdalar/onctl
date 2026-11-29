@@ -20,7 +20,7 @@ import (
 // docs/plans/boxes-provider.md ("onctl claude") describes. Boxes stay the
 // default: they need nothing set up, and their image has the GitHub
 // helpers --github forward relies on. A VM gets tmux, git and curl from
-// apt on first use (claudeSetupScript) and Claude Code from its installer.
+// apt on first use (boxrun.Agent.SetupScript) and Claude Code from its installer.
 //
 // Everything on the VM runs as root, like on a box, so the project can go
 // to the same absolute path and the box-side scripts stay the same. Where

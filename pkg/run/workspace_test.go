@@ -22,7 +22,7 @@ func TestSessionCommandTakesItsSecrets(t *testing.T) {
 	root := t.TempDir()
 	s := NewWorkspace("/w/app", "auth")
 	envFile := filepath.Join(root, "claude-auth.env")
-	line := strings.ReplaceAll(s.CommandLine("", nil), ShellQuote(s.EnvFile()), ShellQuote(envFile))
+	line := strings.ReplaceAll(s.CommandLine(Claude, "", nil), ShellQuote(s.EnvFile()), ShellQuote(envFile))
 	write(t, envFile, "export CLAUDE_CODE_OAUTH_TOKEN="+ShellQuote("sk-ant-oat01-secret")+"\n")
 
 	bin := t.TempDir()

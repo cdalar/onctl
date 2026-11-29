@@ -74,7 +74,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	// First: the clone needs git, and a VM made from a plain image has none.
-	if err := box.Run(ctx, claudeSetupScript(), nil); err != nil {
+	if err := box.Run(ctx, boxrun.Claude.SetupScript(mux), nil); err != nil {
 		return fmt.Errorf("installing Claude Code on %s: %w", name, err)
 	}
 	// -C "": git reads your global identity from wherever this runs.
