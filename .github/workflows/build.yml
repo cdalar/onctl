@@ -61,13 +61,16 @@ jobs:
         # restore-keys falls back to main's newest cache for an older
         # go.sum, which still covers nearly every dependency.
         # Separate per job, so this one keeps the -race test objects.
+        # The key also hashes this file: main saves only on a key miss, so
+        # without it a step that compiles something new (the windows and
+        # darwin cross-compile) never gets its objects into the cache.
         id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-build-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          key: go-build-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', '.github/workflows/build.yml') }}
           restore-keys: |
             go-build-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
