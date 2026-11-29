@@ -7,14 +7,15 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
-// TestDefaultMux: ONCTL_MUX sets --mux's default; without it, tmux.
+// TestDefaultMux: ONCTL_MUX sets --mux's default; without it, herdr,
+// as boxctl-cli's is, so a box both CLIs use starts its sessions in one.
 func TestDefaultMux(t *testing.T) {
 	t.Setenv(muxEnv, "")
-	if got := defaultMux(); got != "tmux" {
+	if got := defaultMux(); got != "herdr" {
 		t.Errorf("default: %q", got)
 	}
-	t.Setenv(muxEnv, "herdr")
-	if got := defaultMux(); got != "herdr" {
+	t.Setenv(muxEnv, "tmux")
+	if got := defaultMux(); got != "tmux" {
 		t.Errorf("with %s: %q", muxEnv, got)
 	}
 }
