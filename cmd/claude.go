@@ -89,8 +89,8 @@ nothing local, uncommitted or unpushed, goes -- and anything else is
 copied (.gitignore'd files left out). Then it installs Claude Code and
 your Claude configuration, and starts Claude in it. When Claude exits,
 the box's branches and uncommitted work are fetched here as box/* (as
-onctl claude fetch does) and the box is deleted; detaching (Ctrl-b d;
-Ctrl-b q in herdr) with Claude still running keeps it, and the message
+onctl claude fetch does) and the box is deleted; detaching (Ctrl-b q;
+Ctrl-b d in tmux) with Claude still running keeps it, and the message
 says how to come back.
 
 --keep uses the project's own box (claude-<project>) instead, and keeps
@@ -112,20 +112,20 @@ Without --image, a project with a go.mod at its top (with --repo, the
 repository's on GitHub) gets claude-agent-go instead of claude-agent, on
 a box or on ac: the same image plus Go and gcc.
 
-Claude runs in tmux, so it keeps going when you detach (Ctrl-b d) or the
-connection drops; onctl claude --box <name> comes back to it. --mux herdr
-runs it in herdr (herdr.dev) instead: a terminal workspace manager made
-for coding agents that shows every run on the box in one window, each
-marked working, blocked or idle; Ctrl-b q detaches. ONCTL_MUX=herdr makes
-it the default, and a box keeps using whichever its sessions were started
-in.
+Claude runs in herdr (herdr.dev), so it keeps going when you detach
+(Ctrl-b q) or the connection drops; onctl claude --box <name> comes back
+to it. herdr is a terminal workspace manager made for coding agents: it
+shows every run on the box in one window, each marked working, blocked or
+idle. --mux tmux runs it in tmux instead (Ctrl-b d detaches);
+ONCTL_MUX=tmux makes that the default, and a box keeps using whichever
+its sessions were started in.
 
   onctl claude                           # a new box, deleted when Claude exits
   onctl claude --keep                    # create or reattach to claude-<project>
   onctl claude --prompt "fix the flaky auth test"
   onctl claude --detach --prompt "..."   # start it, don't attach
   onctl claude -- --model opus           # arguments for claude itself
-  onctl claude --mux herdr               # in herdr instead of tmux
+  onctl claude --mux tmux                # in tmux instead of herdr
   onctl -p hetzner claude                # the same, on your own Hetzner VM
   onctl claude --repo owner/name         # no project here: a box with the repo cloned, on a new branch
 
@@ -169,7 +169,7 @@ func init() {
 	claudeCmd.Flags().StringVar(&claudeGitHub, "github", githubForward, "GitHub credentials for the box: forward (lent while attached), store (a token kept on the box) or off")
 	_ = claudeCmd.RegisterFlagCompletionFunc("github", cobra.FixedCompletions([]string{githubForward, githubStore, githubOff}, cobra.ShellCompDirectiveNoFileComp))
 	claudeCmd.Flags().DurationVar(&claudeIdle, "idle-ttl", claudeDefaultIdleTTL, "pause the box after this long unused, 10m to 720h (set on a new box, or on an existing one when given; boxes only)")
-	claudeCmd.PersistentFlags().StringVar(&muxArg, "mux", defaultMux(), "what keeps Claude running on the box between attaches: tmux, or herdr (herdr.dev, installed on the box the first time). "+muxEnv+" sets the default; a box keeps the one its sessions started in")
+	claudeCmd.PersistentFlags().StringVar(&muxArg, "mux", defaultMux(), "what keeps Claude running on the box between attaches: herdr (herdr.dev, installed on the box the first time), or tmux. "+muxEnv+" sets the default; a box keeps the one its sessions started in")
 	_ = claudeCmd.RegisterFlagCompletionFunc("mux", cobra.FixedCompletions([]string{"tmux", "herdr"}, cobra.ShellCompDirectiveNoFileComp))
 	rootCmd.AddCommand(claudeCmd)
 }

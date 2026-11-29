@@ -9,7 +9,7 @@ import (
 
 const (
 	muxEnv     = "ONCTL_MUX"
-	muxDefault = "tmux"
+	muxDefault = "herdr"
 )
 
 var (
@@ -32,7 +32,7 @@ func muxNamed(name string) (multiplexer, error) {
 	return m, nil
 }
 
-// defaultMux is --mux's default: ONCTL_MUX, else tmux.
+// defaultMux is --mux's default: ONCTL_MUX, else herdr.
 func defaultMux() string {
 	if v := os.Getenv(muxEnv); v != "" {
 		return v
