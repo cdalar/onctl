@@ -60,16 +60,15 @@ var (
 			if cmd.Parent().Name() == "completion" {
 				return nil
 			}
-			// onctl tui with neither -p nor ONCTL_CLOUD: the provider last
-			// picked in the tui, or, the first time, none yet and the tui
-			// asks for one on its providers list (picking, in tui.go).
-			if cmd == tuiCmd && providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" && term.IsTerminal(int(os.Stdin.Fd())) {
-				if providerFlag = loadTUIProvider(); providerFlag == "" {
-					return nil
-				}
-			}
 			if isClaudeCommand(cmd) {
 				providerFlag = claudeProvider(providerFlag, os.Getenv("ONCTL_CLOUD"))
+			} else {
+				useSavedProvider()
+			}
+			// onctl tui with no provider named or picked before: it asks
+			// for one on its providers list (picking, in tui.go).
+			if cmd == tuiCmd && providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" && term.IsTerminal(int(os.Stdin.Fd())) {
+				return nil
 			}
 			if err := applyProviderFlag(); err != nil {
 				return err
@@ -250,6 +249,16 @@ func isClaudeCommand(cmd *cobra.Command) bool {
 	return false
 }
 
+// useSavedProvider makes the provider last picked in the tui the one a
+// command uses when neither -p nor ONCTL_CLOUD names one, ahead of
+// guessing one from credentials (tools.WhichCloudProvider). onctl claude
+// doesn't call it: it keeps boxes as its default (claudeProvider).
+func useSavedProvider() {
+	if providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" {
+		providerFlag = loadTUIProvider()
+	}
+}
+
 // applyProviderFlag makes -p/--provider win over ONCTL_CLOUD, which is what
 // checkCloudProvider reads.
 func applyProviderFlag() error {
@@ -273,6 +282,7 @@ func ensureProvider() {
 	if provider != nil {
 		return
 	}
+	useSavedProvider()
 	if err := applyProviderFlag(); err != nil {
 		log.Println("[DEBUG] completion: " + err.Error())
 		return

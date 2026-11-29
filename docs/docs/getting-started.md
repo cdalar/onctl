@@ -60,11 +60,13 @@ onctl -p hetzner ls
 | `static` | servers onctl didn't create, registered with `onctl import` | ssh access to them |
 
 :::note
-With `ONCTL_CLOUD` unset and no `-p`, onctl picks the first provider whose
-credentials it finds in the environment, in this order: aws, azure, gcp,
-hetzner, ovh. The local and hosted providers (`fc`, `ch`, `ac`, `boxes`,
-`openshell`, `static`) always have to be named. `onctl claude` is the exception: with
-nothing set it uses `boxes`.
+With `ONCTL_CLOUD` unset and no `-p`, onctl uses the provider you last
+picked in the [tui](tui.md) (saved in `~/.onctl/tui-provider`). Before
+you've picked one, it uses the first provider whose credentials it finds in
+the environment, in this order: aws, azure, gcp, hetzner, ovh. The local and
+hosted providers (`fc`, `ch`, `ac`, `boxes`, `openshell`, `static`) have to
+be named or picked. `onctl claude` is the exception: with nothing set it
+uses `boxes`.
 :::
 
 ### An OpenShell gateway on a Mac
