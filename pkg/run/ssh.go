@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 // SSH runs OpenSSH to one box: as root through `onctl ssh-proxy` for a
@@ -186,7 +188,9 @@ func (b *SSH) GitSSHCommand() string {
 // connection of its own rather than sharing the control master, so a
 // forward lives exactly as long as the attach: ssh takes the first value
 // of an option it's given, so ControlPath=none here beats the shared one.
-// The command exiting non-zero (detaching, quitting) isn't an error.
+// The command exiting non-zero (detaching, quitting) isn't an error; ssh
+// losing the connection (its own exit status, 255) is ErrConnectionLost,
+// with the terminal reset from what the program on the box left on.
 func (b *SSH) Attach(ctx context.Context, command string, extra []string, stdio Stdio) error {
 	cmd := exec.CommandContext(ctx, "ssh", b.AttachArgs(command, extra)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdio.In, stdio.Out, stdio.Err
@@ -196,15 +200,49 @@ func (b *SSH) Attach(ctx context.Context, command string, extra []string, stdio 
 	err := cmd.Run()
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
+		if exitErr.ExitCode() == 255 {
+			if f, ok := stdio.Out.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+				_, _ = f.WriteString(terminalReset)
+			}
+			return ErrConnectionLost
+		}
 		return nil
 	}
 	return err
 }
 
+// ErrConnectionLost: ssh lost its connection to the box, as opposed to
+// the session ending or you detaching.
+var ErrConnectionLost = errors.New("connection to the box lost")
+
+// terminalReset turns off what a full-screen program on the box (Claude,
+// tmux, herdr) turns on in your terminal and couldn't turn off when the
+// connection dropped under it: mouse reporting -- left on, moving the
+// mouse types escape codes like 35;94;27M at your prompt -- focus events
+// and bracketed paste; and leaves the alternate screen, cursor shown.
+const terminalReset = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l" +
+	"\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?25h"
+
+// Reachable reports whether command succeeds on the box, or an error if
+// the box can't be reached (ssh's exit status 255). Quietly: while the
+// network is down, ssh's complaints would only repeat that.
+func (b *SSH) Reachable(ctx context.Context, command string) (bool, error) {
+	err := exec.CommandContext(ctx, "ssh", append(append([]string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=15"}, b.args...), command)...).Run()
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() != 255 {
+		return false, nil // reached the box; the command said no
+	}
+	return err == nil, err
+}
+
 // AttachArgs is the ssh argv for an Attach, for a caller that runs ssh
-// itself (the tui hands its terminal over to it).
+// itself (the tui hands its terminal over to it). A dead connection is
+// given up on after 30s rather than the shared one's 90s (ssh takes an
+// option's first value), so an attach reconnects soon after the network
+// is back.
 func (b *SSH) AttachArgs(command string, extra []string) []string {
-	argv := append([]string{"-t", "-o", "ControlPath=none", "-o", "ExitOnForwardFailure=no"}, extra...)
+	argv := append([]string{"-t", "-o", "ControlPath=none", "-o", "ExitOnForwardFailure=no",
+		"-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3"}, extra...)
 	return append(append(argv, b.args...), command)
 }
 
