@@ -137,16 +137,8 @@ func (c *Client) IsDead(vm cloud.Vm) bool {
 // ErrUnsupported, before anything is set. Empty ones are left to the
 // provider's defaults.
 func (c *Client) WithSizeAndImage(vm cloud.Vm, size, image string) (cloud.Vm, error) {
-	caps, err := cloud.CapabilitiesOf(c.id)
-	if err != nil {
-		if size != "" {
-			vm.Type = size
-		}
-		if image != "" {
-			vm.Image = image
-		}
-		return vm, nil
-	}
+	// An id with no declared row gets the zero row: both on the Vm.
+	caps, _ := cloud.CapabilitiesOf(c.id)
 	if size != "" && caps.Size.Value.Kind == cloud.Unsupported {
 		return cloud.Vm{}, c.unsupported(fmt.Sprintf("choosing size %q", size))
 	}
@@ -203,10 +195,11 @@ func (c *Client) List() (running, paused cloud.VmList, err error) {
 	log.Println("[DEBUG] VM List: ", all)
 	snapshots, pausedErr := c.p.ListPaused()
 	log.Println("[DEBUG] Paused List: ", snapshots)
+	isPaused := c.pausedCheck()
 	live := map[string]bool{}
 	for _, vm := range all.List {
 		live[vm.Name] = true
-		if c.paused(vm.Status) {
+		if isPaused(vm.Status) {
 			paused.List = append(paused.List, vm)
 		} else {
 			running.List = append(running.List, vm)
@@ -235,15 +228,15 @@ func (c *Client) Get(name string) (cloud.Vm, error) {
 	return c.p.GetByName(name)
 }
 
-// paused reports whether status means paused on this provider: one of
-// its declared paused statuses, or PausedStatus for a provider with none
-// declared.
-func (c *Client) paused(status string) bool {
+// pausedCheck reports whether a status means paused on this provider:
+// one of its declared paused statuses, or PausedStatus for a provider
+// with none declared.
+func (c *Client) pausedCheck() func(status string) bool {
 	caps, err := cloud.CapabilitiesOf(c.id)
 	if err != nil {
-		return PausedStatus(status)
+		return PausedStatus
 	}
-	return slices.Contains(caps.PausedStatuses.Value, status)
+	return func(status string) bool { return slices.Contains(caps.PausedStatuses.Value, status) }
 }
 
 // PausedStatus reports whether a VM status means stopped/paused rather

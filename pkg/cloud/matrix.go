@@ -384,7 +384,10 @@ var provenCells = map[string][]string{
 func init() {
 	for i := range matrix {
 		c := &matrix[i]
-		for _, name := range append(slices.Clone(interfaceCells), provenCells[c.Provider]...) {
+		for _, name := range interfaceCells {
+			c.markProven(name)
+		}
+		for _, name := range provenCells[c.Provider] {
 			c.markProven(name)
 		}
 	}
@@ -392,25 +395,36 @@ func init() {
 
 // markProven sets the Proven mark on the cell called name.
 func (c *Capabilities) markProven(name string) {
-	cells := map[string]*bool{
-		"pause":            &c.Pause.Proven,
-		"stopped-in":       &c.StoppedIn.Proven,
-		"paused-statuses":  &c.PausedStatuses.Proven,
-		"ssh-ready":        &c.SSHReady.Proven,
-		"reports-dead":     &c.ReportsDead.Proven,
-		"config-optional":  &c.ConfigOptional.Proven,
-		"size":             &c.Size.Proven,
-		"image":            &c.Image.Proven,
-		"list-images":      &c.ListImages.Proven,
-		"list-sizes":       &c.ListSizes.Proven,
-		"restart":          &c.Restart.Proven,
-		"destroy-snapshot": &c.DestroySnapshot.Proven,
-		"dial":             &c.Dial.Proven,
-		"authorize-key":    &c.AuthorizeKey.Proven,
-	}
-	p, ok := cells[name]
-	if !ok {
+	switch name {
+	case "pause":
+		c.Pause.Proven = true
+	case "stopped-in":
+		c.StoppedIn.Proven = true
+	case "paused-statuses":
+		c.PausedStatuses.Proven = true
+	case "ssh-ready":
+		c.SSHReady.Proven = true
+	case "reports-dead":
+		c.ReportsDead.Proven = true
+	case "config-optional":
+		c.ConfigOptional.Proven = true
+	case "size":
+		c.Size.Proven = true
+	case "image":
+		c.Image.Proven = true
+	case "list-images":
+		c.ListImages.Proven = true
+	case "list-sizes":
+		c.ListSizes.Proven = true
+	case "restart":
+		c.Restart.Proven = true
+	case "destroy-snapshot":
+		c.DestroySnapshot.Proven = true
+	case "dial":
+		c.Dial.Proven = true
+	case "authorize-key":
+		c.AuthorizeKey.Proven = true
+	default:
 		panic("capability matrix: no cell called " + name)
 	}
-	*p = true
 }
