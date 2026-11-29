@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -122,3 +123,30 @@ func (b *madeBoxes) Open(_ context.Context, name string, _ BoxSpec, _ bool) (*SS
 }
 func (b *madeBoxes) Destroy(context.Context, string) error   { return nil }
 func (b *madeBoxes) List(context.Context) ([]BoxInfo, error) { return nil, nil }
+
+// Several repositories go side by side in the workspace, where the agent
+// runs, and each is cloned there; one goes where --repo always put it.
+// The agent is trusted in each clone, which it cds into. On a pull
+// request's branch (BranchExists) the branch is cloned as it is, never
+// made anew from the default branch -- that would lose the PR's commits.
+func TestPrepareClonesEachRepo(t *testing.T) {
+	dirs, work := RepoDirs([]string{"acme/api"})
+	assert.Equal(t, []string{"/root/api"}, dirs)
+	assert.Equal(t, "/root/api", work)
+	dirs, work = RepoDirs([]string{"acme/api", "acme/web"})
+	assert.Equal(t, []string{RepoWorkspace + "/api", RepoWorkspace + "/web"}, dirs)
+	assert.Equal(t, RepoWorkspace, work)
+	assert.True(t, BoxOnlyProject(RepoWorkspace), "a several-repository box's project is only on the box")
+
+	logged := sshLogging(t)
+	s := &Session{o: Options{GitHub: GitHubOff, Repos: []string{"acme/api", "acme/web"}, Branch: "fix-ci", BranchExists: true},
+		boxes: &ServiceBoxes{}, Name: "b", Box: NewSSH("b", "root@b"), Mux: Tmux{}, NeedsCopy: true}
+	s.RepoDirs, s.Dir = RepoDirs(s.o.Repos)
+	require.NoError(t, s.Prepare(t.Context()))
+	lines := strings.Join(logged(), "\n")
+	for i, d := range dirs {
+		assert.Contains(t, lines, "--single-branch --branch 'fix-ci' 'https://github.com/acme/"+filepath.Base(d)+".git' '"+d+"'")
+		assert.Contains(t, lines, fmt.Sprintf("--arg d%d '%s'", i+1, d), "not trusted in %s", d)
+	}
+	assert.NotContains(t, lines, "checkout -q -b", "a pull request's branch was made anew")
+}

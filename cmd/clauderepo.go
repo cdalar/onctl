@@ -50,7 +50,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	o := claudeOptions(cmd, env, apiKey, args)
-	o.Repo, o.Branch, o.AttachHint = repo, boxrun.RepoBranch(), repoAttachHint(repo)
+	o.Repos, o.Branch, o.AttachHint = []string{repo}, boxrun.RepoBranch(), repoAttachHint(repo)
 	s, err := openSession(cmd.Context(), o)
 	if err != nil {
 		return err

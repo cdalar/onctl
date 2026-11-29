@@ -270,3 +270,49 @@ func TestCloneScript(t *testing.T) {
 		t.Errorf("cloning over an existing directory: %v, %s", err, out)
 	}
 }
+
+// A pull request's branch is cloned as it is, its commits and all, with
+// the default branch there to merge and plain git push going back to it;
+// a second clone into the same place is refused, not merged into.
+func TestCloneBranchScript(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	root := t.TempDir()
+	origin := filepath.Join(root, "origin")
+	git := []string{"git", "-c", "user.name=t", "-c", "user.email=t@t"}
+	runIn(t, root, "git", "init", "-q", "-b", "main", origin)
+	write(t, filepath.Join(origin, "a.txt"), "a")
+	runIn(t, origin, append(git, "add", ".")...)
+	runIn(t, origin, append(git, "commit", "-q", "-m", "init")...)
+	runIn(t, origin, "git", "checkout", "-q", "-b", "fix/x")
+	write(t, filepath.Join(origin, "b.txt"), "b")
+	runIn(t, origin, append(git, "add", ".")...)
+	runIn(t, origin, append(git, "commit", "-q", "-m", "fix")...)
+
+	dir := filepath.Join(root, "box", "n")
+	script := CloneBranchScript(origin, dir, "fix/x")
+	if out, err := exec.Command("sh", "-c", script).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	rev := func(arg string) string {
+		out, err := exec.Command("git", "-C", dir, "rev-parse", "--abbrev-ref", arg).Output()
+		if err != nil {
+			t.Fatalf("rev-parse %s: %v", arg, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if head := rev("HEAD"); head != "fix/x" {
+		t.Errorf("HEAD = %q", head)
+	}
+	if err := exec.Command("git", "-C", dir, "rev-parse", "--verify", "-q", "origin/main").Run(); err != nil {
+		t.Errorf("origin/main wasn't fetched: %v", err)
+	}
+	if up := rev("@{u}"); up != "origin/fix/x" {
+		t.Errorf("upstream = %q", up)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "b.txt")); err != nil {
+		t.Errorf("the pull request's commit isn't there: %v", err)
+	}
+	if out, err := exec.Command("sh", "-c", script).CombinedOutput(); err == nil || !strings.Contains(string(out), "already exists") {
+		t.Errorf("second clone: %v %s", err, out)
+	}
+}

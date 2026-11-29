@@ -47,9 +47,10 @@ type Options struct {
 	// DirSet: Dir was named (--project), rather than where the CLI runs.
 	// Without it, --box naming a --repo box runs in that box's project.
 	DirSet bool
-	// Repo is owner/name, cloned on the box from GitHub instead of a
-	// project from here.
-	Repo string
+	// Repos are owner/name, cloned on the box from GitHub instead of a
+	// project from here: one at RepoDir, several side by side in
+	// RepoWorkspace (RepoDirs), each on Branch.
+	Repos []string
 	// Box is the box's name; "" for BoxName of the project.
 	Box string
 	// Create makes the box when it isn't there; without it that's
@@ -59,8 +60,11 @@ type Options struct {
 	// Workspace is a workspace of the project, in a worktree beside it; ""
 	// for the project's own checkout.
 	Workspace string
-	// Branch is what a clone of the project is checked out on, new.
-	Branch string
+	// Branch is what a clone of the project is checked out on, new --
+	// unless BranchExists: then it's the repositories' own (a pull
+	// request's), cloned as it is.
+	Branch       string
+	BranchExists bool
 	// Agent is what runs; nil for Claude.
 	Agent *Agent
 	// Mux is the multiplexer for a box that has none yet. A box keeps the
@@ -133,6 +137,8 @@ type Session struct {
 	Mux       Multiplexer
 	// NeedsCopy: the project isn't on the box yet.
 	NeedsCopy bool
+	// RepoDirs are where Repos are cloned on the box.
+	RepoDirs []string
 	// Created: Open made the box.
 	Created bool
 	// Workspace is the run's, once Prepare has made it.
@@ -161,8 +167,8 @@ func Open(ctx context.Context, b Boxes, o Options) (*Session, error) {
 		o.Mux = m
 	}
 	s := &Session{o: o, boxes: b, Dir: o.Dir, Name: o.Box, Mux: o.Mux, ephemeral: o.Ephemeral}
-	if o.Repo != "" {
-		s.Dir = RepoDir(o.Repo)
+	if len(o.Repos) > 0 {
+		s.RepoDirs, s.Dir = RepoDirs(o.Repos)
 	}
 	if s.Name == "" {
 		s.Name = BoxName(s.Dir)
@@ -178,7 +184,7 @@ func Open(ctx context.Context, b Boxes, o Options) (*Session, error) {
 	}
 	// An ephemeral run's box is new, so its project will be copied: one
 	// that can't be is refused before a box is made for it.
-	if o.Ephemeral && o.Repo == "" {
+	if o.Ephemeral && len(o.Repos) == 0 {
 		if err := CheckCopy(s.Dir, o.Force); err != nil {
 			return nil, err
 		}
@@ -212,7 +218,7 @@ func (s *Session) open(ctx context.Context) error {
 	if err == nil {
 		err = s.useBoxMux(ctx, box, boxMux)
 	}
-	if err == nil && needsCopy && s.o.Create && s.o.Repo == "" && !s.o.Ephemeral {
+	if err == nil && needsCopy && s.o.Create && len(s.o.Repos) == 0 && !s.o.Ephemeral {
 		err = CheckCopy(s.Dir, s.o.Force)
 	}
 	if err != nil {
@@ -272,7 +278,11 @@ func (s *Session) useBoxMux(ctx context.Context, box *SSH, name string) error {
 func (s *Session) Prepare(ctx context.Context) error {
 	a := s.o.agent()
 	if s.ephemeral {
-		say(s.o.Progress, "Ephemeral: %s is deleted when %s exits, after its work is fetched here as box/* (--keep keeps a box).", s.Name, a.Title)
+		if len(s.o.Repos) > 0 {
+			say(s.o.Progress, "Ephemeral: %s is deleted when %s exits, unless it has work that isn't pushed to GitHub (--keep keeps a box).", s.Name, a.Title)
+		} else {
+			say(s.o.Progress, "Ephemeral: %s is deleted when %s exits, after its work is fetched here as box/* (--keep keeps a box).", s.Name, a.Title)
+		}
 	}
 	s.resolveGitHub(ctx)
 	_, vm := s.boxes.(interface{ Provider() string })
@@ -289,7 +299,7 @@ func (s *Session) Prepare(ctx context.Context) error {
 	}
 	// Before the project: a clone of a private repository needs the token.
 	if s.o.GitHub == GitHubStore {
-		repo := s.o.Repo
+		repo := strings.Join(s.o.Repos, ", ")
 		if repo == "" {
 			repo = GitHubRepo(s.Dir)
 		}
@@ -320,7 +330,7 @@ func (s *Session) Prepare(ctx context.Context) error {
 			}
 		},
 		func() {
-			if err := s.Box.Run(ctx, StateScript([]string{s.Workspace.Dir}, LocalClaudeTheme(), s.o.APIKey), nil); err != nil {
+			if err := s.Box.Run(ctx, StateScript(append([]string{s.Workspace.Dir}, s.repoTrust()...), LocalClaudeTheme(), s.o.APIKey), nil); err != nil {
 				say(s.o.Progress, "warning: couldn't skip Claude's first-run setup on %s: %v", s.Name, err)
 			}
 		},
@@ -388,8 +398,8 @@ func (s *Session) storeGitHubToken(ctx context.Context, repo string) error {
 // Repo from GitHub, a clone of the project's remote, or a copy of it.
 func (s *Session) putProject(ctx context.Context) error {
 	if !s.NeedsCopy {
-		if s.o.Repo != "" {
-			say(s.o.Progress, "%s is already on %s; working with the box's copy (it isn't cloned again).", s.o.Repo, s.Name)
+		if len(s.o.Repos) > 0 {
+			say(s.o.Progress, "%s is already on %s; working with the box's copy (it isn't cloned again).", strings.Join(s.o.Repos, ", "), s.Name)
 		} else if s.o.Workspace == "" {
 			say(s.o.Progress, "%s is already on %s; working with the box's copy (it isn't copied again).", s.Dir, s.Name)
 			if s.o.Handoff != "" {
@@ -399,13 +409,11 @@ func (s *Session) putProject(ctx context.Context) error {
 		return nil
 	}
 	switch url := CloneURL(s.o.Dir); {
-	case s.o.Repo != "":
-		say(s.o.Progress, "Cloning %s on %s...", s.o.Repo, s.Name)
-		if err := s.Box.Run(ctx, CloneScript("https://github.com/"+s.o.Repo+".git", s.Dir, s.o.Branch), nil); err != nil {
-			if s.o.GitHub != GitHubStore {
-				return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", s.o.Repo, s.Name, err)
+	case len(s.o.Repos) > 0:
+		for i, repo := range s.o.Repos {
+			if err := s.cloneRepo(ctx, repo, s.RepoDirs[i]); err != nil {
+				return err
 			}
-			return fmt.Errorf("cloning %s on %s: %w", s.o.Repo, s.Name, err)
 		}
 	case url != "":
 		if err := s.clone(ctx, url); err != nil {
@@ -420,8 +428,25 @@ func (s *Session) putProject(ctx context.Context) error {
 		return err
 	}
 	s.NeedsCopy = false
-	if s.o.Repo != "" {
+	if len(s.o.Repos) > 0 {
 		say(s.o.Progress, "On branch %s. Come back to %s with: %s", s.o.Branch, s.o.agent().Title, s.attachHint())
+	}
+	return nil
+}
+
+// cloneRepo clones repo from GitHub to dir on the box, on Branch.
+func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
+	say(s.o.Progress, "Cloning %s on %s...", repo, s.Name)
+	url := "https://github.com/" + repo + ".git"
+	script := CloneScript(url, dir, s.o.Branch)
+	if s.o.BranchExists {
+		script = CloneBranchScript(url, dir, s.o.Branch)
+	}
+	if err := s.Box.Run(ctx, script, nil); err != nil {
+		if s.o.GitHub != GitHubStore {
+			return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", repo, s.Name, err)
+		}
+		return fmt.Errorf("cloning %s on %s: %w", repo, s.Name, err)
 	}
 	return nil
 }
@@ -452,6 +477,15 @@ func (s *Session) attachHint() string {
 		hint += " --workspace " + s.Workspace.Name
 	}
 	return hint
+}
+
+// repoTrust is the clones the agent is trusted in beside its own
+// directory: each of several repositories, which it may cd into.
+func (s *Session) repoTrust() []string {
+	if len(s.RepoDirs) < 2 {
+		return nil
+	}
+	return s.RepoDirs
 }
 
 // Running reports whether the workspace's agent is running on the box.
@@ -630,7 +664,7 @@ func (s *Session) End() {
 	discard := false
 	if s.ephemeral {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		if s.o.Repo != "" {
+		if len(s.o.Repos) > 0 {
 			discard = s.repoWorkPushed(ctx)
 		} else {
 			discard = s.saveWork(ctx)
@@ -675,7 +709,7 @@ func (s *Session) repoWorkPushed(ctx context.Context) bool {
 		say(s.o.Progress, "%s is still running on %s, so it's kept -- attach with: %s", s.o.agent().Title, s.Name, s.attachHint())
 		return false
 	}
-	out, err := s.Box.Output(ctx, UnpushedScript([]string{s.Dir}))
+	out, err := s.Box.Output(ctx, UnpushedScript(s.RepoDirs))
 	if err != nil {
 		say(s.o.Progress, "Couldn't check %s for work that isn't on GitHub (%v), so it's kept: %s %s when you're done with it.", s.Name, err, s.o.Destroy, s.Name)
 		return false

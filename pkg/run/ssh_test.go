@@ -98,3 +98,14 @@ func TestStreamToAndArgs(t *testing.T) {
 		t.Fatal("Args isn't a copy")
 	}
 }
+
+// An attach notices a dead connection within half a minute (and the
+// run reconnects): its keep-alives come before any the ssh was made
+// with, since ssh takes an option's first value.
+func TestAttachArgsDetectADeadConnectionSooner(t *testing.T) {
+	b := NewSSH("x", "-o", "ServerAliveInterval=30", "root@x")
+	got := b.AttachArgs("tmux", nil)
+	if i, j := slices.Index(got, "ServerAliveInterval=10"), slices.Index(got, "ServerAliveInterval=30"); i < 0 || i > j {
+		t.Fatalf("ssh takes an option's first value; the attach's must come first: %v", got)
+	}
+}
