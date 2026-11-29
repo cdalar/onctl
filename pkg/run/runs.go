@@ -108,14 +108,14 @@ func originRepo(url string) string {
 	return url
 }
 
-// RegistryPath, ~/.onctl/agents.json, lists the boxes started from
+// RegistryPath, ~/<CLI.Dir>/agents.json, lists the boxes started from
 // this view (box name -> repo). A variable for tests.
 var RegistryPath = func() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".onctl", "agents.json"), nil
+	return filepath.Join(home, CLI.Dir, "agents.json"), nil
 }
 
 func ReadRegistry() map[string]string {

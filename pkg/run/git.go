@@ -173,8 +173,8 @@ if [ -f "$real" ]; then cp "$real" "$idx"; else rm -f "$idx"; fi
 export GIT_INDEX_FILE="$idx"
 git add -A
 tree=$(git write-tree)
-export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-$(git config user.name || echo onctl)}"
-export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-$(git config user.email || echo onctl@localhost)}"
+export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-$(git config user.name || echo ` + CLI.Branch + `)}"
+export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-$(git config user.email || echo ` + CLI.Branch + `@localhost)}"
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 if head=$(git rev-parse -q --verify 'HEAD^{commit}'); then
   if [ "$tree" = "$(git rev-parse 'HEAD^{tree}')" ]; then git update-ref -d ` + ref + ` 2>/dev/null || true; echo none; exit 0; fi

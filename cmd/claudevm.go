@@ -96,7 +96,7 @@ func claudeBoxes() (boxrun.Boxes, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &boxrun.ServiceBoxes{Client: newClient(), ProxyBin: self, ReadyTimeout: claudeReadyTimeout,
+		return &boxrun.ServiceBoxes{Client: newClient(), Proxy: shellQuote(self) + " ssh-proxy -p boxes", ReadyTimeout: claudeReadyTimeout,
 			Where: providerWhere(), Progress: os.Stderr, Stderr: os.Stderr}, nil
 	}
 	publicKeyFile, privateKeyFile := getSSHKeyFilePaths("")
