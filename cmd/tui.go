@@ -96,6 +96,9 @@ var tuiCmd = &cobra.Command{
 				flash, flashErr = err.Error(), true
 			} else {
 				saveTUIProvider(name)
+				if userOnctlCloud != "" && userOnctlCloud != name {
+					flash += fmt.Sprintf(" (ONCTL_CLOUD=%s in your shell still wins next time; unset it to keep %s)", userOnctlCloud, name)
+				}
 			}
 		}
 	},
@@ -131,9 +134,14 @@ func switchProvider(name string) error {
 	return nil
 }
 
+// userOnctlCloud is ONCTL_CLOUD as the shell set it, before -p or a
+// switch in the tui overwrites it: when set, it picks the provider over
+// the one saved here.
+var userOnctlCloud = os.Getenv("ONCTL_CLOUD")
+
 // tuiProviderPath, ~/.onctl/tui-provider, holds the provider last
-// picked in the tui, which the next `onctl` opens on when neither -p
-// nor ONCTL_CLOUD says one.
+// picked in the tui, which every later onctl command uses when neither
+// -p nor ONCTL_CLOUD says one (useSavedProvider).
 func tuiProviderPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -160,7 +168,7 @@ func loadTUIProvider() string {
 	return name
 }
 
-// saveTUIProvider remembers name for the next tui. Failing to is only
+// saveTUIProvider remembers name for the next onctl command. Failing to is only
 // logged: the provider is picked again next time.
 func saveTUIProvider(name string) {
 	path, err := tuiProviderPath()

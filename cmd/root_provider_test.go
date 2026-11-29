@@ -154,3 +154,46 @@ func TestFindSingleFile_EmbeddedFallback(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 }
+
+// A provider picked in the tui must stick for the commands that follow
+// (onctl ls, ssh, ...), not only the next tui: before, ls went back to
+// guessing from credentials (hetzner here, from HCLOUD_TOKEN) and showed
+// another cloud's VMs. -p and ONCTL_CLOUD still win.
+func TestSavedProviderIsTheDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(t.TempDir())
+	for _, k := range []string{"AWS_ACCESS_KEY_ID", "AWS_PROFILE", "AZURE_CLIENT_ID", "GOOGLE_CREDENTIALS", "OVH_APPLICATION_KEY"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("HCLOUD_TOKEN", "guess-me")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".onctl"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".onctl", "onctl.yaml"), []byte("ac:\n"), 0o644))
+	saveTUIProvider("ac")
+	origFlag, origCloud := providerFlag, cloudProvider
+	t.Cleanup(func() { providerFlag, cloudProvider = origFlag, origCloud })
+
+	run := func(t *testing.T, flag, env string) string {
+		t.Setenv("ONCTL_CLOUD", env)
+		providerFlag = flag
+		withProvider(t, nil)
+		require.NoError(t, rootCmd.PersistentPreRunE(listCmd, nil))
+		return cloudProvider
+	}
+	t.Run("saved pick beats the credentials guess", func(t *testing.T) {
+		assert.Equal(t, "ac", run(t, "", ""))
+	})
+	t.Run("ONCTL_CLOUD wins over the saved pick", func(t *testing.T) {
+		assert.Equal(t, "static", run(t, "", "static"))
+	})
+	t.Run("-p wins over the saved pick", func(t *testing.T) {
+		assert.Equal(t, "static", run(t, "static", ""))
+	})
+	t.Run("shell completion uses it too", func(t *testing.T) {
+		t.Setenv("ONCTL_CLOUD", "")
+		providerFlag = ""
+		withProvider(t, nil)
+		ensureProvider()
+		assert.Equal(t, "ac", cloudProvider)
+	})
+}
