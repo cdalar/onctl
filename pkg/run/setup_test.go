@@ -38,7 +38,7 @@ func runScript(t *testing.T, script, path, home string) {
 // many runs set the box up.
 func TestSetupScriptPutsTheAgentOnAShellsPath(t *testing.T) {
 	home := t.TempDir()
-	path := stubs(t, "tmux", "git", "curl", "claude")
+	path := stubs(t, "tmux", "git", "curl", "jq", "claude")
 	for range 2 {
 		runScript(t, Claude.SetupScript(Tmux{}), path, home)
 	}

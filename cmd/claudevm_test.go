@@ -92,10 +92,10 @@ func TestClaudeSetupScriptInstallsOnlyWhatIsMissing(t *testing.T) {
 		got, _ := os.ReadFile(log)
 		return string(got)
 	}
-	if got := run(t, "tmux", "git", "curl"); got != "" {
+	if got := run(t, "tmux", "git", "curl", "jq"); got != "" {
 		t.Errorf("apt ran with everything installed: %q", got)
 	}
-	if got := run(t, "tmux"); !strings.Contains(got, "install -y -qq git curl") {
-		t.Errorf("git and curl not installed: %q", got)
+	if got := run(t, "tmux"); !strings.Contains(got, "install -y -qq git curl jq") {
+		t.Errorf("git, curl and jq not installed: %q", got)
 	}
 }

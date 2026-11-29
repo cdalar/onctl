@@ -118,7 +118,7 @@ func StateScript(dirs []string, theme, apiKey string) string {
 	for i, d := range dirs {
 		args = append(args, fmt.Sprintf("--arg d%d %s", i, ShellQuote(d)))
 	}
-	return `command -v jq >/dev/null || exit 0
+	return `command -v jq >/dev/null || { echo "no jq on the box" >&2; exit 1; }
 f="$HOME/.claude.json"; [ -s "$f" ] || echo '{}' >"$f"
 jq ` + strings.Join(args, " ") + ` ` + ShellQuote(filter) + ` "$f" >"$f.tmp" && mv "$f.tmp" "$f"`
 }

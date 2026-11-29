@@ -227,6 +227,18 @@ func TestClaudeStateScriptKeepsBoxState(t *testing.T) {
 	}
 }
 
+// Without jq the script can't mark onboarding done, and Claude then waits
+// on its theme picker with the prompt never sent -- a detached run that
+// does nothing. So it must fail (Prepare warns), not exit 0 as if it had
+// worked: a plain Ubuntu VM had no jq, and nothing said so.
+func TestClaudeStateScriptFailsWithoutJq(t *testing.T) {
+	c := exec.Command("sh", "-c", StateScript([]string{"/w/app"}, "", ""))
+	c.Env = []string{"PATH=" + stubs(t), "HOME=" + t.TempDir()}
+	out, err := c.CombinedOutput()
+	assert.Error(t, err, "no jq, yet the script said it worked")
+	assert.Contains(t, string(out), "no jq")
+}
+
 // A workspace name goes into a git branch, a worktree path, a socket path and
 // -- unquoted -- the worktree script's refs/heads/ check, so the pattern
 // is the only thing keeping it a plain, short, branch-safe word.

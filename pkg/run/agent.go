@@ -39,8 +39,9 @@ func (a *Agent) path() string { return `PATH="$HOME/` + a.BinDir + `:$PATH"` }
 // SetupScript makes sure the box can run the agent in m. On the
 // claude-agent image only the agent's install (and the multiplexer's,
 // for herdr) does anything, once; other images (a cloud VM's) get tmux,
-// git and curl from apt -- after cloud-init is done with apt, on a VM that
-// was just created -- and the multiplexer its own way (m.Setup). The
+// git, curl and jq (StateScript's) from apt -- after cloud-init is done
+// with apt, on a VM that was just created -- and the multiplexer its own
+// way (m.Setup). The
 // agent's directory goes on an interactive shell's PATH too (~/.bashrc),
 // which a non-login shell -- a pane you open, ssh -- doesn't have
 // otherwise.
@@ -48,7 +49,7 @@ func (a *Agent) SetupScript(m Multiplexer) string {
 	return `set -e
 export ` + a.path() + `
 grep -qsF ` + ShellQuote("export "+a.path()) + ` "$HOME/.bashrc" || printf '%s\n' ` + ShellQuote("export "+a.path()) + ` >>"$HOME/.bashrc"
-missing=""; for t in tmux git curl; do command -v $t >/dev/null || missing="$missing $t"; done
+missing=""; for t in tmux git curl jq; do command -v $t >/dev/null || missing="$missing $t"; done
 if [ -n "$missing" ]; then
   ! command -v cloud-init >/dev/null || cloud-init status --wait >/dev/null 2>&1 || true
   echo "Installing$missing..." >&2; apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $missing >/dev/null
