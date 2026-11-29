@@ -9,33 +9,39 @@ same table prints in your terminal with `onctl capabilities`, and
 statuses a paused VM has there.
 
 <!-- capabilities:start -->
-| PROVIDER | PAUSE | PAUSED IN | SSH READY | DEAD | NO CONFIG | --SIZE | --IMAGE | IMAGES | SIZES | RESTART | SNAPSHOT RM | TUNNEL | ADD KEY |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ac | stop | List | status | — ? | — ? | ✅ | ✅ | — | — | — | — | — | — |
-| aws | stop | List | never | — ? | — ? | ✅ ? | via aws.vm.image ? | — | — | — | — | — | — |
-| azure | stop | List | never | — ? | — ? | via azure.vm.type ? | — ? | — | — | — | — | — | — |
-| boxes | snapshot memory ? | List | status | — ? | ✅ ? | ✅ | ✅ | ✅ | ✅ | — | — | ✅ | ✅ |
-| ch | — | — | probe ? | ✅ | — ? | ✅ ? | ✅ ? | — | — | — | — | — | — |
-| fc | snapshot memory | ListPaused | status | ✅ | — ? | ✅ ? | ✅ ? | — | — | ✅ | — | — | — |
-| gcp | stop | List ? | never ? | — ? | — ? | via gcp.type ? | — ? | — | ✅ | — | — | — | — |
-| hetzner | snapshot, delete | ListPaused | never ? | — ? | — ? | ✅ ? | ✅ ? | ✅ | ✅ | — | ✅ | — | — |
-| openshell | stop | List | status | — ? | ✅ ? | — ? | ✅ ? | — | — | — | — | ✅ | — |
-| ovh | stop | both | never | — ? | — ? | ✅ ? | ✅ ? | — | ✅ | — | — | — | — |
-| static | — | — | never ? | — ? | — ? | — | — | — | — | — | — | — | — |
-
-? = declared from the provider's code, not yet proven by the contract suite.
+| Provider | `onctl pause` | Needs `onctl.yaml` | `--size` | `--image` | Extra commands |
+| --- | --- | --- | --- | --- | --- |
+| ac | stops the VM | yes | yes | yes | none |
+| aws | stops the VM | yes | yes | no, set aws.vm.image | none |
+| azure | stops the VM | yes | no, set azure.vm.type | no | none |
+| boxes | snapshots memory | no | yes | yes | images, sizes |
+| ch | no | yes | yes | yes | none |
+| fc | snapshots memory | yes | yes | yes | restart |
+| gcp | stops the VM | yes | no, set gcp.type | no | sizes |
+| hetzner | snapshots, deletes server | yes | yes | yes | images, sizes |
+| openshell | stops the VM | no | no | yes | none |
+| ovh | stops the VM | yes | yes | yes | sizes |
+| static | no | yes | no | no | none |
 <!-- capabilities:end -->
 
 | Column | Meaning |
 | --- | --- |
-| PAUSE | What `onctl pause` does: stop the VM (it keeps its disk), snapshot its memory and keep it, or snapshot the disk and delete the server (Hetzner, which bills stopped servers). — means pause isn't supported. |
+| `onctl pause` | What pausing a VM does to stop compute cost: stops it (it keeps its disk), snapshots it with its memory so it resumes where it was, or snapshots its disk and deletes the server (Hetzner, which bills stopped servers). no means the provider can't pause. |
+| Needs `onctl.yaml` | Whether you need to run `onctl init` before using the provider. |
+| `--size`, `--image` | Whether `onctl create` takes the flag. When it doesn't but you can still choose, the table names the `onctl.yaml` key to set instead. |
+| Extra commands | Which of `onctl images`, `onctl sizes` and `onctl restart` work with the provider. |
+
+## Implementation details
+
+`onctl capabilities --all` (or `onctl capabilities <provider>` for one)
+shows the rest of what `pkg/cloud/matrix.go` declares, for contributors:
+
+| Column | Meaning |
+| --- | --- |
 | PAUSED IN | Where a paused VM is listed: with the running ones (List), only among paused ones (ListPaused), or both. |
+| PAUSED STATUS | The statuses that mean paused on a listed VM (per provider only). |
 | SSH READY | How onctl knows ssh is up: a TCP probe, the VM's status, or never (it waits for ssh itself). |
 | DEAD | Whether a VM can show as dead: a local microVM whose process died, which `onctl create` replaces. |
-| NO CONFIG | Whether the provider works without an `onctl.yaml`. |
-| --SIZE, --IMAGE | Whether a size or image you ask for is used, and through which config key when it isn't read from the request. — means asking for one fails. |
-| IMAGES, SIZES | Whether `onctl images` and `onctl sizes` can list them. |
-| RESTART | Cold-boot a VM from its own disk (`onctl restart`). |
 | SNAPSHOT RM | Delete a paused VM that is only a snapshot. |
 | TUNNEL | VMs are reached through the provider rather than at an IP. |
 | ADD KEY | The provider can put your ssh key on a VM made elsewhere. |
