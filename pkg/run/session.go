@@ -495,7 +495,11 @@ func (s *Session) End() {
 	discard := false
 	if s.ephemeral {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		discard = s.saveWork(ctx)
+		if s.o.Repo != "" {
+			discard = s.repoWorkPushed(ctx)
+		} else {
+			discard = s.saveWork(ctx)
+		}
 		cancel()
 	}
 	s.Box.Close()
@@ -523,6 +527,52 @@ func (s *Session) saveWork(ctx context.Context) bool {
 		return false
 	}
 	return true
+}
+
+// repoWorkPushed reports whether an ephemeral Repo run's box can go: the
+// agent has quit, and nothing in the clone is only on the box -- no
+// uncommitted or stashed changes, no commit that isn't on a
+// remote-tracking branch. Whether a pull request was opened doesn't
+// matter; one can be opened from a pushed branch any time. There's no
+// checkout here to fetch into, so otherwise the box is kept.
+func (s *Session) repoWorkPushed(ctx context.Context) bool {
+	if s.Running(ctx) {
+		say(s.o.Progress, "%s is still running on %s, so it's kept -- attach with: %s", s.o.agent().Title, s.Name, s.attachHint())
+		return false
+	}
+	out, err := s.Box.Output(ctx, UnpushedScript([]string{s.Dir}))
+	if err != nil {
+		say(s.o.Progress, "Couldn't check %s for work that isn't on GitHub (%v), so it's kept: %s %s when you're done with it.", s.Name, err, s.o.Destroy, s.Name)
+		return false
+	}
+	if left := strings.TrimSpace(string(out)); left != "" {
+		say(s.o.Progress, "%s has work that isn't on GitHub, so it's kept:\n  %s\nPush it from %s, or %s %s to drop it.",
+			s.Name, strings.ReplaceAll(left, "\n", "\n  "), s.attachHint(), s.o.Destroy, s.Name)
+		return false
+	}
+	return true
+}
+
+// UnpushedScript prints a line for each thing in dirs that is only on
+// the box. It reads remote-tracking refs as the last push or fetch left
+// them, without asking GitHub: once you've detached there may be no
+// credentials to ask with, and a push updates them anyway. A dir that
+// was never cloned (setup failed first) is skipped.
+func UnpushedScript(dirs []string) string {
+	quoted := make([]string, len(dirs))
+	for i, d := range dirs {
+		quoted[i] = ShellQuote(d)
+	}
+	return `for d in ` + strings.Join(quoted, " ") + `; do
+  [ -d "$d/.git" ] || continue
+  ( cd "$d" || exit
+    [ -z "$(git status --porcelain)" ] || echo "$d: uncommitted changes"
+    [ -z "$(git stash list)" ] || echo "$d: stashed changes"
+    git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
+      n=$(git rev-list --count "refs/heads/$b" --not --remotes=origin)
+      [ "$n" = 0 ] || echo "$d: $n commit(s) on $b not pushed"
+    done )
+done`
 }
 
 // discard deletes this run's box.
