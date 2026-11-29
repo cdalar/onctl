@@ -81,7 +81,7 @@ type Options struct {
 	Spec     BoxSpec
 	Workspace, Branch string
 	Agent    *Agent       // from boxctl-cli's boxAgent; Claude by default
-	Mux      Multiplexer  // nil: the box's, else the agent's default
+	Mux      Multiplexer  // nil: the box's, else herdr
 	GitHub   GitHubMode   // Forward, Store, Off
 	GitHubToken func() (string, error) // for Store: the CLI's prompt or env
 	Env, APIKey string    // the agent's credentials, from the CLI's --claude-auth
@@ -135,12 +135,15 @@ func (s *Session) End()                                               // ephemer
 Each step is one PR with no behaviour change, checked the same way as
 #1373 to #1380: the test count, unchanged script strings, and lint.
 
-## Open questions
+## Decided
 
-1. **Agents and harnesses in `pkg/run`, or a separate `pkg/agent`?** I'd
-   keep them in `pkg/run` until a second agent exists.
-2. **Should onctl's default multiplexer become herdr**, as boxctl-cli's
-   is? This plan keeps tmux, the default today.
-3. **Should `VMBoxes` let root in on every provider** (what onctl does
-   now), or connect as the provider's user? Root is simpler, and every
-   script assumes it.
+- **The default multiplexer is herdr**, as boxctl-cli's is (#1382).
+  `Options.Mux` nil means the box's, else herdr.
+- **`VMBoxes` lets root in on every provider**, as onctl does now: the
+  box-side scripts all assume root.
+
+## Open question
+
+**Agents and harnesses in `pkg/run`, or a separate `pkg/agent`?** I'd
+keep them in `pkg/run` until a second agent exists: `Agent` is a small
+struct, and its only user is the run.
