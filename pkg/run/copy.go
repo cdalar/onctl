@@ -254,20 +254,23 @@ var claudeSettingsDropped = []string{
 }
 
 // CopyClaudeConfig copies the user-level Claude configuration to the
-// box's ~/.claude, every time, so the box follows edits made here.
-func CopyClaudeConfig(ctx context.Context, box *SSH) error {
+// box's ~/.claude, every time, so the box follows edits made here: the
+// claudeConfigEntries (less this machine's build output), the files
+// CLAUDE.md @imports, and settings.json less what points at this
+// machine. progress gets the warnings and the line saying what went;
+// uploads shows its progress.
+func CopyClaudeConfig(ctx context.Context, box *SSH, progress io.Writer, uploads Uploads) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
 	src := filepath.Join(home, ".claude")
-	var files []string
-	for _, entry := range claudeConfigEntries {
-		sub, err := walkFiles(src, entry)
-		if err != nil {
-			return err
-		}
-		files = append(files, sub...)
+	files, size, rules, warnings, err := configFilesWithImports(src, home)
+	if err != nil {
+		return err
+	}
+	for _, w := range warnings {
+		say(progress, "warning: %s", w)
 	}
 	settings, err := boxSettings(filepath.Join(src, "settings.json"))
 	if err != nil {
@@ -276,7 +279,12 @@ func CopyClaudeConfig(ctx context.Context, box *SSH) error {
 	if len(files) == 0 && settings == nil {
 		return nil
 	}
-	return streamTar(ctx, box, "mkdir -p ~/.claude && tar -xzf - -C ~/.claude", nil, func(tw *tar.Writer) error {
+	total := size + int64(len(settings))
+	var up Upload
+	if uploads != nil {
+		up = uploads("Copying your Claude configuration", total)
+	}
+	err = streamTar(ctx, box, "mkdir -p ~/.claude && tar -xzf - -C ~/.claude", up, func(tw *tar.Writer) error {
 		if err := addFiles(tw, src, files); err != nil {
 			return err
 		}
@@ -290,6 +298,66 @@ func CopyClaudeConfig(ctx context.Context, box *SSH) error {
 		_, err := tw.Write(settings)
 		return err
 	})
+	if err == nil {
+		what := FormatBytes(total)
+		if len(rules) > 0 {
+			what = strings.Join(rules, ", ") + "; " + what
+		}
+		say(progress, "Copied your Claude configuration (%s).", what)
+	}
+	return err
+}
+
+// configSkippedDirs are directories under claudeConfigEntries that are
+// this machine's build output or history, not configuration: a skill's
+// node_modules or checkout can be hundreds of MB, and uploading it every
+// run is what made starting slow.
+var configSkippedDirs = map[string]bool{"node_modules": true, ".git": true}
+
+// configFiles lists the files of claudeConfigEntries under src, relative
+// to it, without configSkippedDirs or .DS_Store, and their total size.
+func configFiles(src string) ([]string, int64, error) {
+	return configFilesIn(src, claudeConfigEntries)
+}
+
+// configFilesIn is configFiles for the given entries of src.
+func configFilesIn(src string, entries []string) ([]string, int64, error) {
+	var (
+		files []string
+		size  int64
+	)
+	for _, entry := range entries {
+		err := filepath.WalkDir(filepath.Join(src, entry), func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
+				return err
+			}
+			if d.IsDir() {
+				if configSkippedDirs[d.Name()] {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if d.Name() == ".DS_Store" {
+				return nil
+			}
+			if info, err := d.Info(); err == nil {
+				size += info.Size()
+			}
+			rel, err := filepath.Rel(src, p)
+			if err != nil {
+				return err
+			}
+			files = append(files, filepath.ToSlash(rel))
+			return nil
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	return files, size, nil
 }
 
 // boxSettings is settings.json without claudeSettingsDropped, or nil
