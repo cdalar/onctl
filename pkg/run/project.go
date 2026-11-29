@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -18,6 +19,17 @@ import (
 // refusing a box that holds a different project, and the multiplexer
 // the box's sessions run in ("" if none has started). A box from before
 // the marker existed is taken to hold whichever project it has at dir.
+// OtherProjectError: the box holds Project, not Dir.
+type OtherProjectError struct{ Box, Project, Dir string }
+
+func (e *OtherProjectError) Error() string {
+	return fmt.Sprintf("%s holds %s, not %s -- run %s from there, or pick another box with --box", e.Box, e.Project, e.Dir, CLI.Command)
+}
+
+// BoxOnlyProject reports whether dir is where a --repo run clones on a
+// box (/root/<name>, /root/workspace): a path no project here has.
+func BoxOnlyProject(dir string) bool { return path.Dir(dir) == repoCloneRoot }
+
 func CheckProject(ctx context.Context, box *SSH, dir string) (needsCopy bool, boxMux string, err error) {
 	out, err := box.Output(ctx, projectCheckScript(dir))
 	status, boxMux := parseProjectCheck(string(out))
@@ -29,8 +41,7 @@ func CheckProject(ctx context.Context, box *SSH, dir string) (needsCopy bool, bo
 	case status == "ok":
 		return false, boxMux, nil
 	case strings.HasPrefix(status, "other "):
-		other := strings.TrimPrefix(status, "other ")
-		return false, "", fmt.Errorf("%s holds %s, not %s -- run %s from there, or pick another box with --box", box.Name, other, dir, CLI.Command)
+		return false, boxMux, &OtherProjectError{Box: box.Name, Project: strings.TrimPrefix(status, "other "), Dir: dir}
 	default:
 		return false, "", fmt.Errorf("checking %s's project: unexpected %q", box.Name, status)
 	}

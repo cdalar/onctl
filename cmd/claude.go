@@ -218,7 +218,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	o := claudeOptions(cmd, env, apiKey, args)
-	o.Dir, o.Ephemeral = dir, ephemeralRun()
+	o.Dir, o.DirSet, o.Ephemeral = dir, claudeProject != "", ephemeralRun()
 	if o.Ephemeral {
 		n, err := ephemeralBoxName(ctx, dir)
 		if err != nil {
@@ -330,7 +330,7 @@ func openClaudeBox(ctx context.Context) (*boxrun.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openSession(ctx, boxrun.Options{Dir: dir, Box: claudeBox, Mux: mux, MuxSet: muxExplicit, Progress: os.Stderr})
+	return openSession(ctx, boxrun.Options{Dir: dir, DirSet: claudeProject != "", Box: claudeBox, Mux: mux, MuxSet: muxExplicit, Progress: os.Stderr})
 }
 
 // projectDir is the git repository's top level, or the directory itself

@@ -43,6 +43,9 @@ type Options struct {
 	// Dir is the project here. With Repo it's "", and the project is
 	// RepoDir(Repo) on the box.
 	Dir string
+	// DirSet: Dir was named (--project), rather than where the CLI runs.
+	// Without it, --box naming a --repo box runs in that box's project.
+	DirSet bool
 	// Repo is owner/name, cloned on the box from GitHub instead of a
 	// project from here.
 	Repo string
@@ -185,6 +188,12 @@ func (s *Session) open(ctx context.Context) error {
 		return fmt.Errorf("can't ssh into %s: %w", s.Name, err)
 	}
 	needsCopy, boxMux, err := CheckProject(ctx, box, s.Dir)
+	var other *OtherProjectError
+	if errors.As(err, &other) && s.o.Box != "" && !s.o.DirSet && BoxOnlyProject(other.Project) {
+		// A --repo box: its clone exists only on the box, so there's no
+		// directory here to run from. --box alone means that one.
+		s.Dir, needsCopy, err = other.Project, false, nil
+	}
 	if err == nil {
 		err = s.useBoxMux(ctx, box, boxMux)
 	}
