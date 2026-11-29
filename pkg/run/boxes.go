@@ -53,8 +53,9 @@ var ErrNoBox = errors.New("no such box")
 // with onctl's own key (EnsureKey), which Open authorizes on each.
 type ServiceBoxes struct {
 	Client *providerboxes.Client
-	// ProxyBin is the onctl binary ssh runs `ssh-proxy` from.
-	ProxyBin string
+	// Proxy is the shell command ssh reaches a box through, with the
+	// box's name after it: an onctl binary's `ssh-proxy -p boxes`.
+	Proxy string
 	// ReadyTimeout is how long a box made or resumed has to become ready.
 	ReadyTimeout time.Duration
 	// Where is where the box is, for the progress line Open prints when it
@@ -72,7 +73,7 @@ func NewServiceBoxes(apiURL, token string) (*ServiceBoxes, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ServiceBoxes{Client: providerboxes.New(apiURL, token), ProxyBin: self, ReadyTimeout: 3 * time.Minute}, nil
+	return &ServiceBoxes{Client: providerboxes.New(apiURL, token), Proxy: ShellQuote(self) + " ssh-proxy -p boxes", ReadyTimeout: 3 * time.Minute}, nil
 }
 
 // Open resumes or creates the box, sets its idle TTL (see BoxSpec), and
@@ -94,7 +95,7 @@ func (s *ServiceBoxes) Open(ctx context.Context, name string, spec BoxSpec, crea
 	if err := AuthorizeKey(ctx, s.Client, name, key); err != nil {
 		return nil, false, err
 	}
-	ssh, err := NewBoxSSH(name, key, s.ProxyBin)
+	ssh, err := NewBoxSSH(name, key, s.Proxy)
 	if err != nil {
 		return nil, false, err
 	}

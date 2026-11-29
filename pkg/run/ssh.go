@@ -43,12 +43,13 @@ type Stdio struct {
 }
 
 // ErrNoSSH: there's no ssh binary on this machine.
-var ErrNoSSH = errors.New("onctl claude needs ssh on this machine")
+var ErrNoSSH = errors.New("ssh isn't installed on this machine, and reaching a box needs it")
 
-// NewBoxSSH is ssh to the boxes box name through proxyBin's `ssh-proxy -p
-// boxes` (proxyBin is an onctl binary), with key, whose directory also
-// holds the control sockets.
-func NewBoxSSH(name, key, proxyBin string) (*SSH, error) {
+// NewBoxSSH is ssh to the boxes box name through proxy, the shell command
+// ssh runs as its ProxyCommand with the box's name after it (onctl's
+// `ssh-proxy -p boxes`), with key, whose directory also holds the control
+// sockets.
+func NewBoxSSH(name, key, proxy string) (*SSH, error) {
 	if _, err := exec.LookPath("ssh"); err != nil {
 		return nil, ErrNoSSH
 	}
@@ -62,7 +63,7 @@ func NewBoxSSH(name, key, proxyBin string) (*SSH, error) {
 		// token, over TLS to the service), and every box has fresh host
 		// keys, so there's nothing for known_hosts to add.
 		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-		"-o", "ProxyCommand=" + ShellQuote(proxyBin) + " ssh-proxy -p boxes " + ShellQuote(name),
+		"-o", "ProxyCommand=" + proxy + " " + ShellQuote(name),
 		"-o", "ServerAliveInterval=30",
 		"-o", "ControlMaster=auto", "-o", "ControlPath=" + control, "-o", "ControlPersist=60s",
 		"root@" + name,
@@ -80,7 +81,7 @@ func NewVMSSH(name, user, host string, port int, key string) (*SSH, error) {
 	if err != nil {
 		return nil, err
 	}
-	control := filepath.Join(home, ".onctl", "claude", "cm-%C")
+	control := filepath.Join(home, CLI.Dir, "claude", "cm-%C")
 	if err := os.MkdirAll(filepath.Dir(control), 0o700); err != nil {
 		return nil, err
 	}

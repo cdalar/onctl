@@ -30,7 +30,7 @@ func CheckProject(ctx context.Context, box *SSH, dir string) (needsCopy bool, bo
 		return false, boxMux, nil
 	case strings.HasPrefix(status, "other "):
 		other := strings.TrimPrefix(status, "other ")
-		return false, "", fmt.Errorf("%s holds %s, not %s -- run onctl claude from there, or pick another box with --box", box.Name, other, dir)
+		return false, "", fmt.Errorf("%s holds %s, not %s -- run %s from there, or pick another box with --box", box.Name, other, dir, CLI.Command)
 	default:
 		return false, "", fmt.Errorf("checking %s's project: unexpected %q", box.Name, status)
 	}
@@ -97,14 +97,14 @@ func EnsureKey() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	key := filepath.Join(home, ".onctl", "claude", "id_ed25519")
+	key := filepath.Join(home, CLI.Dir, "claude", "id_ed25519")
 	if _, err := os.Stat(key); err == nil {
 		return key, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(key), 0o700); err != nil {
 		return "", err
 	}
-	out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "onctl-claude", "-f", key).CombinedOutput()
+	out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", strings.TrimPrefix(CLI.Dir, ".")+"-claude", "-f", key).CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("ssh-keygen: %w: %s", err, out)
 	}
@@ -122,10 +122,10 @@ func AuthorizeKey(ctx context.Context, c *providerboxes.Client, name, key string
 	script := "mkdir -p ~/.ssh && chmod 700 ~/.ssh && { grep -qxF " + line + " ~/.ssh/authorized_keys 2>/dev/null || echo " + line + " >>~/.ssh/authorized_keys; }"
 	res, err := c.Exec(ctx, name, script, 30*time.Second)
 	if err != nil {
-		return fmt.Errorf("authorizing onctl's key on %s: %w", name, err)
+		return fmt.Errorf("authorizing %s's key on %s: %w", strings.Fields(CLI.Command)[0], name, err)
 	}
 	if res.Error != "" || res.ExitCode != 0 {
-		return fmt.Errorf("authorizing onctl's key on %s: %s%s", name, res.Error, res.Stderr)
+		return fmt.Errorf("authorizing %s's key on %s: %s%s", strings.Fields(CLI.Command)[0], name, res.Error, res.Stderr)
 	}
 	return nil
 }

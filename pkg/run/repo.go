@@ -30,12 +30,12 @@ func RepoDir(repo string) string {
 	return path.Join(repoCloneRoot, name)
 }
 
-// RepoBranch is the branch Claude works on: onctl/<6 hex digits>, new
+// RepoBranch is the branch Claude works on: <CLI.Branch>/<6 hex digits>, new
 // each time a repository is cloned.
 func RepoBranch() string {
 	var b [3]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return "onctl/work"
+		return CLI.Branch + "/work"
 	}
-	return "onctl/" + hex.EncodeToString(b[:])
+	return CLI.Branch + "/" + hex.EncodeToString(b[:])
 }

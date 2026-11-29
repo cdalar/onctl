@@ -20,10 +20,8 @@ import (
 // refresh token rotates, so several machines sharing it would log each
 // other (and this one) out.
 
-const (
-	claudeTokenService = "onctl-claude-oauth-token"
-	ClaudeTokenFile    = "oauth-token" // in ~/.onctl/claude, off macOS
-)
+// ClaudeTokenFile is the token's file, in ~/<CLI.Dir>/claude, off macOS.
+const ClaudeTokenFile = "oauth-token"
 
 var ClaudeTokenPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{20,512}$`)
 
@@ -34,7 +32,7 @@ func LoadClaudeToken() (string, error) {
 		return t, nil
 	}
 	if runtime.GOOS == "darwin" {
-		out, err := exec.Command("security", "find-generic-password", "-s", claudeTokenService, "-a", tokenAccount(), "-w").Output()
+		out, err := exec.Command("security", "find-generic-password", "-s", CLI.Keychain, "-a", tokenAccount(), "-w").Output()
 		if err == nil {
 			return strings.TrimSpace(string(out)), nil
 		}
@@ -61,7 +59,7 @@ func SaveClaudeToken(token string) (string, error) {
 		// security -i reads the command from stdin, so the token never
 		// appears on a command line.
 		c := exec.Command("security", "-i")
-		c.Stdin = strings.NewReader(fmt.Sprintf("add-generic-password -U -a %s -s %s -w %s\n", tokenAccount(), claudeTokenService, token))
+		c.Stdin = strings.NewReader(fmt.Sprintf("add-generic-password -U -a %s -s %s -w %s\n", tokenAccount(), CLI.Keychain, token))
 		if out, err := c.CombinedOutput(); err == nil && !strings.Contains(string(out), "error") {
 			return "in the macOS Keychain", nil
 		}
@@ -83,20 +81,20 @@ func SaveClaudeToken(token string) (string, error) {
 // and the file.
 func RemoveClaudeToken() {
 	if runtime.GOOS == "darwin" {
-		_ = exec.Command("security", "delete-generic-password", "-s", claudeTokenService, "-a", tokenAccount()).Run()
+		_ = exec.Command("security", "delete-generic-password", "-s", CLI.Keychain, "-a", tokenAccount()).Run()
 	}
 	if p, err := ClaudeTokenPath(); err == nil {
 		_ = os.Remove(p)
 	}
 }
 
-// ClaudeTokenPath is the token file, ~/.onctl/claude/oauth-token.
+// ClaudeTokenPath is the token file, ~/<CLI.Dir>/claude/oauth-token.
 func ClaudeTokenPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".onctl", "claude", ClaudeTokenFile), nil
+	return filepath.Join(home, CLI.Dir, "claude", ClaudeTokenFile), nil
 }
 
 // tokenAccount is the Keychain account the token is filed under: this
@@ -106,5 +104,5 @@ func tokenAccount() string {
 	if u, err := user.Current(); err == nil && regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(u.Username) {
 		return u.Username
 	}
-	return "onctl"
+	return CLI.Branch
 }
