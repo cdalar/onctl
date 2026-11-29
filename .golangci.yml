@@ -1,5 +1,10 @@
 version: "2"
 
+run:
+  # Lint the contract suite's files too (see .github/workflows/contract.yml).
+  build-tags:
+    - contract
+
 linters:
   settings:
     staticcheck:
