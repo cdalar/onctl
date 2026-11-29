@@ -3,7 +3,10 @@
 // docs/plans/agent-layer.md.
 package forge
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Code is a forge's pull requests: what the backlog needs to watch one
 // through CI until it's merged. A repo is "owner/name".
@@ -35,4 +38,36 @@ type PR struct {
 	// RerunFailed can re-run.
 	FailedRunIDs []int64
 	BehindBy     int // commits on the base the head doesn't have
+}
+
+// Tasks is a forge's issues (Azure DevOps: work items): where the
+// backlog's tasks live, with onctl's own labels for their state and
+// priority and comments for their history.
+type Tasks interface {
+	// Issues is repo's open issues labelled label, with their comments.
+	Issues(ctx context.Context, repo, label string) ([]Issue, error)
+	// NewIssue opens an issue on repo.
+	NewIssue(ctx context.Context, repo, title, body string, labels []string) (*Issue, error)
+	// Relabel adds and removes labels on issue n.
+	Relabel(ctx context.Context, repo string, n int, add, remove []string) error
+	// Comment comments on issue n.
+	Comment(ctx context.Context, repo string, n int, body string) error
+}
+
+// Issue is an issue with its labels and comments, oldest first.
+type Issue struct {
+	Number   int
+	URL      string
+	Title    string
+	Body     string
+	Labels   []string
+	Comments []Comment
+}
+
+// Comment is one comment on an issue.
+type Comment struct {
+	ID      int64
+	Author  string
+	Body    string
+	Created time.Time
 }

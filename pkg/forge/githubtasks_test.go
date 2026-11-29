@@ -1,0 +1,136 @@
+package forge
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// routedGitHub answers each "METHOD /path" from routes (a func of the
+// page asked for), 404 for anything else, recording every request as
+// "METHOD /path?query" with its body.
+func routedGitHub(t *testing.T, routes map[string]func(page int) (int, string)) (*GitHub, *[]string, *[]map[string]any) {
+	var seen []string
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var b map[string]any
+		_ = json.Unmarshal(raw, &b)
+		seen = append(seen, r.Method+" "+r.URL.RequestURI())
+		bodies = append(bodies, b)
+		route, ok := routes[r.Method+" "+r.URL.Path]
+		if !ok {
+			w.WriteHeader(404)
+			_, _ = io.WriteString(w, `{"message":"Not Found"}`)
+			return
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		status, answer := route(page)
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, answer)
+	}))
+	t.Cleanup(srv.Close)
+	return &GitHub{API: srv.URL, Token: "tok"}, &seen, &bodies
+}
+
+func answer(s string) func(int) (int, string) { return func(int) (int, string) { return 200, s } }
+
+// The backlog is the issues with its label, with their history in their
+// comments: every page of both is read, oldest comment first, and the
+// pull requests GitHub lists among issues aren't tasks.
+func TestIssuesAreTheLabelledOnesWithTheirComments(t *testing.T) {
+	old := perPage
+	perPage = 2
+	t.Cleanup(func() { perPage = old })
+	g, seen, _ := routedGitHub(t, map[string]func(int) (int, string){
+		"GET /repos/acme/api/issues": func(page int) (int, string) {
+			switch page {
+			case 1:
+				return 200, `[{"number":3,"html_url":"https://github.com/acme/api/issues/3","title":"bump Go","body":"and fix what breaks","labels":[{"name":"onctl:queued"},{"name":"onctl:p1"}]},
+				{"number":4,"title":"a PR","pull_request":{"url":"x"}}]`
+			default:
+				return 200, `[{"number":5,"title":"docs","body":null,"labels":[{"name":"onctl:queued"}]}]`
+			}
+		},
+		"GET /repos/acme/api/issues/3/comments": func(page int) (int, string) {
+			if page == 1 {
+				return 200, `[{"id":1,"body":"first","user":{"login":"cd"},"created_at":"2026-11-29T10:00:00Z"},{"id":2,"body":"second","user":{"login":"bot"},"created_at":"2026-11-29T11:00:00Z"}]`
+			}
+			return 200, `[{"id":3,"body":"third","user":{"login":"cd"},"created_at":"2026-11-29T12:00:00Z"}]`
+		},
+		"GET /repos/acme/api/issues/5/comments": answer(`[]`),
+	})
+	issues, err := g.Issues(t.Context(), "acme/api", "onctl:queued")
+	require.NoError(t, err)
+	require.Len(t, issues, 2)
+	assert.Equal(t, Issue{Number: 3, URL: "https://github.com/acme/api/issues/3", Title: "bump Go", Body: "and fix what breaks", Labels: []string{"onctl:queued", "onctl:p1"},
+		Comments: []Comment{
+			{ID: 1, Author: "cd", Body: "first", Created: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)},
+			{ID: 2, Author: "bot", Body: "second", Created: time.Date(2026, 11, 29, 11, 0, 0, 0, time.UTC)},
+			{ID: 3, Author: "cd", Body: "third", Created: time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)},
+		}}, issues[0])
+	assert.Equal(t, 5, issues[1].Number)
+	assert.Empty(t, issues[1].Comments)
+	assert.Equal(t, "GET /repos/acme/api/issues?state=open&labels=onctl%3Aqueued&per_page=2&page=1", (*seen)[0], "only open issues with the label")
+	assert.Equal(t, "GET /repos/acme/api/issues/3/comments?per_page=2&page=1", (*seen)[2])
+}
+
+// A new task is an issue with its labels on from the start, so it's in
+// the backlog as soon as it exists.
+func TestNewIssue(t *testing.T) {
+	g, seen, bodies := routedGitHub(t, map[string]func(int) (int, string){
+		"POST /repos/acme/api/issues": answer(`{"number":12,"html_url":"https://github.com/acme/api/issues/12"}`),
+	})
+	it, err := g.NewIssue(t.Context(), "acme/api", "bump Go", "and fix what breaks", []string{"onctl:queued"})
+	require.NoError(t, err)
+	assert.Equal(t, &Issue{Number: 12, URL: "https://github.com/acme/api/issues/12", Title: "bump Go", Body: "and fix what breaks", Labels: []string{"onctl:queued"}}, it)
+	assert.Equal(t, []string{"POST /repos/acme/api/issues"}, *seen)
+	assert.Equal(t, map[string]any{"title": "bump Go", "body": "and fix what breaks", "labels": []any{"onctl:queued"}}, (*bodies)[0])
+}
+
+// Moving a task to another state adds the new label before taking the
+// old one off, so a failure in between leaves it in both, not in none --
+// and a label it doesn't have any more is no error.
+func TestRelabelAddsBeforeItRemoves(t *testing.T) {
+	g, seen, bodies := routedGitHub(t, map[string]func(int) (int, string){
+		"POST /repos/acme/api/issues/3/labels":                answer(`[]`),
+		"DELETE /repos/acme/api/issues/3/labels/onctl:queued": answer(`[]`),
+	})
+	require.NoError(t, g.Relabel(t.Context(), "acme/api", 3, []string{"onctl:active"}, []string{"onctl:queued", "onctl:gone", "needs you/me"}))
+	assert.Equal(t, []string{
+		"POST /repos/acme/api/issues/3/labels",
+		"DELETE /repos/acme/api/issues/3/labels/onctl:queued",
+		"DELETE /repos/acme/api/issues/3/labels/onctl:gone",
+		"DELETE /repos/acme/api/issues/3/labels/needs%20you%2Fme",
+	}, *seen, "a label's name stays one path segment")
+	assert.Equal(t, map[string]any{"labels": []any{"onctl:active"}}, (*bodies)[0])
+
+	g, _, _ = routedGitHub(t, map[string]func(int) (int, string){
+		"POST /repos/acme/api/issues/3/labels": func(int) (int, string) { return 403, `{"message":"Resource not accessible by integration"}` },
+	})
+	err := g.Relabel(t.Context(), "acme/api", 3, []string{"onctl:active"}, []string{"onctl:queued"})
+	assert.ErrorContains(t, err, "Resource not accessible")
+}
+
+func TestComment(t *testing.T) {
+	g, seen, bodies := routedGitHub(t, map[string]func(int) (int, string){
+		"POST /repos/acme/api/issues/3/comments": answer(`{"id":9}`),
+	})
+	require.NoError(t, g.Comment(t.Context(), "acme/api", 3, "a code run started"))
+	assert.Equal(t, []string{"POST /repos/acme/api/issues/3/comments"}, *seen)
+	assert.Equal(t, map[string]any{"body": "a code run started"}, (*bodies)[0])
+
+	err := g.Comment(t.Context(), "acme/api", 4, "x")
+	var e *APIError
+	require.ErrorAs(t, err, &e)
+	assert.Equal(t, 404, e.Status)
+	assert.Equal(t, "GitHub: Not Found (404)", fmt.Sprint(err))
+}

@@ -235,15 +235,29 @@ func (g *GitHub) do(ctx context.Context, method, url string, body []byte) ([]byt
 		return nil, err
 	}
 	if resp.StatusCode >= 300 {
-		var e struct {
+		e := &APIError{Status: resp.StatusCode}
+		var m struct {
 			Message string `json:"message"`
 		}
-		if json.Unmarshal(out, &e) == nil && e.Message != "" {
-			return out, fmt.Errorf("GitHub: %s (%d)", e.Message, resp.StatusCode)
+		if json.Unmarshal(out, &m) == nil {
+			e.Message = m.Message
 		}
-		return out, fmt.Errorf("GitHub: %s", resp.Status)
+		return out, e
 	}
 	return out, nil
+}
+
+// APIError is an answer with an error status, in GitHub's words.
+type APIError struct {
+	Status  int
+	Message string
+}
+
+func (e *APIError) Error() string {
+	if e.Message == "" {
+		return fmt.Sprintf("GitHub: %d %s", e.Status, http.StatusText(e.Status))
+	}
+	return fmt.Sprintf("GitHub: %s (%d)", e.Message, e.Status)
 }
 
 // splitRepo is repo's owner and name, refusing anything that would put
