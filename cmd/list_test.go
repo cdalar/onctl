@@ -84,16 +84,17 @@ func TestListCmd_PausedRowRenders(t *testing.T) {
 
 // TestListVMs_SnapshotHiddenWhileServerExists: mid pause/resume Hetzner has
 // both the server and its snapshot, so List and ListPaused both return the
-// name; the server is the current record and must be the only row.
+// name; the server is the current record and must be the only row. A
+// server powered off ("off", Hetzner's word for it) is paused too.
 func TestListVMs_SnapshotHiddenWhileServerExists(t *testing.T) {
 	p := &tuiFakeProvider{
-		vms:    []cloud.Vm{{Name: "api", Status: "initializing"}, {Name: "db", Status: "stopped"}},
+		vms:    []cloud.Vm{{Name: "api", Status: "initializing"}, {Name: "db", Status: "off"}},
 		paused: []cloud.Vm{{Name: "api", Status: "paused"}, {Name: "web", Status: "paused"}},
 	}
 	running, paused, err := box.Wrap("hetzner", p).List()
 	assert.NoError(t, err)
 	assert.Equal(t, []cloud.Vm{{Name: "api", Status: "initializing"}}, running.List)
-	assert.Equal(t, []cloud.Vm{{Name: "db", Status: "stopped"}, {Name: "web", Status: "paused"}}, paused.List)
+	assert.Equal(t, []cloud.Vm{{Name: "db", Status: "off"}, {Name: "web", Status: "paused"}}, paused.List)
 }
 
 // TestListCmd_ProviderErrorIsTheResult: a provider that can't list (the
