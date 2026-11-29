@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -250,17 +251,27 @@ func (s *Session) useBoxMux(ctx context.Context, box *SSH, name string) error {
 // Prepare gets the box ready for the agent: the agent and multiplexer
 // installed, a stored GitHub token, the project copied or cloned there
 // if it isn't yet, the workspace's worktree, and your agent
-// configuration and git identity.
+// configuration and git identity. What doesn't need the project runs
+// while it's copied, over the same shared ssh connection -- except that
+// a VM from a plain image has no git until the setup has run, so on one
+// the setup comes first.
 func (s *Session) Prepare(ctx context.Context) error {
 	a := s.o.agent()
 	if s.ephemeral {
 		say(s.o.Progress, "Ephemeral: %s is deleted when %s exits, after its work is fetched here as box/* (--keep keeps a box).", s.Name, a.Title)
 	}
 	s.resolveGitHub(ctx)
-	// First: everything after this needs git on the box, and a VM made
-	// from a plain image has none.
-	if err := s.Box.Run(ctx, a.SetupScript(s.Mux), nil); err != nil {
-		return fmt.Errorf("installing %s on %s: %w", a.Product, s.Name, err)
+	_, vm := s.boxes.(interface{ Provider() string })
+	setup := func() error {
+		if err := s.Box.Run(ctx, a.SetupScript(s.Mux), nil); err != nil {
+			return fmt.Errorf("installing %s on %s: %w", a.Product, s.Name, err)
+		}
+		return nil
+	}
+	if vm {
+		if err := setup(); err != nil {
+			return err
+		}
 	}
 	// Before the project: a clone of a private repository needs the token.
 	if s.o.GitHub == GitHubStore {
@@ -272,28 +283,49 @@ func (s *Session) Prepare(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := s.putProject(ctx); err != nil {
-		return err
-	}
 	s.Workspace = NewWorkspace(s.Dir, s.o.Workspace)
 	s.Workspace.Ephemeral = s.ephemeral
-	if s.Workspace.Name != "" {
-		if err := s.Box.Run(ctx, WorktreeScript(s.Dir, s.Workspace.Name), nil); err != nil {
-			return fmt.Errorf("making the %s worktree on %s: %w", s.Workspace.Name, s.Name, err)
+
+	var wg sync.WaitGroup
+	var setupErr error
+	alongside := []func(){
+		func() {
+			// No bar of its own: the project's has the line.
+			if err := CopyClaudeConfig(ctx, s.Box, s.o.Progress, nil); err != nil {
+				say(s.o.Progress, "warning: couldn't copy your Claude configuration: %v", err)
+			}
+		},
+		func() {
+			// With Repo, "": git reads your global identity from wherever
+			// this runs.
+			if err := CopyGitIdentity(ctx, s.Box, s.o.Dir); err != nil {
+				say(s.o.Progress, "warning: couldn't set your git identity on %s: %v", s.Name, err)
+			}
+		},
+		func() {
+			if err := s.Box.Run(ctx, StateScript([]string{s.Workspace.Dir}, LocalClaudeTheme(), s.o.APIKey), nil); err != nil {
+				say(s.o.Progress, "warning: couldn't skip Claude's first-run setup on %s: %v", s.Name, err)
+			}
+		},
+	}
+	if !vm {
+		alongside = append(alongside, func() { setupErr = setup() })
+	}
+	for _, f := range alongside {
+		wg.Add(1)
+		go func() { defer wg.Done(); f() }()
+	}
+	err := s.putProject(ctx)
+	if err == nil && s.Workspace.Name != "" {
+		if werr := s.Box.Run(ctx, WorktreeScript(s.Dir, s.Workspace.Name), nil); werr != nil {
+			err = fmt.Errorf("making the %s worktree on %s: %w", s.Workspace.Name, s.Name, werr)
 		}
 	}
-	if err := CopyClaudeConfig(ctx, s.Box, s.o.Progress, s.o.Uploads); err != nil {
-		say(s.o.Progress, "warning: couldn't copy your Claude configuration: %v", err)
+	wg.Wait()
+	if err != nil {
+		return err
 	}
-	// With Repo, "": git reads your global identity from wherever this
-	// runs.
-	if err := CopyGitIdentity(ctx, s.Box, s.o.Dir); err != nil {
-		say(s.o.Progress, "warning: couldn't set your git identity on %s: %v", s.Name, err)
-	}
-	if err := s.Box.Run(ctx, StateScript([]string{s.Workspace.Dir}, LocalClaudeTheme(), s.o.APIKey), nil); err != nil {
-		say(s.o.Progress, "warning: couldn't skip Claude's first-run setup on %s: %v", s.Name, err)
-	}
-	return nil
+	return setupErr
 }
 
 // resolveGitHub settles GitHubForward on a VM (Boxes with a Provider):
