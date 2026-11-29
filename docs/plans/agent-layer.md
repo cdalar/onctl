@@ -87,6 +87,34 @@ Checked at onctl `ffdae50` and boxctl-cli `171b88d`.
      gains no task or run endpoints.
 6. **One-off runs** (`--task "<text>"`) stay as they are: no issue.
 
+## Step 4 in detail: the backlog on issues
+
+- **A store behind the engine.** `pkg/backlog` gets `Store` (Load, and
+  Update with a function over the `Backlog`, as the file has today). The
+  file is one store and issues are another; `Decide` doesn't change.
+- **Which issues.** The open issues labelled `onctl` in the repositories
+  the backlog is given (`backlog repos`, kept locally with the limits).
+  The state and priority labels sit beside that label.
+- **Item IDs stay small local numbers.** Box names (`q3-code-1`) and
+  commands (`backlog merge 3`) use them, and issue numbers clash across
+  repositories. A local index maps `owner/name#n` to an ID. It is a
+  handle, not data: lose it and items get new IDs, while their history
+  is still on the issue. A run comment names its box, so a box is still
+  matched to its item.
+- **Update writes the difference.** After the function runs, each item
+  is compared with how it was:
+  - a changed state or priority becomes a label change (added before
+    the old one is removed);
+  - a new or ended run becomes a comment, its people-readable line plus
+    `<!-- onctl {"run":...} -->`;
+  - any other change (branch, PR, reruns, branch updates, the head it's
+    ready at, a change you asked for, the added budget) becomes one
+    `<!-- onctl {"item":...} -->` comment with those fields. The newest
+    one wins when the issue is read back.
+- **Adding** opens an issue with `onctl` and `onctl:queued`. **Import**
+  opens one for each of `backlog.json`'s open items, with its runs as
+  comments, and is never run without being asked.
+
 ## Steps
 
 Each is one onctl PR, then a boxctl-cli PR where it applies.
