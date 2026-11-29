@@ -67,3 +67,15 @@ func TestAwaitBoxStopsWhenCancelled(t *testing.T) {
 	_, err := s.awaitBox(ctx)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
+
+// An ssh killed because the wait was given up on (the context) didn't
+// reach the box: that's not "the session is gone".
+func TestReachableIsntFooledByAKilledSSH(t *testing.T) {
+	bin := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nexec sleep 5\n"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err := NewSSH("x", "root@x").Reachable(ctx, "true")
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
