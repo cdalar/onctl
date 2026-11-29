@@ -82,6 +82,10 @@ type Options struct {
 	// Prompt is a new session's first message; Args are the agent's own.
 	Prompt string
 	Args   []string
+	// Force copies a project directory that isn't a git repository.
+	Force bool
+	// Uploads shows a project copy's progress; nil for none.
+	Uploads Uploads
 	// Detach starts the agent without attaching.
 	Detach bool
 	// Ephemeral: the box is this run's, its work fetched and the box
@@ -155,6 +159,13 @@ func Open(ctx context.Context, b Boxes, o Options) (*Session, error) {
 			return nil, err
 		}
 	}
+	// An ephemeral run's box is new, so its project will be copied: one
+	// that can't be is refused before a box is made for it.
+	if o.Ephemeral && o.Repo == "" {
+		if err := CheckCopy(s.Dir, o.Force); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.open(ctx); err != nil {
 		if o.Ephemeral {
 			s.discardIfMade()
@@ -176,6 +187,9 @@ func (s *Session) open(ctx context.Context) error {
 	needsCopy, boxMux, err := CheckProject(ctx, box, s.Dir)
 	if err == nil {
 		err = s.useBoxMux(ctx, box, boxMux)
+	}
+	if err == nil && needsCopy && s.o.Create && s.o.Repo == "" && !s.o.Ephemeral {
+		err = CheckCopy(s.Dir, s.o.Force)
 	}
 	if err != nil {
 		box.Close()
@@ -327,7 +341,7 @@ func (s *Session) putProject(ctx context.Context) error {
 			return err
 		}
 	default:
-		if err := CopyProject(ctx, s.Box, s.Dir, s.o.Progress); err != nil {
+		if err := CopyProject(ctx, s.Box, s.Dir, s.o.Progress, s.o.Uploads); err != nil {
 			return err
 		}
 	}

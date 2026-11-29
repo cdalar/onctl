@@ -27,15 +27,71 @@ import (
 // untracked ones that aren't ignored -- plus .git, so the box has the
 // history, branches and remotes. Nothing is translated, so ignore rules
 // mean exactly what they mean to git. Outside a repository it's the
-// whole directory.
-func CopyProject(ctx context.Context, box *SSH, dir string, progress io.Writer) error {
-	files, err := projectFiles(dir)
+// whole directory. uploads shows its progress; progress gets the line
+// saying it's done.
+func CopyProject(ctx context.Context, box *SSH, dir string, progress io.Writer, uploads Uploads) error {
+	files, size, err := ProjectCopy(dir)
 	if err != nil {
 		return err
 	}
-	say(progress, "Copying %s to %s (%d files)...", dir, box.Name, len(files))
-	return streamTar(ctx, box, "mkdir -p "+ShellQuote(dir)+" && tar -xzf - -C "+ShellQuote(dir),
-		func(tw *tar.Writer) error { return addFiles(tw, dir, files) })
+	var up Upload
+	if uploads != nil {
+		up = uploads("Copying "+dir, size)
+	}
+	if err := streamTar(ctx, box, "mkdir -p "+ShellQuote(dir)+" && tar -xzf - -C "+ShellQuote(dir), up,
+		func(tw *tar.Writer) error { return addFiles(tw, dir, files) }); err != nil {
+		return err
+	}
+	say(progress, "Copied %s to %s (%d files, %s).", dir, box.Name, len(files), FormatBytes(size))
+	return nil
+}
+
+// CheckCopy checks, before anything is sent, that the project in dir can
+// go to the box. A git repository with an origin is cloned there, so
+// there's nothing to check. Anything else is copied, and mustn't be over
+// MaxProjectCopy -- and a directory that isn't a git repository at all
+// is refused outright, before walking it (a folder of repositories or a
+// home directory takes a while just to count), unless force says to copy
+// it whole anyway.
+func CheckCopy(dir string, force bool) error {
+	if CloneURL(dir) != "" {
+		return nil
+	}
+	if exec.Command("git", "-C", dir, "rev-parse", "--git-dir").Run() != nil && !force {
+		return fmt.Errorf("%s isn't a git repository\n"+
+			"run %s in a project's directory, or use --repo owner/name\n"+
+			"or pass --force to copy all of it to the box anyway", dir, CLI.Command)
+	}
+	_, _, err := ProjectCopy(dir)
+	return err
+}
+
+// MaxProjectCopy is the most a project copy sends. A directory past it is
+// almost never one project but a folder of them, or a home directory --
+// everything in it, node_modules and all, since it isn't a repository
+// whose ignore rules could leave things out -- and copying it takes long
+// enough to look hung.
+const MaxProjectCopy = 1 << 30
+
+// ProjectCopy is what CopyProject sends for dir: its files and their
+// total size, or an error when that's over MaxProjectCopy.
+func ProjectCopy(dir string) ([]string, int64, error) {
+	files, err := projectFiles(dir)
+	if err != nil {
+		return nil, 0, err
+	}
+	var size int64
+	for _, rel := range files {
+		if st, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(rel))); err == nil && st.Mode().IsRegular() {
+			size += st.Size()
+		}
+	}
+	if size > MaxProjectCopy {
+		return nil, 0, fmt.Errorf("%s is too big to copy to the box (over %s)\n"+
+			"run %s in the project's own directory, or use --repo owner/name",
+			dir, FormatBytes(MaxProjectCopy), CLI.Command)
+	}
+	return files, size, nil
 }
 
 // projectFiles lists dir's files to copy, as slash-separated paths
@@ -156,12 +212,17 @@ func addFiles(tw *tar.Writer, dir string, files []string) error {
 }
 
 // streamTar runs remote on the box with a gzipped tar, written by fill,
-// as its stdin.
-func streamTar(ctx context.Context, box *SSH, remote string, fill func(*tar.Writer) error) error {
+// as its stdin -- counted by up as it's written, unless nil. The pipe to
+// ssh doesn't buffer, so what's written is what's been sent.
+func streamTar(ctx context.Context, box *SSH, remote string, up Upload, fill func(*tar.Writer) error) error {
 	pr, pw := io.Pipe()
 	go func() {
 		gz := gzip.NewWriter(pw)
-		tw := tar.NewWriter(gz)
+		var w io.Writer = gz
+		if up != nil {
+			w = io.MultiWriter(gz, up)
+		}
+		tw := tar.NewWriter(w)
 		err := fill(tw)
 		if err == nil {
 			err = tw.Close()
@@ -173,6 +234,9 @@ func streamTar(ctx context.Context, box *SSH, remote string, fill func(*tar.Writ
 	}()
 	err := box.Run(ctx, remote, pr)
 	_ = pr.Close()
+	if up != nil {
+		up.Finish(err == nil)
+	}
 	return err
 }
 
@@ -212,7 +276,7 @@ func CopyClaudeConfig(ctx context.Context, box *SSH) error {
 	if len(files) == 0 && settings == nil {
 		return nil
 	}
-	return streamTar(ctx, box, "mkdir -p ~/.claude && tar -xzf - -C ~/.claude", func(tw *tar.Writer) error {
+	return streamTar(ctx, box, "mkdir -p ~/.claude && tar -xzf - -C ~/.claude", nil, func(tw *tar.Writer) error {
 		if err := addFiles(tw, src, files); err != nil {
 			return err
 		}
@@ -309,7 +373,7 @@ func CopyTranscript(ctx context.Context, box *SSH, dir, jsonl, id string, progre
 	files = append(files, sub...)
 	key := claudeProjectKey(dir)
 	say(progress, "Copying this session (%s) to %s...", id, box.Name)
-	return streamTar(ctx, box, "mkdir -p ~/.claude/projects/"+ShellQuote(key)+" && tar -xzf - -C ~/.claude/projects/"+ShellQuote(key),
+	return streamTar(ctx, box, "mkdir -p ~/.claude/projects/"+ShellQuote(key)+" && tar -xzf - -C ~/.claude/projects/"+ShellQuote(key), nil,
 		func(tw *tar.Writer) error { return addFiles(tw, src, files) })
 }
 
