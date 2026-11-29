@@ -178,8 +178,9 @@ func (s *Issues) update(ctx context.Context, fn func(q *Backlog) error, write bo
 			}
 		}
 		if write {
+			items := local.Items // the file's own, from before the issues: left as they are
 			*local = q
-			local.Items = nil
+			local.Items = items
 		}
 		local.Next = max(local.Next, q.Next) // the IDs the index gave out
 		return saveIndex(s.Path+".index", index)
@@ -245,14 +246,20 @@ func (s *Issues) open(ctx context.Context, it *Item) (int, error) {
 	return is.Number, nil
 }
 
-// Import opens an issue for each of from's open items (a backlog file's),
-// in one of s's Repos, with its runs and everything else: the backlog
-// carries on from the issues where the file left off. It returns how many
-// it opened; done and cancelled items, and those of other repositories,
-// stay in the file.
-func (s *Issues) Import(ctx context.Context, from *Backlog) (int, error) {
-	n := 0
-	err := s.Update(ctx, func(q *Backlog) error {
+// Import opens an issue for each open item of the backlog file at
+// s.Path that's in one of s's Repos, with its runs and everything else,
+// so the backlog carries on from the issues where the file left off. In
+// the file each one is then cancelled, with the issue it moved to as its
+// note, so going back to the file doesn't run it twice. It returns the
+// issues opened, as owner/name#n; done and cancelled items, and those of
+// other repositories, stay as they are.
+func (s *Issues) Import(ctx context.Context) ([]string, error) {
+	from, err := Load(s.Path)
+	if err != nil {
+		return nil, err
+	}
+	moved := map[int]int{} // the file's ID -> the issue's item ID
+	err = s.Update(ctx, func(q *Backlog) error {
 		for _, it := range from.Items {
 			if it.State == Done || it.State == Cancelled || !slices.Contains(s.Repos, it.Repo) {
 				continue
@@ -261,17 +268,43 @@ func (s *Issues) Import(ctx context.Context, from *Backlog) (int, error) {
 			q.Next++
 			c.ID = q.Next
 			q.Items = append(q.Items, c)
-			n++
+			moved[it.ID] = c.ID
 		}
 		return nil
 	})
-	return n, err
+	if err != nil || len(moved) == 0 {
+		return nil, err
+	}
+	index, err := loadIndex(s.Path + ".index")
+	if err != nil {
+		return nil, err
+	}
+	issueOf := map[int]string{}
+	for key, id := range index {
+		issueOf[id] = key
+	}
+	var opened []string
+	err = Update(s.Path, func(q *Backlog) error {
+		for _, it := range q.Items {
+			if id, ok := moved[it.ID]; ok && issueOf[id] != "" {
+				it.State, it.Note, it.Updated = Cancelled, "moved to "+issueOf[id], s.now()
+				opened = append(opened, issueOf[id])
+			}
+		}
+		return nil
+	})
+	slices.Sort(opened)
+	return opened, err
 }
 
 // write writes what fn changed of an item back to its issue.
 func (s *Issues) write(ctx context.Context, r read, was, now *Item) error {
 	repo, n := now.Repo, r.issue.Number
-	want := wantLabels(now, now.State != Cancelled)
+	// A finished item stays in the backlog until a pass has seen it so:
+	// that's the pass that deletes its boxes. Then a done one's issue is
+	// closed and a cancelled one's loses Label.
+	finished := was.State == now.State && (now.State == Done || now.State == Cancelled)
+	want := wantLabels(now, !(finished && now.State == Cancelled))
 	var add, remove []string
 	for _, l := range want {
 		if !slices.Contains(r.issue.Labels, l) {
@@ -306,7 +339,7 @@ func (s *Issues) write(ctx context.Context, r read, was, now *Item) error {
 			return err
 		}
 	}
-	if now.State == Done && was.State != Done {
+	if finished && now.State == Done {
 		return s.Tasks.Close(ctx, repo, n)
 	}
 	return nil
