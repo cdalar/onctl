@@ -28,7 +28,9 @@ func (e *OtherProjectError) Error() string {
 
 // BoxOnlyProject reports whether dir is where a --repo run clones on a
 // box (/root/<name>, /root/workspace): a path no project here has.
-func BoxOnlyProject(dir string) bool { return path.Dir(dir) == repoCloneRoot }
+func BoxOnlyProject(dir string) bool {
+	return path.Dir(dir) == repoCloneRoot || dir == RepoWorkspace
+}
 
 func CheckProject(ctx context.Context, box *SSH, dir string) (needsCopy bool, boxMux string, err error) {
 	out, err := box.Output(ctx, projectCheckScript(dir))
