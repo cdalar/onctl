@@ -84,6 +84,16 @@ Each one PR in onctl, then one in boxctl-cli where it applies.
 - Tasks come with step 4, designed with `pkg/forge`; step 3 has Boxes
   and Runs.
 - One run-status source per side: ssh polling for local boxes, the
-  server's labels and `run_status` for remote ones.
+  server's labels and `run_status` for remote ones. Building it showed
+  that only an unattended run's box reports a status: an attended run
+  (Claude in herdr, as `:runs` starts them) reports none, so on the
+  server a running box that reports nothing is still asked over ssh.
+  Everything else -- which boxes hold runs, paused ones, unattended
+  runs' status -- comes from the server. It goes once attended runs
+  report herdr's status too, which is box-side work. onctl's boxes runs
+  carry the labels for this since #1414.
+- Step 3.2 (Boxes) waits until step 5 needs it: onctl's box commands
+  already reach both sides through `pkg/box`, so an interface in front of
+  them would change nothing yet. Runs (3.3) came first.
 - The server client is `pkg/boxesapi`, exported, and boxctl-cli imports
   it.

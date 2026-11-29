@@ -3,12 +3,13 @@ package cmd
 import (
 	"context"
 	"fmt"
-	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os/exec"
 	"runtime"
-	"sort"
 	"sync"
 	"time"
+
+	"github.com/cdalar/onctl/pkg/controlplane"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
 // --- connections ------------------------------------------------------------
@@ -41,48 +42,35 @@ var agentConn = func(ctx context.Context, name string) *boxSSH {
 	return b
 }
 
-// pollRuns lists the runs: the provider's running VMs (on another
-// provider than boxes, those started here) that hold a project.
+// pollRuns lists the runs: on boxes, what the server knows of its
+// labelled boxes (a running one that reports nothing asked over ssh);
+// elsewhere, the provider's running VMs that onctl started runs on,
+// asked over ssh.
 func pollRuns() ([]boxrun.Run, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	vms, err := listClaudeVMs(ctx)
-	if err != nil {
-		return nil, err
+	return runsSource().List(ctx)
+}
+
+// runsSource is where the runs are found, for the provider. A variable
+// for tests.
+var runsSource = func() controlplane.Runs {
+	if onBoxes() {
+		return &controlplane.Server{Client: newClient(), Connect: agentConn}
 	}
 	reg := boxrun.ReadRegistry()
-	var (
-		mu  sync.Mutex
-		wg  sync.WaitGroup
-		out []boxrun.Run
-	)
-	for _, vm := range vms {
-		if _, ours := reg[vm.name]; vm.state != "running" || (!onBoxes() && !ours) {
-			continue
-		}
-		wg.Add(1)
-		go func(name string) {
-			defer wg.Done()
-			b := agentConn(ctx, name)
-			if b == nil {
-				return
+	return &controlplane.Polled{
+		Boxes: func(ctx context.Context) ([]boxrun.BoxInfo, error) {
+			vms, err := listClaudeVMs(ctx)
+			out := make([]boxrun.BoxInfo, 0, len(vms))
+			for _, vm := range vms {
+				out = append(out, boxrun.BoxInfo{Name: vm.name, State: vm.state})
 			}
-			raw, err := b.Output(ctx, boxrun.StatusScript())
-			s, ok := boxrun.ParseStatus(name, string(raw))
-			if err != nil {
-				s, ok = boxrun.Run{Box: name, Repo: reg[name], Err: lastLine(err.Error())}, true
-			}
-			if !ok {
-				return
-			}
-			mu.Lock()
-			out = append(out, s)
-			mu.Unlock()
-		}(vm.name)
+			return out, err
+		},
+		Ours:    func(name string) (string, bool) { repo, ok := reg[name]; return repo, ok },
+		Connect: func(ctx context.Context, name string) *boxSSH { return agentConn(ctx, name) },
 	}
-	wg.Wait()
-	sort.Slice(out, func(i, j int) bool { return out[i].Box < out[j].Box })
-	return out, nil
 }
 
 // notifyDesktop shows a desktop notification. A variable for tests.
