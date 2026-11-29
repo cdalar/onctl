@@ -38,8 +38,8 @@ func CopyProject(ctx context.Context, box *SSH, dir string, progress io.Writer, 
 	if uploads != nil {
 		up = uploads("Copying "+dir, size)
 	}
-	if err := streamTar(ctx, box, "mkdir -p "+ShellQuote(dir)+" && tar -xzf - -C "+ShellQuote(dir), up,
-		func(tw *tar.Writer) error { return addFiles(tw, dir, files) }); err != nil {
+	if err := StreamTar(ctx, box, "mkdir -p "+ShellQuote(dir)+" && tar -xzf - -C "+ShellQuote(dir), up,
+		func(tw *tar.Writer) error { return AddFiles(tw, dir, files) }); err != nil {
 		return err
 	}
 	say(progress, "Copied %s to %s (%d files, %s).", dir, box.Name, len(files), FormatBytes(size))
@@ -169,10 +169,10 @@ func walkFiles(dir, sub string) ([]string, error) {
 	return files, err
 }
 
-// addFiles writes files (relative to dir) into tw: regular files with
+// AddFiles writes files (relative to dir) into tw: regular files with
 // their contents and modes, symlinks as links, owned by root on the box.
 // Parent directories are created by tar -x as it goes.
-func addFiles(tw *tar.Writer, dir string, files []string) error {
+func AddFiles(tw *tar.Writer, dir string, files []string) error {
 	for _, rel := range files {
 		full := filepath.Join(dir, filepath.FromSlash(rel))
 		st, err := os.Lstat(full)
@@ -211,10 +211,10 @@ func addFiles(tw *tar.Writer, dir string, files []string) error {
 	return nil
 }
 
-// streamTar runs remote on the box with a gzipped tar, written by fill,
+// StreamTar runs remote on the box with a gzipped tar, written by fill,
 // as its stdin -- counted by up as it's written, unless nil. The pipe to
 // ssh doesn't buffer, so what's written is what's been sent.
-func streamTar(ctx context.Context, box *SSH, remote string, up Upload, fill func(*tar.Writer) error) error {
+func StreamTar(ctx context.Context, box *SSH, remote string, up Upload, fill func(*tar.Writer) error) error {
 	pr, pw := io.Pipe()
 	go func() {
 		gz := gzip.NewWriter(pw)
@@ -284,8 +284,8 @@ func CopyClaudeConfig(ctx context.Context, box *SSH, progress io.Writer, uploads
 	if uploads != nil {
 		up = uploads("Copying your Claude configuration", total)
 	}
-	err = streamTar(ctx, box, "mkdir -p ~/.claude && tar -xzf - -C ~/.claude", up, func(tw *tar.Writer) error {
-		if err := addFiles(tw, src, files); err != nil {
+	err = StreamTar(ctx, box, "mkdir -p ~/.claude && tar -xzf - -C ~/.claude", up, func(tw *tar.Writer) error {
+		if err := AddFiles(tw, src, files); err != nil {
 			return err
 		}
 		if settings == nil {
@@ -317,11 +317,13 @@ var configSkippedDirs = map[string]bool{"node_modules": true, ".git": true}
 // configFiles lists the files of claudeConfigEntries under src, relative
 // to it, without configSkippedDirs or .DS_Store, and their total size.
 func configFiles(src string) ([]string, int64, error) {
-	return configFilesIn(src, claudeConfigEntries)
+	return ConfigFilesIn(src, claudeConfigEntries)
 }
 
-// configFilesIn is configFiles for the given entries of src.
-func configFilesIn(src string, entries []string) ([]string, int64, error) {
+// ConfigFilesIn lists the files of the given entries of src, relative to
+// it, without configSkippedDirs or .DS_Store, and their total size: what
+// configFiles does for claudeConfigEntries, for another set (a harness).
+func ConfigFilesIn(src string, entries []string) ([]string, int64, error) {
 	var (
 		files []string
 		size  int64
@@ -441,8 +443,8 @@ func CopyTranscript(ctx context.Context, box *SSH, dir, jsonl, id string, progre
 	files = append(files, sub...)
 	key := claudeProjectKey(dir)
 	say(progress, "Copying this session (%s) to %s...", id, box.Name)
-	return streamTar(ctx, box, "mkdir -p ~/.claude/projects/"+ShellQuote(key)+" && tar -xzf - -C ~/.claude/projects/"+ShellQuote(key), nil,
-		func(tw *tar.Writer) error { return addFiles(tw, src, files) })
+	return StreamTar(ctx, box, "mkdir -p ~/.claude/projects/"+ShellQuote(key)+" && tar -xzf - -C ~/.claude/projects/"+ShellQuote(key), nil,
+		func(tw *tar.Writer) error { return AddFiles(tw, src, files) })
 }
 
 // CloneURL is where the box clones the project from: its origin, with a

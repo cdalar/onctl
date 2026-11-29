@@ -102,7 +102,7 @@ func TestAddFilesKeepsModesAndLinks(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	if err := addFiles(tw, dir, []string{"link", "missing", "run.sh"}); err != nil {
+	if err := AddFiles(tw, dir, []string{"link", "missing", "run.sh"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := tw.Close(); err != nil {
