@@ -145,7 +145,10 @@ fi`
 }
 
 // Start starts the server headless if it isn't running (`herdr
-// workspace list` fails without one; `herdr status` exits 0 either way).
+// workspace list` fails without one; `herdr status` exits 0 either way),
+// with the whole subshell's output redirected, not only the server's: a
+// subshell left holding the ssh session's output would keep the start --
+// a detached one, a goal's launch -- from ever returning.
 // A server started afresh restores its last layout -- shells in the old
 // sessions' directories, not the sessions, which died with it -- so
 // those workspaces are closed first, or an old session's label would
@@ -185,7 +188,7 @@ func (Herdr) Start(s Workspace, line string, detached bool) string {
 (umask 077 && mkdir -p ` + ShellQuote(RunDir) + `) && exec 9>` + ShellQuote(RunDir+"/herdr.lock") + ` || exit 1
 if command -v flock >/dev/null; then flock 9; fi
 if ! herdr workspace list >/dev/null 2>&1; then
-  (cd / && setsid herdr server >/dev/null 2>&1 </dev/null 9>&- &)
+  (cd / && exec setsid herdr server) >/dev/null 2>&1 </dev/null 9>&- &
   n=0; until herdr workspace list >/dev/null 2>&1; do n=$((n+1)); [ "$n" -lt 100 ] || { echo "herdr's server didn't start" >&2; exit 1; }; sleep 0.1; done
   for w in $(herdr workspace list 2>/dev/null | grep -o '"workspace_id":"[^"]*"' | sed 's/.*:"//; s/"$//'); do herdr workspace close "$w" >/dev/null 2>&1; done
 fi
