@@ -67,6 +67,54 @@ hetzner, ovh. The local and hosted providers (`fc`, `ch`, `ac`, `boxes`,
 nothing set it uses `boxes`.
 :::
 
+### An OpenShell gateway on a Mac
+
+onctl only talks to the gateway: whether a sandbox is a container or a
+microVM is the gateway's compute driver, set in its own config. With the
+Homebrew gateway (`brew services start openshell`) that's
+`/opt/homebrew/var/openshell/gateway.toml`; restart it after a change with
+`brew services restart openshell`. Pick one of the two drivers below.
+
+**Docker** (Docker Desktop running). Out of the box every sandbox ends in
+`Error`: its supervisor calls the gateway back at `127.0.0.1` over host
+networking, which on Docker Desktop is the Linux VM's, not the Mac's.
+Point it at the bridge instead:
+
+```toml
+[openshell.gateway]
+guest_tls_ca = "/opt/homebrew/var/openshell/tls/ca.crt"
+
+[openshell.drivers.docker]
+supervisor_network_mode = "bridge"
+grpc_endpoint = "https://host.docker.internal:17670"
+```
+
+`guest_tls_ca` belongs under `[openshell.gateway]`; under the driver's
+table the gateway refuses to start.
+
+**MicroVMs** (libkrun on Hypervisor.framework, a kernel per sandbox, no
+Docker). Needs `brew install e2fsprogs`, which builds each VM's disk:
+
+```toml
+[openshell.gateway]
+guest_tls_ca = "/opt/homebrew/var/openshell/tls/ca.crt"
+compute_driver = "vm"
+
+[openshell.drivers.vm]
+driver_dir = "/opt/homebrew/opt/openshell/libexec"
+state_dir = "/opt/homebrew/var/openshell/vm-driver"
+grpc_endpoint = "https://127.0.0.1:17670"
+default_image = "nvcr.io/nvidia/base/ubuntu:24.04"
+```
+
+A sandbox gets the driver's size (2 vCPUs, 2 GB by default): onctl doesn't
+ask for one.
+
+:::caution
+Switching drivers drops the sandboxes the old one was running from the
+gateway, though their containers or VMs stay behind. Destroy them first.
+:::
+
 ## Create a VM
 
 ```
