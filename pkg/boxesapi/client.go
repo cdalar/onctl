@@ -954,3 +954,34 @@ func (c *Client) pollTransfer(ctx context.Context, path, label string) (*transfe
 		}
 	}
 }
+
+// sshFailed is ssh's exit code for a failure of its own -- it couldn't
+// connect -- as opposed to the remote command's.
+const sshFailed = 255
+
+// ExecWhenUp is Exec on a box that may have only just become ready,
+// tried again while it fails with ssh's own exit code, for up to wait.
+// The server calls a box ready once it's running (onctl's fc SSHReady),
+// a moment before its sshd answers, and it runs exec over ssh: until
+// then exec exits 255 with nothing on stderr.
+func (c *Client) ExecWhenUp(ctx context.Context, name, command string, timeout, wait time.Duration) (*ExecResult, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		res, err := c.Exec(ctx, name, command, timeout)
+		if err != nil || res.ExitCode != sshFailed || !time.Now().Before(deadline) {
+			return res, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(execRetryDelay):
+		}
+	}
+}
+
+// execRetryDelay paces ExecWhenUp. A var for tests.
+var execRetryDelay = time.Second
+
+// SSHWait is how long a caller authorizing its key on a box just made
+// waits for the box's sshd (ExecWhenUp).
+const SSHWait = time.Minute

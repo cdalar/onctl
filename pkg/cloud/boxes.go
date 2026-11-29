@@ -120,7 +120,7 @@ func (p *ProviderBoxes) authorizeKey(ctx context.Context, name, publicKey string
 	}
 	cmd := "set -e; umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; " +
 		"grep -qxF '" + publicKey + "' ~/.ssh/authorized_keys || printf '%s\\n' '" + publicKey + "' >> ~/.ssh/authorized_keys"
-	res, err := p.Client.Exec(ctx, name, cmd, boxesExecTimeout)
+	res, err := p.Client.ExecWhenUp(ctx, name, cmd, boxesExecTimeout, boxesapi.SSHWait)
 	if err != nil {
 		return fmt.Errorf("authorizing your ssh key on %s: %w", name, err)
 	}

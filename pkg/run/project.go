@@ -133,12 +133,12 @@ func AuthorizeKey(ctx context.Context, c *boxesapi.Client, name, key string) err
 	}
 	line := ShellQuote(strings.TrimSpace(string(pub)))
 	script := "mkdir -p ~/.ssh && chmod 700 ~/.ssh && { grep -qxF " + line + " ~/.ssh/authorized_keys 2>/dev/null || echo " + line + " >>~/.ssh/authorized_keys; }"
-	res, err := c.Exec(ctx, name, script, 30*time.Second)
+	res, err := c.ExecWhenUp(ctx, name, script, 30*time.Second, boxesapi.SSHWait)
 	if err != nil {
 		return fmt.Errorf("authorizing %s's key on %s: %w", strings.Fields(CLI.Command)[0], name, err)
 	}
 	if res.Error != "" || res.ExitCode != 0 {
-		return fmt.Errorf("authorizing %s's key on %s: %s%s", strings.Fields(CLI.Command)[0], name, res.Error, res.Stderr)
+		return fmt.Errorf("authorizing %s's key on %s: exit %d: %s%s", strings.Fields(CLI.Command)[0], name, res.ExitCode, res.Error, res.Stderr)
 	}
 	return nil
 }
