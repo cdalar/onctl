@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -157,6 +158,19 @@ func (b *SSH) runWithArgs(extra []string, command string) []string {
 	argv := append([]string{"-o", "BatchMode=yes", "-o", "ControlPath=none", "-o", "ExitOnForwardFailure=no"}, extra...)
 	return append(append(argv, b.args...), command)
 }
+
+// StreamTo runs a command on the box with its stdout going to w and its
+// stderr to Stderr, until it ends or ctx is cancelled (logs -f, a tar
+// coming back).
+func (b *SSH) StreamTo(ctx context.Context, command string, w io.Writer) error {
+	cmd := exec.CommandContext(ctx, "ssh", append(append([]string{"-o", "BatchMode=yes"}, b.args...), command)...)
+	cmd.Stdout, cmd.Stderr = w, b.stderr()
+	return cmd.Run()
+}
+
+// Args is ssh's options for the box, then its destination (user@host)
+// last: for a program that runs ssh's kin itself (scp, sftp).
+func (b *SSH) Args() []string { return slices.Clone(b.args) }
 
 // Output runs a command on the box and returns its stdout; stderr goes to
 // Stderr.
