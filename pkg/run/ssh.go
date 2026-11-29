@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -158,6 +159,19 @@ func (b *SSH) runWithArgs(extra []string, command string) []string {
 	return append(append(argv, b.args...), command)
 }
 
+// StreamTo runs a command on the box with its stdout going to w and its
+// stderr to Stderr, until it ends or ctx is cancelled (logs -f, a tar
+// coming back).
+func (b *SSH) StreamTo(ctx context.Context, command string, w io.Writer) error {
+	cmd := exec.CommandContext(ctx, "ssh", append(append([]string{"-o", "BatchMode=yes"}, b.args...), command)...)
+	cmd.Stdout, cmd.Stderr = w, b.stderr()
+	return cmd.Run()
+}
+
+// Args is ssh's options for the box, then its destination (user@host)
+// last: for a program that runs ssh's kin itself (scp, sftp).
+func (b *SSH) Args() []string { return slices.Clone(b.args) }
+
 // Output runs a command on the box and returns its stdout; stderr goes to
 // Stderr.
 func (b *SSH) Output(ctx context.Context, command string) ([]byte, error) {
@@ -228,8 +242,12 @@ const terminalReset = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l" 
 // network is down, ssh's complaints would only repeat that.
 func (b *SSH) Reachable(ctx context.Context, command string) (bool, error) {
 	err := exec.CommandContext(ctx, "ssh", append(append([]string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=15"}, b.args...), command)...).Run()
+	if ctx.Err() != nil {
+		// ssh was killed for it, which isn't the box answering.
+		return false, ctx.Err()
+	}
 	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && exitErr.ExitCode() != 255 {
+	if errors.As(err, &exitErr) && exitErr.ExitCode() != 255 && exitErr.ExitCode() != -1 {
 		return false, nil // reached the box; the command said no
 	}
 	return err == nil, err

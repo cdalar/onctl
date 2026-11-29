@@ -1,7 +1,9 @@
 package run
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -65,5 +67,34 @@ func TestRemoteURL(t *testing.T) {
 		if got := c.box.RemoteURL("/Users/me/x"); got != c.want {
 			t.Errorf("%+v: got %q, want %q", c.box, got, c.want)
 		}
+	}
+}
+
+// StreamTo hands the box's stdout to the writer (a log followed, a tar
+// coming back) rather than to Stderr; Args is a copy, ending with the
+// destination, for scp.
+func TestStreamToAndArgs(t *testing.T) {
+	bin := t.TempDir()
+	write(t, filepath.Join(bin, "ssh"), "#!/bin/sh\necho out; echo err >&2\n")
+	if err := os.Chmod(filepath.Join(bin, "ssh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	var out, errOut strings.Builder
+	b := NewSSH("x", "-o", "A=b", "root@x")
+	b.Stderr = &errOut
+	if err := b.StreamTo(t.Context(), "logs", &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "out\n" || errOut.String() != "err\n" {
+		t.Fatalf("stdout %q, stderr %q", out.String(), errOut.String())
+	}
+	args := b.Args()
+	if args[len(args)-1] != "root@x" {
+		t.Fatalf("args %v", args)
+	}
+	args[0] = "changed"
+	if b.Args()[0] != "-o" {
+		t.Fatal("Args isn't a copy")
 	}
 }
