@@ -62,14 +62,16 @@ func (s Workspace) EnvFile() string { return RunDir + "/" + s.Session + ".env" }
 
 // CommandLine is the shell command the multiplexer runs for this session
 // (mux.start): pick up and delete the secrets, point the GitHub helpers
-// at this session's socket, then the agent with the arguments and prompt.
+// at this session's socket, then the agent with the arguments and prompt
+// -- leaving a shell when it exits unless the session is Ephemeral, whose
+// end the run waits for.
 func (s Workspace) CommandLine(a *Agent, prompt string, args []string) string {
 	f := ShellQuote(s.EnvFile())
 	words := []string{
 		"if [ -f " + f + " ]; then . " + f + "; rm -f " + f + "; fi;",
 		"export BOXCTL_GH_SOCKET=" + ShellQuote(s.GHSocket) + ";",
 	}
-	return strings.Join(append(words, a.command(prompt, args)...), " ")
+	return strings.Join(append(words, a.commandLine(prompt, args, !s.Ephemeral)), " ")
 }
 
 // WorktreeScript makes the workspace's worktree if it isn't there: on

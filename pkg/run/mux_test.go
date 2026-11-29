@@ -312,6 +312,7 @@ func TestHerdrStartAfterServerRestart(t *testing.T) {
 // real shell, so a prompt with quotes or $ reaches claude intact.
 func TestSessionCommandQuoting(t *testing.T) {
 	s := NewWorkspace("/Users/me/my proj", "")
+	s.Ephemeral = true // no shell after: just claude's argv
 	prompt := `fix "it" -- don't touch $HOME`
 	line := s.CommandLine(Claude, prompt, []string{"--model", "opus"})
 	cmd := (Tmux{}).Start(s, line, false)
