@@ -69,6 +69,7 @@ var (
 	claudeHandoff   string
 	claudeWorkspace string
 	claudeOwnBox    bool
+	claudeForce     bool
 	claudeAuth      string
 	claudeRepo      string
 )
@@ -82,7 +83,8 @@ slug from --prompt) and puts the project there, at the same absolute
 path: a git repository with an origin is cloned from it -- the default
 branch, then a new branch onctl/<slug>-<id> for Claude to work on;
 nothing local, uncommitted or unpushed, goes -- and anything else is
-copied (.gitignore'd files left out). Then it installs Claude Code and
+copied (.gitignore'd files left out), up to 1 GB; a directory that
+isn't a git repository is only copied with --force. Then it installs Claude Code and
 your Claude configuration, and starts Claude in it. When Claude exits,
 the box's branches and uncommitted work are fetched here as box/* (as
 onctl claude fetch does) and the box is deleted; detaching (Ctrl-b q;
@@ -162,6 +164,7 @@ func init() {
 	// No -p shorthand: in onctl that is the global --provider.
 	claudeCmd.Flags().StringVar(&claudePrompt, "prompt", "", "first message for a newly started Claude")
 	claudeCmd.Flags().BoolVarP(&claudeDetach, "detach", "d", false, "start Claude on the box without attaching to it")
+	claudeCmd.Flags().BoolVarP(&claudeForce, "force", "f", false, "copy a project directory even if it isn't a git repository")
 	claudeCmd.Flags().StringVar(&claudeGitHub, "github", githubForward, "GitHub credentials for the box: forward (lent while attached), store (a token kept on the box) or off")
 	_ = claudeCmd.RegisterFlagCompletionFunc("github", cobra.FixedCompletions([]string{githubForward, githubStore, githubOff}, cobra.ShellCompDirectiveNoFileComp))
 	claudeCmd.Flags().DurationVar(&claudeIdle, "idle-ttl", claudeDefaultIdleTTL, "pause the box after this long unused, 10m to 720h (set on a new box, or on an existing one when given; boxes only)")
@@ -254,6 +257,7 @@ func claudeOptions(cmd *cobra.Command, env, apiKey string, args []string) boxrun
 		GitHubToken: githubToken,
 		Env:         env, APIKey: apiKey,
 		Handoff: claudeHandoff, Prompt: claudePrompt, Args: args, Detach: claudeDetach,
+		Force: claudeForce, Uploads: boxrun.TerminalUploads(os.Stderr),
 		Command: providerHint("onctl claude"), Destroy: providerHint("onctl destroy"),
 		Progress: os.Stderr, Terminal: terminal,
 	}
