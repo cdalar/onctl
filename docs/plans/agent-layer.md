@@ -1,6 +1,7 @@
 # Step 4: the agent layer behind the interface
 
-Status: proposed; being built in the order below. Step 4 of
+Status: being built in the order below; steps 1-3 done (onctl #1419,
+#1420; boxctl-cli #224, #225, #226). Step 4 of
 [control-plane.md](control-plane.md): a forge interface (`pkg/forge`),
 tasks as the forge's issues, the runner opening pull requests, and the
 backlog dispatcher moved from the boxctl CLI into onctl.
@@ -111,6 +112,17 @@ Each is one onctl PR, then a boxctl-cli PR where it applies.
 - The engine moves before the store changes, so steps 2 and 4 can each
   be checked on their own: a pure move, then a new store under the same
   `Decide`.
+- Step 3: the runner on the box opens the pull request, not the CLI.
+  Unattended runs detach, so after the agent pushes nothing on your
+  machine is watching a one-off `--task` run: a PR opened from there
+  would never come. The agent writes the PR's title and body to a file
+  (`pr.md`) and pushes; the runner opens it with `gh` once the agent
+  exits, if the branch is on origin and has none yet. `gh` stays in the
+  images for now: it also holds the stored token and is git's
+  credential helper there, and replacing those is step 6's work (a
+  forge with no `gh`). onctl's attended runs (`:runs`, in herdr) have
+  no runner and still tell the agent to open it, until step 5 moves the
+  unattended runner into onctl.
 - Item history lives in issue comments, with a machine-readable marker,
   not in hidden issue fields. Every forge has comments, and people can
   read them.
