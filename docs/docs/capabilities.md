@@ -9,27 +9,26 @@ same table prints in your terminal with `onctl capabilities`, and
 statuses a paused VM has there.
 
 <!-- capabilities:start -->
-| Provider | `onctl pause` | Needs `onctl.yaml` | `--size` | `--image` | Extra commands |
-| --- | --- | --- | --- | --- | --- |
-| ac | stops the VM | yes | yes | yes | none |
-| aws | stops the VM | yes | yes | no, set aws.vm.image | none |
-| azure | stops the VM | yes | no, set azure.vm.type | no | none |
-| boxes | snapshots memory | no | yes | yes | images, sizes |
-| ch | no | yes | yes | yes | none |
-| fc | snapshots memory | yes | yes | yes | restart |
-| gcp | stops the VM | yes | no, set gcp.type | no | sizes |
-| hetzner | snapshots, deletes server | yes | yes | yes | images, sizes |
-| openshell | stops the VM | no | no | yes | none |
-| ovh | stops the VM | yes | yes | yes | sizes |
-| static | no | yes | no | no | none |
+| Provider | `onctl pause` | `onctl images` | `onctl sizes` | `onctl restart` |
+| --- | --- | --- | --- | --- |
+| ac | ✅ | — | — | — |
+| aws | ✅ | — | — | — |
+| azure | ✅ | — | — | — |
+| boxes | ✅ | ✅ | ✅ | — |
+| ch | — | — | — | — |
+| fc | ✅ | ✅ | — | ✅ |
+| gcp | ✅ | — | ✅ | — |
+| hetzner | ✅ | ✅ | ✅ | — |
+| openshell | ✅ | — | — | — |
+| ovh | ✅ | — | ✅ | — |
+| static | — | — | — | — |
 <!-- capabilities:end -->
 
 | Column | Meaning |
 | --- | --- |
-| `onctl pause` | What pausing a VM does to stop compute cost: stops it (it keeps its disk), snapshots it with its memory so it resumes where it was, or snapshots its disk and deletes the server (Hetzner, which bills stopped servers). no means the provider can't pause. |
-| Needs `onctl.yaml` | Whether you need to run `onctl init` before using the provider. |
-| `--size`, `--image` | Whether `onctl create` takes the flag. When it doesn't but you can still choose, the table names the `onctl.yaml` key to set instead. |
-| Extra commands | Which of `onctl images`, `onctl sizes` and `onctl restart` work with the provider. |
+| `onctl pause` | Pausing a VM to stop compute cost, and `onctl resume` to bring it back. |
+| `onctl images`, `onctl sizes` | Listing the images and sizes `onctl create` takes. |
+| `onctl restart` | Cold-booting a VM again from its own disk. |
 
 ## Implementation details
 
@@ -38,9 +37,12 @@ shows the rest of what `pkg/cloud/matrix.go` declares, for contributors:
 
 | Column | Meaning |
 | --- | --- |
+| PAUSE | What pause does: stop the VM (it keeps its disk), snapshot it with its memory, or snapshot its disk and delete the server (Hetzner, which bills stopped servers). |
 | PAUSED IN | Where a paused VM is listed: with the running ones (List), only among paused ones (ListPaused), or both. |
 | PAUSED STATUS | The statuses that mean paused on a listed VM (per provider only). |
 | SSH READY | How onctl knows ssh is up: a TCP probe, the VM's status, or never (it waits for ssh itself). |
+| NO CONFIG | Whether the provider works without an `onctl.yaml`. |
+| --SIZE, --IMAGE | Whether `onctl create` takes the flag, or through which config key it is set instead. |
 | DEAD | Whether a VM can show as dead: a local microVM whose process died, which `onctl create` replaces. |
 | SNAPSHOT RM | Delete a paused VM that is only a snapshot. |
 | TUNNEL | VMs are reached through the provider rather than at an IP. |

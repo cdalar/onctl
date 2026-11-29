@@ -19,9 +19,8 @@ var capabilitiesCmd = &cobra.Command{
 	Use:     "capabilities [provider]",
 	Aliases: []string{"caps"},
 	Short:   "Show what each provider can do",
-	Long: `Shows what each provider can do: what onctl pause does there, whether
-it needs an onctl.yaml, whether create takes --size and --image, and which
-extra commands (images, sizes, restart) work with it.
+	Long: `Shows which commands each provider supports: pause, images, sizes
+and restart.
 
 With a provider name, shows that provider alone, and the implementation
 details below it. --all shows those details for every provider: how a
@@ -71,76 +70,38 @@ func providerIDs() []string {
 }
 
 // summaryHeadings are the columns of the table a user reads to pick a
-// provider; summaryRow fills them.
-var summaryHeadings = []string{"PROVIDER", "PAUSE", "NEEDS ONCTL.YAML", "--size", "--image", "EXTRA COMMANDS"}
+// provider: whether onctl pause works, and which optional commands do.
+// summaryRow fills them.
+var summaryHeadings = []string{"PROVIDER", "PAUSE", "IMAGES", "SIZES", "RESTART"}
 
 // markdownHeadings are summaryHeadings as the docs show them.
-var markdownHeadings = []string{"Provider", "`onctl pause`", "Needs `onctl.yaml`", "`--size`", "`--image`", "Extra commands"}
+var markdownHeadings = []string{"Provider", "`onctl pause`", "`onctl images`", "`onctl sizes`", "`onctl restart`"}
 
-// summaryRow is one provider's row in words a user acts on: what pause
-// does, whether create works without an onctl.yaml, whether --size and
-// --image are taken (or the config key to set instead), and the optional
-// commands it supports.
+// supported and unsupported mark a summary cell. ✓ is one column wide,
+// so the terminal table stays aligned; the docs show ✅ for it.
+const (
+	supported   = "✓"
+	unsupported = "—"
+)
+
+// summaryRow is one provider's row: a check for each command it supports.
+// onctl images lists fc's public catalog, though the provider itself has
+// no ImageLister (see box.Client.Images).
 func summaryRow(c cloud.Capabilities) []string {
-	var extra []string
-	for _, e := range []struct {
-		has  bool
-		name string
-	}{
-		{c.ListImages.Value, "images"},
-		{c.ListSizes.Value, "sizes"},
-		{c.Restart.Value, "restart"},
+	row := []string{c.Provider}
+	for _, has := range []bool{
+		c.Pause.Value != cloud.PauseUnsupported,
+		c.ListImages.Value || c.Provider == "fc",
+		c.ListSizes.Value,
+		c.Restart.Value,
 	} {
-		if e.has {
-			extra = append(extra, e.name)
+		mark := unsupported
+		if has {
+			mark = supported
 		}
+		row = append(row, mark)
 	}
-	return []string{
-		c.Provider,
-		pauseInWords(c.Pause.Value),
-		wordYesNo(!c.ConfigOptional.Value),
-		sourceInWords(c.Size.Value),
-		sourceInWords(c.Image.Value),
-		orNone(strings.Join(extra, ", ")),
-	}
-}
-
-func pauseInWords(p cloud.PauseKind) string {
-	switch p {
-	case cloud.PauseStop:
-		return "stops the VM"
-	case cloud.PauseSnapshotMemory:
-		return "snapshots memory"
-	case cloud.PauseSnapshotDelete:
-		return "snapshots, deletes server"
-	default:
-		return "no"
-	}
-}
-
-func sourceInWords(s cloud.Source) string {
-	switch s.Kind {
-	case cloud.FromRequest:
-		return "yes"
-	case cloud.FromConfig:
-		return "no, set " + s.Key
-	default:
-		return "no"
-	}
-}
-
-func wordYesNo(b bool) string {
-	if b {
-		return "yes"
-	}
-	return "no"
-}
-
-func orNone(s string) string {
-	if s == "" {
-		return "none"
-	}
-	return s
+	return row
 }
 
 func summaryRows(matrix []cloud.Capabilities) [][]string {
@@ -162,6 +123,11 @@ func writeCapabilitiesMarkdown(w io.Writer, matrix []cloud.Capabilities) {
 	rows := summaryRows(matrix)
 	rows[0] = markdownHeadings
 	for i, row := range rows {
+		for j := range row {
+			if row[j] == supported {
+				row[j] = "✅"
+			}
+		}
 		_, _ = fmt.Fprintln(w, "| "+strings.Join(row, " | ")+" |")
 		if i == 0 {
 			_, _ = fmt.Fprintln(w, "|"+strings.Repeat(" --- |", len(row)))

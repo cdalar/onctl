@@ -12,8 +12,7 @@ import (
 )
 
 // The table is how a user picks a provider, so every provider needs its
-// row, in words they act on: what pause costs them, and the config key to
-// set when a flag isn't taken.
+// row, and a check must mean the command works there.
 func TestCapabilitiesTable(t *testing.T) {
 	var out bytes.Buffer
 	writeCapabilitiesTable(&out, cloud.Matrix())
@@ -25,14 +24,10 @@ func TestCapabilitiesTable(t *testing.T) {
 		}
 		assert.True(t, found, "no row for %s", c.Provider)
 	}
-	assert.Equal(t,
-		[]string{"hetzner", "snapshots, deletes server", "yes", "yes", "yes", "images, sizes"},
-		summaryRow(mustCapabilities(t, "hetzner")))
-	assert.Equal(t,
-		[]string{"gcp", "stops the VM", "yes", "no, set gcp.type", "no", "sizes"},
-		summaryRow(mustCapabilities(t, "gcp")))
-	// boxes and openshell work without an onctl.yaml.
-	assert.Equal(t, "no", summaryRow(mustCapabilities(t, "boxes"))[2])
+	assert.Equal(t, []string{"hetzner", "✓", "✓", "✓", "—"}, summaryRow(mustCapabilities(t, "hetzner")))
+	// ch can't pause; fc's images come from its catalog, not the provider.
+	assert.Equal(t, []string{"ch", "—", "—", "—", "—"}, summaryRow(mustCapabilities(t, "ch")))
+	assert.Equal(t, []string{"fc", "✓", "✓", "—", "✓"}, summaryRow(mustCapabilities(t, "fc")))
 	// The summary leaves proof marks to the details.
 	assert.NotContains(t, out.String(), " ?")
 }
@@ -55,7 +50,7 @@ func TestCapabilityDetails(t *testing.T) {
 func TestProviderCapabilitiesShowPausedStatuses(t *testing.T) {
 	var out bytes.Buffer
 	writeProviderCapabilities(&out, mustCapabilities(t, "ovh"))
-	assert.Contains(t, out.String(), "stops the VM")
+	assert.Contains(t, out.String(), "RESTART")
 	assert.Contains(t, out.String(), "SHELVED, SHELVED_OFFLOADED")
 }
 
