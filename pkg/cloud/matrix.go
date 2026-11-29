@@ -234,7 +234,7 @@ func unsupported() Cell[Source]           { return declared(Source{Kind: Unsuppo
 func statuses(s ...string) Cell[[]string] { return declared(s) }
 
 // matrix holds every provider's row, taken from its code. The contract
-// suite marks a cell Proven once it checks it.
+// cells it checks are listed in provenCells, below.
 var matrix = []Capabilities{
 	{
 		Provider:       "ac",
@@ -358,4 +358,59 @@ var matrix = []Capabilities{
 		Size:           unsupported(),
 		Image:          unsupported(),
 	},
+}
+
+// interfaceCells are the optional-interface cells, which the contract
+// suite checks for every provider.
+var interfaceCells = []string{"list-images", "list-sizes", "restart", "destroy-snapshot", "dial", "authorize-key"}
+
+// provenCells are, per provider, the cells the contract suite checks
+// against its fake. The suite fails when this list and its checks
+// disagree in either direction.
+var provenCells = map[string][]string{
+	"ac":        {"pause", "stopped-in", "paused-statuses", "ssh-ready", "size", "image"},
+	"aws":       {"pause", "stopped-in", "paused-statuses", "ssh-ready"},
+	"azure":     {"pause", "stopped-in", "paused-statuses", "ssh-ready"},
+	"boxes":     {"stopped-in", "paused-statuses", "ssh-ready", "size", "image"},
+	"ch":        {"pause", "stopped-in", "reports-dead"},
+	"fc":        {"pause", "stopped-in", "paused-statuses", "ssh-ready", "reports-dead"},
+	"gcp":       {"pause"},
+	"hetzner":   {},
+	"openshell": {"pause", "stopped-in", "paused-statuses", "ssh-ready"},
+	"ovh":       {"pause", "stopped-in", "paused-statuses", "ssh-ready"},
+	"static":    {"pause", "stopped-in", "size", "image"},
+}
+
+func init() {
+	for i := range matrix {
+		c := &matrix[i]
+		for _, name := range append(slices.Clone(interfaceCells), provenCells[c.Provider]...) {
+			c.markProven(name)
+		}
+	}
+}
+
+// markProven sets the Proven mark on the cell called name.
+func (c *Capabilities) markProven(name string) {
+	cells := map[string]*bool{
+		"pause":            &c.Pause.Proven,
+		"stopped-in":       &c.StoppedIn.Proven,
+		"paused-statuses":  &c.PausedStatuses.Proven,
+		"ssh-ready":        &c.SSHReady.Proven,
+		"reports-dead":     &c.ReportsDead.Proven,
+		"config-optional":  &c.ConfigOptional.Proven,
+		"size":             &c.Size.Proven,
+		"image":            &c.Image.Proven,
+		"list-images":      &c.ListImages.Proven,
+		"list-sizes":       &c.ListSizes.Proven,
+		"restart":          &c.Restart.Proven,
+		"destroy-snapshot": &c.DestroySnapshot.Proven,
+		"dial":             &c.Dial.Proven,
+		"authorize-key":    &c.AuthorizeKey.Proven,
+	}
+	p, ok := cells[name]
+	if !ok {
+		panic("capability matrix: no cell called " + name)
+	}
+	*p = true
 }
