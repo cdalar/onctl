@@ -31,7 +31,7 @@ case "$1 $2" in
     n=$((n+1)); ws="$ws${ws:+,}{\"active_tab_id\":\"w$n:t1\",\"agent_status\":\"working\",\"focused\":true,\"label\":\"$l\",\"number\":$n,\"pane_count\":1,\"tab_count\":1,\"workspace_id\":\"w$n\"}"
   done
   printf '{"id":"cli:workspace:list","result":{"type":"workspace_list","workspaces":[%s]}}\n' "$ws" ;;
-"server ") touch "$d/up" ;;
+"server ") touch "$d/up"; sleep "${FAKE_HERDR_SERVER_SECS:-0}" ;;
 "workspace focus") [ "${3#w}" -le "$(wc -l <"$d/labels")" ] 2>/dev/null || { echo "no workspace $3" >&2; exit 1; } ;;
 "workspace close") grep -v "^$(sed -n "${3#w}p" "$d/labels")$" "$d/labels" >"$d/labels.new"; mv "$d/labels.new" "$d/labels" ;;
 "workspace create")
@@ -355,5 +355,24 @@ func TestAgo(t *testing.T) {
 		{72 * time.Hour, "3d ago"},
 	} {
 		assert.Equal(t, tc.want, Ago(now.Add(-tc.since)), "since %s", tc.since)
+	}
+}
+
+// Over ssh, a start returns when its output closes: the herdr server it
+// leaves running must not hold that open (boxctl's goal launch hung until
+// the box went away), so a detached start's pipe has to close long before
+// the server ends.
+func TestHerdrStartDoesntHoldItsOutputOpen(t *testing.T) {
+	fakeHerdr(t)
+	boxPaths(t)
+	t.Setenv("FAKE_HERDR_SERVER_SECS", "5")
+	s := NewWorkspace("/w/app", "auth")
+	start := time.Now()
+	out, err := exec.Command("sh", "-c", (Herdr{}).Start(s, "claude; exec bash", true)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("the start's output stayed open %s, while the server ran", d.Round(time.Second))
 	}
 }
