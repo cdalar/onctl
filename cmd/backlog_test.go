@@ -139,3 +139,47 @@ func TestBacklogCommandsNeedNoProvider(t *testing.T) {
 	assert.True(t, isBacklogCommand(backlogDispatchCmd))
 	assert.False(t, isBacklogCommand(claudeCmd))
 }
+
+// firstLine feeds one-line listings: a multi-line description must not
+// break the table, and surrounding blank space must not hide the text.
+func TestFirstLine(t *testing.T) {
+	tests := []struct {
+		name, in, want string
+	}{
+		{"empty", "", ""},
+		{"single line", "fix the bug", "fix the bug"},
+		{"multi line", "fix the bug\nmore detail", "fix the bug"},
+		{"leading blank lines skipped", "\n\n  fix it\nrest", "fix it"},
+		{"trailing newline", "fix it\n", "fix it"},
+		{"only whitespace", " \n\t\n", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, firstLine(tt.in))
+		})
+	}
+}
+
+// cut bounds a column's width in runes, not bytes, and says when it cut.
+func TestCut(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		n    int
+		want string
+	}{
+		{"shorter than limit", "abc", 5, "abc"},
+		{"exactly the limit", "abcde", 5, "abcde"},
+		{"over the limit", "abcdef", 5, "abcd…"},
+		{"empty", "", 3, ""},
+		{"multibyte within limit", "héllo", 5, "héllo"},
+		{"multibyte cut by runes", "héllo wörld", 5, "héll…"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := cut(tt.in, tt.n)
+			assert.Equal(t, tt.want, got)
+			assert.LessOrEqual(t, len([]rune(got)), tt.n)
+		})
+	}
+}
