@@ -2,9 +2,11 @@ package run
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -230,4 +232,74 @@ func TestStartTask(t *testing.T) {
 	w.Session = "claude-goal-ab12cd"
 	assert.Equal(t, strings.Join(strings.Fields(Tmux{}.Start(w, "sh "+ShellQuote(TaskDir("ab12cd")+"/run.sh"), true)), " "),
 		strings.Join(strings.Fields(got[3]), " "))
+}
+
+// taskBoxes is a Boxes whose Open makes the box named (or finds it, if
+// there) unless it's told to fail, and records what's deleted.
+type taskBoxes struct {
+	there   bool  // the box was there before
+	openErr error // Open's, after making the box
+	made    []string
+	deleted []string
+}
+
+func (b *taskBoxes) Open(_ context.Context, name string, _ BoxSpec, create bool) (*SSH, bool, error) {
+	if !b.there {
+		b.made = append(b.made, name)
+	}
+	if b.openErr != nil {
+		return nil, false, b.openErr
+	}
+	return NewSSH(name, "root@"+name), !b.there, nil
+}
+
+func (b *taskBoxes) Destroy(_ context.Context, name string) error {
+	b.deleted = append(b.deleted, name)
+	return nil
+}
+
+func (b *taskBoxes) List(context.Context) ([]BoxInfo, error) {
+	var out []BoxInfo
+	for _, n := range b.made {
+		out = append(out, BoxInfo{Name: n, State: "running"})
+	}
+	return out, nil
+}
+
+// An unattended run's box holds nothing until its runner starts, and a
+// box with no run never reports a status: one StartUnattended made is
+// deleted if anything fails before that. A box that was there before
+// isn't its to delete.
+func TestStartUnattended(t *testing.T) {
+	cmds := sshLogging(t)
+	// A new box holds no project yet: the clone goes there.
+	ssh, err := exec.LookPath("ssh")
+	require.NoError(t, err)
+	b, err := os.ReadFile(ssh)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(ssh, []byte(strings.Replace(string(b), "cat >/dev/null\n", "cat >/dev/null\ncase \"$last\" in *s=copy*) echo copy;; esac\n", 1)), 0o755))
+	o := Options{Box: "q1-code-1", Repos: []string{"o/r"}, Create: true, GitHub: GitHubOff, Branch: "onctl/ab12", Mux: Tmux{}}
+	task := Task{ID: "q1-code-1", Prompt: "fix it"}
+	broken := o
+	broken.Configure = func(context.Context, *SSH) error { return errors.New("no harness") }
+
+	boxes := &taskBoxes{}
+	require.NoError(t, StartUnattended(t.Context(), boxes, o, task))
+	assert.Empty(t, boxes.deleted)
+	assert.True(t, slices.ContainsFunc(cmds(), func(l string) bool { return strings.Contains(l, TaskDir("q1-code-1")+"/run.sh") }), "the runner starts")
+
+	boxes = &taskBoxes{}
+	assert.ErrorContains(t, StartUnattended(t.Context(), boxes, broken, task), "no harness")
+	assert.Equal(t, []string{"q1-code-1"}, boxes.deleted, "a box it made, set up wrong")
+
+	boxes = &taskBoxes{openErr: errors.New("can't ssh into q1-code-1")}
+	assert.Error(t, StartUnattended(t.Context(), boxes, o, task))
+	assert.Equal(t, []string{"q1-code-1"}, boxes.deleted, "a box it made and couldn't reach")
+
+	boxes = &taskBoxes{there: true}
+	assert.Error(t, StartUnattended(t.Context(), boxes, broken, task))
+	assert.Empty(t, boxes.deleted, "a box that was there before")
+
+	o.Box = ""
+	assert.Error(t, StartUnattended(t.Context(), &taskBoxes{}, o, task), "a box of its own, named")
 }

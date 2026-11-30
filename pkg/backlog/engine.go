@@ -66,6 +66,7 @@ type Action struct {
 	Box     string
 	Run     Kind   // Launch
 	PR      int    // Launch of a follow-up, Rerun, UpdateBranch
+	Branch  string // Launch of a follow-up: the pull request's
 	Goal    string // Launch: what Claude is told
 	Model   string // Launch
 	Harness string // Launch
@@ -171,7 +172,7 @@ func Decide(q *Backlog, o Obs) []Action {
 		setNote(it, "starting "+string(w.kind)+" run on "+box, now)
 		active++
 		perRepo[it.Repo]++
-		acts = append(acts, Action{Kind: Launch, Item: it.ID, Repo: it.Repo, Box: box, Run: w.kind, PR: it.PR, Goal: goal, Model: it.Model, Harness: it.Harness})
+		acts = append(acts, Action{Kind: Launch, Item: it.ID, Repo: it.Repo, Box: box, Run: w.kind, PR: it.PR, Branch: it.Branch, Goal: goal, Model: it.Model, Harness: it.Harness})
 	}
 	return acts
 }
