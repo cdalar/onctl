@@ -1,0 +1,141 @@
+package cmd
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/cdalar/onctl/pkg/backlog"
+	"github.com/cdalar/onctl/pkg/forge"
+	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// mergeForge is the pull requests' forge, recording what it merges.
+type mergeForge struct{ merged []string }
+
+func (f *mergeForge) PR(context.Context, string, int, string) (*forge.PR, error) { return nil, nil }
+func (f *mergeForge) RerunFailed(context.Context, string, int64) error            { return nil }
+func (f *mergeForge) UpdateBranch(context.Context, string, int, string) error     { return nil }
+func (f *mergeForge) Merge(_ context.Context, repo string, n int, method, head string) error {
+	f.merged = append(f.merged, fmt.Sprintf("%s#%d %s %s", repo, n, method, head))
+	return nil
+}
+
+// stubBacklogHere makes the backlog a file in a temporary directory, and
+// its forge f.
+func stubBacklogHere(t *testing.T, f forge.Code) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "backlog.json")
+	oldL, oldF := backlogLocal, backlogForge
+	backlogLocal = func() *backlog.Local { return &backlog.Local{Path: path, Command: "onctl"} }
+	backlogForge = func(context.Context) (forge.Code, error) { return f, nil }
+	t.Cleanup(func() { backlogLocal, backlogForge = oldL, oldF })
+	for _, c := range append([]*cobra.Command{backlogCmd}, backlogCmd.Commands()...) {
+		c.SetContext(t.Context())
+	}
+	return path
+}
+
+// stdout runs fn and returns what it printed.
+func stdout(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	old := os.Stdout
+	os.Stdout = w
+	runErr := fn()
+	os.Stdout = old
+	require.NoError(t, w.Close())
+	out, _ := io.ReadAll(r)
+	return string(out), runErr
+}
+
+// An item added is listed; it's merged only once CI has passed on a head,
+// at that head, and is done then.
+func TestBacklogCommands(t *testing.T) {
+	f := &mergeForge{}
+	path := stubBacklogHere(t, f)
+	backlogRepo = "o/r"
+	t.Cleanup(func() { backlogRepo = "" })
+
+	out, err := stdout(t, func() error { return backlogAddCmd.RunE(backlogAddCmd, []string{"fix", "the", "bug"}) })
+	require.NoError(t, err)
+	assert.Equal(t, "Queued #1 on o/r.\n", out)
+
+	backlogOutput = "json"
+	t.Cleanup(func() { backlogOutput = "tab" })
+	out, err = stdout(t, func() error { return runBacklogLs(backlogLsCmd, nil) })
+	require.NoError(t, err)
+	var items []backlog.Item
+	require.NoError(t, json.Unmarshal([]byte(out), &items))
+	require.Len(t, items, 1)
+	assert.Equal(t, "fix the bug", items[0].Goal)
+	assert.Equal(t, backlog.Queued, items[0].State)
+
+	assert.ErrorContains(t, backlogMergeCmd.RunE(backlogMergeCmd, []string{"1"}), "no pull request yet")
+	require.NoError(t, backlog.Update(path, func(q *backlog.Backlog) error {
+		it := q.Item(1)
+		it.State, it.PR, it.ReadySHA = backlog.Active, 5, "abc"
+		return nil
+	}))
+	_, err = stdout(t, func() error { return backlogMergeCmd.RunE(backlogMergeCmd, []string{"#1"}) })
+	require.NoError(t, err)
+	assert.Equal(t, []string{"o/r#5 squash abc"}, f.merged)
+	q, _ := backlog.Load(path)
+	assert.Equal(t, backlog.Done, q.Item(1).State)
+
+	backlogOutput = "tab"
+	out, err = stdout(t, func() error { return runBacklogLs(backlogLsCmd, nil) })
+	require.NoError(t, err)
+	assert.Empty(t, out, "a done item isn't listed without --all")
+
+	assert.ErrorContains(t, backlogCancelCmd.RunE(backlogCancelCmd, []string{"1"}), "done already")
+	assert.ErrorContains(t, backlogRetryCmd.RunE(backlogRetryCmd, []string{"x"}), "use an item's number")
+}
+
+// A run goes on without you, so dispatch refuses to start without the
+// credentials it can't ask for -- before it runs a pass -- and only on
+// boxes, whose run status is how a pass sees a run end.
+func TestBacklogDispatchNeeds(t *testing.T) {
+	stubBacklogHere(t, &mergeForge{})
+	err := runBacklogDispatch(backlogDispatchCmd, nil)
+	assert.ErrorContains(t, err, "go on boxes")
+
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	if _, err := backlogLauncher(); err != nil {
+		assert.Contains(t, err.Error(), "onctl claude login")
+	} else {
+		t.Skip("a Claude token is saved in this machine's Keychain")
+	}
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "tok")
+	t.Setenv("ONCTL_GITHUB_TOKEN", "")
+	if _, err := backlogLauncher(); err != nil {
+		assert.Contains(t, err.Error(), "ONCTL_GITHUB_TOKEN")
+	}
+	t.Setenv("ONCTL_GITHUB_TOKEN", "gh-tok")
+	_, err = backlogLauncher()
+	assert.NoError(t, err)
+}
+
+// The backlog is a file or a forge's issues: its commands need no
+// provider, so no login -- all but dispatch, which starts runs on boxes.
+func TestBacklogCommandsNeedNoProvider(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ONCTL_CLOUD", "")
+	t.Chdir(t.TempDir())
+	for _, c := range append([]*cobra.Command{backlogCmd}, backlogCmd.Commands()...) {
+		if c == backlogDispatchCmd {
+			continue
+		}
+		assert.NoError(t, rootCmd.PersistentPreRunE(c, nil), c.Name())
+	}
+	assert.True(t, isBacklogCommand(backlogDispatchCmd))
+	assert.False(t, isBacklogCommand(claudeCmd))
+}
