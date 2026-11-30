@@ -255,8 +255,15 @@ func (m tuiModel) hotkeyBlock(width int) []string {
 		v = t.view
 	}
 	keys := m.hotkeys(v)
-	if t.kind == pageText {
+	switch {
+	case m.atTop:
+		keys = append([]hotkey{}, topHotkeys...)
+	case t.kind == pageHome:
+		keys = append(append([]hotkey{}, homeHotkeys...), hotkey{"ctrl-t", strings.ToLower(m.app.other().label)})
+	case t.kind == pageText:
 		keys = []hotkey{{"j/k", "scroll"}, {"g/G", "top/bottom"}, {"y", "json"}, {"s", "shell"}, {"a", "claude"}}
+	case !m.picking:
+		keys = append(keys, hotkey{"ctrl-t", strings.ToLower(m.app.other().label)})
 	}
 	keys = append(keys, commonHotkeys...)
 	// Column width from the widest entry.
@@ -310,8 +317,12 @@ func (m tuiModel) boxView() string {
 	case m.create != nil:
 		title = "Create a VM"
 		lines = m.create.lines(w)
+	case m.atTop:
+		title, lines = m.topView(w, inner)
 	case m.top().kind == pageText:
 		title, lines = m.textPage(w, inner)
+	case m.top().kind == pageHome:
+		title, lines = m.homeView(w, inner)
 	default:
 		title, lines = m.table(w, inner)
 	}
@@ -502,9 +513,15 @@ func dialogKeys(d *tuiDialog) string {
 
 // pageTitle is the top page's own title, for a dialog over it.
 func (m tuiModel) pageTitle() string {
+	if m.atTop {
+		return "Home"
+	}
 	t := m.top()
-	if t.kind == pageText {
+	switch t.kind {
+	case pageText:
 		return t.title
+	case pageHome:
+		return m.app.label
 	}
 	return t.view.title
 }
@@ -513,7 +530,20 @@ func (m tuiModel) pageTitle() string {
 // orange, and the flash at the right.
 func (m tuiModel) crumbsView() string {
 	var chips []string
+	switch {
+	case m.atTop:
+		chips = append(chips, k9s.crumbActive.Render(" <home> "))
+	case !m.picking:
+		chips = append(chips, k9s.crumb.Render(" <home> "))
+	}
 	for i, p := range m.pages {
+		if m.atTop {
+			break
+		}
+		// The VMs side's home under :vms would read <vms> <vms>.
+		if p.kind == pageHome && i+1 < len(m.pages) && m.pages[i+1].kind == pageTable && m.pages[i+1].view.name == p.title {
+			continue
+		}
 		name := p.title
 		if p.kind == pageTable {
 			name = p.view.name

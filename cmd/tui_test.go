@@ -428,11 +428,11 @@ func TestTUIListAndKeys(t *testing.T) {
 	m, _ = press(t, m, "j")
 	m, _ = press(t, m, "j") // web
 	m, _ = press(t, m, "enter")
-	if len(m.pages) != 2 || m.top().kind != pageText || !strings.Contains(m.View(), "Public IP:      1.2.3.4") || !strings.Contains(m.View(), "<web>") {
+	if len(m.pages) != 3 || m.top().kind != pageText || !strings.Contains(m.View(), "Public IP:      1.2.3.4") || !strings.Contains(m.View(), "<web>") {
 		t.Errorf("enter didn't describe web:\n%s", m.View())
 	}
 	m, _ = press(t, m, "y")
-	if len(m.pages) != 3 || !strings.Contains(m.View(), `"Name": "web"`) || !strings.Contains(m.View(), "<web.json>") {
+	if len(m.pages) != 4 || !strings.Contains(m.View(), `"Name": "web"`) || !strings.Contains(m.View(), "<web.json>") {
 		t.Errorf("y didn't show web's json:\n%s", m.View())
 	}
 	// The page's VM takes the VM keys too. p asks first, as pause.go does
@@ -458,7 +458,7 @@ func TestTUIListAndKeys(t *testing.T) {
 	m = next.(tuiModel)
 	m, _ = press(t, m, "esc")
 	m, _ = press(t, m, "esc")
-	if len(m.pages) != 1 || m.top().view != vmsView {
+	if len(m.pages) != 2 || m.top().view != vmsView {
 		t.Errorf("esc esc didn't come back: %d pages", len(m.pages))
 	}
 
@@ -1441,7 +1441,7 @@ func TestTUICreateGoesToVMs(t *testing.T) {
 
 	next, _ = m.Update(tuiChildDoneMsg{verb: "create", name: "db"})
 	m = next.(tuiModel)
-	if m.top().view != vmsView || len(m.pages) != 1 {
+	if m.top().view != vmsView || len(m.pages) != 2 {
 		t.Fatalf("after create: on %s (%d pages), want :vms", m.top().view.name, len(m.pages))
 	}
 	if r := m.currentRow(); r == nil || r.key != "db" {
