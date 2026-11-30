@@ -247,17 +247,22 @@ func (g *GitHub) do(ctx context.Context, method, url string, body []byte) ([]byt
 	return out, nil
 }
 
-// APIError is an answer with an error status, in GitHub's words.
+// APIError is an answer with an error status, in the forge's words.
 type APIError struct {
+	Forge   string // the forge that answered; empty is GitHub
 	Status  int
 	Message string
 }
 
 func (e *APIError) Error() string {
-	if e.Message == "" {
-		return fmt.Sprintf("GitHub: %d %s", e.Status, http.StatusText(e.Status))
+	forge := e.Forge
+	if forge == "" {
+		forge = "GitHub"
 	}
-	return fmt.Sprintf("GitHub: %s (%d)", e.Message, e.Status)
+	if e.Message == "" {
+		return fmt.Sprintf("%s: %d %s", forge, e.Status, http.StatusText(e.Status))
+	}
+	return fmt.Sprintf("%s: %s (%d)", forge, e.Message, e.Status)
 }
 
 // splitRepo is repo's owner and name, refusing anything that would put
