@@ -60,7 +60,13 @@ var (
 			if cmd.Parent().Name() == "completion" {
 				return nil
 			}
-			if isClaudeCommand(cmd) {
+			// The backlog is a file or a forge's issues: only dispatch, which
+			// starts runs on boxes, needs a provider -- boxes, as onctl
+			// claude's.
+			if isBacklogCommand(cmd) && cmd != backlogDispatchCmd {
+				return nil
+			}
+			if isClaudeCommand(cmd) || cmd == backlogDispatchCmd {
 				providerFlag = claudeProvider(providerFlag, os.Getenv("ONCTL_CLOUD"))
 			} else {
 				useSavedProvider()
@@ -243,6 +249,17 @@ func claudeProvider(flag, env string) string {
 func isClaudeCommand(cmd *cobra.Command) bool {
 	for c := cmd; c != nil; c = c.Parent() {
 		if c == claudeCmd {
+			return true
+		}
+	}
+	return false
+}
+
+// isBacklogCommand reports whether cmd is onctl backlog or one of its
+// subcommands.
+func isBacklogCommand(cmd *cobra.Command) bool {
+	for c := cmd; c != nil; c = c.Parent() {
+		if c == backlogCmd {
 			return true
 		}
 	}

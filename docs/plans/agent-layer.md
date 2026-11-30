@@ -1,7 +1,8 @@
 # Step 4: the agent layer behind the interface
 
 Status: being built in the order below; steps 1-4 done (onctl #1419,
-#1420, #1422, #1425, #1426; boxctl-cli #224, #225, #226, #227). Step 4 of
+#1420, #1422, #1425, #1426; boxctl-cli #224, #225, #226, #227), step 5's
+1-3 in onctl (#1438, #1439, #1440, #1441, and `onctl backlog`). Step 4 of
 [control-plane.md](control-plane.md): a forge interface (`pkg/forge`),
 tasks as the forge's issues, the runner opening pull requests, and the
 backlog dispatcher moved from the boxctl CLI into onctl.
@@ -134,6 +135,12 @@ launches, as a child `boxctl claude`. So the runner moves first.
    server, whose `run_status` is how a pass sees a run end.
 4. boxctl launches in-process too, and its backlog commands become the
    same code as onctl's.
+
+Built so far: `onctl backlog dispatch` starts each run in-process with
+the credentials found once when it starts -- the token `onctl claude
+login` saved (or `--claude-api-key`), and `ONCTL_GITHUB_TOKEN` or one
+typed then -- since a run can't ask for them. Not yet run end to end
+against the boxes server: that opens a real pull request.
 
 Not written: `controlplane.Tasks`. `backlog.Store` is already the seam
 between a local backlog (the file) and a shared one (issues), and the
