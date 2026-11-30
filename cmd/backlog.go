@@ -165,6 +165,8 @@ func runBacklogDispatch(cmd *cobra.Command, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 	defer stop()
+	interruptHandled.Store(true)
+	defer interruptHandled.Store(false)
 	launch, err := backlogLauncher()
 	if err != nil {
 		return err

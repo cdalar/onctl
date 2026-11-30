@@ -80,7 +80,7 @@ func (d *Dispatcher) Pass(ctx context.Context) ([]Event, error) {
 		return nil, err
 	}
 	if !hasOpenItems(q) {
-		return nil, nil
+		return d.removeClosedBoxes(ctx, q), nil
 	}
 	now := time.Now()
 	obs := Obs{Now: now, PRs: map[int]*PR{}}
@@ -119,6 +119,7 @@ func (d *Dispatcher) Pass(ctx context.Context) ([]Event, error) {
 	wg.Wait()
 
 	var acts []Action
+	var changes []Event
 	err = d.Store.Update(ctx, func(q *Backlog) error {
 		if holder, ok := q.Claim(d.Owner, now); !ok {
 			return ErrLoopHeld{holder}
@@ -126,18 +127,70 @@ func (d *Dispatcher) Pass(ctx context.Context) ([]Event, error) {
 		d.mu.Lock()
 		obs.Launching = maps.Clone(d.launching)
 		d.mu.Unlock()
+		before := make(map[int]Item, len(q.Items))
+		for _, it := range q.Items {
+			before[it.ID] = *it
+		}
 		acts = Decide(q, obs)
+		changes = changes[:0]
+		for _, it := range q.Items {
+			changes = append(changes, changed(before[it.ID], it)...)
+		}
 		return nil
 	})
 	if err != nil {
 		return events, err
 	}
+	events = append(events, changes...)
 	for _, a := range acts {
 		if e := d.do(ctx, a); e.Text != "" {
 			events = append(events, e)
 		}
 	}
 	return events, nil
+}
+
+// changed is what became of an item in a pass, for whoever watches the
+// passes: its pull request opened, or a new note -- ready to merge,
+// merged, or why it needs you. A run starting is said by its action.
+func changed(was Item, it *Item) []Event {
+	var events []Event
+	if it.PR != 0 && it.PR != was.PR {
+		events = append(events, Event{Text: fmt.Sprintf("#%d: pull request %s#%d", it.ID, it.Repo, it.PR)})
+	}
+	if it.Note != "" && (it.Note != was.Note || it.State != was.State) {
+		if it.State == NeedsYou {
+			events = append(events, Event{fmt.Sprintf("#%d: needs you: %s", it.ID, it.Note), true})
+		} else {
+			events = append(events, Event{Text: fmt.Sprintf("#%d: %s", it.ID, it.Note)})
+		}
+	}
+	return events
+}
+
+// removeClosedBoxes is a pass with nothing open: it only deletes the
+// boxes done and cancelled items' runs left. Without it the last item
+// merged would keep its box until another item was added.
+func (d *Dispatcher) removeClosedBoxes(ctx context.Context, q *Backlog) []Event {
+	if !slices.ContainsFunc(q.Items, func(it *Item) bool { return len(it.Runs) > 0 }) {
+		return nil
+	}
+	listCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	vms, err := d.Boxes.List(listCtx)
+	cancel()
+	if err != nil {
+		return []Event{{"listing boxes: " + err.Error(), true}}
+	}
+	obs := Obs{Boxes: BoxesOf(vms)}
+	var events []Event
+	for _, it := range q.Items {
+		for _, a := range removeBoxes(it, obs, "") {
+			if e := d.do(ctx, a); e.Text != "" {
+				events = append(events, e)
+			}
+		}
+	}
+	return events
 }
 
 func hasOpenItems(q *Backlog) bool {
