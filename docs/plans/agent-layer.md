@@ -1,8 +1,9 @@
 # Step 4: the agent layer behind the interface
 
 Status: being built in the order below; steps 1-4 done (onctl #1419,
-#1420, #1422, #1425, #1426; boxctl-cli #224, #225, #226, #227), step 5's
-1-3 in onctl (#1438, #1439, #1440, #1441, and `onctl backlog`). Step 4 of
+#1420, #1422, #1425, #1426; boxctl-cli #224, #225, #226, #227), step 5
+done but for boxctl's launch (onctl #1438, #1439, #1440, #1441, #1442;
+boxctl-cli #228); step 6 next. Step 4 of
 [control-plane.md](control-plane.md): a forge interface (`pkg/forge`),
 tasks as the forge's issues, the runner opening pull requests, and the
 backlog dispatcher moved from the boxctl CLI into onctl.
@@ -136,7 +137,8 @@ launches, as a child `boxctl claude`. So the runner moves first.
 4. boxctl launches in-process too, and its backlog commands become the
    same code as onctl's.
 
-Built so far: `onctl backlog dispatch` starts each run in-process with
+Built: boxctl-cli #228 does 4 but for the launch, which is still a
+child `boxctl claude` (see Decided). `onctl backlog dispatch` starts each run in-process with
 the credentials found once when it starts -- the token `onctl claude
 login` saved (or `--claude-api-key`), and `ONCTL_GITHUB_TOKEN` or one
 typed then -- since a run can't ask for them. Not yet run end to end
@@ -192,3 +194,21 @@ Each is one onctl PR, then a boxctl-cli PR where it applies.
 - Item history lives in issue comments, with a machine-readable marker,
   not in hidden issue fields. Every forge has comments, and people can
   read them.
+
+## Decided (2026-11-30)
+
+- `controlplane.Tasks` isn't written: `backlog.Store` is already the
+  local/shared seam, and the dispatcher needs two calls of the boxes
+  server (`backlog.Boxes`). See step 5 in detail.
+- onctl's dispatch launches in-process; boxctl's still runs a child
+  `boxctl claude`. boxctl's run setup reads a run's harness, model and
+  image from the command's flags (`runRepo`), so launching in-process
+  means turning those into options first. Nothing else depends on it.
+- onctl's attended runs (`:runs`) keep `run.PRInstruction`, telling the
+  agent to open the pull request. An attended agent in herdr doesn't
+  exit when it's done, so there's no point at which a runner could open
+  it; only unattended runs have one.
+- `onctl backlog dispatch` finds a run's credentials once, when it
+  starts, since a run can't ask for them: the Claude token `onctl claude
+  login` saved (or `--claude-api-key`), and `ONCTL_GITHUB_TOKEN` or one
+  typed then.
