@@ -466,10 +466,11 @@ func TestRequestChange(t *testing.T) {
 		t.Fatalf("after request: %s %q", it.State, it.ReadySHA)
 	}
 	// It goes ahead of a conflict fix, on the PR's branch, told both requests.
+	it.Branch = "boxctl/a"
 	conflict := &PR{State: "OPEN", Mergeable: "CONFLICTING", Head: "h1", Base: "main"}
 	acts := Decide(q, Obs{Now: now, Boxes: boxes, PRs: map[int]*PR{1: conflict}})
 	l := acts[len(acts)-1]
-	if l.Kind != Launch || l.Run != Change || l.Box != "q1-change-2" || l.PR != 7 || !strings.Contains(l.Goal, "rename foo\n\nand add a test") || !strings.Contains(l.Goal, "goal a") {
+	if l.Kind != Launch || l.Run != Change || l.Box != "q1-change-2" || l.PR != 7 || l.Branch != "boxctl/a" || !strings.Contains(l.Goal, "rename foo\n\nand add a test") || !strings.Contains(l.Goal, "goal a") {
 		t.Fatalf("launch: %v %+v", kinds(acts), l)
 	}
 	if it.Change != "" || it.Current().Ask != "rename foo\n\nand add a test" {

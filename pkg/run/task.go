@@ -193,3 +193,33 @@ func (s *Session) StartTask(ctx context.Context, t Task) error {
 	}
 	return nil
 }
+
+// StartUnattended opens o's box (o.Box, the run's own), prepares it and
+// starts t there, returning once the runner is running. A box it made is
+// deleted if that fails before the runner starts: with no run on it, it
+// would never report the status anything waits for.
+func StartUnattended(ctx context.Context, b Boxes, o Options, t Task) error {
+	if o.Box == "" {
+		return fmt.Errorf("an unattended run needs a box of its own to be named")
+	}
+	s, err := Open(ctx, b, o)
+	if err != nil {
+		(&Session{o: o, boxes: b, Name: o.Box}).discardIfMade()
+		return err
+	}
+	started := false
+	defer func() {
+		s.Box.Close()
+		if !started && s.Created {
+			s.discard()
+		}
+	}()
+	if err := s.Prepare(ctx); err != nil {
+		return err
+	}
+	if err := s.StartTask(ctx, t); err != nil {
+		return err
+	}
+	started = true
+	return nil
+}
