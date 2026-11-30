@@ -135,10 +135,15 @@ func TestDispatcherPasses(t *testing.T) {
 
 	// Pass 2: the run is done with a PR. Pass 3: its CI fails -> re-run.
 	b.set(boxesapi.VM{Name: "q1-code-1", State: "running", RunStatus: json.RawMessage(`{"status":"done","branch":"boxctl/fix-1","pr_url":"https://github.com/o/r/pull/5"}`)})
+	var said []string
 	for range 2 {
-		_, err = d.Pass(ctx)
+		events, err := d.Pass(ctx)
 		require.NoError(t, err)
+		for _, e := range events {
+			said = append(said, e.Text)
+		}
 	}
+	assert.Contains(t, said, "#1: pull request o/r#5", "dispatch says a run's pull request opened")
 	it = load()
 	assert.Equal(t, 5, it.PR)
 	assert.Equal(t, "boxctl/fix-1", it.Branch)
@@ -158,6 +163,24 @@ func TestDispatcherPasses(t *testing.T) {
 	d.Release()
 	q, _ := Load(d.Path)
 	assert.Empty(t, q.Loop, "the loop is given up")
+}
+
+// A done item keeps no box -- the last one too, when a pass has nothing
+// open to decide about: its box is deleted all the same.
+func TestDispatcherRemovesTheLastItemsBox(t *testing.T) {
+	d, _, b := dispatcher(t, func(Action) error { return nil })
+	ended := time.Now()
+	require.NoError(t, Update(d.Path, func(q *Backlog) error {
+		it := q.Item(1)
+		it.State, it.PR = Done, 5
+		it.Runs = []Run{{Kind: Code, Box: "q1-code-1", Ended: &ended, Outcome: OutcomeDone}}
+		return nil
+	}))
+	b.set(boxesapi.VM{Name: "q1-code-1", State: "paused"}, boxesapi.VM{Name: "not-the-backlogs"})
+	events, err := d.Pass(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"q1-code-1"}, b.deleted)
+	assert.Equal(t, []Event{{Text: "#1: deleted q1-code-1"}}, events)
 }
 
 // A box the server refused isn't the run's fault: the item goes back to

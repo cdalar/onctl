@@ -28,13 +28,21 @@ func main() {
 	// terminal in raw mode (no echo) with the cursor hidden.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	// A command that answers Ctrl-C itself (cmd.InterruptHandled) gets the
+	// first one, to finish what it's doing; a second still exits.
 	go func() {
-		<-sigCh
-		if savedState != nil {
-			_ = term.Restore(int(os.Stdin.Fd()), savedState)
+		letThrough := true
+		for sig := range sigCh {
+			if savedState != nil {
+				_ = term.Restore(int(os.Stdin.Fd()), savedState)
+			}
+			fmt.Fprint(os.Stderr, "\033[?25h") // show cursor
+			if sig == os.Interrupt && letThrough && cmd.InterruptHandled() {
+				letThrough = false
+				continue
+			}
+			os.Exit(1)
 		}
-		fmt.Fprint(os.Stderr, "\033[?25h") // show cursor
-		os.Exit(1)
 	}()
 
 	filter := &logutils.LevelFilter{

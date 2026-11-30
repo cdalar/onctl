@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/cdalar/onctl/internal/providerazure"
 	"github.com/cdalar/onctl/internal/providergcp"
@@ -125,6 +126,14 @@ func checkCloudProvider() string {
 // Execute executes the root command. Provider selection and config loading now
 // happen in rootCmd.PersistentPreRunE (after flag parsing) so CLI flags can
 // override config values.
+// interruptHandled is set while the running command answers Ctrl-C
+// itself, as backlog dispatch does: main lets the first one through.
+var interruptHandled atomic.Bool
+
+// InterruptHandled reports whether the running command answers Ctrl-C
+// itself, finishing what it was doing; a second Ctrl-C still exits.
+func InterruptHandled() bool { return interruptHandled.Load() }
+
 func Execute() error {
 	log.Println("[DEBUG] Args: " + strings.Join(os.Args, ","))
 	return rootCmd.Execute()
