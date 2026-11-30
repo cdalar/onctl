@@ -3,7 +3,9 @@
 Status: being built in the order below; steps 1-4 done (onctl #1419,
 #1420, #1422, #1425, #1426; boxctl-cli #224, #225, #226, #227), step 5
 done but for boxctl's launch (onctl #1438, #1439, #1440, #1441, #1442;
-boxctl-cli #228); step 6 next. Step 4 of
+boxctl-cli #228); step 6 started with Azure DevOps ahead of GitLab:
+its `Code` (onctl #1446), with `Tasks` and choosing the forge by host
+next. Step 4 of
 [control-plane.md](control-plane.md): a forge interface (`pkg/forge`),
 tasks as the forge's issues, the runner opening pull requests, and the
 backlog dispatcher moved from the boxctl CLI into onctl.
