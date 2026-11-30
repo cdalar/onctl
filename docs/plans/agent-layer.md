@@ -115,6 +115,31 @@ Checked at onctl `ffdae50` and boxctl-cli `171b88d`.
   opens one for each of `backlog.json`'s open items, with its runs as
   comments, and is never run without being asked.
 
+## Step 5 in detail: the dispatcher in onctl
+
+onctl has no unattended run yet: boxctl-cli's `claude --task` (its
+runner script, prompts and the PR it opens) is what the dispatcher
+launches, as a child `boxctl claude`. So the runner moves first.
+
+1. `pkg/run`: the unattended runner. `TaskPrompt`, `FollowUpPrompt`,
+   `TaskRunner` (the script) and `Session.StartTask`, moved from
+   boxctl-cli's `claudegoal.go` and `claudepr.go`. boxctl imports them.
+2. `pkg/backlog`: the dispatcher's pass (observe boxes and pull
+   requests, `Decide`, carry the actions out), moved from boxctl-cli's
+   `backlogdispatch.go`. What differs per CLI sits behind a small
+   interface: listing and deleting boxes, and launching a run. boxctl's
+   launch stays its child process for now.
+3. `onctl backlog` (add, ls, dispatch, merge, repos, import), launching
+   runs in-process: `run.Open`, `Prepare`, `StartTask`, on the boxes
+   server, whose `run_status` is how a pass sees a run end.
+4. boxctl launches in-process too, and its backlog commands become the
+   same code as onctl's.
+
+Not written: `controlplane.Tasks`. `backlog.Store` is already the seam
+between a local backlog (the file) and a shared one (issues), and the
+dispatcher needs only two calls of the boxes server. A `Tasks` interface
+in front of them would have one implementation.
+
 ## Steps
 
 Each is one onctl PR, then a boxctl-cli PR where it applies.
