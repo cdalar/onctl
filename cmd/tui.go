@@ -41,7 +41,11 @@ var tuiCmd = &cobra.Command{
 	Short: "Browse and manage your VMs in a k9s-style terminal UI",
 	Long: `Opens a live, full-screen view of your VMs, laid out like k9s.
 
-  :vms :runs :images :sizes :repos     switch view (also :q, :help, :create)
+  onctl opens on the home screen: the VMs (:vms :images :sizes :providers)
+  and the agents (:runs :repos); enter opens a side, esc goes back up
+
+  :vms :runs :images :sizes :repos     switch view (also :home, :agents, :q, :help, :create)
+  ctrl-t       switch between the VMs and the agents (each stays where you left it)
   :provider [name]      switch cloud provider (a list to pick from without a name)
   :claude [vm]          run Claude Code on a VM (onctl claude --box vm; the project's box without one)
   /text        filter the rows; esc clears
@@ -69,13 +73,24 @@ var tuiCmd = &cobra.Command{
 		}
 		var flash string
 		var flashErr bool
+		// Where it opens: bare `onctl` on the split above both sides,
+		// `onctl tui` on the VMs side's home; after a provider switch, on
+		// that provider's VMs (or, when the switch was the first pick, where
+		// it would have opened).
+		start := tuiStart
 		for {
 			m := newTUI(provider)
-			// No provider asked for (bare `onctl`, no -p or ONCTL_CLOUD): the tui
-			// opens on the providers list, and enter on one restarts it there.
-			if provider == nil {
+			switch {
+			case provider == nil:
+				// No provider asked for (no -p or ONCTL_CLOUD): the tui opens
+				// on the providers list, and enter on one restarts it there.
 				m.picking = true
 				m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
+			case start == startTop:
+				m.goHome() // enter from the split opens the side's home
+				m.goTop()
+			case start == startHome:
+				m.goHome()
 			}
 			m.startFlash, m.startFlashErr = flash, flashErr
 			restore := quietLogs()
@@ -87,6 +102,9 @@ var tuiCmd = &cobra.Command{
 			name := final.(tuiModel).switchTo
 			if name == "" {
 				return nil
+			}
+			if !final.(tuiModel).picking {
+				start = startVMs
 			}
 			// `:provider name` quit the tui to switch: it starts again
 			// on the other provider, or on this one with the reason it
@@ -133,6 +151,18 @@ func switchProvider(name string) error {
 	initProvider(name)
 	return nil
 }
+
+// tuiStartAt is the page the tui opens on.
+type tuiStartAt int
+
+const (
+	startHome tuiStartAt = iota // the VMs side's home: `onctl tui`
+	startTop                    // the split above both sides: bare `onctl`
+	startVMs                    // the VMs table, after a provider switch
+)
+
+// tuiStart is where this run of the tui opens; runBareRoot sets the split.
+var tuiStart = startHome
 
 // userOnctlCloud is ONCTL_CLOUD as the shell set it, before -p or a
 // switch in the tui overwrites it: when set, it picks the provider over
@@ -196,6 +226,7 @@ func runBareRoot(cmd *cobra.Command, args []string) error {
 	if !term.IsTerminal(int(os.Stdout.Fd())) || !term.IsTerminal(int(os.Stdin.Fd())) {
 		return cmd.Help()
 	}
+	tuiStart = startTop
 	if err := rootCmd.PersistentPreRunE(tuiCmd, args); err != nil {
 		return err
 	}
@@ -275,6 +306,7 @@ type pageKind int
 const (
 	pageTable pageKind = iota
 	pageText
+	pageHome // a side's tiles (tuihome.go); only ever the bottom page
 )
 
 // page is one level of the navigation stack: a table view with its own
@@ -339,7 +371,14 @@ type tuiModel struct {
 	task        textinput.Model
 	taskRepo    string
 
-	pages       []page // the navigation stack; the last is shown
+	pages []page // the navigation stack; the last is shown
+	// app is the side shown (tuihome.go); atTop: the split above both is
+	// shown instead, topCursor its selected side. stacks keeps the other
+	// side's pages, so ctrl-t comes back to where it was left.
+	app         *tuiApp
+	atTop       bool
+	topCursor   int
+	stacks      map[*tuiApp][]page
 	stateFilter stateFilter
 	filter      textinput.Model
 	filtering   bool // typing in the filter prompt
@@ -393,7 +432,9 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		loading:      map[string]bool{},
 		listErr:      map[string]error{},
 		listErrShown: map[string]string{},
-		pages:        []page{{kind: pageTable, view: vmsView, sortCol: -1}},
+		app:          vmsApp,
+		stacks:       map[*tuiApp][]page{},
+		pages:        []page{homePage(vmsApp), {kind: pageTable, view: vmsView, sortCol: -1}},
 		stateFilter:  showAllVMs,
 		filter:       f,
 		command:      cmd,
@@ -851,12 +892,14 @@ func (m *tuiModel) moveTo(last bool) {
 	t.selected = rows[t.cursor].key
 }
 
-// openView makes v the only page (k9s's `:resource`), listing what it
-// needs.
+// openView makes v the only page over its side's home (k9s's
+// `:resource`), listing what it needs. A view of the other side switches
+// to it first.
 func (m *tuiModel) openView(v *tableView) tea.Cmd {
-	m.pages = []page{{kind: pageTable, view: v, sortCol: -1}}
+	side := m.enter(appOf(v))
+	m.pages = []page{homePage(m.app), {kind: pageTable, view: v, sortCol: -1}}
 	m.filter.SetValue("")
-	return tea.Batch(m.list(v.resource), m.spinIfBusy())
+	return tea.Batch(side, m.list(v.resource), m.spinIfBusy())
 }
 
 // vmStateRank groups statuses the way `onctl ls` does: 0 live, 1 paused

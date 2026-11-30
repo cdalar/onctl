@@ -50,8 +50,17 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return next, tea.Batch(cmds...)
 	}
-	if m.top().kind == pageText {
+	if msg.String() == "ctrl+t" && !m.picking {
+		return m, m.enter(m.app.other())
+	}
+	if m.atTop {
+		return m.handleTopKey(msg)
+	}
+	switch m.top().kind {
+	case pageText:
 		return m.handleTextKey(msg)
+	case pageHome:
+		return m.handleHomeKey(msg)
 	}
 	return m.handleTableKey(msg)
 }
@@ -81,7 +90,7 @@ func (m tuiModel) handleCommandKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // tuiCommands is what tab completes at the `:` prompt: the views' names
 // and the other commands. Aliases (`:vm`, `:ctx`) are typed out.
 func tuiCommands() []string {
-	names := []string{"create", "ssh", "claude", "help", "q"}
+	names := []string{"create", "ssh", "claude", "help", "home", "agents", "q"}
 	for _, v := range tuiViews {
 		names = append(names, v.name)
 	}
@@ -142,10 +151,20 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 	case "q", "quit", "exit":
 		return m, tea.Quit
 	case "help", "h", "?":
+		m.atTop = false
 		m.pushHelp()
 		return m, nil
+	case "home", "main", "top":
+		m.goTop()
+		return m, nil
+	case "agents", "agent", "work":
+		cmd := m.enter(agentsApp)
+		m.goHome()
+		return m, cmd
 	case "create", "new":
-		return m.openCreate("", "")
+		cmd := m.enter(vmsApp)
+		next, more := m.openCreate("", "")
+		return next, tea.Batch(cmd, more)
 	case "ssh", "shell":
 		if len(words) < 2 {
 			return m, m.fail("usage: :ssh <vm>")
@@ -170,7 +189,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	return m, m.fail("unknown command %q (try :vms, :runs, :images, :sizes, :repos, :provider, :claude, :help, :q)", words[0])
+	return m, m.fail("unknown command %q (try :home, :vms, :runs, :images, :sizes, :repos, :agents, :provider, :claude, :help, :q)", words[0])
 }
 
 // --- the / filter ---------------------------------------------------------
@@ -539,7 +558,9 @@ func (m *tuiModel) pushHelp() {
 	}
 	lines := []string{"General", ""}
 	general := [][2]string{
-		{":<view>", "switch view: vms, runs, images, sizes, repos (`:vms web` filters too)"},
+		{":<view>", "switch view: vms, images, sizes, providers; runs, repos (`:vms web` filters too)"},
+		{":home", "the split above the VMs and the agents (esc on a side's home too)"},
+		{"ctrl-t", "switch between the VMs and the agents (each stays where you left it)"},
 		{":create", "create a VM"}, {":ssh <vm>", "open a terminal on a VM"},
 		{":claude [vm]", "run Claude Code on a VM (the project's box without one)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
