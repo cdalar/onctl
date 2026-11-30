@@ -1,0 +1,239 @@
+package backlog
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/cdalar/onctl/pkg/forge"
+)
+
+// Local is a CLI's backlog: kept in its file until Repos names a
+// repository, and from then on the open issues labelled onctl in the
+// repositories named (docs/plans/agent-layer.md). The repositories are
+// listed one per line in <Path>.repos. Local is a Store, whichever it is,
+// and has what the CLIs' backlog commands do to an item.
+type Local struct {
+	// Path is the backlog file.
+	Path string
+	// Tasks is the forge the issues are on; nil for GitHub, with the
+	// token gh would use.
+	Tasks func(ctx context.Context) (forge.Tasks, error)
+	// Command is the CLI's, for what to tell you to run.
+	Command string
+
+	mu     sync.Mutex
+	key    string  // the repositories issues is for
+	issues *Issues // found once: Me is a call to the forge
+}
+
+func (l *Local) reposPath() string { return l.Path + ".repos" }
+
+// Repos are the repositories whose issues are the backlog; none while
+// it's the file.
+func (l *Local) Repos() ([]string, error) {
+	data, err := os.ReadFile(l.reposPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var repos []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			repos = append(repos, line)
+		}
+	}
+	return repos, nil
+}
+
+// SetRepos makes repos' issues the backlog; none makes it the file
+// again.
+func (l *Local) SetRepos(repos []string) error {
+	if err := os.MkdirAll(filepath.Dir(l.reposPath()), 0o700); err != nil {
+		return err
+	}
+	data := strings.Join(repos, "\n")
+	if data != "" {
+		data += "\n"
+	}
+	return os.WriteFile(l.reposPath(), []byte(data), 0o600)
+}
+
+// Store is where the backlog is: the file, or the issues of Repos.
+func (l *Local) Store(ctx context.Context) (Store, error) {
+	repos, err := l.Repos()
+	if err != nil {
+		return nil, err
+	}
+	if len(repos) == 0 {
+		return File(l.Path), nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := strings.Join(repos, ",")
+	if l.issues != nil && l.key == key {
+		return l.issues, nil
+	}
+	find := l.Tasks
+	if find == nil {
+		find = githubTasks
+	}
+	tasks, err := find(ctx)
+	if err != nil {
+		return nil, err
+	}
+	me, err := tasks.Me(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("asking the forge who you are: %w", err)
+	}
+	l.issues, l.key = &Issues{Tasks: tasks, Repos: repos, Path: l.Path, Me: me}, key
+	return l.issues, nil
+}
+
+func githubTasks(ctx context.Context) (forge.Tasks, error) {
+	token, err := forge.GitHubToken(ctx, "github.com")
+	if err != nil {
+		return nil, err
+	}
+	return forge.NewGitHub("github.com", token), nil
+}
+
+func (l *Local) Load(ctx context.Context) (*Backlog, error) {
+	s, err := l.Store(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.Load(ctx)
+}
+
+func (l *Local) Update(ctx context.Context, fn func(q *Backlog) error) error {
+	s, err := l.Store(ctx)
+	if err != nil {
+		return err
+	}
+	return s.Update(ctx, fn)
+}
+
+// Import moves the file's open items of Repos to issues (Issues.Import).
+func (l *Local) Import(ctx context.Context) ([]string, error) {
+	s, err := l.Store(ctx)
+	if err != nil {
+		return nil, err
+	}
+	is, ok := s.(*Issues)
+	if !ok {
+		return nil, fmt.Errorf("the backlog is in %s: name its repositories first (%s backlog repos add owner/name)", filepath.Base(l.Path), l.Command)
+	}
+	return is.Import(ctx)
+}
+
+// Add queues a task on repo. A repository whose issues aren't the
+// backlog is refused: its issue would be opened and then never read.
+func (l *Local) Add(ctx context.Context, repo, goal, model, harness string, priority int) (*Item, error) {
+	repos, err := l.Repos()
+	if err != nil {
+		return nil, err
+	}
+	if len(repos) > 0 && !slices.Contains(repos, repo) {
+		return nil, fmt.Errorf("the backlog is the issues of %s, not %s: %s backlog repos add %s first", strings.Join(repos, ", "), repo, l.Command, repo)
+	}
+	var it *Item
+	err = l.Update(ctx, func(q *Backlog) error {
+		it = q.Add(repo, goal, model, priority, time.Now())
+		it.Harness = harness
+		return nil
+	})
+	return it, err
+}
+
+// SetLimits sets the limits given (nil leaves one as it is) and returns
+// them all.
+func (l *Local) SetLimits(ctx context.Context, global, perRepo *int) (Limits, error) {
+	var lim Limits
+	err := l.Update(ctx, func(q *Backlog) error {
+		if global != nil {
+			q.Limits.Global = *global
+		}
+		if perRepo != nil {
+			q.Limits.PerRepo = *perRepo
+		}
+		if q.Limits.Global < 1 || q.Limits.PerRepo < 1 {
+			return errors.New("a limit is at least 1")
+		}
+		lim = q.Limits
+		return nil
+	})
+	return lim, err
+}
+
+// Change applies fn to item id.
+func (l *Local) Change(ctx context.Context, id int, fn func(it *Item) error) error {
+	return l.Update(ctx, func(q *Backlog) error {
+		it := q.Item(id)
+		if it == nil {
+			return fmt.Errorf("no backlog item #%d", id)
+		}
+		if err := fn(it); err != nil {
+			return err
+		}
+		it.Updated = time.Now()
+		return nil
+	})
+}
+
+// Cancel stops working on item id; its pull request and branch stay,
+// and the next pass deletes its boxes.
+func (l *Local) Cancel(ctx context.Context, id int) error {
+	return l.Change(ctx, id, func(it *Item) error {
+		if it.State == Done || it.State == Cancelled {
+			return fmt.Errorf("#%d is %s already", id, it.State)
+		}
+		it.State, it.Note = Cancelled, "cancelled"
+		if r := it.Current(); r != nil {
+			now := time.Now()
+			r.Ended, r.Outcome, r.Error = &now, OutcomeLost, "cancelled"
+		}
+		return nil
+	})
+}
+
+// Merged records a merge made here at once, rather than leaving the item
+// ready to merge until a pass sees the pull request merged. The pass
+// still deletes its boxes (done items keep none).
+func (l *Local) Merged(ctx context.Context, id int) error {
+	return l.Change(ctx, id, func(it *Item) error {
+		if it.State == Cancelled {
+			return nil
+		}
+		it.State, it.Note, it.ReadySHA = Done, "merged", ""
+		return nil
+	})
+}
+
+// RequestChange asks for changes to item id's pull request.
+func (l *Local) RequestChange(ctx context.Context, id int, text string) error {
+	return l.Change(ctx, id, func(it *Item) error { return RequestChange(it, text, time.Now()) })
+}
+
+// Retry gives an item that needs you one more run of each kind.
+func (l *Local) Retry(ctx context.Context, id int) error {
+	return l.Change(ctx, id, func(it *Item) error {
+		if it.State != NeedsYou {
+			return fmt.Errorf("#%d is %s, not waiting for you", id, it.State)
+		}
+		it.State, it.Note, it.Extra = Active, "retrying", it.Extra+1
+		// A failure seen before counts as new: re-run its jobs again first.
+		it.Reruns, it.Updates = nil, nil
+		return nil
+	})
+}
+
+var _ Store = (*Local)(nil)
