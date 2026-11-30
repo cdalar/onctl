@@ -20,8 +20,8 @@ import (
 type mergeForge struct{ merged []string }
 
 func (f *mergeForge) PR(context.Context, string, int, string) (*forge.PR, error) { return nil, nil }
-func (f *mergeForge) RerunFailed(context.Context, string, int64) error            { return nil }
-func (f *mergeForge) UpdateBranch(context.Context, string, int, string) error     { return nil }
+func (f *mergeForge) RerunFailed(context.Context, string, int64) error           { return nil }
+func (f *mergeForge) UpdateBranch(context.Context, string, int, string) error    { return nil }
 func (f *mergeForge) Merge(_ context.Context, repo string, n int, method, head string) error {
 	f.merged = append(f.merged, fmt.Sprintf("%s#%d %s %s", repo, n, method, head))
 	return nil
