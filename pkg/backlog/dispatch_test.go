@@ -145,6 +145,7 @@ func TestDispatcherPasses(t *testing.T) {
 		}
 	}
 	assert.Contains(t, said, "#1: pull request o/r#5", "dispatch says a run's pull request opened")
+	assert.NotContains(t, said, "#1: CI failed; re-running the failed jobs once", "a re-run is said once, by its action")
 	it = load()
 	assert.Equal(t, 5, it.PR)
 	assert.Equal(t, "boxctl/fix-1", it.Branch)
