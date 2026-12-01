@@ -134,8 +134,9 @@ func (d *Dispatcher) Pass(ctx context.Context) ([]Event, error) {
 		acts = Decide(q, obs)
 		changes = changes[:0]
 		for _, it := range q.Items {
-			// A run starting is said by its action; its note says it too.
-			if slices.ContainsFunc(acts, func(a Action) bool { return a.Kind == Launch && a.Item == it.ID }) {
+			// A run starting, a re-run or a branch update is said by its
+			// action; the note it set says the same.
+			if slices.ContainsFunc(acts, func(a Action) bool { return a.Item == it.ID && a.Kind != RemoveBox }) {
 				continue
 			}
 			changes = append(changes, changed(before[it.ID], it)...)
