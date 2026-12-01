@@ -253,3 +253,26 @@ func TestBoxesOf(t *testing.T) {
 	assert.Equal(t, map[string]Box{"a": {State: "running", Status: "failed", Error: "no", Branch: "x"}, "b": {State: "paused", Branch: "y"}}, got)
 	assert.True(t, strings.HasPrefix(ErrLoopHeld{"h:1"}.Error(), "another process (h:1)"))
 }
+
+// IsRefusal decides whether a failed launch was the server saying "no box
+// now" (retry later, the run never was) or a real failure of the run.
+func TestIsRefusal(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  string
+		want bool
+	}{
+		{"active boxes limit", "you already have 3 active boxes", true},
+		{"server at capacity", "the server is at capacity, try again later", true},
+		{"refusal wrapped in a status line", "409 Conflict: at capacity", true},
+		{"network error", "dial tcp 10.0.0.1:443: connection refused", false},
+		{"auth error", "401 Unauthorized", false},
+		{"launch failure", "ssh: handshake failed", false},
+		{"empty", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, IsRefusal(tt.msg))
+		})
+	}
+}
