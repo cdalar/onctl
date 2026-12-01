@@ -118,9 +118,10 @@ func TestDispatcherPasses(t *testing.T) {
 		return q.Item(1)
 	}
 
-	// Pass 1: a code run starts.
-	_, err := d.Pass(ctx)
+	// Pass 1: a code run starts, said once.
+	events, err := d.Pass(ctx)
 	require.NoError(t, err)
+	assert.Equal(t, []Event{{Text: "#1: starting a code run on q1-code-1"}}, events)
 	d.wg.Wait()
 	require.Len(t, launched, 1)
 	assert.Equal(t, Action{Kind: Launch, Item: 1, Repo: "o/r", Box: "q1-code-1", Run: Code, Goal: "fix the bug"}, launched[0])
