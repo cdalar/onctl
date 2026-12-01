@@ -38,7 +38,10 @@ v[0-9]*)
   ;;
 esac
 commit=$(git rev-parse HEAD | cut -c1-7)
-ldflags="-w -s -X 'github.com/cdalar/onctl/cmd.Version=${version}-${commit}'"
+# The newest commits, for `onctl version` to list without the network;
+# base64 so quotes in subjects survive -ldflags (cmd/version.go decodes it).
+commits=$(git log -5 --format='%h%x09%ct%x09%s' | base64 | tr -d '\n')
+ldflags="-w -s -X 'github.com/cdalar/onctl/cmd.Version=${version}-${commit}' -X 'github.com/cdalar/onctl/cmd.Commits=${commits}'"
 echo "building onctl ${version}-${commit}"
 
 rm -rf "$out"

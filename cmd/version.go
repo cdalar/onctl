@@ -1,11 +1,9 @@
 package cmd
 
 import (
-	"encoding/json"
+	"encoding/base64"
 	"fmt"
-	"io"
-	"net/http"
-	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,22 +14,25 @@ import (
 // go build -ldflags "-X main.Version=`git rev-parse HEAD`"
 var Version = "Not Set"
 
-// mainCommitsURL lists the newest commits on onctl's main branch.
-var mainCommitsURL = "https://api.github.com/repos/cdalar/onctl/commits?sha=main&per_page=5"
+// Commits is the build's newest commits, set at build time so `onctl version`
+// never needs the network: base64 of
+//
+//	git log -5 --format='%h%x09%ct%x09%s'
+//
+// (scripts/release-build.sh, Makefile). Empty in a plain `go build`.
+var Commits = ""
 
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Print the version number of onctl",
 	Run: func(cmd *cobra.Command, args []string) {
 		fmt.Println("Version: " + Version)
-		commits, err := latestMainCommits(mainCommitsURL)
-		if err != nil {
-			// The version itself is already printed; the commit list is a nicety.
-			fmt.Fprintln(os.Stderr, "Could not fetch the latest commits on main:", err)
+		commits := buildCommits(Commits)
+		if len(commits) == 0 {
 			return
 		}
 		fmt.Println()
-		fmt.Println("Latest on main:")
+		fmt.Println("Latest commits in this build:")
 		now := time.Now()
 		for _, c := range commits {
 			fmt.Printf("  %s  %-14s  %s\n", c.SHA, humanAgo(now.Sub(c.When)), c.Subject)
@@ -39,52 +40,32 @@ var versionCmd = &cobra.Command{
 	},
 }
 
-type mainCommit struct {
+type buildCommit struct {
 	SHA     string
 	When    time.Time
 	Subject string
 }
 
-// latestMainCommits reads the GitHub commits API response at url.
-func latestMainCommits(url string) ([]mainCommit, error) {
-	client := &http.Client{Timeout: 5 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+// buildCommits decodes Commits; anything malformed is skipped, since the
+// list is a nicety next to the version itself.
+func buildCommits(encoded string) []buildCommit {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
 	if err != nil {
-		return nil, err
+		return nil
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("GitHub returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
-	}
-
-	var raw []struct {
-		SHA    string `json:"sha"`
-		Commit struct {
-			Message   string `json:"message"`
-			Committer struct {
-				Date time.Time `json:"date"`
-			} `json:"committer"`
-		} `json:"commit"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
-		return nil, err
-	}
-	commits := make([]mainCommit, 0, len(raw))
-	for _, r := range raw {
-		sha := r.SHA
-		if len(sha) > 7 {
-			sha = sha[:7]
+	var commits []buildCommit
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) != 3 {
+			continue
 		}
-		subject, _, _ := strings.Cut(r.Commit.Message, "\n")
-		commits = append(commits, mainCommit{SHA: sha, When: r.Commit.Committer.Date, Subject: subject})
+		secs, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil {
+			continue
+		}
+		commits = append(commits, buildCommit{SHA: parts[0], When: time.Unix(secs, 0), Subject: parts[2]})
 	}
-	return commits, nil
+	return commits
 }
 
 // humanAgo renders d as "just now", "15 mins ago", "3 hours ago", "6 days ago".

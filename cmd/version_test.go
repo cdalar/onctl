@@ -1,8 +1,7 @@
 package cmd
 
 import (
-	"net/http"
-	"net/http/httptest"
+	"encoding/base64"
 	"testing"
 	"time"
 
@@ -25,52 +24,29 @@ func TestVersion_Variable(t *testing.T) {
 func TestVersionCmd_RunFunction(t *testing.T) {
 	// Test that the Run function is not nil and callable
 	assert.NotNil(t, versionCmd.Run)
-
-	// Point at a fake GitHub so the test never needs the network.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[]`))
-	}))
-	defer srv.Close()
-	orig := mainCommitsURL
-	mainCommitsURL = srv.URL
-	defer func() { mainCommitsURL = orig }()
-
-	// We can test that the function doesn't panic when called
 	assert.NotPanics(t, func() {
 		versionCmd.Run(versionCmd, []string{})
 	})
 }
 
-// The commit list must come from main's newest commits, newest first, with a
-// short SHA and only the subject line, so `onctl version` stays one line each.
-func TestLatestMainCommits_ParsesGitHubResponse(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[
-		 {"sha":"88da263aaaaaaaaa","commit":{"message":"feat: export StreamTar\n\nbody text","committer":{"date":"2026-11-28T10:00:00Z"}}},
-		 {"sha":"77b03c6bbbbbbbbb","commit":{"message":"fix: herdr launch","committer":{"date":"2026-11-22T10:00:00Z"}}}
-		]`))
-	}))
-	defer srv.Close()
-
-	commits, err := latestMainCommits(srv.URL)
-	require.NoError(t, err)
+// The commit list is baked in at build time (the release script's git log
+// output, base64'd so quotes in subjects survive -ldflags), so decoding must
+// round-trip that exact format -- subjects with tabs and quotes included.
+func TestBuildCommits_DecodesGitLogFormat(t *testing.T) {
+	log := "88da263\t1764324000\tfeat: export 'StreamTar'\n77b03c6\t1763805600\tfix: a\tb\n"
+	commits := buildCommits(base64.StdEncoding.EncodeToString([]byte(log)))
 	require.Len(t, commits, 2)
 	assert.Equal(t, "88da263", commits[0].SHA)
-	assert.Equal(t, "feat: export StreamTar", commits[0].Subject)
-	assert.Equal(t, time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC), commits[0].When)
+	assert.Equal(t, "feat: export 'StreamTar'", commits[0].Subject)
+	assert.Equal(t, time.Unix(1764324000, 0), commits[0].When)
+	assert.Equal(t, "fix: a\tb", commits[1].Subject)
 }
 
-// A GitHub error (rate limit, outage) must surface as an error, not an empty list
-// that reads as "main has no commits".
-func TestLatestMainCommits_NonOKIsError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "rate limited", http.StatusForbidden)
-	}))
-	defer srv.Close()
-
-	_, err := latestMainCommits(srv.URL)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "403")
+// A plain `go build` has no commits; `onctl version` must then print only
+// the version, not an empty heading or an error.
+func TestBuildCommits_EmptyOrGarbage(t *testing.T) {
+	assert.Empty(t, buildCommits(""))
+	assert.Empty(t, buildCommits("not base64!"))
 }
 
 func TestHumanAgo(t *testing.T) {
