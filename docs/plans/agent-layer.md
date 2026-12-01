@@ -2,8 +2,8 @@
 
 Status: being built in the order below; steps 1-4 done (onctl #1419,
 #1420, #1422, #1425, #1426; boxctl-cli #224, #225, #226, #227), step 5
-done but for boxctl's launch (onctl #1438, #1439, #1440, #1441, #1442;
-boxctl-cli #228); step 6 started with Azure DevOps ahead of GitLab:
+done (onctl #1438, #1439, #1440, #1441, #1442, #1445; boxctl-cli #228,
+#231); step 6 started with Azure DevOps ahead of GitLab:
 its `Code` (onctl #1446), with `Tasks` and choosing the forge by host
 next. Step 4 of
 [control-plane.md](control-plane.md): a forge interface (`pkg/forge`),
@@ -131,20 +131,23 @@ launches, as a child `boxctl claude`. So the runner moves first.
 2. `pkg/backlog`: the dispatcher's pass (observe boxes and pull
    requests, `Decide`, carry the actions out), moved from boxctl-cli's
    `backlogdispatch.go`. What differs per CLI sits behind a small
-   interface: listing and deleting boxes, and launching a run. boxctl's
-   launch stays its child process for now.
+   interface: listing and deleting boxes, and launching a run.
 3. `onctl backlog` (add, ls, dispatch, merge, repos, import), launching
    runs in-process: `run.Open`, `Prepare`, `StartTask`, on the boxes
    server, whose `run_status` is how a pass sees a run end.
 4. boxctl launches in-process too, and its backlog commands become the
    same code as onctl's.
 
-Built: boxctl-cli #228 does 4 but for the launch, which is still a
-child `boxctl claude` (see Decided). `onctl backlog dispatch` starts each run in-process with
+Built: boxctl-cli #228 does 4 but for the launch, which #231 moves
+in-process: `backlog.StartOptions` and `run.StartUnattended` on onctl's
+`ServiceBoxes`, with boxctl's harness and model picked per item
+(`pickHarness`, `resolveModel`) rather than read from `boxctl claude`'s
+flag globals. `onctl backlog dispatch` starts each run in-process with
 the credentials found once when it starts -- the token `onctl claude
 login` saved (or `--claude-api-key`), and `ONCTL_GITHUB_TOKEN` or one
-typed then -- since a run can't ask for them. Not yet run end to end
-against the boxes server: that opens a real pull request.
+typed then -- since a run can't ask for them. Run end to end on
+2026-11-30 (#1444, a backlog item to a merged PR); what that showed is
+fixed in #1445. boxctl's in-process launch hasn't been run live yet.
 
 Not written: `controlplane.Tasks`. `backlog.Store` is already the seam
 between a local backlog (the file) and a shared one (issues), and the
@@ -202,10 +205,10 @@ Each is one onctl PR, then a boxctl-cli PR where it applies.
 - `controlplane.Tasks` isn't written: `backlog.Store` is already the
   local/shared seam, and the dispatcher needs two calls of the boxes
   server (`backlog.Boxes`). See step 5 in detail.
-- onctl's dispatch launches in-process; boxctl's still runs a child
-  `boxctl claude`. boxctl's run setup reads a run's harness, model and
-  image from the command's flags (`runRepo`), so launching in-process
-  means turning those into options first. Nothing else depends on it.
+- onctl's dispatch launches in-process; boxctl's ran a child `boxctl
+  claude` at first, since its run setup read the harness, model and
+  image from the command's flags (`runRepo`). Done since (2026-12-01,
+  boxctl-cli #231): a launch picks them per item, reading no globals.
 - onctl's attended runs (`:runs`) keep `run.PRInstruction`, telling the
   agent to open the pull request. An attended agent in herdr doesn't
   exit when it's done, so there's no point at which a runner could open
