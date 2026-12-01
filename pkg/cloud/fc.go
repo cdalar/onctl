@@ -257,6 +257,22 @@ type BaseImageIdentifier interface {
 	BaseImageIdentity(baseImage string) (sha256Hex string, sizeBytes int64, err error)
 }
 
+// OCIImagePrefix marks a rootfs image given as a container image in the
+// host's podman image store (oci://<name or id>) rather than as a path to
+// an ext4 file.
+const OCIImagePrefix = "oci://"
+
+// OCIImageResolver is implemented by a RootfsPreparer that can turn a
+// container image into an ext4 base image, for an OCIImagePrefix rootfs
+// image. Optional for the same reason as BaseImageIdentifier; Deploy
+// fails when the image asks for it and the preparer can't.
+type OCIImageResolver interface {
+	// ResolveOCIImage returns the path of an ext4 base image built from
+	// the local container image ref, building it under cacheDir the first
+	// time that image is used and reusing it after that.
+	ResolveOCIImage(ref, cacheDir string) (string, error)
+}
+
 // RootfsResizer is implemented by a RootfsPreparer that can grow a
 // prepared rootfs, for FCConfig.RootfsSizeMib. A separate, optional
 // interface for the same reason as BaseImageIdentifier -- Cloud
@@ -679,6 +695,17 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 	}
 	if kernelImage == "" || rootfsImage == "" {
 		return Vm{}, errors.New("fc.kernelImage and fc.rootfsImage must be configured (see onctl init)")
+	}
+	if ref, ok := strings.CutPrefix(rootfsImage, OCIImagePrefix); ok {
+		resolver, ok := p.Rootfs.(OCIImageResolver)
+		if !ok {
+			return Vm{}, fmt.Errorf("rootfs image %s: this rootfs preparer can't build a rootfs from a container image", rootfsImage)
+		}
+		path, err := resolver.ResolveOCIImage(ref, filepath.Join(p.Config.StateDir, "images"))
+		if err != nil {
+			return Vm{}, fmt.Errorf("failed to build a rootfs from %s: %w", rootfsImage, err)
+		}
+		rootfsImage = path
 	}
 
 	dir := p.vmDir(server.Name)

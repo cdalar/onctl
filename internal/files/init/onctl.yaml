@@ -86,7 +86,7 @@ ovh:
 # ---- Firecracker (fc) ----
 fc:
   kernelImage: /opt/fc/images/vmlinux           # uncompressed kernel (vmlinux)
-  rootfsImage: /opt/fc/images/rootfs.ext4       # base rootfs, copied per-VM
+  rootfsImage: /opt/fc/images/rootfs.ext4       # base rootfs, copied per-VM; or oci://<image> from podman
   # kernelArgs: "console=ttyS0 reboot=k panic=1 pci=off"  # network args appended automatically
   vcpuCount: 1
   memSizeMib: 2048
