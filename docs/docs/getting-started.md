@@ -156,6 +156,26 @@ drive.
 of each. Download one of each (`curl -fsSL <url> | zstd -d -o <file>`) and
 pass the files to `--rootfs-image` and `--kernel-image`.
 
+`fc` can also boot a container image already in the host's podman image store,
+which works without internet access:
+
+```bash
+onctl create -p fc -n rhel1 --rootfs-image oci://localhost/rhel9-ssh
+```
+
+The first VM of an image builds an ext4 base image from it under
+`<fc.stateDir>/images/<image ID>.ext4`, and later VMs reuse it. A rebuilt
+image has a new ID and gets a new base image. onctl never pulls: bring the
+image in with `podman load` or `podman pull` first, as the user onctl runs as
+(root, on an fc host). The host needs `podman` and `mkfs.ext4`. The image boots
+like any other rootfs, so it needs an init (systemd) and sshd enabled, for
+example:
+
+```dockerfile
+FROM registry.access.redhat.com/ubi9/ubi-init
+RUN dnf install -y openssh-server iproute && systemctl enable sshd && ssh-keygen -A
+```
+
 ## Connect
 
 ```
