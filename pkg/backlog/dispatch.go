@@ -134,6 +134,10 @@ func (d *Dispatcher) Pass(ctx context.Context) ([]Event, error) {
 		acts = Decide(q, obs)
 		changes = changes[:0]
 		for _, it := range q.Items {
+			// A run starting is said by its action; its note says it too.
+			if slices.ContainsFunc(acts, func(a Action) bool { return a.Kind == Launch && a.Item == it.ID }) {
+				continue
+			}
 			changes = append(changes, changed(before[it.ID], it)...)
 		}
 		return nil
@@ -152,7 +156,7 @@ func (d *Dispatcher) Pass(ctx context.Context) ([]Event, error) {
 
 // changed is what became of an item in a pass, for whoever watches the
 // passes: its pull request opened, or a new note -- ready to merge,
-// merged, or why it needs you. A run starting is said by its action.
+// merged, or why it needs you.
 func changed(was Item, it *Item) []Event {
 	var events []Event
 	if it.PR != 0 && it.PR != was.PR {
