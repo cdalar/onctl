@@ -39,9 +39,9 @@ func githubToken(box, repo string) (string, error) {
 	token := strings.TrimSpace(os.Getenv("ONCTL_GITHUB_TOKEN"))
 	if token == "" {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			return "", errors.New("--github store needs a token: set ONCTL_GITHUB_TOKEN")
+			return "", fmt.Errorf("%s needs a GitHub token: set ONCTL_GITHUB_TOKEN", box)
 		}
-		fmt.Fprintf(os.Stderr, "--github store keeps a GitHub token on %s until it's destroyed, so give it one that can do little:\n", box)
+		fmt.Fprintf(os.Stderr, "%s needs a GitHub token, kept there until it's destroyed, so give it one that can do little:\n", box)
 		fmt.Fprintf(os.Stderr, "a fine-grained token for %s only, with Contents and Pull requests read/write and an expiry\n", repo)
 		fmt.Fprintf(os.Stderr, "(https://github.com/settings/personal-access-tokens/new).\nToken: ")
 		raw, err := term.ReadPassword(int(os.Stdin.Fd()))
