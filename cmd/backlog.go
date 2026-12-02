@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
@@ -153,10 +154,10 @@ boxes, so you need this only without it open.
 A run goes on without you, so it needs what it can't ask you for:
 Claude's login (onctl claude login once, or --claude-api-key with
 ANTHROPIC_API_KEY set) and a GitHub token kept on its box, to push and
-open the pull request (ONCTL_GITHUB_TOKEN, or asked for once and saved
-in the macOS Keychain or ~/.onctl/backlog/github-token: ideally a
-fine-grained token for the backlog's repositories, with Contents and
-Pull requests read/write and an expiry). What setting up a
+open the pull request: ONCTL_GITHUB_TOKEN, else the one git pushes to
+github.com with (its credential helper's: gh's, the macOS Keychain's,
+libsecret's...), else asked for once and saved in the macOS Keychain or
+~/.onctl/backlog/github-token. What setting up a
 run's box says goes to ~/.onctl/backlog/logs/<box>.log.`,
 	Args: cobra.NoArgs,
 	RunE: runBacklogDispatch,
@@ -263,10 +264,14 @@ func backlogTokenPath() (string, error) {
 	return filepath.Join(home, boxrun.CLI.Dir, "backlog", "github-token"), nil
 }
 
-// savedBacklogToken is ONCTL_GITHUB_TOKEN, else the saved token, else "".
-// A variable so tests needn't reach the Keychain.
+// savedBacklogToken is ONCTL_GITHUB_TOKEN, else git's credential for
+// github.com (gitGitHubToken), else the saved token, else "". A variable
+// so tests needn't reach the Keychain.
 var savedBacklogToken = func() (string, error) {
 	if t := strings.TrimSpace(os.Getenv("ONCTL_GITHUB_TOKEN")); t != "" {
+		return t, nil
+	}
+	if t := gitGitHubToken(); t != "" {
 		return t, nil
 	}
 	p, err := backlogTokenPath()
@@ -274,6 +279,29 @@ var savedBacklogToken = func() (string, error) {
 		return "", err
 	}
 	return boxrun.LoadSecret(backlogTokenService, p)
+}
+
+// gitGitHubToken is the token git pushes to github.com with, as its
+// credential helper has it -- osxkeychain, libsecret, the store file,
+// gh's -- or "" for none. Never asked for: git doesn't prompt here.
+// It's whatever git has, so it usually reaches every repository you can,
+// and each run's box keeps it until it's destroyed.
+func gitGitHubToken() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, "git", "credential", "fill")
+	c.Stdin = strings.NewReader("protocol=https\nhost=github.com\n\n")
+	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS=", "SSH_ASKPASS=")
+	out, err := c.Output()
+	if err != nil {
+		return ""
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		if v, ok := strings.CutPrefix(l, "password="); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 // saveBacklogToken keeps token for the next dispatch and says where.

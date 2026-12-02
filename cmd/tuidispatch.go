@@ -21,8 +21,9 @@ import (
 // here; quitting waits only for runs still being started.
 //
 // The passes need what a run can't ask for: Claude's login (onctl claude
-// login) and the GitHub token runs keep on their boxes -- the saved one,
-// or ONCTL_GITHUB_TOKEN; without it, :backlog asks for it once.
+// login) and the GitHub token runs keep on their boxes --
+// ONCTL_GITHUB_TOKEN, git's for github.com, or the saved one; without
+// any, :backlog asks for it once.
 
 // dispatchState is what the tui's dispatcher is doing.
 type dispatchState int

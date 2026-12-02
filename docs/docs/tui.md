@@ -108,7 +108,10 @@ agents' home.
   that one stops. The title says which (`dispatching here`, `dispatching
   elsewhere`), `l` shows what the passes did, and what they do is flashed as
   they do it. They need Claude's login (`onctl claude login`) and the GitHub
-  token runs keep on their boxes: without one, `:backlog` asks for it once
+  token runs keep on their boxes: `ONCTL_GITHUB_TOKEN`, else the one git
+  pushes to github.com with (its credential helper's -- gh's, the macOS
+  Keychain's, libsecret's, the store file's), so on macOS and Linux alike
+  there's usually nothing to give. Without any, `:backlog` asks for it once
   (`t` asks again) and saves it in the macOS Keychain, or
   `~/.onctl/backlog/github-token` elsewhere, for the next tui and dispatch.
   Quitting waits only for runs still being started; runs on boxes carry on.
