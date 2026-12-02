@@ -57,6 +57,16 @@ func (f *fakeDispatch) setToken(token string) {
 
 func newFakeDispatch(t *testing.T, path, token string) *fakeDispatch {
 	f := &fakeDispatch{token: token}
+	// Runs still being started record how they went in the backlog file:
+	// they finish before the test's directory goes.
+	t.Cleanup(func() {
+		f.mu.Lock()
+		d := f.d
+		f.mu.Unlock()
+		if d != nil {
+			d.Release()
+		}
+	})
 	f.tuiDispatch = &tuiDispatch{
 		path: path, owner: "mac:1 (onctl tui)", every: time.Hour,
 		token: func() (string, error) { f.fmu.Lock(); defer f.fmu.Unlock(); return f.token, nil },
