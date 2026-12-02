@@ -62,8 +62,9 @@ var tuiCmd = &cobra.Command{
                a PR, o opens it. You get a desktop notification when Claude waits
   :backlog     onctl backlog: the open items and what dispatch is doing; n adds a
                task (pick a repo), enter shows one, m merges a ready one, c asks for
-               changes, x cancels, r retries, o opens its PR. onctl backlog dispatch
-               runs the passes, in a terminal of its own
+               changes, x cancels, r retries, o opens its PR, l shows what dispatch
+               did. The tui runs dispatch's passes while it's open on boxes, unless
+               another process does; t gives it the GitHub token its runs need
   c            create a VM (name, image and type are asked; runs onctl create)
   p / r        pause (asks first) / resume
   t            restart the VM from its disk (fc only; asks first)
@@ -98,9 +99,17 @@ var tuiCmd = &cobra.Command{
 				m.goHome()
 			}
 			m.startFlash, m.startFlashErr = flash, flashErr
+			if !m.picking {
+				if m.disp = newTUIDispatch(); m.disp != nil {
+					m.disp.run()
+				}
+			}
 			restore := quietLogs()
 			final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 			restore()
+			if m.disp != nil {
+				m.disp.stop(os.Stderr)
+			}
 			if err != nil {
 				return err
 			}
@@ -385,6 +394,12 @@ type tuiModel struct {
 	backlogAt   time.Time       // when they were listed
 	dispatching bool            // a dispatch is running the backlog's passes
 	bl          *backlog.Local
+	// disp runs the passes in the background (tuidispatch.go), nil off
+	// boxes; dispState and dispWhy are what it said at the last tick.
+	disp       *tuiDispatch
+	dispState  dispatchState
+	dispWhy    string
+	tokenAsked bool // :backlog asked for the GitHub token the passes need
 
 	pages []page // the navigation stack; the last is shown
 	// app is the side shown (tuihome.go); atTop: the split above both is
@@ -641,7 +656,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tuiTickMsg:
-		return m, tea.Batch(m.refresh(), m.tick())
+		return m, tea.Batch(m.gotDispatch(), m.refresh(), m.tick())
 
 	case bspinner.TickMsg:
 		if !m.busy() {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -125,6 +126,7 @@ const (
 	taskForRun     taskKind = iota // a new run (:runs)
 	taskForBacklog                 // a new backlog item (:backlog)
 	taskForChange                  // changes to a backlog item's PR
+	taskForToken                   // the GitHub token the backlog's runs need
 )
 
 // askTask opens the prompt for a task on repo: its description, for a new run.
@@ -134,10 +136,16 @@ func (m tuiModel) askTask(repo string) (tea.Model, tea.Cmd) {
 
 // askText opens the task prompt for kind, about repo (and item).
 func (m tuiModel) askText(kind taskKind, repo string, item int, placeholder string) (tea.Model, tea.Cmd) {
+	m.startTask(kind, repo, item, placeholder)
+	return m, m.task.Focus()
+}
+
+// startTask readies the prompt for kind; the caller focuses it.
+func (m *tuiModel) startTask(kind taskKind, repo string, item int, placeholder string) {
 	m.tasking, m.taskRepo, m.taskFor, m.taskItem = true, repo, kind, item
 	m.task.SetValue("")
 	m.task.Placeholder = placeholder
-	return m, m.task.Focus()
+	m.task.EchoMode = textinput.EchoNormal
 }
 
 func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -154,6 +162,8 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.tasking = false
 		m.task.Blur()
 		switch m.taskFor {
+		case taskForToken:
+			return m, m.saveToken(task)
 		case taskForBacklog:
 			return m.addBacklogTask(m.taskRepo, task)
 		case taskForChange:
