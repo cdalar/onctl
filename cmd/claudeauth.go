@@ -22,8 +22,7 @@ claude starts is logged in without /login. It runs claude setup-token (a
 browser approval, for a Pro, Max, Team or Enterprise plan) and asks you
 to paste the token it prints; or pipe a token in.
 
-The token goes in the macOS Keychain (elsewhere ~/.onctl/claude/` + boxrun.ClaudeTokenFile + `,
-mode 0600). Each box's Claude gets it in its environment when it starts,
+The token goes in ~/.onctl/claude/` + boxrun.ClaudeTokenFile + ` (mode 0600). Each box's Claude gets it in its environment when it starts,
 never on its disk. It can only make model requests: Remote Control and
 claude.ai connectors don't work with it -- use --claude-auth login on a
 box that needs them.`,

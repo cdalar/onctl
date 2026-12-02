@@ -174,7 +174,7 @@ func TestTUIBacklogDispatch(t *testing.T) {
 	oldSave := saveBacklogToken
 	saveBacklogToken = func(token string) (string, error) {
 		f.setToken(token)
-		return "in the macOS Keychain", nil
+		return "in ~/.onctl/backlog/github-token", nil
 	}
 	t.Cleanup(func() { saveBacklogToken = oldSave })
 	f.run()
@@ -195,7 +195,7 @@ func TestTUIBacklogDispatch(t *testing.T) {
 	assert.NotContains(t, m.View(), "github_pat_", "the token isn't shown as it's typed")
 	m, cmd := press(t, m, "enter")
 	m = deliver(t, m, cmd)
-	assert.Contains(t, m.flash, "saved the GitHub token in the macOS Keychain")
+	assert.Contains(t, m.flash, "saved the GitHub token in ~/.onctl/backlog/github-token")
 
 	// Given, the passes start at once: the run, flashed on :backlog.
 	f.ran(t, 1)

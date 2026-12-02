@@ -156,7 +156,7 @@ Claude's login (onctl claude login once, or --claude-api-key with
 ANTHROPIC_API_KEY set) and a GitHub token kept on its box, to push and
 open the pull request: ONCTL_GITHUB_TOKEN, else the one git pushes to
 github.com with (its credential helper's: gh's, the macOS Keychain's,
-libsecret's...), else asked for once and saved in the macOS Keychain or
+libsecret's...), else asked for once and saved in
 ~/.onctl/backlog/github-token. What setting up a
 run's box says goes to ~/.onctl/backlog/logs/<box>.log.`,
 	Args: cobra.NoArgs,
@@ -250,12 +250,13 @@ func backlogLaunch(env, apiKey, token string) (func(ctx context.Context, a backl
 }
 
 // The backlog's GitHub token, the one its runs keep on their boxes, is
-// saved once given: in the macOS Keychain, or a 0600 file elsewhere.
+// saved once given, in a 0600 file. backlogTokenService is the Keychain
+// service an older version kept it under, moved to the file when read.
 const backlogTokenService = "onctl-backlog-github-token"
 
 var backlogTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_]{20,255}$`)
 
-// backlogTokenPath is the token's file off macOS.
+// backlogTokenPath is the token's file.
 func backlogTokenPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -266,7 +267,7 @@ func backlogTokenPath() (string, error) {
 
 // savedBacklogToken is ONCTL_GITHUB_TOKEN, else git's credential for
 // github.com (gitGitHubToken), else the saved token, else "". A variable
-// so tests needn't reach the Keychain.
+// so tests needn't read the developer's.
 var savedBacklogToken = func() (string, error) {
 	if t := strings.TrimSpace(os.Getenv("ONCTL_GITHUB_TOKEN")); t != "" {
 		return t, nil
@@ -313,7 +314,7 @@ var saveBacklogToken = func(token string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return boxrun.SaveSecret(backlogTokenService, p, token)
+	return boxrun.SaveSecret(p, token)
 }
 
 // launchBacklogRun starts a's run, what it says going to logPath.

@@ -112,8 +112,8 @@ agents' home.
   pushes to github.com with (its credential helper's -- gh's, the macOS
   Keychain's, libsecret's, the store file's), so on macOS and Linux alike
   there's usually nothing to give. Without any, `:backlog` asks for it once
-  (`t` asks again) and saves it in the macOS Keychain, or
-  `~/.onctl/backlog/github-token` elsewhere, for the next tui and dispatch.
+  (`t` asks again) and saves it in `~/.onctl/backlog/github-token` (mode
+  0600), for the next tui and dispatch.
   Quitting waits only for runs still being started; runs on boxes carry on.
   It's listed when it opens, after an action, on `R`, and every minute while
   it shows.
