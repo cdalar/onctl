@@ -56,6 +56,7 @@ var agentsApp = &tuiApp{
 	blurb: "Claude's runs on boxes, and your GitHub repos",
 	tiles: []homeTile{
 		{runsView, "Claude's runs: status and PRs", "run"},
+		{backlogView, "Tasks dispatch runs to a PR each", "item"},
 		{reposView, "GitHub repos to start Claude on", "repo"},
 	},
 }
@@ -170,6 +171,11 @@ func (m tuiModel) tileCount(ht homeTile) string {
 			s += fmt.Sprintf(", %d waiting for you", waiting)
 		}
 		return s
+	case backlogView:
+		if !m.loaded["backlog"] {
+			return "open to list"
+		}
+		return m.backlogCount()
 	case providersView:
 		return "on " + orDash(cloudProvider)
 	}

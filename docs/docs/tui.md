@@ -18,7 +18,7 @@ onctl tui -p hetzner
 
 Bare `onctl` opens on a home screen with two tiles, as boxctl's does: the
 **VMs** (`:vms`, `:images`, `:sizes`, `:providers`) and the **agents**
-(`:runs`, `:repos`), each with a live summary. `enter` opens a side's own home,
+(`:runs`, `:backlog`, `:repos`), each with a live summary. `enter` opens a side's own home,
 a tile per view with its count; `enter` on a tile opens the view. `esc` from a
 view goes back to its side's home, and `esc` there goes up to the split
 (`:home` from anywhere). `ctrl-t` switches sides from anywhere, and each side
@@ -74,7 +74,7 @@ Destroy asks first:
 ## Views
 
 `:` opens a command prompt, with `tab` completion (`:pro` becomes
-`:providers`). `:vms`, `:images`, `:sizes`, `:runs` and `:repos` switch view;
+`:providers`). `:vms`, `:images`, `:sizes`, `:runs`, `:backlog` and `:repos` switch view;
 `:vms web` switches and filters in one go. `:home` is the split, `:agents` the
 agents' home.
 
@@ -96,6 +96,15 @@ agents' home.
 
 ![The GitHub repos view](/img/tui/repos.png)
 
+- `:backlog` is `onctl backlog`: the open items in the order dispatch takes
+  them, with each one's state, current run, pull request and note. `n` picks a
+  repository in `:repos` and asks for a task to queue; `enter` shows an item
+  with its runs, `m` merges a ready one at the commit CI passed on (asking
+  first), `c` asks for changes on its pull request, `x` cancels it (asking
+  first), `r` retries one that needs you, and `o` opens its pull request. The
+  tui doesn't run the passes: `onctl backlog dispatch` does, in a terminal of
+  its own, and the view says when none is running. It's listed when it opens,
+  after an action, on `R`, and every minute while it shows.
 - `:provider` lists the clouds onctl knows, the current one marked; `enter`
   switches the tui to that one. `:provider hetzner` switches directly. The
   pick sticks: the next `onctl`, and every command without `-p` or
@@ -109,7 +118,7 @@ agents' home.
 ## Every key
 
 ```
-:vms :images :sizes :runs :repos   switch view (also :home, :agents, :q, :help, :create)
+:vms :images :sizes :runs :backlog :repos   switch view (also :home, :agents, :q, :help, :create)
 ctrl-t       switch between the VMs and the agents
 esc          back; on a side's home, up to the split
 :provider [name]      switch cloud provider (a list to pick from without a name)
@@ -121,6 +130,8 @@ s            open a terminal on the VM (onctl ssh)
 a            run Claude Code on the VM (onctl claude --box vm)
 enter        in :repos (your GitHub repos, newest push first, from gh), start Claude
              on a box of this provider with the repo cloned (onctl claude --repo)
+in :backlog  n new task, enter details, m merge, c ask for changes, x cancel,
+             r retry, o open the PR (onctl backlog dispatch runs the passes)
 c            create a VM (name, image and type are asked; runs onctl create)
 p / r        pause (asks first) / resume
 t            restart the VM from its disk (fc only; asks first)

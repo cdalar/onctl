@@ -3,6 +3,9 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
+
+	"github.com/cdalar/onctl/pkg/backlog"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os"
 	"os/exec"
@@ -108,15 +111,32 @@ func (m tuiModel) handleRunsKey(key string) (next tea.Model, cmd tea.Cmd, ok boo
 
 // pickedForRun reports whether :repos was opened by the runs view's
 // n, so enter on a repository asks for a task instead of a box.
-func (m *tuiModel) pickedForRun() bool {
-	return len(m.pages) > 1 && m.top().view == reposView && m.pages[len(m.pages)-2].view == runsView
+func (m *tuiModel) pickedForRun() bool { return m.pickedFrom(runsView) }
+
+// pickedFrom reports whether :repos was opened by view's n.
+func (m *tuiModel) pickedFrom(view *tableView) bool {
+	return len(m.pages) > 1 && m.top().view == reposView && m.pages[len(m.pages)-2].view == view
 }
+
+// taskKind is what the task prompt is for.
+type taskKind int
+
+const (
+	taskForRun     taskKind = iota // a new run (:runs)
+	taskForBacklog                 // a new backlog item (:backlog)
+	taskForChange                  // changes to a backlog item's PR
+)
 
 // askTask opens the prompt for a task on repo: its description, for a new run.
 func (m tuiModel) askTask(repo string) (tea.Model, tea.Cmd) {
-	m.tasking, m.taskRepo = true, repo
+	return m.askText(taskForRun, repo, 0, "what should Claude do on "+repo+"? (it opens a pull request when done)")
+}
+
+// askText opens the task prompt for kind, about repo (and item).
+func (m tuiModel) askText(kind taskKind, repo string, item int, placeholder string) (tea.Model, tea.Cmd) {
+	m.tasking, m.taskRepo, m.taskFor, m.taskItem = true, repo, kind, item
 	m.task.SetValue("")
-	m.task.Placeholder = "what should Claude do on " + repo + "? (it opens a pull request when done)"
+	m.task.Placeholder = placeholder
 	return m, m.task.Focus()
 }
 
@@ -133,6 +153,15 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.tasking = false
 		m.task.Blur()
+		switch m.taskFor {
+		case taskForBacklog:
+			return m.addBacklogTask(m.taskRepo, task)
+		case taskForChange:
+			id := m.taskItem
+			return m, m.backlogAct(id, "change", func(ctx context.Context, l *backlog.Local) (string, error) {
+				return fmt.Sprintf("asked for changes on #%d; the next pass starts a run for them", id), l.RequestChange(ctx, id, task)
+			})
+		}
 		return m.startRun(m.taskRepo, task)
 	}
 	var cmd tea.Cmd

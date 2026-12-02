@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/internal/tools"
+	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/cloud"
 	bspinner "github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -42,9 +43,9 @@ var tuiCmd = &cobra.Command{
 	Long: `Opens a live, full-screen view of your VMs, laid out like k9s.
 
   onctl opens on the home screen: the VMs (:vms :images :sizes :providers)
-  and the agents (:runs :repos); enter opens a side, esc goes back up
+  and the agents (:runs :backlog :repos); enter opens a side, esc goes back up
 
-  :vms :runs :images :sizes :repos     switch view (also :home, :agents, :q, :help, :create)
+  :vms :runs :backlog :images :sizes :repos     switch view (also :home, :agents, :q, :help, :create)
   ctrl-t       switch between the VMs and the agents (each stays where you left it)
   :provider [name]      switch cloud provider (a list to pick from without a name)
   :claude [vm]          run Claude Code on a VM (onctl claude --box vm; the project's box without one)
@@ -59,6 +60,10 @@ var tuiCmd = &cobra.Command{
   :runs        Claude's runs on boxes, with herdr's status and their PRs; n starts
                one (pick a repo, describe the task), enter attaches, P pushes and opens
                a PR, o opens it. You get a desktop notification when Claude waits
+  :backlog     onctl backlog: the open items and what dispatch is doing; n adds a
+               task (pick a repo), enter shows one, m merges a ready one, c asks for
+               changes, x cancels, r retries, o opens its PR. onctl backlog dispatch
+               runs the passes, in a terminal of its own
   c            create a VM (name, image and type are asked; runs onctl create)
   p / r        pause (asks first) / resume
   t            restart the VM from its disk (fc only; asks first)
@@ -273,12 +278,15 @@ type (
 		sizes    []cloud.CloudSize
 		repos    []ghRepo
 		runs     []boxrun.Run
+		backlog  []*backlog.Item
+		dispatch bool // backlog: a dispatch is running its passes
 		err      error
 	}
 	tuiActionMsg struct {
 		name, verb string
 		err        error
 		result     string // what to flash on success, "" for the default
+		relist     string // a resource to list again after it, success or not
 	}
 	tuiChildDoneMsg struct { // `onctl ssh`/`onctl create`/`onctl claude` exited
 		verb   string // ssh, create, claude
@@ -367,9 +375,16 @@ type tuiModel struct {
 
 	runs        []boxrun.Run      // :runs (tuiruns.go)
 	runStatuses map[string]string // each box's status at the last poll; nil before the first
-	tasking     bool              // typing a new run's task description
+	tasking     bool              // typing in the task prompt: a new run's task, or taskFor's
 	task        textinput.Model
 	taskRepo    string
+	taskFor     taskKind // what the task prompt is for
+	taskItem    int      // the backlog item a change request is for
+
+	backlog     []*backlog.Item // :backlog's open items (tuibacklog.go)
+	backlogAt   time.Time       // when they were listed
+	dispatching bool            // a dispatch is running the backlog's passes
+	bl          *backlog.Local
 
 	pages []page // the navigation stack; the last is shown
 	// app is the side shown (tuihome.go); atTop: the split above both is
@@ -419,7 +434,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	f.CharLimit = 80
 	cmd := textinput.New()
 	cmd.Prompt = ""
-	cmd.Placeholder = "vms, runs, images, sizes, repos, create, claude, provider, help, q"
+	cmd.Placeholder = "vms, runs, backlog, images, sizes, repos, create, claude, provider, help, q"
 	cmd.CharLimit = 80
 	task := textinput.New()
 	task.Prompt = ""
@@ -483,6 +498,10 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 	}
 	m.loading[resource] = true
 	c := m.c
+	var l *backlog.Local
+	if resource == "backlog" {
+		l = m.backlogLocal()
+	}
 	return func() tea.Msg {
 		msg := tuiListMsg{resource: resource}
 		switch resource {
@@ -496,6 +515,8 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 			msg.sizes, msg.err = tuiListSizes(c)
 		case "runs":
 			msg.runs, msg.err = pollRuns()
+		case "backlog":
+			msg.backlog, msg.dispatch, msg.err = listBacklog(l)
 		}
 		return msg
 	}
@@ -529,12 +550,16 @@ func (m *tuiModel) refresh() tea.Cmd {
 	if m.picking {
 		return nil
 	}
+	var backlogCmd tea.Cmd
+	if t := m.top(); !m.atTop && t.kind == pageTable && t.view == backlogView && time.Since(m.backlogAt) >= backlogRefreshEvery {
+		backlogCmd = m.list("backlog")
+	}
 	if m.loaded["runs"] {
 		// Once :runs has been opened its boxes are polled in every
 		// view, so a Claude waiting for you is noticed wherever you are.
-		return tea.Batch(m.list("vms"), m.list("runs"), m.spinIfBusy())
+		return tea.Batch(m.list("vms"), m.list("runs"), backlogCmd, m.spinIfBusy())
 	}
-	return tea.Batch(m.list("vms"), m.spinIfBusy())
+	return tea.Batch(m.list("vms"), backlogCmd, m.spinIfBusy())
 }
 
 // refreshAll is R: the VMs and the top page's catalog too.
@@ -683,6 +708,10 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reposAt = time.Now()
 		case "runs":
 			m.gotRuns(msg.runs)
+		case "backlog":
+			if say := m.gotBacklog(msg.backlog, msg.dispatch); say != nil && cmd == nil {
+				cmd = say
+			}
 		}
 		// A describe/json page follows its VM.
 		for i := range m.pages {
@@ -696,14 +725,18 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tuiActionMsg:
 		delete(m.pending, msg.name)
+		var relist tea.Cmd
+		if msg.relist != "" {
+			relist = m.list(msg.relist)
+		}
 		if msg.err != nil {
-			return m, tea.Batch(m.fail("%s %s: %v", presentTense(msg.verb), msg.name, msg.err), m.refresh())
+			return m, tea.Batch(m.fail("%s %s: %v", presentTense(msg.verb), msg.name, msg.err), m.refresh(), relist)
 		}
 		result := msg.result
 		if result == "" {
 			result = fmt.Sprintf("%s %s", pastTense(msg.verb), msg.name)
 		}
-		return m, tea.Batch(m.say("%s", result), m.refresh())
+		return m, tea.Batch(m.say("%s", result), m.refresh(), relist)
 
 	case tuiChildDoneMsg:
 		if msg.verb == "init" {
@@ -943,6 +976,8 @@ func presentTense(verb string) string {
 		return "destroying"
 	case "create":
 		return "creating"
+	case "merge":
+		return "merging"
 	}
 	return verb + "ing"
 }
