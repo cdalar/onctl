@@ -8,15 +8,17 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/backlog"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 // `:backlog`: `onctl backlog` in the tui -- the open items, each a task
 // ending in one pull request, with what the dispatcher is doing about
-// it. The tui doesn't run the passes: `onctl backlog dispatch` does, in a
-// terminal of its own, and this view watches and acts on items as the
-// backlog's commands do. n picks a repository in :repos and asks for the
-// task; m merges a ready item, c asks for changes, x cancels, r retries.
+// it. The passes are `onctl backlog dispatch`'s, which the tui runs in
+// the background (tuidispatch.go) unless another process does; this view
+// watches them and acts on items as the backlog's commands do. n picks a
+// repository in :repos and asks for the task; m merges a ready item, c
+// asks for changes, x cancels, r retries, l shows what dispatch did.
 //
 // With repositories named (onctl backlog repos) the backlog is their
 // issues, and listing it reads every item's issue and comments, so it is
@@ -38,7 +40,7 @@ var backlogView = &tableView{
 	empty:    "The backlog is empty. Press n to add a task.",
 	hotkeys: []hotkey{
 		{"n", "new task"}, {"enter", "details"}, {"m", "merge"}, {"c", "ask for changes"},
-		{"x", "cancel"}, {"r", "retry"}, {"o", "open PR"},
+		{"x", "cancel"}, {"r", "retry"}, {"o", "open PR"}, {"l", "dispatch log"}, {"t", "GitHub token"},
 	},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
@@ -123,16 +125,95 @@ func (m tuiModel) backlogCount() string {
 }
 
 // gotBacklog takes a listing, saying -- the first time, and when it
-// stops -- that no dispatch is running the backlog, since then nothing
-// on it moves.
+// stops -- that nothing runs the backlog's passes, since then nothing on
+// it moves.
 func (m *tuiModel) gotBacklog(items []*backlog.Item, dispatching bool) tea.Cmd {
 	first := m.backlogAt.IsZero()
 	was := m.dispatching
-	m.backlog, m.dispatching, m.backlogAt = items, dispatching, time.Now()
-	if !dispatching && (first || was) {
-		return m.say("nothing is running the backlog: run onctl backlog dispatch in a terminal")
+	if m.disp != nil {
+		dispatching = dispatching || m.dispState == dispatchStarting || m.dispState == dispatchHere || m.dispState == dispatchElsewhere
 	}
-	return nil
+	m.backlog, m.dispatching, m.backlogAt = items, dispatching, time.Now()
+	if dispatching || !(first || was) {
+		return nil
+	}
+	switch {
+	case m.disp == nil:
+		return m.say("nothing is running the backlog: run onctl backlog dispatch in a terminal, or this tui on boxes")
+	case m.dispState == dispatchNeedsToken:
+		return m.askToken(false)
+	}
+	return m.setFlash(m.disp.label(m.dispState, m.dispWhy), true)
+}
+
+// gotDispatch takes what the tui's passes did since the last tick: on
+// :backlog flashed, the backlog listed again since they changed it, and
+// the GitHub token asked for when they wait for it.
+func (m *tuiModel) gotDispatch() tea.Cmd {
+	if m.disp == nil {
+		return nil
+	}
+	events, state, why := m.disp.drain()
+	m.dispState, m.dispWhy = state, why
+	if t := m.top(); m.atTop || t.kind != pageTable || t.view != backlogView {
+		return nil
+	}
+	var cmds []tea.Cmd
+	if len(events) > 0 {
+		last := events[len(events)-1]
+		text := last.Text
+		if len(events) > 1 {
+			text += fmt.Sprintf(" (and %d more: l)", len(events)-1)
+		}
+		cmds = append(cmds, m.setFlash(text, last.Err), m.list("backlog"), m.spinIfBusy())
+	}
+	if state == dispatchNeedsToken {
+		cmds = append(cmds, m.askToken(false))
+	}
+	return tea.Batch(cmds...)
+}
+
+// askToken opens the prompt for the GitHub token the passes need: once
+// by itself, again on t (again).
+func (m *tuiModel) askToken(again bool) tea.Cmd {
+	if m.disp == nil || (m.tokenAsked && !again) || m.tasking || m.dialog != nil || m.create != nil {
+		return nil
+	}
+	m.tokenAsked = true
+	m.startTask(taskForToken, "", 0, "the GitHub token runs keep on their boxes: fine-grained, the backlog's repos, Contents + Pull requests read/write (github.com/settings/personal-access-tokens/new)")
+	m.task.EchoMode = textinput.EchoPassword
+	return tea.Batch(m.task.Focus(), m.say("dispatch needs a GitHub token for its runs; esc: later (t)"))
+}
+
+// saveToken saves the token typed and starts the passes with it.
+func (m *tuiModel) saveToken(token string) tea.Cmd {
+	d := m.disp
+	return func() tea.Msg {
+		where, err := d.setToken(token)
+		return tuiActionMsg{name: "the GitHub token", verb: "save", err: err,
+			result: "saved the GitHub token " + where + "; dispatch starts"}
+	}
+}
+
+// dispatchLabel is the backlog's title note: who runs its passes.
+func (m tuiModel) dispatchLabel() string {
+	if m.disp == nil {
+		if m.dispatching {
+			return "dispatching"
+		}
+		return "no dispatch"
+	}
+	switch m.dispState {
+	case dispatchHere:
+		return "dispatching here"
+	case dispatchElsewhere:
+		return "dispatching elsewhere"
+	case dispatchNeedsToken:
+		return "dispatch needs a token: t"
+	case dispatchCant:
+		return "no dispatch: l"
+	}
+	return "dispatch starting"
 }
 
 // handleBacklogKey is the backlog view's own keys; ok is false for the
@@ -216,6 +297,18 @@ func (m tuiModel) handleBacklogKey(key string) (next tea.Model, cmd tea.Cmd, ok 
 			})
 		})
 		return m, nil, true
+	case "l":
+		if m.disp == nil {
+			return m, m.fail("this tui runs no dispatch: the backlog's runs go on boxes, and it's on %s", cloudProvider), true
+		}
+		m.push(page{kind: pageText, title: "dispatch", lines: m.disp.lines(),
+			refresh: func(m *tuiModel) []string { return m.disp.lines() }})
+		return m, nil, true
+	case "t":
+		if m.disp == nil {
+			return m, m.fail("this tui runs no dispatch: the backlog's runs go on boxes, and it's on %s", cloudProvider), true
+		}
+		return m, m.askToken(true), true
 	case "r":
 		if it == nil {
 			return m, nil, true

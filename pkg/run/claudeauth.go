@@ -31,23 +31,11 @@ func LoadClaudeToken() (string, error) {
 	if t := strings.TrimSpace(os.Getenv("CLAUDE_CODE_OAUTH_TOKEN")); t != "" {
 		return t, nil
 	}
-	if runtime.GOOS == "darwin" {
-		out, err := exec.Command("security", "find-generic-password", "-s", CLI.Keychain, "-a", tokenAccount(), "-w").Output()
-		if err == nil {
-			return strings.TrimSpace(string(out)), nil
-		}
-		// Not in the Keychain: fall through to the file, which is where a
-		// Keychain that refused the write sent it.
-	}
 	p, err := ClaudeTokenPath()
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	return strings.TrimSpace(string(data)), err
+	return LoadSecret(CLI.Keychain, p)
 }
 
 // SaveClaudeToken stores token and says where.
@@ -55,26 +43,51 @@ func SaveClaudeToken(token string) (string, error) {
 	if !ClaudeTokenPattern.MatchString(token) {
 		return "", errors.New("invalid token")
 	}
-	if runtime.GOOS == "darwin" {
-		// security -i reads the command from stdin, so the token never
-		// appears on a command line.
-		c := exec.Command("security", "-i")
-		c.Stdin = strings.NewReader(fmt.Sprintf("add-generic-password -U -a %s -s %s -w %s\n", tokenAccount(), CLI.Keychain, token))
-		if out, err := c.CombinedOutput(); err == nil && !strings.Contains(string(out), "error") {
-			return "in the macOS Keychain", nil
-		}
-	}
 	p, err := ClaudeTokenPath()
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+	return SaveSecret(CLI.Keychain, p, token)
+}
+
+// LoadSecret is a token SaveSecret saved: from the macOS Keychain's
+// service, else the file at path; "" when there's none.
+func LoadSecret(service, path string) (string, error) {
+	if runtime.GOOS == "darwin" {
+		out, err := exec.Command("security", "find-generic-password", "-s", service, "-a", tokenAccount(), "-w").Output()
+		if err == nil {
+			return strings.TrimSpace(string(out)), nil
+		}
+		// Not in the Keychain: fall through to the file, which is where a
+		// Keychain that refused the write sent it.
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return strings.TrimSpace(string(data)), err
+}
+
+// SaveSecret stores token -- plain characters only, it's part of a
+// security -i command line -- in the macOS Keychain under service, or
+// elsewhere in a 0600 file at path, and says where.
+func SaveSecret(service, path, token string) (string, error) {
+	if runtime.GOOS == "darwin" {
+		// security -i reads the command from stdin, so the token never
+		// appears on a command line.
+		c := exec.Command("security", "-i")
+		c.Stdin = strings.NewReader(fmt.Sprintf("add-generic-password -U -a %s -s %s -w %s\n", tokenAccount(), service, token))
+		if out, err := c.CombinedOutput(); err == nil && !strings.Contains(string(out), "error") {
+			return "in the macOS Keychain", nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(p, []byte(token+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
 		return "", err
 	}
-	return "in " + p, nil
+	return "in " + path, nil
 }
 
 // RemoveClaudeToken forgets the token where it's read from: the Keychain

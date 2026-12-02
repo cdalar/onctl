@@ -358,6 +358,9 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	if t.view == vmsView {
 		title += k9s.title.Render("(" + m.stateFilter.String() + ")")
 	}
+	if t.view == backlogView {
+		title += k9s.title.Render("(" + m.dispatchLabel() + ")")
+	}
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
 	}

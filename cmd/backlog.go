@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -146,14 +147,16 @@ var backlogDispatchCmd = &cobra.Command{
 	Short: "Run the backlog's passes here until interrupted",
 	Long: `Runs a pass every 30s -- start runs, follow them, watch their pull
 requests -- printing what each one does, until Ctrl-C. Only one process
-runs the passes at a time.
+runs the passes at a time. onctl tui runs them too, while it's open on
+boxes, so you need this only without it open.
 
 A run goes on without you, so it needs what it can't ask you for:
 Claude's login (onctl claude login once, or --claude-api-key with
 ANTHROPIC_API_KEY set) and a GitHub token kept on its box, to push and
-open the pull request (ONCTL_GITHUB_TOKEN, or asked for once here:
-ideally a fine-grained token for the backlog's repositories, with
-Contents and Pull requests read/write and an expiry). What setting up a
+open the pull request (ONCTL_GITHUB_TOKEN, or asked for once and saved
+in the macOS Keychain or ~/.onctl/backlog/github-token: ideally a
+fine-grained token for the backlog's repositories, with Contents and
+Pull requests read/write and an expiry). What setting up a
 run's box says goes to ~/.onctl/backlog/logs/<box>.log.`,
 	Args: cobra.NoArgs,
 	RunE: runBacklogDispatch,
@@ -204,7 +207,8 @@ func runBacklogDispatch(cmd *cobra.Command, args []string) error {
 }
 
 // backlogLauncher is how dispatch starts a run: with the credentials
-// found once, here, before any pass -- a run can't ask for them.
+// found once, here, before any pass -- a run can't ask for them. The
+// GitHub token asked for is saved, for the next dispatch and the tui's.
 func backlogLauncher() (func(ctx context.Context, a backlog.Action) error, error) {
 	mode := claudeAuthToken
 	if backlogClaudeKey {
@@ -214,10 +218,26 @@ func backlogLauncher() (func(ctx context.Context, a backlog.Action) error, error
 	if err != nil {
 		return nil, err
 	}
-	token, err := githubToken("each run's box", "the backlog's repositories")
+	token, err := savedBacklogToken()
 	if err != nil {
 		return nil, err
 	}
+	if token == "" {
+		if token, err = githubToken("each run's box", "the backlog's repositories"); err != nil {
+			return nil, err
+		}
+		if where, err := saveBacklogToken(token); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: not saved, so the next dispatch asks again: %v\n", err)
+		} else {
+			fmt.Fprintf(os.Stderr, "Saved %s for the next dispatch, and the tui's.\n", where)
+		}
+	}
+	return backlogLaunch(env, apiKey, token)
+}
+
+// backlogLaunch starts a run with these credentials, what setting up its
+// box says going to ~/.onctl/backlog/logs/<box>.log.
+func backlogLaunch(env, apiKey, token string) (func(ctx context.Context, a backlog.Action) error, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -226,6 +246,46 @@ func backlogLauncher() (func(ctx context.Context, a backlog.Action) error, error
 	return func(ctx context.Context, a backlog.Action) error {
 		return launchBacklogRun(ctx, a, env, apiKey, token, filepath.Join(logs, a.Box+".log"))
 	}, nil
+}
+
+// The backlog's GitHub token, the one its runs keep on their boxes, is
+// saved once given: in the macOS Keychain, or a 0600 file elsewhere.
+const backlogTokenService = "onctl-backlog-github-token"
+
+var backlogTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_]{20,255}$`)
+
+// backlogTokenPath is the token's file off macOS.
+func backlogTokenPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, boxrun.CLI.Dir, "backlog", "github-token"), nil
+}
+
+// savedBacklogToken is ONCTL_GITHUB_TOKEN, else the saved token, else "".
+// A variable so tests needn't reach the Keychain.
+var savedBacklogToken = func() (string, error) {
+	if t := strings.TrimSpace(os.Getenv("ONCTL_GITHUB_TOKEN")); t != "" {
+		return t, nil
+	}
+	p, err := backlogTokenPath()
+	if err != nil {
+		return "", err
+	}
+	return boxrun.LoadSecret(backlogTokenService, p)
+}
+
+// saveBacklogToken keeps token for the next dispatch and says where.
+var saveBacklogToken = func(token string) (string, error) {
+	if !backlogTokenPattern.MatchString(token) {
+		return "", errors.New("that isn't a GitHub token")
+	}
+	p, err := backlogTokenPath()
+	if err != nil {
+		return "", err
+	}
+	return boxrun.SaveSecret(backlogTokenService, p, token)
 }
 
 // launchBacklogRun starts a's run, what it says going to logPath.

@@ -102,9 +102,18 @@ agents' home.
   with its runs, `m` merges a ready one at the commit CI passed on (asking
   first), `c` asks for changes on its pull request, `x` cancels it (asking
   first), `r` retries one that needs you, and `o` opens its pull request. The
-  tui doesn't run the passes: `onctl backlog dispatch` does, in a terminal of
-  its own, and the view says when none is running. It's listed when it opens,
-  after an action, on `R`, and every minute while it shows.
+  tui runs `onctl backlog dispatch`'s passes itself, in the background, for as
+  long as it's open on boxes -- unless another process already does (a
+  dispatch in a terminal, another tui): then it watches, and takes over once
+  that one stops. The title says which (`dispatching here`, `dispatching
+  elsewhere`), `l` shows what the passes did, and what they do is flashed as
+  they do it. They need Claude's login (`onctl claude login`) and the GitHub
+  token runs keep on their boxes: without one, `:backlog` asks for it once
+  (`t` asks again) and saves it in the macOS Keychain, or
+  `~/.onctl/backlog/github-token` elsewhere, for the next tui and dispatch.
+  Quitting waits only for runs still being started; runs on boxes carry on.
+  It's listed when it opens, after an action, on `R`, and every minute while
+  it shows.
 - `:provider` lists the clouds onctl knows, the current one marked; `enter`
   switches the tui to that one. `:provider hetzner` switches directly. The
   pick sticks: the next `onctl`, and every command without `-p` or
@@ -131,7 +140,8 @@ a            run Claude Code on the VM (onctl claude --box vm)
 enter        in :repos (your GitHub repos, newest push first, from gh), start Claude
              on a box of this provider with the repo cloned (onctl claude --repo)
 in :backlog  n new task, enter details, m merge, c ask for changes, x cancel,
-             r retry, o open the PR (onctl backlog dispatch runs the passes)
+             r retry, o open the PR, l what dispatch did, t the GitHub token
+             (the tui runs dispatch's passes while it's open on boxes)
 c            create a VM (name, image and type are asked; runs onctl create)
 p / r        pause (asks first) / resume
 t            restart the VM from its disk (fc only; asks first)
