@@ -274,28 +274,38 @@ var backlogMergeCmd = &cobra.Command{
 		}
 		ctx, cancel := backlogCtx(cmd.Context())
 		defer cancel()
-		l := backlogLocal()
-		q, err := l.Load(ctx)
+		it, err := backlogMergeItem(ctx, backlogLocal(), id, backlogMethod)
 		if err != nil {
 			return err
-		}
-		it := q.Item(id)
-		if it == nil {
-			return fmt.Errorf("no backlog item #%d", id)
-		}
-		code, err := backlogForge(ctx)
-		if err != nil {
-			return err
-		}
-		if err := backlog.Merge(ctx, code, it, backlogMethod); err != nil {
-			return err
-		}
-		if err := l.Merged(ctx, id); err != nil {
-			return fmt.Errorf("merged %s#%d, but couldn't record it: %w", it.Repo, it.PR, err)
 		}
 		fmt.Printf("Merged %s#%d; #%d is done. The next pass deletes its box.\n", it.Repo, it.PR, id)
 		return nil
 	},
+}
+
+// backlogMergeItem merges item id's pull request by method, at the
+// commit CI passed on, and records it done: onctl backlog merge, and m
+// in the tui's :backlog.
+func backlogMergeItem(ctx context.Context, l *backlog.Local, id int, method string) (*backlog.Item, error) {
+	q, err := l.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	it := q.Item(id)
+	if it == nil {
+		return nil, fmt.Errorf("no backlog item #%d", id)
+	}
+	code, err := backlogForge(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := backlog.Merge(ctx, code, it, method); err != nil {
+		return nil, err
+	}
+	if err := l.Merged(ctx, id); err != nil {
+		return nil, fmt.Errorf("merged %s#%d, but couldn't record it: %w", it.Repo, it.PR, err)
+	}
+	return it, nil
 }
 
 // backlogForge is the pull requests' forge; a variable so tests can

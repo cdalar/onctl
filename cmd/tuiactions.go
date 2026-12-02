@@ -294,6 +294,11 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return next, cmd
 		}
 	}
+	if t.view == backlogView {
+		if next, cmd, ok := m.handleBacklogKey(key); ok {
+			return next, cmd
+		}
+	}
 	switch key {
 	case "up", "k":
 		m.move(-1)
@@ -367,6 +372,9 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			case reposView:
 				if m.pickedForRun() {
 					return m.askTask(r.key)
+				}
+				if m.pickedFrom(backlogView) {
+					return m.askText(taskForBacklog, r.key, 0, "what should Claude do on "+r.key+"? (a backlog task: dispatch runs it to a pull request)")
 				}
 				return m.askRepoBox(r.key)
 			}
@@ -558,7 +566,7 @@ func (m *tuiModel) pushHelp() {
 	}
 	lines := []string{"General", ""}
 	general := [][2]string{
-		{":<view>", "switch view: vms, images, sizes, providers; runs, repos (`:vms web` filters too)"},
+		{":<view>", "switch view: vms, images, sizes, providers; runs, backlog, repos (`:vms web` filters too)"},
 		{":home", "the split above the VMs and the agents (esc on a side's home too)"},
 		{"ctrl-t", "switch between the VMs and the agents (each stays where you left it)"},
 		{":create", "create a VM"}, {":ssh <vm>", "open a terminal on a VM"},
