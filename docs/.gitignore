@@ -22,3 +22,6 @@ yarn-error.log*
 # onctl in the browser: built by web/wasm/build.sh
 /static/play/onctl.wasm.gz
 /static/play/wasm_exec.js
+
+# Linux in the browser (ssh on a demo VM): fetched by web/linux/fetch.sh
+/static/play/linux/

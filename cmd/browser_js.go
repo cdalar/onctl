@@ -20,8 +20,9 @@ package cmd
 // ~/.onctl, and only reaches APIs that answer cross-origin requests, so:
 // the providers are demo (an in-memory one, browserdemo_js.go), hetzner
 // and boxes; the config is the built-in onctl.yaml; create runs in this
-// process, on the demo; ssh, claude, the backlog and creating a real VM
-// say they need onctl installed.
+// process, on the demo; ssh on a demo VM boots Linux in the page
+// (browserShell); ssh on a real VM, claude, the backlog and creating a
+// real VM say they need onctl installed.
 
 import (
 	"errors"
@@ -102,6 +103,56 @@ func (in *browserInput) Read(p []byte) (int, error) {
 
 func (in *browserInput) Close() error {
 	in.closed.Do(func() { close(in.done) })
+	return nil
+}
+
+// wake ends a Read that waits, with nothing read: bubbletea's input loop,
+// stuck in one when tea.Exec lets go of the input, sees its reader was
+// cancelled and stops, instead of taking the first key typed once the
+// tui is back.
+func (in *browserInput) wake() {
+	select {
+	case in.ch <- nil:
+	default:
+	}
+}
+
+// browserShell is ssh on a demo VM: the page boots Linux for it in v86
+// (docs/static/play/linux.js, globalThis.onctlLinux) and has the terminal
+// until it calls done, on Ctrl-] or when the shell exits. Run through
+// tea.Exec, so the tui lets go of the screen first, as it does for the
+// `onctl ssh` child it runs natively.
+type browserShell struct{ name string }
+
+func (s browserShell) SetStdin(io.Reader)  {}
+func (s browserShell) SetStdout(io.Writer) {}
+func (s browserShell) SetStderr(io.Writer) {}
+
+func (s browserShell) Run() error {
+	bt.mu.Lock()
+	in := bt.in
+	bt.mu.Unlock()
+	if in != nil {
+		in.wake()
+	}
+	linux := js.Global().Get("onctlLinux")
+	if !linux.Truthy() {
+		return errNeedsOnctl
+	}
+	done := make(chan string, 1)
+	cb := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		msg := ""
+		if len(args) > 0 && args[0].Truthy() {
+			msg = args[0].String()
+		}
+		done <- msg
+		return nil
+	})
+	defer cb.Release()
+	linux.Call("open", s.name, cb)
+	if msg := <-done; msg != "" {
+		return errors.New(msg)
+	}
 	return nil
 }
 
@@ -293,9 +344,19 @@ func browserSwitch(name string) error {
 var errNeedsOnctl = errors.New("needs a terminal on your own computer: install onctl (onctl.sh)")
 
 // browserChild runs the tui's children in this process: create on the
-// demo through pkg/box, as `onctl create` would; ssh, claude, and create
-// anywhere else (it needs ~/.ssh) can't run in a page.
+// demo through pkg/box, as `onctl create` would, and ssh on the demo in
+// Linux the page boots (browserShell); claude, ssh and create anywhere
+// else (they need ~/.ssh) can't run in a page.
 func browserChild(verb, name string, args []string) tea.Cmd {
+	if verb == "ssh" && cloudProvider == "demo" {
+		return tea.Exec(browserShell{name}, func(err error) tea.Msg {
+			msg := tuiChildDoneMsg{verb: verb, name: name, err: err}
+			if err != nil {
+				msg.stderr = err.Error()
+			}
+			return msg
+		})
+	}
 	return func() tea.Msg {
 		if verb == "create" && cloudProvider != "demo" {
 			// A server needs your SSH key on it, which onctl uploads from
