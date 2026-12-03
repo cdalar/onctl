@@ -69,7 +69,7 @@ export function forget(name) {
 }
 
 async function boot(m) {
-  if (!V86) V86 = (await import(BASE + "libv86.mjs")).V86;
+  if (!V86) V86 = await loadV86();
   // The CD is read in parts, as the guest asks for them (range requests),
   // and v86 needs its size for that.
   const head = await fetch(BASE + "alpine-virt.iso", { method: "HEAD" });
@@ -101,6 +101,23 @@ async function boot(m) {
     shown = line;
   });
   m.emu.add_listener("serial0-output-byte", (b) => output(m, b));
+}
+
+// loadV86 imports v86 with globalThis.process hidden. Go's wasm_exec.js
+// puts a stand-in process there for onctl, and v86, which decides as it
+// loads whether it runs in Node by whether there is a process, would
+// otherwise take Node's paths (global.setImmediate: "global is not
+// defined", and the emulator never runs). Go read process when it
+// started, so it doesn't miss it meanwhile.
+async function loadV86() {
+  const had = Object.prototype.hasOwnProperty.call(globalThis, "process");
+  const proc = globalThis.process;
+  delete globalThis.process;
+  try {
+    return (await import(BASE + "libv86.mjs")).V86;
+  } finally {
+    if (had) globalThis.process = proc;
+  }
 }
 
 // output is a byte from the machine's console. They are batched for the
