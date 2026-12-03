@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/charmbracelet/lipgloss"
 	"sync"
 	"testing"
 	"time"
@@ -221,4 +223,21 @@ func eventTexts(events []backlog.Event) string {
 		s = append(s, e.Text)
 	}
 	return strings.Join(s, "\n")
+}
+
+// A long task must wrap onto further lines inside the dialog, not grow
+// sideways past it: the whole prompt stays visible while it is typed.
+func TestTaskInputWrapsLongText(t *testing.T) {
+	m := newTUI(nil)
+	m.task.SetValue(strings.Repeat("word ", 40))
+	m.task.CursorEnd()
+	lines := m.taskInputLines(30)
+	if len(lines) < 5 {
+		t.Fatalf("want the text wrapped over several lines, got %d: %q", len(lines), lines)
+	}
+	for _, l := range lines {
+		if w := lipgloss.Width(l); w > 32 {
+			t.Errorf("line %q is %d wide, want <= 32", l, w)
+		}
+	}
 }

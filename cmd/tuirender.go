@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"github.com/charmbracelet/bubbles/textinput"
 	"sort"
 	"strings"
 	"time"
@@ -477,11 +478,62 @@ func (m tuiModel) dialogTitleAndLines(w, inner int) (string, []string) {
 func (m tuiModel) taskDialog(w, inner int) (string, []string) {
 	bw := max(min(w-6, 76), 20) // the body's width inside the frame
 	body := wrapLines(m.taskAsk, bw)
-	in := m.task
-	in.Width = max(bw-4, 1)
-	body = append(body, "", k9s.prompt.Render(">")+" "+in.View(), "",
+	body = append(body, "")
+	body = append(body, m.taskInputLines(bw-2)...)
+	body = append(body, "",
 		" "+k9s.hotKey.Render("<enter>")+" ok   "+k9s.hotKey.Render("<esc>")+" cancel ")
 	return k9s.title.Render(m.pageTitle()), dialogFrame(w, inner, m.taskTitle(), body)
+}
+
+// taskInputLines draws the text typed so far, wrapped to w columns
+// (after the "> " marker) instead of scrolling sideways, with the cursor
+// where it sits.
+func (m tuiModel) taskInputLines(w int) []string {
+	w = max(w, 1)
+	in := m.task
+	rs := []rune(in.Value())
+	switch in.EchoMode {
+	case textinput.EchoPassword:
+		for i := range rs {
+			rs[i] = '*'
+		}
+	case textinput.EchoNone:
+		rs = nil
+	}
+	pos := min(max(in.Position(), 0), len(rs))
+	var lines []string
+	var cur strings.Builder
+	curW := 0
+	add := func(s string, cw int) {
+		if curW+cw > w {
+			lines = append(lines, cur.String())
+			cur.Reset()
+			curW = 0
+		}
+		cur.WriteString(s)
+		curW += cw
+	}
+	for i, r := range rs {
+		if i == pos {
+			in.Cursor.SetChar(string(r))
+			add(in.Cursor.View(), lipgloss.Width(string(r)))
+			continue
+		}
+		add(string(r), lipgloss.Width(string(r)))
+	}
+	if pos >= len(rs) {
+		in.Cursor.SetChar(" ")
+		add(in.Cursor.View(), 1)
+	}
+	lines = append(lines, cur.String())
+	for i := range lines {
+		marker := "  "
+		if i == 0 {
+			marker = k9s.prompt.Render(">") + " "
+		}
+		lines[i] = marker + lines[i]
+	}
+	return lines
 }
 
 // dialogFrame draws title and body in a bordered box centred in the
