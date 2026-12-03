@@ -133,6 +133,7 @@ func listed(t *testing.T, f *tuiFakeProvider, w, h int) tuiModel {
 // the filter and shift+letter narrow or reorder it without touching
 // the data.
 func TestTUIRowsSortAndFilter(t *testing.T) {
+	withCloudProvider(t, "hetzner") // the fixture's provider: its "off" is paused
 	m := listed(t, tuiFixture(), 120, 40)
 	if got, want := keys(m.rows()), "booting db web powered-off old-paused"; got != want {
 		t.Fatalf("rows = %q, want %q", got, want)
