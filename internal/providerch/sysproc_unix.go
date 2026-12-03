@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !js
 
 package providerch
 
@@ -12,3 +12,6 @@ import (
 func setSysProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
+
+// hupSignal makes dnsmasq reread its hosts file.
+var hupSignal = syscall.SIGHUP

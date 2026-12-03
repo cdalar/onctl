@@ -115,6 +115,9 @@ const config: Config = {
           label: 'Docs',
         },
         // {to: '/blog', label: 'Blog', position: 'left'},
+        // The tui in the browser: a static page (static/play/), not a
+        // Docusaurus route, hence pathname://.
+        {to: 'pathname:///play/', label: 'Try it', position: 'left', target: '_self'},
         {
           href: 'https://github.com/cdalar/onctl',
           label: 'GitHub',

@@ -900,6 +900,9 @@ func (m tuiModel) askInit(name string) (tea.Model, tea.Cmd) {
 // usual) and reports back when it exits. Its stderr is also kept, to
 // show why it failed once the screen is back.
 func (m tuiModel) runChild(verb, name string, args []string) (tea.Model, tea.Cmd) {
+	if childInProcess != nil {
+		return m, childInProcess(verb, name, args)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return m, m.fail("finding onctl: %v", err)
@@ -911,6 +914,11 @@ func (m tuiModel) runChild(verb, name string, args []string) (tea.Model, tea.Cmd
 		return tuiChildDoneMsg{verb: verb, name: name, err: err, stderr: stderr.String()}
 	})
 }
+
+// childInProcess, when set, does what runChild would start a child
+// process for, in this process: the browser build (browser_js.go), which
+// can't start one. It answers with a tuiChildDoneMsg, as the child would.
+var childInProcess func(verb, name string, args []string) tea.Cmd
 
 // tuiChildArgs is the argument list for an `onctl` child: the
 // subcommand and its args, then the provider this tui resolved and

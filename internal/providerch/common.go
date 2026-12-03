@@ -1033,7 +1033,7 @@ func (m DnsmasqDHCPManager) reload(bridge string) error {
 	if err != nil {
 		return nil
 	}
-	if err := process.Signal(syscall.SIGHUP); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	if err := process.Signal(hupSignal); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return err
 	}
 	return nil

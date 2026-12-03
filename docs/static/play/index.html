@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>onctl in your browser</title>
+<meta name="description" content="onctl's terminal UI, compiled to WebAssembly: try it on demo VMs, or on your Hetzner Cloud servers, without installing anything.">
+<link rel="icon" href="../img/favicon.ico">
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="play.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="../">onctl</a>
+  <span class="tag">in your browser</span>
+  <span class="spacer"></span>
+  <label class="field">
+    <span>provider</span>
+    <select id="provider">
+      <option value="demo">demo: made-up VMs</option>
+      <option value="hetzner">hetzner</option>
+      <option value="boxes">boxes (boxctl.io)</option>
+      <option value="">ask in the tui</option>
+    </select>
+  </label>
+  <button id="keys" type="button" aria-expanded="false" aria-controls="tokens">Tokens</button>
+  <button id="restart" type="button">Restart</button>
+</header>
+
+<section id="tokens" class="tokens" hidden>
+  <p>
+    Tokens stay in this page: onctl runs here, in WebAssembly, and sends each token only to its own
+    provider's API (api.hetzner.cloud, vms-backend.boxctl.io). Nothing goes to onctl.sh.
+  </p>
+  <label class="field wide">
+    <span>Hetzner Cloud API token</span>
+    <input id="HCLOUD_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="from console.hetzner.cloud → Security → API tokens">
+  </label>
+  <label class="field wide">
+    <span>boxctl.io personal token</span>
+    <input id="ONCTL_BOXES_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="from boxctl.io/dashboard/tokens">
+  </label>
+  <label class="check"><input id="remember" type="checkbox"> Remember on this device (localStorage)</label>
+  <p class="note">
+    The boxes API doesn't accept requests from web pages yet, so boxes will fail here for now.
+  </p>
+</section>
+
+<main class="stage">
+  <div id="term" class="term"></div>
+  <div id="cover" class="cover">
+    <div class="panel">
+      <div id="status">Loading onctl…</div>
+      <div class="meter"><div id="progress"></div></div>
+      <div id="detail" class="dim"></div>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <span>
+    Browsing, pausing, resuming and destroying VMs work here, and creating them on the demo.
+    A shell (<kbd>s</kbd>), Claude Code (<kbd>a</kbd>), the backlog and creating real VMs need
+    onctl on your computer:
+    <code>curl -fsSL https://onctl.sh/get.sh | bash</code>
+  </span>
+  <span id="version" class="dim"></span>
+</footer>
+
+<script src="wasm_exec.js"></script>
+<script type="module" src="play.js"></script>
+</body>
+</html>
