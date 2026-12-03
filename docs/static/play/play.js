@@ -3,6 +3,7 @@
 // the terminal to globalThis.onctl, and keeps the tokens.
 import { Terminal } from "./vendor/xterm.mjs";
 import { FitAddon } from "./vendor/addon-fit.mjs";
+import * as linux from "./linux.js";
 
 const $ = (id) => document.getElementById(id);
 const TOKENS = ["HCLOUD_TOKEN", "ONCTL_BOXES_TOKEN"];
@@ -109,7 +110,16 @@ function start() {
   });
 }
 
-term.onData((d) => globalThis.onctl && running && globalThis.onctl.input(d));
+// ssh on a demo VM boots Linux in the page (linux.js): onctl hands it the
+// terminal, and what's typed goes to it until it hands the terminal back.
+globalThis.onctlLinux = {
+  open: (name, done) => linux.open(term, name, done),
+  forget: (name) => linux.forget(name),
+};
+term.onData((d) => {
+  if (linux.attached()) linux.input(d);
+  else if (globalThis.onctl && running) globalThis.onctl.input(d);
+});
 term.onResize(({ cols, rows }) => globalThis.onctl && globalThis.onctl.resize(cols, rows));
 $("restart").addEventListener("click", () => {
   if (running) {

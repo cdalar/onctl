@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"sort"
 	"sync"
+	"syscall/js"
 	"time"
 
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -170,6 +171,10 @@ func (d *demo) Destroy(vm cloud.Vm) error {
 		return fmt.Errorf("no VM named %s", vm.Name)
 	}
 	delete(d.vms, vm.Name)
+	// The Linux the page booted for its shell, if any, goes with it.
+	if linux := js.Global().Get("onctlLinux"); linux.Truthy() {
+		linux.Call("forget", vm.Name)
+	}
 	return nil
 }
 

@@ -47,6 +47,9 @@ jobs:
       # beside the page that loads it (web/wasm/build.sh).
       - name: Build onctl for the browser
         run: ../web/wasm/build.sh static/play
+      # ssh on a demo VM there boots Alpine Linux in v86 (web/linux).
+      - name: Fetch Linux for the browser
+        run: ../web/linux/fetch.sh static/play/linux
 
       - name: Install dependencies
         run: npm ci
