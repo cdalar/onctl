@@ -952,7 +952,7 @@ func TestTUIRepos(t *testing.T) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
 	view := m.View()
-	for _, want := range []string{"GitHub Repos(claude on a box)[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<enter>", "claude on a box"} {
+	for _, want := range []string{"GitHub Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<a>", "claude on a box", "<r>", "run", "<b>", "backlog task"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}
@@ -1039,7 +1039,8 @@ func TestTUIRepos(t *testing.T) {
 	}
 	m, _ = press(t, m, "esc")
 	m.vms = nil
-	for _, k := range []string{"p", "r", "s", "ctrl+d"} {
+	// The VMs' keys do nothing here (r is :repos' run, tested with :runs).
+	for _, k := range []string{"p", "s", "ctrl+d"} {
 		m, cmd = press(t, m, k)
 		if cmd != nil || m.dialog != nil {
 			t.Errorf("%s in :repos: cmd=%v dialog=%v", k, cmd != nil, m.dialog != nil)

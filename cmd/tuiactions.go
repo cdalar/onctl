@@ -299,6 +299,11 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return next, cmd
 		}
 	}
+	if t.view == reposView {
+		if next, cmd, ok := m.handleReposKey(key); ok {
+			return next, cmd
+		}
+	}
 	switch key {
 	case "up", "k":
 		m.move(-1)
@@ -370,12 +375,6 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			case providersView:
 				return m.switchProvider(r.key)
 			case reposView:
-				if m.pickedForRun() {
-					return m.askTask(r.key)
-				}
-				if m.pickedFrom(backlogView) {
-					return m.askText(taskForBacklog, r.key, 0, "what should Claude do on "+r.key+"? (a backlog task: dispatch runs it to a pull request)")
-				}
 				return m.askRepoBox(r.key)
 			}
 		}
@@ -597,17 +596,20 @@ func (m *tuiModel) pushHelp() {
 	}
 	if v == reposView {
 		lines = append(lines, "", "GitHub Repos",
-			"  The repositories gh's account can reach (gh api user/repos), newest push first;",
-			"  enter runs `onctl claude --repo owner/name` on this provider: a box with the repo cloned on a",
-			"  new onctl/... branch and Claude attached. It asks which box: n, a new one (<name>-<word>-<word>-<id>,",
-			"  so two pieces of work never share a box; kept when Claude exits, for :vms to pause or destroy),",
-			"  or r, the repo's own box, claude-<name>, which later enters come back to.",
+			"  The repositories gh's account can reach (gh api user/repos), newest push first. The same keys",
+			"  however :repos was opened:",
+			"  a (or enter), Claude on a box: `onctl claude --repo owner/name` on this provider, a box with the repo",
+			"  cloned on a new onctl/... branch and you attached to Claude in herdr. It asks which box: n, a new one",
+			"  (<name>-<word>-<word>-<id>, so two pieces of work never share a box; kept when Claude exits, for :vms",
+			"  to pause or destroy), or r, the repo's own box, claude-<name>, which later a's come back to.",
+			"  r, a run: asks for the task; Claude works on it alone, detached on a new box, to a pull request (:runs).",
+			"  b, a backlog task: asks for the task and queues it; dispatch runs it to a pull request (:backlog).",
 			"  The list is cached (~/.onctl/repos.json) and asked of GitHub again when an hour old, or with R.")
 	}
 	if v == runsView {
 		lines = append(lines, "", "Runs",
 			"  The boxes running Claude, polled over ssh: CLAUDE is herdr's status (working, blocked, idle, done).",
-			"  n picks a repo in :repos, then asks for the task's description: `onctl claude --repo` runs detached on a new box,",
+			"  n opens :repos, where r on a repo asks for the task's description: `onctl claude --repo` runs detached on a new box,",
 			"  in herdr, with a GitHub token stored there (ONCTL_GITHUB_TOKEN, else asked), and Claude is asked",
 			"  to open a pull request when it's done. Once this view has been opened the boxes are polled on every",
 			"  refresh, and a desktop notification goes out when a Claude starts waiting for you.",

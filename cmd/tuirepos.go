@@ -198,7 +198,7 @@ var reposView = &tableView{
 	columns:  []column{{"REPO", 'R'}, {"PUSHED", 'P'}, {"LANGUAGE", 'L'}, {"VISIBILITY", 'V'}, {"DESCRIPTION", 'D'}},
 	stateCol: 3,
 	empty:    "No repositories: gh lists the ones its account can reach (gh auth login).",
-	hotkeys:  []hotkey{{"enter", "claude on a box"}, {"d", "describe"}, {"y", "json"}, {"R", "refresh"}},
+	hotkeys:  []hotkey{{"a", "claude on a box"}, {"r", "run"}, {"b", "backlog task"}, {"d", "describe"}, {"y", "json"}, {"R", "refresh"}},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
 		for _, r := range m.repos {
@@ -316,6 +316,31 @@ func (m tuiModel) askRepoBox(repo string) (tea.Model, tea.Cmd) {
 		}},
 	)
 	return m, nil
+}
+
+// handleReposKey is :repos' own keys, the same however it was opened:
+// a (and enter) is Claude on a box, you driving it in herdr; r a run,
+// Claude alone on a new box to a pull request; b a backlog task, for
+// dispatch to run. ok is false for the keys every table has.
+func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
+	r := m.currentRow()
+	switch key {
+	case "a", "r", "b":
+	default:
+		return m, nil, false
+	}
+	if r == nil {
+		return m, nil, true
+	}
+	switch key {
+	case "a":
+		next, cmd = m.askRepoBox(r.key)
+	case "r":
+		next, cmd = m.askTask(r.key)
+	case "b":
+		next, cmd = m.askText(taskForBacklog, r.key, 0, "what should Claude do on "+r.key+"? (a backlog task: dispatch runs it to a pull request)")
+	}
+	return next, cmd, true
 }
 
 // repoBoxPrefix is the first part of a box name for repo: its name,
