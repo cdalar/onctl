@@ -23,7 +23,14 @@ trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
 replaces=""
 patch() { # module, file in _patches/
   local src name
+  # Download it first: on an empty module cache (a fresh CI runner)
+  # go list has no directory to give.
+  (cd "$root" && go mod download "$1")
   src=$(cd "$root" && go list -m -f '{{.Dir}}' "$1")
+  if [ -z "$src" ] || [ ! -d "$src" ]; then
+    echo "build.sh: no source directory for $1" >&2
+    exit 1
+  fi
   name=$(basename "$src")
   cp -R "$src" "$work/$name" && chmod -R u+w "$work/$name"
   cp "_patches/$2" "$work/$name/zz_onctl_js.go"
