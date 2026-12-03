@@ -45,6 +45,7 @@ func deliver(t *testing.T, m tuiModel, cmd tea.Cmd) tuiModel {
 // openBacklog is a model on :backlog, listed.
 func openBacklog(t *testing.T) tuiModel {
 	t.Helper()
+	withTUIRepo(t, "")
 	old := tuiFlashFor
 	tuiFlashFor = time.Millisecond
 	t.Cleanup(func() { tuiFlashFor = old })
@@ -137,23 +138,16 @@ func TestTUIBacklogChangeCancelRetry(t *testing.T) {
 	assert.Equal(t, backlog.Cancelled, q.Item(1).State)
 }
 
-// n opens :repos, as :runs' n does; b there queues a backlog task, and
-// enter stays Claude on a box: :repos' keys don't depend on who opened it.
+// n asks for a task on the active repo straight away -- you work on one
+// repo for a while, so it isn't picked again for every task.
 func TestTUIBacklogAdd(t *testing.T) {
 	path := stubBacklogHere(t, &mergeForge{})
 	m := openBacklog(t)
 	assert.Contains(t, m.View(), "Press n to add a task")
+	m.activeRepo = "o/r"
 
 	m, _ = press(t, m, "n")
-	require.Equal(t, reposView, m.top().view)
-	m.repos = []ghRepo{{FullName: "o/r"}}
-	m.loaded["repos"] = true
-	assert.Contains(t, m.flash, "b queues a task")
-	m, _ = press(t, m, "enter")
-	require.NotNil(t, m.dialog, "enter asks which box, as anywhere")
-	assert.False(t, m.tasking)
-	m, _ = press(t, m, "esc")
-	m, _ = press(t, m, "b")
+	require.Equal(t, backlogView, m.top().view, "no :repos detour")
 	require.True(t, m.tasking)
 	assert.Equal(t, taskForBacklog, m.taskFor)
 	m = typeIn(t, m, "add a README")
@@ -169,6 +163,29 @@ func TestTUIBacklogAdd(t *testing.T) {
 	require.Len(t, q.Items, 1)
 	assert.Equal(t, "add a README", q.Items[0].Goal)
 	assert.Equal(t, "1", keys(m.rows()))
+}
+
+// :backlog is the active repo's: the other repos' items are hidden (the
+// title says whose it shows), 0 shows every repo's and back. Dispatch
+// still runs them all; only the view is the repo's.
+func TestTUIBacklogActiveRepo(t *testing.T) {
+	seedBacklog(t, stubBacklogHere(t, &mergeForge{}))
+	m := openBacklog(t)
+	assert.Equal(t, "2 3 1", keys(m.rows()), "no active repo: every repo's")
+	assert.Contains(t, m.View(), "Backlog(all repos,")
+
+	m.activeRepo = "o/r"
+	assert.Equal(t, "2 1", keys(m.rows()), "o/web's #3 is hidden")
+	assert.Contains(t, m.View(), "Backlog(o/r,")
+	m, _ = press(t, m, "0")
+	assert.Equal(t, "2 3 1", keys(m.rows()))
+	assert.Contains(t, m.View(), "Backlog(all repos,")
+	m, _ = press(t, m, "0")
+	assert.Equal(t, "2 1", keys(m.rows()))
+
+	// A repo with nothing queued says so, and how to see the rest.
+	m.activeRepo = "o/empty"
+	assert.Contains(t, m.View(), "No tasks on o/empty. Press n to add one, 0 for every repo's.")
 }
 
 // The backlog is listed again on the tui's tick only while it shows, and

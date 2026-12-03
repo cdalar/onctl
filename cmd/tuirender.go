@@ -91,7 +91,7 @@ var tuiLogo = []string{
 // Layout: the header shows when there is room for it; the crumbs line
 // is always the last.
 const (
-	tuiHeaderHeight = 5
+	tuiHeaderHeight = 6
 	tuiMinForHeader = 18
 )
 
@@ -225,6 +225,7 @@ func (m tuiModel) infoBlock() []string {
 	}
 	return []string{
 		kv("Provider", orDash(cloudProvider)),
+		kv("Repo", m.repoLabel()),
 		kv("VMs", vms),
 		kv("Showing", m.stateFilter.String()),
 		kv("Refreshed", status),
@@ -359,7 +360,7 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 		title += k9s.title.Render("(" + m.stateFilter.String() + ")")
 	}
 	if t.view == backlogView {
-		title += k9s.title.Render("(" + m.dispatchLabel() + ")")
+		title += k9s.title.Render("(" + m.backlogScope() + ", " + m.dispatchLabel() + ")")
 	}
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
@@ -375,6 +376,8 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			msg = "No rows match the filter."
 		} else if t.view == vmsView && len(m.vms) > 0 {
 			msg = "No " + m.stateFilter.String() + " VMs. Press 0 for all of them."
+		} else if t.view == backlogView && len(m.backlog) > 0 {
+			msg = "No tasks on " + m.activeRepo + ". Press n to add one, 0 for every repo's."
 		}
 		return title, []string{"", " " + k9s.dim.Render(msg)}
 	}

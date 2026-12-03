@@ -375,7 +375,7 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			case providersView:
 				return m.switchProvider(r.key)
 			case reposView:
-				return m.askRepoBox(r.key)
+				return m.setActiveRepo(r.key)
 			}
 		}
 		if t.view == providersView || t.view == reposView {
@@ -596,9 +596,10 @@ func (m *tuiModel) pushHelp() {
 	}
 	if v == reposView {
 		lines = append(lines, "", "GitHub Repos",
-			"  The repositories gh's account can reach (gh api user/repos), newest push first. The same keys",
-			"  however :repos was opened:",
-			"  a (or enter), Claude on a box: `onctl claude --repo owner/name` on this provider, a box with the repo",
+			"  The repositories gh's account can reach (gh api user/repos), newest push first.",
+			"  enter makes the row the active repo (● in the list, Repo: on the header, kept in ~/.onctl/tui-repo):",
+			"  n on :runs and :backlog works on it, and :backlog lists its items. On the row's repo, whichever is active:",
+			"  a, Claude on a box: `onctl claude --repo owner/name` on this provider, a box with the repo",
 			"  cloned on a new onctl/... branch and you attached to Claude in herdr. It asks which box: n, a new one",
 			"  (<name>-<word>-<word>-<id>, so two pieces of work never share a box; kept when Claude exits, for :vms",
 			"  to pause or destroy), or r, the repo's own box, claude-<name>, which later a's come back to.",
@@ -609,7 +610,7 @@ func (m *tuiModel) pushHelp() {
 	if v == runsView {
 		lines = append(lines, "", "Runs",
 			"  The boxes running Claude, polled over ssh: CLAUDE is herdr's status (working, blocked, idle, done).",
-			"  n opens :repos, where r on a repo asks for the task's description: `onctl claude --repo` runs detached on a new box,",
+			"  n asks for the task's description on the active repo (enter on :repos sets it): `onctl claude --repo` runs detached on a new box,",
 			"  in herdr, with a GitHub token stored there (ONCTL_GITHUB_TOKEN, else asked), and Claude is asked",
 			"  to open a pull request when it's done. Once this view has been opened the boxes are polled on every",
 			"  refresh, and a desktop notification goes out when a Claude starts waiting for you.",

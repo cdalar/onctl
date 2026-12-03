@@ -18,8 +18,8 @@ import (
 
 // `:runs`: the boxes running Claude (runs.go), with what Claude is
 // doing -- herdr's status: working, blocked, idle, done -- and its pull
-// request. n opens :repos, where r asks for the task and the run starts
-// on a new box. The boxes are polled on the tui's
+// request. n asks for a task on the active repo (tui-repo) and the run
+// starts on a new box. The boxes are polled on the tui's
 // tick once the view has been opened, in whichever view is showing, so a
 // desktop notification still goes out when a Claude starts waiting.
 
@@ -84,8 +84,8 @@ func (m tuiModel) handleRunsKey(key string) (next tea.Model, cmd tea.Cmd, ok boo
 	}
 	switch key {
 	case "n":
-		m.push(page{kind: pageTable, view: reposView, sortCol: -1})
-		return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("pick the repo; r starts a run on it")), true
+		next, cmd := m.newOnActiveRepo(tuiModel.askTask)
+		return next, cmd, true
 	case "enter":
 		if s == nil {
 			return m, nil, true
