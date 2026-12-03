@@ -187,9 +187,20 @@ func TestSavedProviderIsTheDefault(t *testing.T) {
 		assert.Equal(t, "static", run(t, "", "static"))
 	})
 	t.Run("-p wins over the saved pick", func(t *testing.T) {
+		defer saveTUIProvider("ac")
 		assert.Equal(t, "static", run(t, "static", ""))
 	})
+	t.Run("-p is remembered for the next command without it", func(t *testing.T) {
+		assert.Equal(t, "static", run(t, "static", ""))
+		assert.Equal(t, "static", run(t, "", ""))
+	})
+	t.Run("ONCTL_CLOUD is not remembered", func(t *testing.T) {
+		saveTUIProvider("ac")
+		assert.Equal(t, "static", run(t, "", "static"))
+		assert.Equal(t, "ac", run(t, "", ""))
+	})
 	t.Run("shell completion uses it too", func(t *testing.T) {
+		saveTUIProvider("ac")
 		t.Setenv("ONCTL_CLOUD", "")
 		providerFlag = ""
 		withProvider(t, nil)

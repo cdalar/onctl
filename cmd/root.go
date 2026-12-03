@@ -67,9 +67,11 @@ var (
 			if isBacklogCommand(cmd) && cmd != backlogDispatchCmd {
 				return nil
 			}
+			explicitProvider = ""
 			if isClaudeCommand(cmd) || cmd == backlogDispatchCmd {
 				providerFlag = claudeProvider(providerFlag, os.Getenv("ONCTL_CLOUD"))
 			} else {
+				explicitProvider = providerFlag
 				useSavedProvider()
 			}
 			// onctl tui with no provider named or picked before: it asks
@@ -82,6 +84,11 @@ var (
 			}
 			if err := initState(); err != nil {
 				return err
+			}
+			// -p on a command that worked out its provider: remember it, so
+			// the next command without -p/ONCTL_CLOUD uses it.
+			if explicitProvider != "" {
+				saveTUIProvider(explicitProvider)
 			}
 			if isClaudeCommand(cmd) && cloudProvider == "openshell" {
 				return errClaudeOnOpenShell
@@ -97,6 +104,9 @@ var (
 	cloudProviderList = box.Providers
 	provider          cloud.CloudProviderInterface
 	providerFlag      string
+	// explicitProvider is -p as the user typed it, before a saved provider
+	// fills providerFlag in.
+	explicitProvider string
 )
 
 func checkCloudProvider() string {
