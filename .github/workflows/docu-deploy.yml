@@ -39,6 +39,15 @@ jobs:
           cache: npm
           cache-dependency-path: docs/package-lock.json
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # onctl.sh/play: onctl's tui as WebAssembly, into static/play/
+      # beside the page that loads it (web/wasm/build.sh).
+      - name: Build onctl for the browser
+        run: ../web/wasm/build.sh static/play
+
       - name: Install dependencies
         run: npm ci
       - name: Build website

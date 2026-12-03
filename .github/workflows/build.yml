@@ -104,6 +104,12 @@ jobs:
           GOOS=windows GOARCH=amd64 go build -o /dev/null ./...
           GOOS=darwin GOARCH=arm64 go build -o /dev/null ./...
 
+      # onctl.sh/play runs onctl in the browser (GOOS=js, web/wasm), and
+      # docu-deploy.yml builds it on main: a change that doesn't compile
+      # there has to fail here, before it stops the docs from deploying.
+      - name: Browser build (wasm)
+        run: web/wasm/build.sh
+
       - name: Go Compile Tests
         if: ${{ inputs.skipTests }}
         run: go test -exec /bin/true ./...
