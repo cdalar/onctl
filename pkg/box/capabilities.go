@@ -24,13 +24,15 @@ func (c *Client) unsupported(what string) error {
 var fcCatalogURL = providerfc.PublicCatalogURL
 
 // Images is the OS images Create takes (Vm.Image) on this provider. fc's
-// are its public catalog, which needs nothing installed to list.
+// are its public catalog, which needs nothing installed to list, unless
+// the provider lists its own (onctl.sh/play's fc boots only the one it
+// has).
 func (c *Client) Images() ([]cloud.CloudImage, error) {
-	if c.id == "fc" {
-		return providerfc.CatalogLister{BaseURL: fcCatalogURL}.ListImages()
-	}
 	if l, ok := c.p.(cloud.ImageLister); ok {
 		return l.ListImages()
+	}
+	if c.id == "fc" {
+		return providerfc.CatalogLister{BaseURL: fcCatalogURL}.ListImages()
 	}
 	return nil, c.unsupported("listing images")
 }

@@ -18,6 +18,7 @@
     <span>provider</span>
     <select id="provider">
       <option value="demo">demo: made-up VMs</option>
+      <option value="fc">fc: Firecracker-style microVMs in this tab</option>
       <option value="hetzner">hetzner</option>
       <option value="boxes">boxes (boxctl.io)</option>
       <option value="">ask in the tui</option>
@@ -61,6 +62,8 @@
   <span>
     Browsing, pausing, resuming and destroying VMs work here, and creating them on the demo.
     A shell (<kbd>s</kbd>) on a demo VM boots a real Alpine Linux in this tab.
+    On <b>fc</b>, creating a microVM (<kbd>c</kbd>) boots Alpine Linux in this tab the way
+    <code>onctl -p fc up</code> boots it under firecracker, and <kbd>s</kbd> is its serial console.
     A shell on a real VM, Claude Code (<kbd>a</kbd>), the backlog and creating real VMs need
     onctl on your computer:
     <code>curl -fsSL https://onctl.sh/get.sh | bash</code>
