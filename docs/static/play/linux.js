@@ -10,6 +10,10 @@
 // when you come back; destroying the VM (forget) throws it away.
 
 const BASE = new URL("linux/", import.meta.url).href;
+// The deploy's version (play.js imports this file with it): on every file
+// below, so a deploy that changes v86 or Alpine isn't mixed with cached
+// files from the one before.
+const V = new URL(import.meta.url).search;
 const DETACH = "\x1d"; // Ctrl-], telnet's escape
 const MEMORY = 256 << 20;
 
@@ -72,21 +76,21 @@ async function boot(m) {
   if (!V86) V86 = await loadV86();
   // The CD is read in parts, as the guest asks for them (range requests),
   // and v86 needs its size for that.
-  const head = await fetch(BASE + "alpine-virt.iso", { method: "HEAD" });
+  const head = await fetch(BASE + "alpine-virt.iso" + V, { method: "HEAD" });
   const size = Number(head.headers.get("content-length"));
   if (!head.ok || !size) throw new Error(`linux/alpine-virt.iso: ${head.status} ${head.statusText}`);
   if (!machines.has(m.name)) return; // destroyed while we waited
 
   m.emu = new V86({
-    wasm_path: BASE + "v86.wasm",
-    bios: { url: BASE + "seabios.bin" },
-    vga_bios: { url: BASE + "vgabios.bin" },
+    wasm_path: BASE + "v86.wasm" + V,
+    bios: { url: BASE + "seabios.bin" + V },
+    vga_bios: { url: BASE + "vgabios.bin" + V },
     // The kernel and initramfs come from the ISO; booting them directly is
     // what puts the console on the serial port (the ISO's menu doesn't).
-    bzimage: { url: BASE + "vmlinuz-virt" },
-    initrd: { url: BASE + "initramfs-virt" },
+    bzimage: { url: BASE + "vmlinuz-virt" + V },
+    initrd: { url: BASE + "initramfs-virt" + V },
     cmdline: "console=ttyS0 modules=loop,squashfs,sd-mod,usb-storage",
-    cdrom: { url: BASE + "alpine-virt.iso", async: true, size },
+    cdrom: { url: BASE + "alpine-virt.iso" + V, async: true, size },
     memory_size: MEMORY,
     autostart: true,
     disable_keyboard: true,
@@ -114,7 +118,7 @@ async function loadV86() {
   const proc = globalThis.process;
   delete globalThis.process;
   try {
-    return (await import(BASE + "libv86.mjs")).V86;
+    return (await import(BASE + "libv86.mjs" + V)).V86;
   } finally {
     if (had) globalThis.process = proc;
   }

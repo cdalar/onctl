@@ -3,7 +3,11 @@
 // the terminal to globalThis.onctl, and keeps the tokens.
 import { Terminal } from "./vendor/xterm.mjs";
 import { FitAddon } from "./vendor/addon-fit.mjs";
-import * as linux from "./linux.js";
+
+// This deploy's version (?v=, index.html), on what this file loads, so a
+// browser doesn't run a cached onctl or linux.js from the deploy before.
+const V = new URL(import.meta.url).search;
+const linux = await import(`./linux.js${V}`);
 
 const $ = (id) => document.getElementById(id);
 const TOKENS = ["HCLOUD_TOKEN", "ONCTL_BOXES_TOKEN"];
@@ -57,7 +61,7 @@ function cover(status, detail = "", progress = null) {
 // The .wasm is served gzipped as a plain file and unpacked here, so it
 // loads the same whatever the host does about compression.
 async function loadWasm() {
-  const res = await fetch("onctl.wasm.gz");
+  const res = await fetch(`onctl.wasm.gz${V}`);
   if (!res.ok) throw new Error(`onctl.wasm.gz: ${res.status} ${res.statusText}`);
   const total = Number(res.headers.get("content-length")) || 0;
   let got = 0;
