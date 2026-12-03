@@ -50,6 +50,10 @@ jobs:
       # ssh on a demo VM there boots Alpine Linux in v86 (web/linux).
       - name: Fetch Linux for the browser
         run: ../web/linux/fetch.sh static/play/linux
+      # A snapshot of that Linux at its prompt, so the page restores it
+      # instead of booting (web/linux/snapshot.mjs); about 30 s.
+      - name: Snapshot Linux for the browser
+        run: node ../web/linux/snapshot.mjs static/play/linux
       # GitHub Pages serves every file with max-age=600: the page's files
       # get this commit in their URLs (?v=dev in index.html, which play.js
       # passes on), so a reload after a deploy doesn't run cached ones.

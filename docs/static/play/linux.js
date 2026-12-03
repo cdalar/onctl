@@ -6,6 +6,10 @@
 // cmd/browser_js.go hands the terminal over through
 // globalThis.onctlLinux.open(name, done) and waits for done(err) to take
 // it back: on Ctrl-], or when the shell logs out (exit), as ssh would.
+// The first boot takes a minute, so the deploy ships a snapshot of a machine
+// at its root prompt (web/linux/snapshot.mjs): alpine-state.bin.gz, which a
+// new machine restores in a second. Without it (a deploy that didn't make
+// one, or one that doesn't load) the machine boots as above.
 // A machine stops while you are away from it and carries on where it was
 // when you come back; destroying the VM (forget) throws it away.
 
@@ -55,7 +59,7 @@ export function open(term, name, done) {
   }
   term.write(
     `\r\n\x1b[1mBooting Alpine Linux for ${name}\x1b[0m, in this tab: v86 emulates an x86 PC in WebAssembly.\r\n` +
-      `It takes a minute the first time. \x1b[1mCtrl-]\x1b[0m or \x1b[1mexit\x1b[0m takes you back to onctl.\r\n\r\n`,
+      `Starting takes a few seconds, or a minute without a snapshot. \x1b[1mCtrl-]\x1b[0m or \x1b[1mexit\x1b[0m takes you back to onctl.\r\n\r\n`,
   );
   boot(m).catch((e) => {
     machines.delete(name);
@@ -81,22 +85,34 @@ async function boot(m) {
   if (!head.ok || !size) throw new Error(`linux/alpine-virt.iso: ${head.status} ${head.statusText}`);
   if (!machines.has(m.name)) return; // destroyed while we waited
 
-  m.emu = new V86({
+  const snapshot = await loadSnapshot();
+  if (!machines.has(m.name)) return; // destroyed while we waited
+
+  const config = {
     wasm_path: BASE + "v86.wasm" + V,
     bios: { url: BASE + "seabios.bin" + V },
     vga_bios: { url: BASE + "vgabios.bin" + V },
-    // The kernel and initramfs come from the ISO; booting them directly is
-    // what puts the console on the serial port (the ISO's menu doesn't).
-    bzimage: { url: BASE + "vmlinuz-virt" + V },
-    initrd: { url: BASE + "initramfs-virt" + V },
-    cmdline: "console=ttyS0 modules=loop,squashfs,sd-mod,usb-storage",
     cdrom: { url: BASE + "alpine-virt.iso" + V, async: true, size },
     memory_size: MEMORY,
     autostart: true,
     disable_keyboard: true,
     disable_mouse: true,
     disable_speaker: true,
-  });
+  };
+  if (snapshot) {
+    // Already booted and logged in: the state has the kernel running.
+    config.initial_state = { buffer: snapshot };
+  } else {
+    // The kernel and initramfs come from the ISO; booting them directly is
+    // what puts the console on the serial port (the ISO's menu doesn't).
+    config.bzimage = { url: BASE + "vmlinuz-virt" + V };
+    config.initrd = { url: BASE + "initramfs-virt" + V };
+    config.cmdline = "console=ttyS0 modules=loop,squashfs,sd-mod,usb-storage";
+  }
+  m.emu = new V86(config);
+  // The snapshot is at a root prompt; what a login would have brought up
+  // on the shell prompt comes now, once the state is in.
+  if (snapshot) m.emu.add_listener("emulator-loaded", () => shell(m));
   let shown = "";
   m.emu.add_listener("download-progress", (e) => {
     if (current !== m || !e.total || e.file_name.endsWith(".iso")) return;
@@ -105,6 +121,20 @@ async function boot(m) {
     shown = line;
   });
   m.emu.add_listener("serial0-output-byte", (b) => output(m, b));
+}
+
+// loadSnapshot is the machine's saved state, gunzipped, or null if the
+// deploy has none (or it can't be read: then the machine boots).
+async function loadSnapshot() {
+  try {
+    const r = await fetch(BASE + "alpine-state.bin.gz" + V);
+    if (!r.ok) return null;
+    const raw = r.body.pipeThrough(new DecompressionStream("gzip"));
+    return await new Response(raw).arrayBuffer();
+  } catch (e) {
+    console.warn("linux: no snapshot, booting:", e);
+    return null;
+  }
 }
 
 // loadV86 imports v86 with globalThis.process hidden. Go's wasm_exec.js
@@ -140,12 +170,17 @@ function output(m, b) {
     m.state = "login";
     if (current === m) login(m);
   } else if (m.state === "logging-in" && m.tail.endsWith("# ")) {
-    m.state = "shell";
-    // Named after the VM, and sized to the terminal: a serial line has no
-    // size of its own. clear hides this line; the motd comes back.
-    const host = m.name.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 63) || "demo";
-    m.emu.serial0_send(`hostname ${host}; stty rows ${m.term.rows} cols ${m.term.cols}; clear; cat /etc/motd\n`);
+    shell(m);
   }
+}
+
+// shell is the machine at its shell prompt: named after the VM, and sized
+// to the terminal (a serial line has no size of its own). clear hides this
+// line; the motd comes back.
+function shell(m) {
+  m.state = "shell";
+  const host = m.name.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 63) || "demo";
+  m.emu.serial0_send(`hostname ${host}; stty rows ${m.term.rows} cols ${m.term.cols}; clear; cat /etc/motd\n`);
 }
 
 // login logs in as root, which the live ISO has without a password.
