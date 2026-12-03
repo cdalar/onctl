@@ -12,7 +12,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.350.2
 	github.com/aws/smithy-go v1.28.11
 	github.com/charmbracelet/bubbles v1.0.1
-	github.com/charmbracelet/bubbletea v1.3.10
+	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/cloudflare/cloudflare-go v0.119.0
 	github.com/gofrs/uuid/v5 v5.5.1
