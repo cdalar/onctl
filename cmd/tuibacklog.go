@@ -16,8 +16,8 @@ import (
 // ending in one pull request, with what the dispatcher is doing about
 // it. The passes are `onctl backlog dispatch`'s, which the tui runs in
 // the background (tuidispatch.go) unless another process does; this view
-// watches them and acts on items as the backlog's commands do. n picks a
-// repository in :repos and asks for the task; m merges a ready item, c
+// watches them and acts on items as the backlog's commands do. n opens
+// :repos, where b asks for a task and queues it; m merges a ready item, c
 // asks for changes, x cancels, r retries, l shows what dispatch did.
 //
 // With repositories named (onctl backlog repos) the backlog is their
@@ -226,7 +226,7 @@ func (m tuiModel) handleBacklogKey(key string) (next tea.Model, cmd tea.Cmd, ok 
 	switch key {
 	case "n":
 		m.push(page{kind: pageTable, view: reposView, sortCol: -1})
-		return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("pick the repo; enter asks for the task")), true
+		return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("pick the repo; b queues a task on it")), true
 	case "enter", "d":
 		if it != nil {
 			m.describeBacklogItem(it.ID)
@@ -340,10 +340,8 @@ func (m *tuiModel) backlogAct(id int, verb string, do func(ctx context.Context, 
 
 // addBacklogTask queues task on repo, as `onctl backlog add` does.
 func (m tuiModel) addBacklogTask(repo, task string) (tea.Model, tea.Cmd) {
-	if m.pickedFrom(backlogView) {
-		m.pop()
-	}
-	return m, m.backlogAct(0, "add", func(ctx context.Context, l *backlog.Local) (string, error) {
+	land := m.landOn(backlogView)
+	return m, tea.Batch(land, m.backlogAct(0, "add", func(ctx context.Context, l *backlog.Local) (string, error) {
 		it, err := l.Add(ctx, repo, task, "", "", 0)
 		if err != nil {
 			return "", err
@@ -353,7 +351,7 @@ func (m tuiModel) addBacklogTask(repo, task string) (tea.Model, tea.Cmd) {
 			s += "; nothing is running the backlog: onctl backlog dispatch"
 		}
 		return s, nil
-	})
+	}))
 }
 
 // describeBacklogItem pushes item id's page: everything the backlog

@@ -137,8 +137,8 @@ func TestTUIBacklogChangeCancelRetry(t *testing.T) {
 	assert.Equal(t, backlog.Cancelled, q.Item(1).State)
 }
 
-// n picks a repository in :repos, as :runs' n does, but enter there
-// queues a backlog task instead of starting a run.
+// n opens :repos, as :runs' n does; b there queues a backlog task, and
+// enter stays Claude on a box: :repos' keys don't depend on who opened it.
 func TestTUIBacklogAdd(t *testing.T) {
 	path := stubBacklogHere(t, &mergeForge{})
 	m := openBacklog(t)
@@ -148,12 +148,16 @@ func TestTUIBacklogAdd(t *testing.T) {
 	require.Equal(t, reposView, m.top().view)
 	m.repos = []ghRepo{{FullName: "o/r"}}
 	m.loaded["repos"] = true
-	assert.Contains(t, m.View(), "GitHub Repos(new backlog task)", "the title says enter queues a task, not a box")
+	assert.Contains(t, m.flash, "b queues a task")
 	m, _ = press(t, m, "enter")
+	require.NotNil(t, m.dialog, "enter asks which box, as anywhere")
+	assert.False(t, m.tasking)
+	m, _ = press(t, m, "esc")
+	m, _ = press(t, m, "b")
 	require.True(t, m.tasking)
 	assert.Equal(t, taskForBacklog, m.taskFor)
 	m = typeIn(t, m, "add a README")
-	// A dialog, like the other ways :repos asks, not a line above the table.
+	// A dialog, like a's which-box question, not a line above the table.
 	assert.Contains(t, m.View(), "New backlog task on o/r")
 	assert.Contains(t, m.View(), "add a README")
 	m, cmd := press(t, m, "enter")

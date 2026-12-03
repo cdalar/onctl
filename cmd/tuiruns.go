@@ -18,8 +18,8 @@ import (
 
 // `:runs`: the boxes running Claude (runs.go), with what Claude is
 // doing -- herdr's status: working, blocked, idle, done -- and its pull
-// request. n picks a repository in :repos, enter there asks for the task,
-// and the run starts on a new box. The boxes are polled on the tui's
+// request. n opens :repos, where r asks for the task and the run starts
+// on a new box. The boxes are polled on the tui's
 // tick once the view has been opened, in whichever view is showing, so a
 // desktop notification still goes out when a Claude starts waiting.
 
@@ -85,7 +85,7 @@ func (m tuiModel) handleRunsKey(key string) (next tea.Model, cmd tea.Cmd, ok boo
 	switch key {
 	case "n":
 		m.push(page{kind: pageTable, view: reposView, sortCol: -1})
-		return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("pick the repo; enter asks for the task")), true
+		return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("pick the repo; r starts a run on it")), true
 	case "enter":
 		if s == nil {
 			return m, nil, true
@@ -110,13 +110,14 @@ func (m tuiModel) handleRunsKey(key string) (next tea.Model, cmd tea.Cmd, ok boo
 	return m, nil, false
 }
 
-// pickedForRun reports whether :repos was opened by the runs view's
-// n, so enter on a repository asks for a task instead of a box.
-func (m *tuiModel) pickedForRun() bool { return m.pickedFrom(runsView) }
-
-// pickedFrom reports whether :repos was opened by view's n.
-func (m *tuiModel) pickedFrom(view *tableView) bool {
-	return len(m.pages) > 1 && m.top().view == reposView && m.pages[len(m.pages)-2].view == view
+// landOn shows view after :repos started something for it: back to it
+// when :repos was opened by its n, opened otherwise.
+func (m *tuiModel) landOn(view *tableView) tea.Cmd {
+	if len(m.pages) > 1 && m.top().view == reposView && m.pages[len(m.pages)-2].view == view {
+		m.pop()
+		return nil
+	}
+	return m.openView(view)
 }
 
 // taskKind is what the task prompt is for.
@@ -158,17 +159,6 @@ func (m tuiModel) taskTitle() string {
 		return "GitHub token"
 	}
 	return "New run on " + m.taskRepo
-}
-
-// reposMode is :repos' title note: what enter on a repository does.
-func (m *tuiModel) reposMode() string {
-	switch {
-	case m.pickedForRun():
-		return "new run"
-	case m.pickedFrom(backlogView):
-		return "new backlog task"
-	}
-	return "claude on a box"
 }
 
 func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -218,10 +208,9 @@ func (m tuiModel) startRun(repo, task string) (tea.Model, tea.Cmd) {
 	if err := boxrun.AddToRegistry(box, repo); err != nil {
 		return m, m.fail("remembering %s: %v", box, err)
 	}
-	if m.pickedForRun() {
-		m.pop()
-	}
-	return m.runChild("start", box, runStartArgs(repo, box, task))
+	land := m.landOn(runsView)
+	next, cmd := m.runChild("start", box, runStartArgs(repo, box, task))
+	return next, tea.Batch(land, cmd)
 }
 
 // attachRun hands the terminal to the run on its box.
