@@ -42,9 +42,6 @@
     <input id="ONCTL_BOXES_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="from boxctl.io/dashboard/tokens">
   </label>
   <label class="check"><input id="remember" type="checkbox"> Remember on this device (localStorage)</label>
-  <p class="note">
-    The boxes API doesn't accept requests from web pages yet, so boxes will fail here for now.
-  </p>
 </section>
 
 <main class="stage">
@@ -64,7 +61,9 @@
     A shell (<kbd>s</kbd>) on a demo VM boots a real Alpine Linux in this tab.
     On <b>fc</b>, creating a microVM (<kbd>c</kbd>) boots Alpine Linux in this tab the way
     <code>onctl -p fc up</code> boots it under firecracker, and <kbd>s</kbd> is its serial console.
-    A shell on a real VM, Claude Code (<kbd>a</kbd>), the backlog and creating real VMs need
+    On <b>boxes</b>, with your boxctl.io token, creating a box (<kbd>c</kbd>) and its shell
+    (<kbd>s</kbd>) work as on the boxctl.io dashboard.
+    Claude Code (<kbd>a</kbd>), the backlog, and creating or a shell on Hetzner servers need
     onctl on your computer:
     <code>curl -fsSL https://onctl.sh/get.sh | bash</code>
   </span>

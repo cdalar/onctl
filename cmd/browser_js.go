@@ -21,14 +21,17 @@ package cmd
 // the providers are demo (an in-memory one, browserdemo_js.go), fc
 // (Firecracker-style microVMs booted in the page, browserfc_js.go),
 // hetzner and boxes; the config is the built-in onctl.yaml; create runs
-// in this process, on demo and fc; ssh on a demo VM or an fc microVM is
-// Linux in the page (browserShell); ssh on a real VM, claude, the backlog
-// and creating a real VM say they need onctl installed.
+// in this process, on demo, fc and boxes; ssh on a demo VM or an fc
+// microVM is Linux in the page, and on a box its terminal WebSocket
+// (browserShell); ssh on a Hetzner server, claude, the backlog and
+// creating a Hetzner server say they need onctl installed.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -118,13 +121,53 @@ func (in *browserInput) wake() {
 	}
 }
 
-// browserShell is ssh on a demo VM or an fc microVM: the page boots
-// Linux for it in v86 (docs/static/play/linux.js, globalThis.onctlLinux;
-// an fc microVM's is booted already) and has the terminal until it calls
-// done, on Ctrl-] or when the shell exits. Run through
-// tea.Exec, so the tui lets go of the screen first, as it does for the
-// `onctl ssh` child it runs natively.
-type browserShell struct{ name string }
+// browserShell is ssh in the page, run through tea.Exec so the tui lets
+// go of the screen first, as it does for the `onctl ssh` child it runs
+// natively. open hands the page the terminal, with done to call when it
+// gives it back (Ctrl-], or the shell exited):
+//
+//   - a demo VM or an fc microVM: Linux in v86
+//     (docs/static/play/linux.js, globalThis.onctlLinux), booted for it
+//     on a demo VM's first shell (an fc microVM's is booted already)
+//   - a box: the page opens the box's terminal WebSocket, with a ticket
+//     minted here (docs/static/play/boxterm.js, globalThis.onctlBoxTerm),
+//     as the boxctl.io dashboard's terminal does
+type browserShell struct {
+	name string
+	open func(done js.Func) error
+}
+
+// linuxShell opens name's Linux in the page.
+func linuxShell(name string) browserShell {
+	return browserShell{name: name, open: func(done js.Func) error {
+		linux := js.Global().Get("onctlLinux")
+		if !linux.Truthy() {
+			return errNeedsOnctl
+		}
+		linux.Call("open", name, done)
+		return nil
+	}}
+}
+
+// boxShell opens box name's terminal in the page: a ticket from the API,
+// redeemed by the WebSocket the page opens (a browser can't put the token
+// on a WebSocket, so the API hands out a ticket for it).
+func boxShell(p *cloud.ProviderBoxes, name string) browserShell {
+	return browserShell{name: name, open: func(done js.Func) error {
+		term := js.Global().Get("onctlBoxTerm")
+		if !term.Truthy() {
+			return errNeedsOnctl
+		}
+		ticket, vmID, err := p.Client.MintTerminalTicket(context.Background(), name)
+		if err != nil {
+			return fmt.Errorf("opening a terminal on %s: %w", name, err)
+		}
+		u := strings.Replace(p.Client.BaseURL(), "http", "ws", 1) +
+			"/ws/terminal/" + url.PathEscape(vmID) + "?ticket=" + url.QueryEscape(ticket)
+		term.Call("open", name, u, done)
+		return nil
+	}}
+}
 
 func (s browserShell) SetStdin(io.Reader)  {}
 func (s browserShell) SetStdout(io.Writer) {}
@@ -137,10 +180,6 @@ func (s browserShell) Run() error {
 	if in != nil {
 		in.wake()
 	}
-	linux := js.Global().Get("onctlLinux")
-	if !linux.Truthy() {
-		return errNeedsOnctl
-	}
 	done := make(chan string, 1)
 	cb := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		msg := ""
@@ -151,7 +190,9 @@ func (s browserShell) Run() error {
 		return nil
 	})
 	defer cb.Release()
-	linux.Call("open", s.name, cb)
+	if err := s.open(cb); err != nil {
+		return err
+	}
 	if msg := <-done; msg != "" {
 		return errors.New(msg)
 	}
@@ -347,12 +388,12 @@ func browserSwitch(name string) error {
 // errNeedsOnctl is what a child the page can't run answers.
 var errNeedsOnctl = errors.New("needs a terminal on your own computer: install onctl (onctl.sh)")
 
-// browserChild runs the tui's children in this process: create on demo
-// and fc through pkg/box, as `onctl create` would, and ssh on them in
-// Linux the page boots (browserShell); claude, ssh and create anywhere
-// else (they need ~/.ssh) can't run in a page.
+// browserChild runs the tui's children in this process: create on demo,
+// fc and boxes through pkg/box, as `onctl create` would, and ssh on them
+// in the page (browserShell); claude, and ssh and create on Hetzner (they
+// need ~/.ssh), can't run in a page.
 func browserChild(verb, name string, args []string) tea.Cmd {
-	inPage := cloudProvider == "demo" || cloudProvider == "fc"
+	inPage := cloudProvider == "demo" || cloudProvider == "fc" || cloudProvider == "boxes"
 	if verb == "ssh" && cloudProvider == "fc" {
 		// A paused microVM's vCPUs are stopped: there is no console to
 		// type into until it resumes, as with fc's own.
@@ -363,8 +404,17 @@ func browserChild(verb, name string, args []string) tea.Cmd {
 			return func() tea.Msg { return tuiChildDoneMsg{verb: verb, name: name, err: err, stderr: err.Error()} }
 		}
 	}
-	if verb == "ssh" && inPage {
-		return tea.Exec(browserShell{name}, func(err error) tea.Msg {
+	var shell browserShell
+	if verb == "ssh" {
+		switch p := provider.(type) {
+		case *demo, *browserFC:
+			shell = linuxShell(name)
+		case *cloud.ProviderBoxes:
+			shell = boxShell(p, name)
+		}
+	}
+	if shell.open != nil {
+		return tea.Exec(shell, func(err error) tea.Msg {
 			msg := tuiChildDoneMsg{verb: verb, name: name, err: err}
 			if err != nil {
 				msg.stderr = err.Error()
