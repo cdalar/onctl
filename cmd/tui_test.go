@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -1697,5 +1698,40 @@ func withTUIRepo(t *testing.T, repo string) {
 		if err := saveTUIRepo(repo); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A task is a paragraph, not a one-liner: typed past the dialog's width
+// it wraps down onto new lines (issue #1484) rather than scrolling off
+// to the right, so all of it stays readable while it's written.
+func TestTUITaskPromptWraps(t *testing.T) {
+	in := textinput.New()
+	in.CharLimit = 2000
+	in.Focus()
+	task := strings.Repeat("fix the login form ", 10) // 190 runes
+	in.SetValue(task)
+
+	lines := taskLines(in, 40)
+	if len(lines) != 5 {
+		t.Fatalf("190 runes at 40 a line: got %d lines, want 5: %q", len(lines), lines)
+	}
+	var all string
+	for _, l := range lines {
+		plain := regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(l, "")
+		if w := lipgloss.Width(plain); w > 40 {
+			t.Errorf("line %q is %d wide, past the 40 given", plain, w)
+		}
+		all += plain
+	}
+	if got := strings.TrimRight(all, " "); got != strings.TrimRight(task, " ") {
+		t.Errorf("the lines hold %q, not the task typed %q", got, task)
+	}
+
+	// The token is hidden: it stays one line, its runes masked.
+	in.EchoMode = textinput.EchoPassword
+	in.SetValue("ghp_secret")
+	lines = taskLines(in, 40)
+	if len(lines) != 1 || strings.Contains(lines[0], "ghp_secret") {
+		t.Errorf("the token shows as %q, want one masked line", lines)
 	}
 }
