@@ -26,7 +26,7 @@ export async function start({ fetch = globalThis.fetch } = {}) {
   if (res.status === 429) throw new Error("boxctl.io is busy: try again in a few minutes");
   if (!res.ok) throw new Error(`boxctl.io answered ${res.status}`);
   const r = await res.json();
-  if (!r.id || !r.verify_url) throw new Error("boxctl.io's login reply had no id or link");
+  if (!r.id || !/^https:\/\//.test(r.verify_url || "")) throw new Error("boxctl.io's login reply had no id or link");
   return {
     id: r.id,
     code: r.user_code || "",
