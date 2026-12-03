@@ -141,7 +141,8 @@ $("connect").addEventListener("click", async () => {
       login.url,
     );
     const r = await connect.wait(login, { signal: ac.signal });
-    pending = null;
+    // Not when it was cancelled and another login is being waited on by now.
+    if (pending === ac) pending = null;
     if (r.status === "approved") connected(r.token);
     else if (r.status !== "cancelled") strip(`The login ${r.status === "denied" ? "was denied" : "expired"}: press Connect boxctl.io to try again.`);
   } catch (e) {
@@ -149,7 +150,6 @@ $("connect").addEventListener("click", async () => {
     if (pending === ac) pending = null;
     if (!ac.signal.aborted) strip(`${e.message}.`);
   } finally {
-    if (pending === ac) pending = null;
     syncConnect();
   }
 });
@@ -231,6 +231,8 @@ term.onResize(({ cols, rows }) => {
   if (globalThis.onctl) globalThis.onctl.resize(cols, rows);
 });
 function restart() {
+  // Still loading: onctl starts when it has, with what is above by then.
+  if (!globalThis.onctl) return;
   if (running) {
     // The tui quits; exit() then starts it again, with the provider and
     // tokens above.
