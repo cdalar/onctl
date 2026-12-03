@@ -115,16 +115,11 @@ function start() {
   });
 }
 
-// ssh on a demo VM or an fc microVM is Linux in the page (linux.js): onctl
-// hands it the terminal, and what's typed goes to it until it hands the
-// terminal back. fc's create boots a microVM's with no terminal on it.
+// ssh on a demo VM boots Linux in the page (linux.js): onctl hands it the
+// terminal, and what's typed goes to it until it hands the terminal back.
 globalThis.onctlLinux = {
   open: (name, done) => linux.open(term, name, done),
   forget: (name) => linux.forget(name),
-  boot: (name, opts) => linux.boot(term, name, { memoryMiB: opts.memoryMiB, cmdline: opts.cmdline }),
-  state: (name) => linux.state(name),
-  pause: (name) => linux.pause(name),
-  resume: (name) => linux.resume(name),
 };
 // ssh on a box is the boxes service's terminal (boxterm.js).
 globalThis.onctlTerminal = {
