@@ -240,7 +240,7 @@ func (m tuiModel) tile(ht homeTile, selected bool) []string {
 	border := k9s.border
 	name := k9s.header.Render(" " + ht.view.title + " ")
 	if selected {
-		border = k9s.title
+		border = selectedBorder
 		name = k9s.selected.Render(" " + ht.view.title + " ")
 	}
 	key := ":" + ht.view.name
@@ -254,6 +254,12 @@ func (m tuiModel) tile(ht homeTile, selected bool) []string {
 	}
 	return boxed(border, inner, []string{head, " " + k9s.dim.Render(fit(ht.blurb, inner-1)), " " + fit(count, inner-1)})
 }
+
+// selectedBorder is a selected tile's border: the title's aqua, not its
+// bold. A bold box-drawing character comes out narrower than its cell in
+// some fonts -- xterm.js on onctl.sh/play draws from the font -- and the
+// border breaks into dashes.
+var selectedBorder = k9s.title.UnsetBold()
 
 // boxed draws lines in a rounded border inner columns wide.
 func boxed(border lipgloss.Style, inner int, lines []string) []string {
@@ -375,7 +381,7 @@ func (m tuiModel) topTile(a *tuiApp, width int, selected bool) []string {
 	inner := width - 2
 	border, name := k9s.border, k9s.header.Render(" "+a.label+" ")
 	if selected {
-		border, name = k9s.title, k9s.selected.Render(" "+a.label+" ")
+		border, name = selectedBorder, k9s.selected.Render(" "+a.label+" ")
 	}
 	views := k9s.hotKey.Render(a.viewNames())
 	head := name + strings.Repeat(" ", max(inner-lipgloss.Width(name)-lipgloss.Width(views)-1, 1)) + views

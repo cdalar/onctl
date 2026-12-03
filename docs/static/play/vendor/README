@@ -1,4 +1,4 @@
 xterm.js 6.0.0 (@xterm/xterm) and its fit addon 0.11.0 (@xterm/addon-fit),
 from their npm packages, unchanged but for the sourceMappingURL line
 (no source maps are shipped): lib/xterm.mjs, css/xterm.css,
-lib/addon-fit.mjs. MIT licence: LICENSE-xterm.
+lib/addon-fit.mjs. MIT licences: LICENSE-xterm, LICENSE-addon-fit.
