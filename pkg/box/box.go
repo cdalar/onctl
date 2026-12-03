@@ -240,6 +240,18 @@ func (c *Client) pausedCheck() func(status string) bool {
 	return func(status string) bool { return slices.Contains(caps.PausedStatuses.Value, status) }
 }
 
+// IsPaused reports whether a VM of provider id with this status, as List
+// hands it back, is paused: a status the provider declares for a stopped
+// VM in List, or "paused", which ListPaused gives the VMs it returns (fc's
+// snapshotted microVMs, Hetzner's snapshots). An id with no declaration
+// falls back to PausedStatus.
+func IsPaused(id, status string) bool {
+	if status == "paused" {
+		return true
+	}
+	return Wrap(id, nil).pausedCheck()(status)
+}
+
 // PausedStatus reports whether a VM status means stopped/paused rather
 // than running. AWS uses "stopped", Hetzner "off" (a server powered off
 // outside onctl pause, which snapshots and deletes it), GCP uses

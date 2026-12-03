@@ -118,13 +118,15 @@ Recorded truthfully, not fixed in v1:
 - ovh lists shelved VMs in both `List` and `ListPaused`, against the `ListPaused` contract in `pkg/cloud/cloud.go`.
 - A hetzner server powered off outside onctl lists as `"off"`, counts as paused, and fails to resume because it has no snapshot.
 - fc's images come from a catalog in `pkg/box`, not from an `ImageLister` on the provider.
-- fc and ch use a requested image as the VM's rootfs, but `onctl create` refuses an image on them through `pkg/box`'s own list of image providers (`pkg/box/provision.go`).
+- fc and ch use a requested image as the VM's rootfs, but `onctl create` refuses an image on them through `pkg/box`'s own list of image providers (`pkg/box/provision.go`). (Fixed since: `CheckSetup` reads the matrix, see below.)
 
 #### Deferred to Follow-Up Work
 
-- Retire `pkg/cloud/pause_resume_test.go` once the suite's interface checks cover all 11 backends.
-- Point `cmd/list.go` and `cmd/tui.go` at the matrix in place of `box.PausedStatus` and the TUI's `"paused"` special case.
-- Point `pkg/box/provision.go`'s image-provider list at the matrix.
+Done in the follow-up PR:
+
+- Retired `pkg/cloud/pause_resume_test.go`: `pkg/box/matrix_test.go` holds every one of the 11 providers as a `cloud.CloudProviderInterface`.
+- `cmd/tui.go` groups VMs with `box.IsPaused`, which reads the provider's declared paused statuses, in place of `box.PausedStatus` and its own `"paused"` special case. `cmd/list.go` already went through `box.Client.List`.
+- `pkg/box/provision.go`'s image check reads the matrix, so `onctl create --image` works on fc and ch (as the rootfs), as `WithSizeAndImage` already did.
 
 ### Dependencies / Assumptions
 

@@ -260,6 +260,53 @@ func TestPausedStatus(t *testing.T) {
 	}
 }
 
+// The TUI groups VMs by IsPaused after merging List's two halves, so it
+// must put every VM back where List put it, or the TUI offers pause on a
+// paused VM and ssh on one that's off. A stopped VM in List counts by the
+// provider's declared statuses; one from ListPaused carries "paused".
+func TestIsPaused_AgreesWithListsSplit(t *testing.T) {
+	inList := map[string][]string{
+		"ac":        {"stopped", "running"},
+		"aws":       {"stopped", "running"},
+		"azure":     {"VM deallocated", "VM running"},
+		"boxes":     {"paused", "running"},
+		"ch":        {"running", "dead"},
+		"fc":        {"running", "dead"},
+		"gcp":       {"TERMINATED", "RUNNING"},
+		"hetzner":   {"off", "running"},
+		"openshell": {"paused", "running"},
+		"ovh":       {"SHELVED", "SHELVED_OFFLOADED", "ACTIVE"},
+		"static":    {"imported"},
+	}
+	inListPaused := map[string][]string{
+		"fc":      {"paused"},
+		"hetzner": {"paused"},
+		"ovh":     {"SHELVED"},
+	}
+	for _, id := range box.Providers {
+		for _, s := range inList[id] {
+			_, paused, err := box.Wrap(id, &fakeProvider{vms: []cloud.Vm{{Name: "web", Status: s}}}).List()
+			require.NoError(t, err)
+			assert.Equal(t, len(paused.List) == 1, box.IsPaused(id, s), "%s List %q", id, s)
+		}
+		for _, s := range inListPaused[id] {
+			assert.True(t, box.IsPaused(id, s), "%s ListPaused %q", id, s)
+		}
+	}
+}
+
+// A status means paused on the provider that declares it, not on every
+// provider: fc's "dead" is gone for good, and a stray "stopped" from a
+// provider that never stops VMs isn't something to resume.
+func TestIsPaused_IsPerProvider(t *testing.T) {
+	assert.True(t, box.IsPaused("aws", "stopped"))
+	assert.False(t, box.IsPaused("fc", "stopped"))
+	assert.False(t, box.IsPaused("fc", "dead"))
+	assert.False(t, box.IsPaused("ch", "dead"))
+	// An id with no declaration keeps PausedStatus.
+	assert.True(t, box.IsPaused("fake", "TERMINATED"))
+}
+
 func TestNew_UnknownProvider(t *testing.T) {
 	_, err := box.New(box.Options{Provider: "nope"})
 	assert.ErrorContains(t, err, `unsupported provider "nope"`)

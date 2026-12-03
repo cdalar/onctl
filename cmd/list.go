@@ -9,7 +9,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/cdalar/onctl/internal/tools/puppet"
-	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 
 	"github.com/spf13/cobra"
@@ -117,10 +116,4 @@ var listCmd = &cobra.Command{
 		}
 		return listErr
 	},
-}
-
-// isPausedStatus reports whether a VM status means stopped/paused rather
-// than running (box.PausedStatus).
-func isPausedStatus(status string) bool {
-	return box.PausedStatus(status)
 }
