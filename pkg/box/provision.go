@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/cdalar/onctl/internal/domain"
@@ -66,17 +67,18 @@ type Step struct {
 // ready means cloud-init finished; elsewhere it means ssh answers.
 var cloudInitProviders = map[string]bool{"aws": true, "azure": true, "gcp": true, "hetzner": true, "ovh": true}
 
-// imageProviders are the providers whose Create takes Vm.Image.
-var imageProviders = map[string]bool{"hetzner": true, "aws": true, "ovh": true, "boxes": true, "ac": true, "openshell": true}
-
 // CheckSetup is what Create and Provision would refuse for vm and s on
 // this provider, before anything is made: an image where it can't be
 // chosen, an fc/ch microVM on a host without KVM, a domain for a VM with
 // no public IP, files for an OpenShell sandbox, a domain without
 // Cloudflare's settings.
 func (c *Client) CheckSetup(vm cloud.Vm, s Setup) error {
-	if vm.Image != "" && !imageProviders[c.id] {
-		return fmt.Errorf("an image can only be chosen on the hetzner, aws, ovh, boxes, ac and openshell providers (this is %s)", c.id)
+	if vm.Image != "" {
+		// An id with no declared row gets the zero row: the image on the Vm,
+		// as WithSizeAndImage has it.
+		if caps, _ := cloud.CapabilitiesOf(c.id); caps.Image.Value.Kind == cloud.Unsupported {
+			return fmt.Errorf("an image can only be chosen on the %s providers (this is %s)", strings.Join(imageProviders(), ", "), c.id)
+		}
 	}
 	if err := localVMMCheck(c.id, runtime.GOOS); err != nil {
 		return err
@@ -180,4 +182,16 @@ func localVMMCheck(id, goos string) error {
 		hint = "; on a Mac, use -p ac (Apple containers)"
 	}
 	return fmt.Errorf("the %s provider runs microVMs on KVM, so it needs a Linux host (this is %s): run onctl there%s", id, goos, hint)
+}
+
+// imageProviders are the providers whose Create takes an image, as the
+// capability matrix declares them.
+func imageProviders() []string {
+	var ids []string
+	for _, caps := range cloud.Matrix() {
+		if caps.Image.Value.Kind != cloud.Unsupported {
+			ids = append(ids, caps.Provider)
+		}
+	}
+	return ids
 }

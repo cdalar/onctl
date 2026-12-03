@@ -31,7 +31,10 @@ func TestStateStyle(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, k9s.state["running"].GetForeground(), st.GetForeground())
 
-	for _, s := range []string{"stopped", "SHELVED", "VM deallocated"} {
+	// A provider's own stopped status is paused-yellow (its capabilities
+	// declare it).
+	for provider, s := range map[string]string{"aws": "stopped", "ovh": "SHELVED", "azure": "VM deallocated"} {
+		withCloudProvider(t, provider)
 		st, ok := stateStyle(s)
 		require.True(t, ok, s)
 		assert.Equal(t, paused, st.GetForeground(), s)

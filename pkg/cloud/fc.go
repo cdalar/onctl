@@ -31,9 +31,9 @@ const (
 	// or "paused" (e.g. the host rebooted, or the process crashed).
 	// Firecracker VMMs don't survive that; Restart cold-boots the microVM
 	// again from its disk (Resume can't: there is no snapshot). Deliberately not
-	// "stopped" — cmd.isPausedStatus treats that string as the cross-provider
-	// paused/resumable convention (AWS "stopped", GCP "TERMINATED", Azure
-	// "deallocated"), which "dead" is not: there is nothing to resume.
+	// "stopped" or "paused" — those mean paused/resumable (box.IsPaused,
+	// from the capability matrix), which "dead" is not: there is nothing to
+	// resume.
 	fcStatusDead = "dead"
 )
 

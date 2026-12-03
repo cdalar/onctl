@@ -78,8 +78,9 @@ func tuiFixture() *tuiFakeProvider {
 				CreatedAt: now.Add(-2 * time.Hour), Cost: cloud.CostStruct{Currency: "EUR", CostPerHour: 0.0084, CostPerMonth: 5.49}},
 			{ID: "3", Name: "db", Status: "running", IP: "1.2.3.5", Type: "cpx31", Image: "debian-12", Location: "nbg1", Provider: "hetzner", CreatedAt: now.Add(-1 * time.Hour)},
 			{ID: "4", Name: "booting", Status: "BUILD", Provider: "hetzner", CreatedAt: now},
-			// AWS-style: List includes stopped VMs; ls files them under PAUSED.
-			{ID: "5", Name: "stopped-aws", Status: "stopped", Provider: "aws", CreatedAt: now.Add(-3 * time.Hour)},
+			// Powered off outside onctl: a server in List, which hetzner declares
+			// paused ("off"); ls files it under PAUSED.
+			{ID: "5", Name: "powered-off", Status: "off", Provider: "hetzner", CreatedAt: now.Add(-3 * time.Hour)},
 		},
 		paused: []cloud.Vm{
 			{ID: "1", Name: "old-paused", Status: "paused", Provider: "hetzner", CreatedAt: now.Add(-48 * time.Hour)},
@@ -132,8 +133,9 @@ func listed(t *testing.T, f *tuiFakeProvider, w, h int) tuiModel {
 // the filter and shift+letter narrow or reorder it without touching
 // the data.
 func TestTUIRowsSortAndFilter(t *testing.T) {
+	withCloudProvider(t, "hetzner") // the fixture's provider: its "off" is paused
 	m := listed(t, tuiFixture(), 120, 40)
-	if got, want := keys(m.rows()), "booting db web stopped-aws old-paused"; got != want {
+	if got, want := keys(m.rows()), "booting db web powered-off old-paused"; got != want {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
 	m.stateFilter = showLiveVMs
@@ -141,7 +143,7 @@ func TestTUIRowsSortAndFilter(t *testing.T) {
 		t.Errorf("running = %q, want %q", got, want)
 	}
 	m.stateFilter = showPausedVMs
-	if got, want := keys(m.rows()), "stopped-aws old-paused"; got != want {
+	if got, want := keys(m.rows()), "powered-off old-paused"; got != want {
 		t.Errorf("paused = %q, want %q", got, want)
 	}
 	m.stateFilter = showAllVMs
@@ -161,15 +163,15 @@ func TestTUIRowsSortAndFilter(t *testing.T) {
 	// shift-n sorts by name, again the other way; shift-a by age keeps
 	// newest first.
 	m.top().sortCol, m.top().sortDesc = 0, false
-	if got, want := keys(m.rows()), "booting db old-paused stopped-aws web"; got != want {
+	if got, want := keys(m.rows()), "booting db old-paused powered-off web"; got != want {
 		t.Errorf("by name = %q, want %q", got, want)
 	}
 	m.top().sortDesc = true
-	if got, want := keys(m.rows()), "web stopped-aws old-paused db booting"; got != want {
+	if got, want := keys(m.rows()), "web powered-off old-paused db booting"; got != want {
 		t.Errorf("by name desc = %q, want %q", got, want)
 	}
 	m.top().sortCol, m.top().sortDesc = 6, false
-	if got, want := keys(m.rows()), "booting db web stopped-aws old-paused"; got != want {
+	if got, want := keys(m.rows()), "booting db web powered-off old-paused"; got != want {
 		t.Errorf("by age = %q, want %q", got, want)
 	}
 	// shift-c: the VM with a price sorts after the ones without.
@@ -266,7 +268,7 @@ func TestTUIListAndKeys(t *testing.T) {
 	m := listed(t, f, 140, 40)
 
 	view := m.View()
-	for _, want := range []string{"web", "db", "booting", "stopped-aws", "old-paused", "1.2.3.4", "cpx21", "0.0084EUR",
+	for _, want := range []string{"web", "db", "booting", "powered-off", "old-paused", "1.2.3.4", "cpx21", "0.0084EUR",
 		"VMs(all)[5]", "<vms>", "3 running, 2 paused", "hetzner", "<s>", "shell", `\___/`} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
@@ -419,7 +421,7 @@ func TestTUIListAndKeys(t *testing.T) {
 		t.Errorf("enter keeps the filter: view:\n%s", m.View())
 	}
 	m, cmd = press(t, m, "esc")
-	if cmd != nil || keys(m.rows()) != "booting db web stopped-aws old-paused" {
+	if cmd != nil || keys(m.rows()) != "booting db web powered-off old-paused" {
 		t.Errorf("esc with a filter: rows=%q", keys(m.rows()))
 	}
 
@@ -1489,19 +1491,19 @@ func TestTUIDestroySnapshot(t *testing.T) {
 	m = next.(tuiModel)
 
 	// Marked together: the question counts and names the snapshot.
-	for _, name := range []string{"web", "old-paused", "stopped-aws"} {
+	for _, name := range []string{"web", "old-paused", "powered-off"} {
 		m.top().selected = name
 		m, _ = press(t, m, " ")
 	}
 	m, _ = press(t, m, "ctrl+d")
 	v = m.View()
-	if !strings.Contains(v, "Destroy 3 VMs, 1 of them snapshots?") || !strings.Contains(v, "old-paused  (paused: only a snapshot)") || strings.Contains(v, "stopped-aws  (paused") {
+	if !strings.Contains(v, "Destroy 3 VMs, 1 of them snapshots?") || !strings.Contains(v, "old-paused  (paused: only a snapshot)") || strings.Contains(v, "powered-off  (paused") {
 		t.Fatalf("ctrl+d with marks:\n%s", v)
 	}
 	m, cmd = press(t, m, "y")
 	runCmd(cmd)
 	sort.Strings(f.calls)
-	if got := strings.Join(f.calls, ", "); got != "delete snapshot old-paused, destroy stopped-aws, destroy web" {
+	if got := strings.Join(f.calls, ", "); got != "delete snapshot old-paused, destroy powered-off, destroy web" {
 		t.Errorf("provider saw %q", got)
 	}
 }

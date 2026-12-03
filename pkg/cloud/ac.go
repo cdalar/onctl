@@ -28,8 +28,8 @@ import (
 const (
 	acStatusRunning = "running"
 	// acStatusStopped is what `container` reports for a stopped container.
-	// Deliberately the same word as the cross-provider paused/resumable
-	// convention (cmd.isPausedStatus): Pause is `container stop`, Resume is
+	// Declared as ac's paused status in the capability matrix (matrix.go),
+	// the same word AWS uses: Pause is `container stop`, Resume is
 	// `container start`, and a container the host rebooted under comes back
 	// as "stopped" too, which Resume brings back as-is -- unlike an fc
 	// microVM, nothing is lost but memory.

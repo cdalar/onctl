@@ -951,11 +951,11 @@ func (m *tuiModel) openView(v *tableView) tea.Cmd {
 }
 
 // vmStateRank groups statuses the way `onctl ls` does: 0 live, 1 paused
-// (ls's PAUSED section: "paused", or a stopped status from a provider
-// whose List includes stopped VMs), 2 gone for good (fc/ch "dead").
+// (ls's PAUSED section, by the provider's capabilities: box.IsPaused),
+// 2 gone for good (fc/ch "dead").
 func vmStateRank(status string) int {
 	switch {
-	case status == "paused" || isPausedStatus(status):
+	case box.IsPaused(cloudProvider, status):
 		return 1
 	case status == "dead" || status == "failed" || status == "error":
 		return 2

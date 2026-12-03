@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -61,21 +62,26 @@ func TestMatrix_InterfacesMatchTheProviders(t *testing.T) {
 	}
 }
 
-// CheckSetup refuses an image by imageProviders, and WithSizeAndImage by
-// the declared Image source; if they disagree, one path rejects an image
-// the other would deliver. fc and ch honor a requested image (as the
-// rootfs) but stay out of imageProviders on purpose: a known divergence.
-func TestMatrix_ImageProvidersMatchTheDeclaredImageSource(t *testing.T) {
-	divergent := map[string]bool{"fc": true, "ch": true}
-	for _, id := range Providers {
-		caps, err := cloud.CapabilitiesOf(id)
-		require.NoError(t, err)
-		takesImage := caps.Image.Value.Kind != cloud.Unsupported
-		if divergent[id] {
-			assert.True(t, takesImage, "%s is declared to take an image", id)
-			assert.False(t, imageProviders[id], "%s is left out of imageProviders", id)
-			continue
+// onctl create checks an image with CheckSetup, and onctl claude and
+// pkg/run hand it over with WithSizeAndImage; if the two disagree, one
+// path refuses an image the other delivers (fc and ch once did: both take
+// one as the rootfs, but create refused it). CheckSetup's other checks
+// (KVM for fc/ch) fail the same with or without an image, so an image is
+// refused when adding it changes the result.
+func TestMatrix_CheckSetupAndWithSizeAndImageAgreeOnImages(t *testing.T) {
+	errText := func(err error) string {
+		if err == nil {
+			return ""
 		}
-		assert.Equal(t, takesImage, imageProviders[id], id)
+		return err.Error()
+	}
+	// aws takes the image from aws.vm.image: WithSizeAndImage sets it.
+	t.Cleanup(func() { viper.Set("aws.vm.image", nil) })
+	for _, id := range Providers {
+		c := Wrap(id, concrete[id])
+		without := errText(c.CheckSetup(cloud.Vm{Name: "web"}, Setup{}))
+		with := errText(c.CheckSetup(cloud.Vm{Name: "web", Image: "debian-12"}, Setup{}))
+		_, err := c.WithSizeAndImage(cloud.Vm{Name: "web"}, "", "debian-12")
+		assert.Equal(t, err == nil, with == without, "%s: create and WithSizeAndImage disagree on an image", id)
 	}
 }
