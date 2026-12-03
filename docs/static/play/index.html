@@ -7,7 +7,7 @@
 <meta name="description" content="onctl's terminal UI, compiled to WebAssembly: try it on demo VMs, or on your Hetzner Cloud servers, without installing anything.">
 <link rel="icon" href="../img/favicon.ico">
 <link rel="stylesheet" href="vendor/xterm.css">
-<link rel="stylesheet" href="play.css">
+<link rel="stylesheet" href="play.css?v=dev">
 </head>
 <body>
 <header class="bar">
@@ -68,7 +68,10 @@
   <span id="version" class="dim"></span>
 </footer>
 
-<script src="wasm_exec.js"></script>
-<script type="module" src="play.js"></script>
+<!-- ?v=dev: docu-deploy.yml puts the commit there, so a deploy's files
+     are new URLs to a browser that has the last ones cached (GitHub Pages
+     serves everything with max-age=600). play.js passes it on. -->
+<script src="wasm_exec.js?v=dev"></script>
+<script type="module" src="play.js?v=dev"></script>
 </body>
 </html>

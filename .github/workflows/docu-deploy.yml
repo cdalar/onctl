@@ -50,6 +50,11 @@ jobs:
       # ssh on a demo VM there boots Alpine Linux in v86 (web/linux).
       - name: Fetch Linux for the browser
         run: ../web/linux/fetch.sh static/play/linux
+      # GitHub Pages serves every file with max-age=600: the page's files
+      # get this commit in their URLs (?v=dev in index.html, which play.js
+      # passes on), so a reload after a deploy doesn't run cached ones.
+      - name: Version the browser page's files
+        run: sed -i "s/?v=dev/?v=${GITHUB_SHA::7}/g" static/play/index.html
 
       - name: Install dependencies
         run: npm ci
