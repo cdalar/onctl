@@ -49,10 +49,11 @@ import (
 var browserProviders = []string{"demo", "hetzner", "boxes"}
 
 // browserCredential is, per provider, the variable its token is in and
-// what to tell someone who hasn't given one.
-var browserCredential = map[string]struct{ env, what string }{
-	"hetzner": {"HCLOUD_TOKEN", "a Hetzner Cloud API token"},
-	"boxes":   {"ONCTL_BOXES_TOKEN", "a boxctl.io personal token"},
+// what to tell someone who hasn't given one: the page has a field for
+// each, and a button that gets the boxes one by a login on boxctl.io.
+var browserCredential = map[string]struct{ env, need string }{
+	"hetzner": {"HCLOUD_TOKEN", "a Hetzner Cloud API token: add it above the terminal and start again"},
+	"boxes":   {"ONCTL_BOXES_TOKEN", "a boxctl.io token: press Connect boxctl.io above the terminal"},
 }
 
 // browserTerm is the page's terminal: where output goes, and the input
@@ -353,7 +354,7 @@ func browserSwitch(name string) error {
 	case "hetzner", "boxes":
 		cred := browserCredential[name]
 		if os.Getenv(cred.env) == "" {
-			return fmt.Errorf("%s needs %s: add it above the terminal and start again", name, cred.what)
+			return fmt.Errorf("%s needs %s", name, cred.need)
 		}
 		c, err := box.New(box.Options{Provider: name})
 		if err != nil {

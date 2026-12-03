@@ -68,6 +68,10 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .tokens p { margin: 0; max-width: 72ch; }
 .check { display: inline-flex; gap: 8px; align-items: center; color: var(--dim); }
 .note { color: var(--dim); }
+.tokens a { color: var(--cyan); }
+#connect { border-color: var(--orange); }
+#connect[hidden] { display: none; }
+#connect-link, #connect-close { margin-left: 8px; }
 
 .stage {
   position: relative;
