@@ -135,17 +135,40 @@ func (m tuiModel) askTask(repo string) (tea.Model, tea.Cmd) {
 }
 
 // askText opens the task prompt for kind, about repo (and item).
-func (m tuiModel) askText(kind taskKind, repo string, item int, placeholder string) (tea.Model, tea.Cmd) {
-	m.startTask(kind, repo, item, placeholder)
+func (m tuiModel) askText(kind taskKind, repo string, item int, ask string) (tea.Model, tea.Cmd) {
+	m.startTask(kind, repo, item, ask)
 	return m, m.task.Focus()
 }
 
-// startTask readies the prompt for kind; the caller focuses it.
-func (m *tuiModel) startTask(kind taskKind, repo string, item int, placeholder string) {
-	m.tasking, m.taskRepo, m.taskFor, m.taskItem = true, repo, kind, item
+// startTask readies the prompt for kind, asking ask; the caller focuses it.
+func (m *tuiModel) startTask(kind taskKind, repo string, item int, ask string) {
+	m.tasking, m.taskRepo, m.taskFor, m.taskItem, m.taskAsk = true, repo, kind, item, ask
 	m.task.SetValue("")
-	m.task.Placeholder = placeholder
 	m.task.EchoMode = textinput.EchoNormal
+}
+
+// taskTitle is the task dialog's title: what the text typed is for.
+func (m tuiModel) taskTitle() string {
+	switch m.taskFor {
+	case taskForBacklog:
+		return "New backlog task on " + m.taskRepo
+	case taskForChange:
+		return fmt.Sprintf("Changes to #%d on %s", m.taskItem, m.taskRepo)
+	case taskForToken:
+		return "GitHub token"
+	}
+	return "New run on " + m.taskRepo
+}
+
+// reposMode is :repos' title note: what enter on a repository does.
+func (m *tuiModel) reposMode() string {
+	switch {
+	case m.pickedForRun():
+		return "new run"
+	case m.pickedFrom(backlogView):
+		return "new backlog task"
+	}
+	return "claude on a box"
 }
 
 func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {

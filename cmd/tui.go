@@ -388,6 +388,7 @@ type tuiModel struct {
 	task        textinput.Model
 	taskRepo    string
 	taskFor     taskKind // what the task prompt is for
+	taskAsk     string   // the task prompt's question, shown in its dialog
 	taskItem    int      // the backlog item a change request is for
 
 	backlog     []*backlog.Item // :backlog's open items (tuibacklog.go)
