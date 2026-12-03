@@ -952,7 +952,7 @@ func TestTUIRepos(t *testing.T) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
 	view := m.View()
-	for _, want := range []string{"GitHub Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<enter>", "claude on a box"} {
+	for _, want := range []string{"GitHub Repos(claude on a box)[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<enter>", "claude on a box"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}

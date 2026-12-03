@@ -92,6 +92,7 @@ func TestTUIRuns(t *testing.T) {
 	// n -> :repos on top of :runs -> enter asks for the task.
 	m, cmd := press(t, m, "n")
 	assert.Equal(t, reposView, m.top().view)
+	assert.Contains(t, m.View(), "GitHub Repos(new run)", "the title says enter starts a run")
 	for _, msg := range runCmd(cmd) {
 		if lm, ok := msg.(tuiListMsg); ok {
 			next, _ := m.Update(lm)
@@ -102,7 +103,13 @@ func TestTUIRuns(t *testing.T) {
 	assert.True(t, m.tasking, "enter asks for the task, not which box")
 	assert.Nil(t, m.dialog)
 	m = typeIn(t, m, "fix login")
-	assert.Len(t, strings.Split(m.View(), "\n"), 40, "the task prompt line fits in the screen")
+	view := m.View()
+	assert.Len(t, strings.Split(view, "\n"), 40, "the task dialog fits in the screen")
+	// Asked in a dialog, as :repos opened by itself asks which box: the
+	// same question looks the same whichever way :repos was opened.
+	assert.Contains(t, view, "New run on acme/web")
+	assert.Contains(t, view, "fix login")
+	assert.Contains(t, view, "<esc> cancel")
 	m, cmd = press(t, m, "enter")
 	assert.NotNil(t, cmd, "onctl claude runs")
 	assert.False(t, m.tasking)
@@ -122,6 +129,7 @@ func TestTUIRuns(t *testing.T) {
 
 	// :repos opened by itself keeps asking which box.
 	_ = m.openView(reposView)
+	assert.Contains(t, m.View(), "GitHub Repos(claude on a box)")
 	m, _ = press(t, m, "enter")
 	assert.False(t, m.tasking)
 	assert.NotNil(t, m.dialog)

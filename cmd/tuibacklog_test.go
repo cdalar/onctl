@@ -148,10 +148,14 @@ func TestTUIBacklogAdd(t *testing.T) {
 	require.Equal(t, reposView, m.top().view)
 	m.repos = []ghRepo{{FullName: "o/r"}}
 	m.loaded["repos"] = true
+	assert.Contains(t, m.View(), "GitHub Repos(new backlog task)", "the title says enter queues a task, not a box")
 	m, _ = press(t, m, "enter")
 	require.True(t, m.tasking)
 	assert.Equal(t, taskForBacklog, m.taskFor)
 	m = typeIn(t, m, "add a README")
+	// A dialog, like the other ways :repos asks, not a line above the table.
+	assert.Contains(t, m.View(), "New backlog task on o/r")
+	assert.Contains(t, m.View(), "add a README")
 	m, cmd := press(t, m, "enter")
 	m = deliver(t, m, cmd)
 

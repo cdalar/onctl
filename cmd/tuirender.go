@@ -100,7 +100,7 @@ func (m tuiModel) showHeader() bool { return m.height >= tuiMinForHeader }
 
 // promptHeight is the prompt line, when one is open.
 func (m tuiModel) promptHeight() int {
-	if m.filtering || m.commanding || m.tasking || m.filter.Value() != "" {
+	if m.filtering || m.commanding || m.filter.Value() != "" {
 		return 1
 	}
 	return 0
@@ -297,8 +297,6 @@ func (m tuiModel) promptView() string {
 		return fit(k9s.prompt.Render(":")+" "+m.command.View(), m.width)
 	case m.filtering:
 		return fit(k9s.prompt.Render("/")+" "+m.filter.View(), m.width)
-	case m.tasking:
-		return fit(k9s.prompt.Render(">")+" "+m.task.View(), m.width)
 	}
 	return fit(k9s.prompt.Render("/")+" "+m.filter.Value()+"  "+k9s.dim.Render("(esc clears)"), m.width)
 }
@@ -312,6 +310,8 @@ func (m tuiModel) boxView() string {
 	var title string
 	var lines []string
 	switch {
+	case m.tasking:
+		title, lines = m.taskDialog(w, inner)
 	case m.dialog != nil:
 		title, lines = m.dialogTitleAndLines(w, inner)
 	case m.create != nil:
@@ -360,6 +360,9 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	}
 	if t.view == backlogView {
 		title += k9s.title.Render("(" + m.dispatchLabel() + ")")
+	}
+	if t.view == reposView {
+		title += k9s.title.Render("(" + m.reposMode() + ")")
 	}
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
@@ -466,14 +469,32 @@ func (m tuiModel) dialogTitleAndLines(w, inner int) (string, []string) {
 	var body []string
 	body = append(body, d.body...)
 	body = append(body, "", dialogKeys(d))
-	bw := lipgloss.Width(d.title)
+	return k9s.title.Render(m.pageTitle()), dialogFrame(w, inner, d.title, body)
+}
+
+// taskDialog draws the task prompt as a dialog, like every other
+// question: what is asked, the text typed, and its keys.
+func (m tuiModel) taskDialog(w, inner int) (string, []string) {
+	bw := max(min(w-6, 76), 20) // the body's width inside the frame
+	body := wrapLines(m.taskAsk, bw)
+	in := m.task
+	in.Width = max(bw-4, 1)
+	body = append(body, "", k9s.prompt.Render(">")+" "+in.View(), "",
+		" "+k9s.hotKey.Render("<enter>")+" ok   "+k9s.hotKey.Render("<esc>")+" cancel ")
+	return k9s.title.Render(m.pageTitle()), dialogFrame(w, inner, m.taskTitle(), body)
+}
+
+// dialogFrame draws title and body in a bordered box centred in the
+// page's box, w wide and inner high.
+func dialogFrame(w, inner int, title string, body []string) []string {
+	bw := lipgloss.Width(title)
 	for _, l := range body {
 		bw = max(bw, lipgloss.Width(l))
 	}
 	bw = min(bw+4, w-2)
 	var box []string
 	box = append(box, k9s.dialogBorder.Render("┌"+strings.Repeat("─", bw)+"┐"))
-	box = append(box, k9s.dialogBorder.Render("│")+padRight("  "+k9s.dialogTitle.Render(d.title), bw)+k9s.dialogBorder.Render("│"))
+	box = append(box, k9s.dialogBorder.Render("│")+padRight("  "+k9s.dialogTitle.Render(title), bw)+k9s.dialogBorder.Render("│"))
 	box = append(box, k9s.dialogBorder.Render("│")+strings.Repeat(" ", bw)+k9s.dialogBorder.Render("│"))
 	for _, l := range body {
 		box = append(box, k9s.dialogBorder.Render("│")+padRight("  "+fit(l, bw-2), bw)+k9s.dialogBorder.Render("│"))
@@ -485,8 +506,7 @@ func (m tuiModel) dialogTitleAndLines(w, inner int) (string, []string) {
 	for _, l := range box {
 		lines = append(lines, strings.Repeat(" ", pad)+l)
 	}
-	title := k9s.title.Render(m.pageTitle())
-	return title, lines
+	return lines
 }
 
 // dialogKeys is the dialog's last line: its keys and what they do.

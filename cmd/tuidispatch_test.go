@@ -190,7 +190,9 @@ func TestTUIBacklogDispatch(t *testing.T) {
 	m.gotDispatch()
 	require.True(t, m.tasking, "asked for the token the passes wait for")
 	assert.Equal(t, taskForToken, m.taskFor)
-	assert.Contains(t, m.View(), "dispatch needs a token: t")
+	// Asked in a dialog over :backlog, like every other question.
+	assert.Contains(t, m.View(), "GitHub token")
+	assert.Contains(t, m.View(), "<esc> cancel")
 	m = typeIn(t, m, "github_pat_0123456789abcdefghij")
 	assert.NotContains(t, m.View(), "github_pat_", "the token isn't shown as it's typed")
 	m, cmd := press(t, m, "enter")
