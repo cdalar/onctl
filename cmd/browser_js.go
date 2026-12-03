@@ -18,11 +18,12 @@ package cmd
 //
 // A browser can't start processes, open ssh connections or read
 // ~/.onctl, and only reaches APIs that answer cross-origin requests, so:
-// the providers are demo (an in-memory one, browserdemo_js.go), hetzner
-// and boxes; the config is the built-in onctl.yaml; create runs in this
-// process, on the demo; ssh on a demo VM boots Linux in the page
-// (browserShell); ssh on a real VM, claude, the backlog and creating a
-// real VM say they need onctl installed.
+// the providers are demo (an in-memory one, browserdemo_js.go), fc
+// (Firecracker-style microVMs booted in the page, browserfc_js.go),
+// hetzner and boxes; the config is the built-in onctl.yaml; create runs
+// in this process, on demo and fc; ssh on a demo VM or an fc microVM is
+// Linux in the page (browserShell); ssh on a real VM, claude, the backlog
+// and creating a real VM say they need onctl installed.
 
 import (
 	"errors"
@@ -43,7 +44,7 @@ import (
 )
 
 // browserProviders are the providers that work from a web page.
-var browserProviders = []string{"demo", "hetzner", "boxes"}
+var browserProviders = []string{"demo", "fc", "hetzner", "boxes"}
 
 // browserCredential is, per provider, the variable its token is in and
 // what to tell someone who hasn't given one.
@@ -117,9 +118,10 @@ func (in *browserInput) wake() {
 	}
 }
 
-// browserShell is ssh on a demo VM: the page boots Linux for it in v86
-// (docs/static/play/linux.js, globalThis.onctlLinux) and has the terminal
-// until it calls done, on Ctrl-] or when the shell exits. Run through
+// browserShell is ssh on a demo VM or an fc microVM: the page boots
+// Linux for it in v86 (docs/static/play/linux.js, globalThis.onctlLinux;
+// an fc microVM's is booted already) and has the terminal until it calls
+// done, on Ctrl-] or when the shell exits. Run through
 // tea.Exec, so the tui lets go of the screen first, as it does for the
 // `onctl ssh` child it runs natively.
 type browserShell struct{ name string }
@@ -323,6 +325,8 @@ func browserSwitch(name string) error {
 	switch name {
 	case "demo":
 		p = demoProvider
+	case "fc":
+		p = fcProvider
 	case "hetzner", "boxes":
 		cred := browserCredential[name]
 		if os.Getenv(cred.env) == "" {
@@ -343,12 +347,23 @@ func browserSwitch(name string) error {
 // errNeedsOnctl is what a child the page can't run answers.
 var errNeedsOnctl = errors.New("needs a terminal on your own computer: install onctl (onctl.sh)")
 
-// browserChild runs the tui's children in this process: create on the
-// demo through pkg/box, as `onctl create` would, and ssh on the demo in
+// browserChild runs the tui's children in this process: create on demo
+// and fc through pkg/box, as `onctl create` would, and ssh on them in
 // Linux the page boots (browserShell); claude, ssh and create anywhere
 // else (they need ~/.ssh) can't run in a page.
 func browserChild(verb, name string, args []string) tea.Cmd {
-	if verb == "ssh" && cloudProvider == "demo" {
+	inPage := cloudProvider == "demo" || cloudProvider == "fc"
+	if verb == "ssh" && cloudProvider == "fc" {
+		// A paused microVM's vCPUs are stopped: there is no console to
+		// type into until it resumes, as with fc's own.
+		if vm, err := fcProvider.GetByName(name); err != nil || vm.Status != "running" {
+			if err == nil {
+				err = fmt.Errorf("microVM %s is %s: resume (or restart) it first", name, vm.Status)
+			}
+			return func() tea.Msg { return tuiChildDoneMsg{verb: verb, name: name, err: err, stderr: err.Error()} }
+		}
+	}
+	if verb == "ssh" && inPage {
 		return tea.Exec(browserShell{name}, func(err error) tea.Msg {
 			msg := tuiChildDoneMsg{verb: verb, name: name, err: err}
 			if err != nil {
@@ -358,7 +373,7 @@ func browserChild(verb, name string, args []string) tea.Cmd {
 		})
 	}
 	return func() tea.Msg {
-		if verb == "create" && cloudProvider != "demo" {
+		if verb == "create" && !inPage {
 			// A server needs your SSH key on it, which onctl uploads from
 			// ~/.ssh: there is none in a page.
 			err := fmt.Errorf("creating a VM on %s needs your SSH key, which a web page can't read: install onctl (onctl.sh)", cloudProvider)
