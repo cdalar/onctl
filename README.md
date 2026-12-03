@@ -89,6 +89,23 @@ Use it with: onctl --provider static ssh myauctionbox
 ```
 Imported hosts only support `ssh`/`ls`/`destroy` — `destroy` just forgets the host locally, it never touches the real machine, since onctl didn't create it and has no lifecycle API for it.
 
+## Concepts: tasks, runs, workspaces, boxes
+
+`onctl claude` and `onctl backlog` share these words with [boxctl](https://github.com/boxctl-io/boxctl-cli) (see `docs/plans/shared-vocabulary.md`):
+
+![The backlog queues tasks; a task has one or more runs; an agent carries out each run, in a workspace on a box; a run may open a pull request, whose CI failures and conflicts start follow-up runs, and merging it closes the task](docs/media/concepts.svg)
+
+| Word | Means | Where you meet it |
+|---|---|---|
+| **Task** | One piece of work that ends in one pull request, in one repository | `onctl backlog add "..."` |
+| **Backlog** | Tasks waiting their turn, worked on a few at a time: `~/.onctl/backlog.json`, or the open issues labelled `onctl` once `onctl backlog repos` names repositories | `onctl backlog`, `:backlog` in the tui |
+| **Run** | One agent working once, attached (`interactive`, `onctl claude`) or not (`code`), or a follow-up on a task's pull request (`ci_fix`, `conflict_fix`, `change`) | `:runs` in the tui, `onctl claude ls` |
+| **Agent** | What does the work: Claude Code, with its model | `onctl backlog add --model`, `onctl claude -- --model` |
+| **Workspace** | Where a run's code is: the project's checkout on a box, or a git worktree beside it | `onctl claude --workspace <name>` |
+| **Box** | A VM, microVM or container: hosted (`-p boxes`) or on any provider. It holds one or more workspaces | `onctl create`, `ls`, `pause`, `destroy` |
+
+A run may open a pull request. If CI fails on it, or it conflicts with its base, a follow-up run fixes it. Nothing merges it but you, and merging it finishes the task. `onctl claude` runs on a box from any provider; the backlog's runs go on hosted boxes only.
+
 ## Provider capabilities
 
 What each provider can do. `onctl capabilities` prints the same table, and `onctl capabilities <provider>` shows one provider in detail; the [docs](https://onctl.sh/docs/capabilities) explain each column.
