@@ -179,3 +179,16 @@ func TestDefaultRouteCIDR(t *testing.T) {
 		t.Errorf("Expected default route 0.0.0.0/0, got %s", defaultRoute)
 	}
 }
+
+// A missing VPC id must come back as nil, not a nil-pointer panic: callers
+// pass along whatever CreateVpcAndSubnet gave them, which is nil when the
+// VPC couldn't be created. svc is nil on purpose -- the guard has to fire
+// before any API call.
+func TestVpcIdNilGuards(t *testing.T) {
+	if got := DefaultRouteTable(nil, nil); got != nil {
+		t.Errorf("DefaultRouteTable(nil vpc) = %v, want nil", got)
+	}
+	if got := CreateSecurityGroupSSH(nil, nil); got != nil {
+		t.Errorf("CreateSecurityGroupSSH(nil vpc) = %v, want nil", got)
+	}
+}

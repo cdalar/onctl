@@ -44,6 +44,9 @@ func SetDefaultRouteToMainRouteTable(svc *ec2.Client, routeTableId *string, inte
 }
 
 func DefaultRouteTable(svc *ec2.Client, vpcId *string) *string {
+	if vpcId == nil {
+		return nil
+	}
 
 	input := &ec2.DescribeRouteTablesInput{
 		Filters: []types.Filter{
@@ -65,6 +68,9 @@ func DefaultRouteTable(svc *ec2.Client, vpcId *string) *string {
 }
 
 func CreateSecurityGroupSSH(svc *ec2.Client, vpcId *string) *string {
+	if vpcId == nil {
+		return nil
+	}
 
 	sgs, err := svc.DescribeSecurityGroups(context.TODO(), &ec2.DescribeSecurityGroupsInput{
 		Filters: []types.Filter{
@@ -92,6 +98,9 @@ func CreateSecurityGroupSSH(svc *ec2.Client, vpcId *string) *string {
 		result, err := svc.CreateSecurityGroup(context.TODO(), input)
 		if err != nil {
 			printAwsError(err)
+			return nil
+		}
+		if result.GroupId == nil {
 			return nil
 		}
 		_, err = svc.AuthorizeSecurityGroupIngress(context.TODO(), &ec2.AuthorizeSecurityGroupIngressInput{
@@ -160,7 +169,9 @@ func createSubnets(svc *ec2.Client, vpcId string) []string {
 			printAwsError(err)
 			continue
 		}
-		subnetIds = append(subnetIds, *subnet.Subnet.SubnetId)
+		if subnet.Subnet != nil && subnet.Subnet.SubnetId != nil {
+			subnetIds = append(subnetIds, *subnet.Subnet.SubnetId)
+		}
 	}
 	log.Println("Subnets created: ", subnetIds)
 	return subnetIds
