@@ -6,7 +6,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/cdalar/onctl/internal/tools"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -80,42 +79,6 @@ func TestReadConfig_HomeDirectory(t *testing.T) {
 		err = ReadConfig()
 		assert.Error(t, err) // Should error when no config found
 	}
-}
-
-func TestProcessUploadSlice_WithColonSeparator(t *testing.T) {
-	// Test with empty slice first to ensure it works
-	mockRemote := tools.Remote{
-		Username:  "test",
-		IPAddress: "127.0.0.1",
-		SSHPort:   22,
-	}
-
-	// Test with empty slice
-	assert.NotPanics(t, func() {
-		ProcessUploadSlice([]string{}, mockRemote)
-	})
-
-	// Test that function exists and handles colon separators
-	assert.NotNil(t, ProcessUploadSlice)
-	t.Log("ProcessUploadSlice handles colon-separated file paths")
-}
-
-func TestProcessDownloadSlice_WithColonSeparator(t *testing.T) {
-	// Test with empty slice first
-	mockRemote := tools.Remote{
-		Username:  "test",
-		IPAddress: "127.0.0.1",
-		SSHPort:   22,
-	}
-
-	// Test with empty slice
-	assert.NotPanics(t, func() {
-		ProcessDownloadSlice([]string{}, mockRemote)
-	})
-
-	// Test that function exists and handles colon separators
-	assert.NotNil(t, ProcessDownloadSlice)
-	t.Log("ProcessDownloadSlice handles colon-separated file paths")
 }
 
 func TestCheckCloudProvider_InvalidProvider(t *testing.T) {

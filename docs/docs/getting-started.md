@@ -29,7 +29,7 @@ the global ones). Either way you end up with a directory that looks like this:
 
 `onctl.yaml` is the single source of truth for every configurable parameter
 for every provider: global settings (`vm`, `ssh`, `actions`), then a section
-each for `hetzner`, `aws`, `gcp`, `azure`, `ovh`, `fc`, `ch` and `ac`,
+each for `hetzner`, `aws`, `gcp`, `azure`, `ovh`, `fc`, `ch`, `ac` and `openshell`,
 pre-filled with working defaults. Edit the values you want to change; CLI flags
 (`onctl create --help`) still override whatever is in this file.
 `gcp.project`, `azure.subscriptionId` and `ovh.serviceName` ship as
@@ -56,14 +56,65 @@ onctl -p hetzner ls
 | `fc` | local [Firecracker](https://firecracker-microvm.github.io) microVMs | Linux with KVM, the `firecracker` binary, a kernel and rootfs image (`fc.kernelImage`, `fc.rootfsImage`) |
 | `ch` | local [Cloud Hypervisor](https://github.com/cloud-hypervisor/cloud-hypervisor) microVMs | Linux with KVM, the `cloud-hypervisor` binary, a kernel and rootfs image (`ch.kernelImage`, `ch.rootfsImage`); no pause/resume yet |
 | `ac` | local sandboxes on a Mac with [Apple container](https://github.com/apple/container): each a lightweight Linux VM on Virtualization.framework | macOS 26+, the `container` CLI and `container system start`; any OCI image via `--image` (default `ubuntu:24.04`), sshd set up on first boot; `pause`/`resume` are `container stop`/`start` |
+| `openshell` | sandboxes on an [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateway, with its policy enforced (outbound connections denied by default) | a gateway registered with the `openshell` CLI (`openshell gateway add`; the `openshell` template in [onctl-templates](https://github.com/cdalar/onctl-templates) sets one up on a VM); sandboxes are unprivileged, so software comes from `--image`, not `-a`; `pause`/`resume` stop and start the sandbox |
 | `static` | servers onctl didn't create, registered with `onctl import` | ssh access to them |
 
 :::note
-With `ONCTL_CLOUD` unset and no `-p`, onctl picks the first provider whose
-credentials it finds in the environment, in this order: aws, azure, gcp,
-hetzner, ovh. The local and hosted providers (`fc`, `ch`, `ac`, `boxes`,
-`static`) always have to be named. `onctl claude` is the exception: with
-nothing set it uses `boxes`.
+With `ONCTL_CLOUD` unset and no `-p`, onctl uses the provider you last
+picked in the [tui](tui.md) (saved in `~/.onctl/tui-provider`). Before
+you've picked one, it uses the first provider whose credentials it finds in
+the environment, in this order: aws, azure, gcp, hetzner, ovh. The local and
+hosted providers (`fc`, `ch`, `ac`, `boxes`, `openshell`, `static`) have to
+be named or picked. `onctl claude` is the exception: with nothing set it
+uses `boxes`.
+:::
+
+### An OpenShell gateway on a Mac
+
+onctl only talks to the gateway: whether a sandbox is a container or a
+microVM is the gateway's compute driver, set in its own config. With the
+Homebrew gateway (`brew services start openshell`) that's
+`/opt/homebrew/var/openshell/gateway.toml`; restart it after a change with
+`brew services restart openshell`. Pick one of the two drivers below.
+
+**Docker** (Docker Desktop running). Out of the box every sandbox ends in
+`Error`: its supervisor calls the gateway back at `127.0.0.1` over host
+networking, which on Docker Desktop is the Linux VM's, not the Mac's.
+Point it at the bridge instead:
+
+```toml
+[openshell.gateway]
+guest_tls_ca = "/opt/homebrew/var/openshell/tls/ca.crt"
+
+[openshell.drivers.docker]
+supervisor_network_mode = "bridge"
+grpc_endpoint = "https://host.docker.internal:17670"
+```
+
+`guest_tls_ca` belongs under `[openshell.gateway]`; under the driver's
+table the gateway refuses to start.
+
+**MicroVMs** (libkrun on Hypervisor.framework, a kernel per sandbox, no
+Docker). Needs `brew install e2fsprogs`, which builds each VM's disk:
+
+```toml
+[openshell.gateway]
+guest_tls_ca = "/opt/homebrew/var/openshell/tls/ca.crt"
+compute_driver = "vm"
+
+[openshell.drivers.vm]
+driver_dir = "/opt/homebrew/opt/openshell/libexec"
+state_dir = "/opt/homebrew/var/openshell/vm-driver"
+grpc_endpoint = "https://127.0.0.1:17670"
+default_image = "nvcr.io/nvidia/base/ubuntu:24.04"
+```
+
+A sandbox gets the driver's size (2 vCPUs, 2 GB by default): onctl doesn't
+ask for one.
+
+:::caution
+Switching drivers drops the sandboxes the old one was running from the
+gateway, though their containers or VMs stay behind. Destroy them first.
 :::
 
 ## Create a VM
@@ -100,6 +151,31 @@ too: `--vcpu`, `--memory` (MiB), `--rootfs-size`, `--kernel-image`,
 `--rootfs-image`, and for `fc` a persistent `--cache-image` as a second
 drive.
 
+`onctl images -p fc` lists the root filesystems and the kernel published at
+[images.boxctl.io](https://github.com/boxctl-io/boxctl-images), with the URL
+of each. Download one of each (`curl -fsSL <url> | zstd -d -o <file>`) and
+pass the files to `--rootfs-image` and `--kernel-image`.
+
+`fc` can also boot a container image already in the host's podman image store,
+which works without internet access:
+
+```bash
+onctl create -p fc -n rhel1 --rootfs-image oci://localhost/rhel9-ssh
+```
+
+The first VM of an image builds an ext4 base image from it under
+`<fc.stateDir>/images/<image ID>.ext4`, and later VMs reuse it. A rebuilt
+image has a new ID and gets a new base image. onctl never pulls: bring the
+image in with `podman load` or `podman pull` first, as the user onctl runs as
+(root, on an fc host). The host needs `podman` and `mkfs.ext4`. The image boots
+like any other rootfs, so it needs an init (systemd) and sshd enabled, for
+example:
+
+```dockerfile
+FROM registry.access.redhat.com/ubi9/ubi-init
+RUN dnf install -y openssh-server iproute && systemctl enable sshd && ssh-keygen -A
+```
+
 ## Connect
 
 ```
@@ -133,8 +209,8 @@ onctl restart my-vm      # fc only: cold-boot it from its own disk, optionally -
 ```
 
 `pause --hot` snapshots without shutting down first (faster, crash-consistent).
-On `ac`, pause and resume stop and start the container; `ch` has no
-pause/resume yet.
+On `ac`, pause and resume stop and start the container, and on `openshell`
+the sandbox; `ch` has no pause/resume yet.
 
 ## The rest
 

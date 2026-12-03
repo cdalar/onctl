@@ -9,6 +9,7 @@ import (
 
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 var sshProxyCmd = &cobra.Command{
@@ -32,10 +33,6 @@ A paused box is resumed first. The box needs your public key: onctl
 create and onctl ssh add it.`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		d, ok := provider.(cloud.Dialer)
-		if !ok {
-			return fmt.Errorf("ssh-proxy is for providers whose VMs aren't reachable directly (boxes); %s VMs take ssh at their IP", cloudProvider)
-		}
 		name := sshProxyHost(args[0])
 		port := 22
 		if len(args) == 2 {
@@ -45,7 +42,7 @@ create and onctl ssh add it.`,
 			}
 			port = p
 		}
-		conn, err := d.DialVM(cmd.Context(), cloud.Vm{Name: name}, port)
+		conn, err := boxClient().Dial(cmd.Context(), cloud.Vm{Name: name}, port)
 		if err != nil {
 			return err
 		}
@@ -70,5 +67,14 @@ func relayStdio(conn io.ReadWriter, in io.Reader, out io.Writer) error {
 }
 
 func init() {
+	// The openshell provider's own ProxyCommand passes these, so the
+	// ssh-proxy it starts reaches the gateway and workspace the command
+	// that started it was using, not just the openshell CLI's active one.
+	sshProxyCmd.Flags().String("openshell-gateway", "", "openshell: gateway name, as the openshell CLI registered it")
+	sshProxyCmd.Flags().String("openshell-workspace", "", "openshell: workspace")
+	_ = sshProxyCmd.Flags().MarkHidden("openshell-gateway")
+	_ = sshProxyCmd.Flags().MarkHidden("openshell-workspace")
+	_ = viper.BindPFlag("openshell.gateway", sshProxyCmd.Flags().Lookup("openshell-gateway"))
+	_ = viper.BindPFlag("openshell.workspace", sshProxyCmd.Flags().Lookup("openshell-workspace"))
 	rootCmd.AddCommand(sshProxyCmd)
 }

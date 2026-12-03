@@ -5,17 +5,12 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync/atomic"
 
-	"github.com/cdalar/onctl/internal/providerac"
-	"github.com/cdalar/onctl/internal/provideraws"
 	"github.com/cdalar/onctl/internal/providerazure"
-	"github.com/cdalar/onctl/internal/providerboxes"
-	"github.com/cdalar/onctl/internal/providerch"
-	"github.com/cdalar/onctl/internal/providerfc"
 	"github.com/cdalar/onctl/internal/providergcp"
-	"github.com/cdalar/onctl/internal/providerhtz"
-	"github.com/cdalar/onctl/internal/providerovh"
 	"github.com/cdalar/onctl/internal/tools"
+	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 
 	"github.com/spf13/cobra"
@@ -34,7 +29,10 @@ var (
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Long:          `onctl is a tool to manage cross platform resources in cloud`,
-		Example: `  # List all VMs
+		Example: `  # Browse and manage your VMs in the k9s-style terminal UI
+  onctl
+
+  # List all VMs
   onctl ls
 
   # Create a VM with docker installed
@@ -55,7 +53,7 @@ var (
 				return nil
 			}
 			switch cmd.Name() {
-			case "init", "version", "help", "import", "login", "logout", "__complete", "__completeNoDesc":
+			case "init", "version", "help", "import", "login", "logout", "host-agent", "capabilities", "__complete", "__completeNoDesc":
 				return nil
 			}
 			// `onctl completion <shell>` only prints a script; the install
@@ -63,22 +61,30 @@ var (
 			if cmd.Parent().Name() == "completion" {
 				return nil
 			}
-			// onctl tui with neither -p nor ONCTL_CLOUD: the provider last
-			// picked in the tui, or, the first time, none yet and the tui
-			// asks for one on its providers list (picking, in tui.go).
-			if cmd == tuiCmd && providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" && term.IsTerminal(int(os.Stdin.Fd())) {
-				if providerFlag = loadTUIProvider(); providerFlag == "" {
-					return nil
-				}
+			// The backlog is a file or a forge's issues: only dispatch, which
+			// starts runs on boxes, needs a provider -- boxes, as onctl
+			// claude's.
+			if isBacklogCommand(cmd) && cmd != backlogDispatchCmd {
+				return nil
 			}
-			if isClaudeCommand(cmd) {
+			if isClaudeCommand(cmd) || cmd == backlogDispatchCmd {
 				providerFlag = claudeProvider(providerFlag, os.Getenv("ONCTL_CLOUD"))
+			} else {
+				useSavedProvider()
+			}
+			// onctl tui with no provider named or picked before: it asks
+			// for one on its providers list (picking, in tui.go).
+			if cmd == tuiCmd && providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" && term.IsTerminal(int(os.Stdin.Fd())) {
+				return nil
 			}
 			if err := applyProviderFlag(); err != nil {
 				return err
 			}
 			if err := initState(); err != nil {
 				return err
+			}
+			if isClaudeCommand(cmd) && cloudProvider == "openshell" {
+				return errClaudeOnOpenShell
 			}
 			// The images command initializes its own provider lazily.
 			if cmd.Name() != "images" {
@@ -88,7 +94,7 @@ var (
 		},
 	}
 	cloudProvider     string
-	cloudProviderList = []string{"aws", "hetzner", "azure", "gcp", "ovh", "fc", "ch", "ac", "static", "boxes"}
+	cloudProviderList = box.Providers
 	provider          cloud.CloudProviderInterface
 	providerFlag      string
 )
@@ -120,6 +126,14 @@ func checkCloudProvider() string {
 // Execute executes the root command. Provider selection and config loading now
 // happen in rootCmd.PersistentPreRunE (after flag parsing) so CLI flags can
 // override config values.
+// interruptHandled is set while the running command answers Ctrl-C
+// itself, as backlog dispatch does: main lets the first one through.
+var interruptHandled atomic.Bool
+
+// InterruptHandled reports whether the running command answers Ctrl-C
+// itself, finishing what it was doing; a second Ctrl-C still exits.
+func InterruptHandled() bool { return interruptHandled.Load() }
+
 func Execute() error {
 	log.Println("[DEBUG] Args: " + strings.Join(os.Args, ","))
 	return rootCmd.Execute()
@@ -140,12 +154,13 @@ func initState() error {
 	cloudProvider = checkCloudProvider()
 	log.Println("[DEBUG] Cloud: " + cloudProvider)
 	if err := ReadConfig(); err != nil {
-		// boxes needs no onctl.yaml: its defaults are built in, and its
-		// token comes from `onctl login`.
-		if cloudProvider != "boxes" {
+		// boxes and openshell need no onctl.yaml: their defaults are
+		// built in, and their credentials come from `onctl login` and the
+		// openshell CLI's gateway registration.
+		if !configOptional(cloudProvider) {
 			return err
 		}
-		log.Println("[DEBUG] boxes: no onctl.yaml, using defaults:", err)
+		log.Println("[DEBUG] "+cloudProvider+": no onctl.yaml, using defaults:", err)
 	}
 	if cloudProvider == "gcp" {
 		if err := resolveGCPProject(); err != nil {
@@ -221,6 +236,11 @@ func resolveAzureIdentifiers() error {
 	return nil
 }
 
+// configOptional reports whether provider works without an onctl.yaml.
+func configOptional(provider string) bool {
+	return provider == "boxes" || provider == "openshell"
+}
+
 // claudeProvider is the provider flag for onctl claude: boxes, which need
 // nothing set up, when neither -p nor ONCTL_CLOUD picks one. Either of
 // those runs Claude on a VM of that provider instead (cmd/claudevm.go);
@@ -244,6 +264,27 @@ func isClaudeCommand(cmd *cobra.Command) bool {
 	return false
 }
 
+// isBacklogCommand reports whether cmd is onctl backlog or one of its
+// subcommands.
+func isBacklogCommand(cmd *cobra.Command) bool {
+	for c := cmd; c != nil; c = c.Parent() {
+		if c == backlogCmd {
+			return true
+		}
+	}
+	return false
+}
+
+// useSavedProvider makes the provider last picked in the tui the one a
+// command uses when neither -p nor ONCTL_CLOUD names one, ahead of
+// guessing one from credentials (tools.WhichCloudProvider). onctl claude
+// doesn't call it: it keeps boxes as its default (claudeProvider).
+func useSavedProvider() {
+	if providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" {
+		providerFlag = loadTUIProvider()
+	}
+}
+
 // applyProviderFlag makes -p/--provider win over ONCTL_CLOUD, which is what
 // checkCloudProvider reads.
 func applyProviderFlag() error {
@@ -260,13 +301,14 @@ func applyProviderFlag() error {
 // Cobra's shell-completion machinery (`__complete`) resolves
 // ValidArgsFunction without running PersistentPreRunE
 // (https://github.com/spf13/cobra/issues/1291), so completion functions that
-// call provider.List() (destroy, ssh) must invoke this themselves, or they'd
+// list VMs (destroy, ssh) must invoke this themselves, or they'd
 // dereference a nil provider. Cobra does parse flags first, so -p is applied
 // here too: `onctl -p ac destroy <TAB>` must list ac's VMs, not ONCTL_CLOUD's.
 func ensureProvider() {
 	if provider != nil {
 		return
 	}
+	useSavedProvider()
 	if err := applyProviderFlag(); err != nil {
 		log.Println("[DEBUG] completion: " + err.Error())
 		return
@@ -278,103 +320,23 @@ func ensureProvider() {
 	initProvider(cloudProvider)
 }
 
-// initProvider builds the global provider client for the selected cloud.
+// initProvider builds the global provider client for the selected cloud
+// (pkg/box picks and builds it). An unknown name leaves it unset.
 func initProvider(cloudProvider string) {
-	switch cloudProvider {
-	case "hetzner":
-		provider = &cloud.ProviderHetzner{
-			Client: providerhtz.GetClient(),
-			Config: cloud.HetznerConfig{
-				Location:      viper.GetString("hetzner.location"),
-				VMType:        viper.GetString("hetzner.vm.type"),
-				Image:         viper.GetString("hetzner.vm.image"),
-				Username:      viper.GetString("hetzner.vm.username"),
-				SSHPrivateKey: viper.GetString("ssh.privateKey"),
-			},
-		}
-	case "gcp":
-		provider = &cloud.ProviderGcp{
-			Client:      providergcp.GetClient(),
-			GroupClient: providergcp.GetGroupClient(),
-		}
-
-	case "aws":
-		provider = &cloud.ProviderAws{
-			Client: provideraws.GetClient(),
-		}
-	case "azure":
-		provider = &cloud.ProviderAzure{
-			ResourceGraphClient: providerazure.GetResourceGraphClient(),
-			VmClient:            providerazure.GetVmClient(),
-			NicClient:           providerazure.GetNicClient(),
-			PublicIPClient:      providerazure.GetIPClient(),
-			SSHKeyClient:        providerazure.GetSSHKeyClient(),
-			VnetClient:          providerazure.GetVnetClient(),
-			NSGClient:           providerazure.GetNSGClient(),
-		}
-	case "ovh":
-		provider = &cloud.ProviderOvh{
-			Client: providerovh.GetClient(),
-			Config: cloud.OvhConfig{
-				ServiceName:   viper.GetString("ovh.serviceName"),
-				Region:        viper.GetString("ovh.location"),
-				VMType:        viper.GetString("ovh.vm.type"),
-				Image:         viper.GetString("ovh.vm.image"),
-				Username:      viper.GetString("ovh.vm.username"),
-				SSHPrivateKey: viper.GetString("ssh.privateKey"),
-			},
-		}
-	case "fc":
-		fcConfig := providerfc.GetConfig()
-		provider = &cloud.ProviderFC{
-			Config:  fcConfig,
-			Process: providerfc.NewProcessManager(fcConfig.BinPath),
-			API:     providerfc.NewAPIClient(),
-			Net:     providerfc.NewNetworkManager(),
-			Rootfs:  providerfc.NewRootfsPreparer(),
-			Cache:   providerfc.NewCacheDiskPreparer(),
-		}
-	case "ch":
-		chConfig := providerch.GetConfig()
-		provider = &cloud.ProviderCH{
-			Config:       chConfig,
-			Process:      providerch.NewProcessManager(chConfig.BinPath),
-			Net:          providerch.NewNetworkManager(),
-			Rootfs:       providerch.NewRootfsPreparer(),
-			WindowsGuest: providerch.NewWindowsGuestPreparer(),
-			DHCP:         providerch.NewDHCPManager(chConfig.StateDir),
-		}
-	case "ac":
-		acConfig := providerac.GetConfig()
-		provider = &cloud.ProviderAC{
-			Config: acConfig,
-			CLI:    providerac.NewRunner(acConfig.BinPath),
-		}
-	case "boxes":
-		creds, err := providerboxes.LoadCredentials(viper.GetString("boxes.apiURL"))
-		if err != nil {
-			log.Fatalln(err)
-		}
-		bin, err := os.Executable()
-		if err != nil {
-			bin = "onctl"
-		}
-		provider = &cloud.ProviderBoxes{
-			Client: providerboxes.New(creds.APIURL, creds.Token),
-			Config: cloud.BoxesConfig{
-				VMType:   viper.GetString("boxes.vm.type"),
-				Image:    viper.GetString("boxes.vm.image"),
-				Username: viper.GetString("boxes.vm.username"),
-				OnctlBin: bin,
-			},
-		}
-	case "static":
-		path, err := onctlSSHConfigPath()
-		if err != nil {
-			log.Fatalln(err)
-		}
-		provider = &cloud.ProviderStatic{InventoryPath: path}
+	if !tools.Contains(cloudProviderList, cloudProvider) {
+		return
 	}
+	c, err := box.New(box.Options{Provider: cloudProvider})
+	if err != nil {
+		log.Fatalln(err)
+	}
+	provider = c.Provider()
+}
+
+// boxClient is the global provider as a pkg/box client: what the
+// lifecycle commands (create, ls, destroy, pause, resume, ssh) go through.
+func boxClient() *box.Client {
+	return box.Wrap(cloudProvider, provider)
 }
 
 func init() {

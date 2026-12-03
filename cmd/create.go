@@ -5,9 +5,9 @@ import (
 	"log"
 	"os"
 
-	"github.com/cdalar/onctl/internal/domain"
 	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/internal/ui"
+	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"gopkg.in/yaml.v2"
 
@@ -154,8 +154,8 @@ func init() {
 	// providerfc.GetConfig. Defaults live in onctl.yaml's fc: section (and
 	// providerfc.GetConfig has its own inline fallback besides). The generic
 	// --username flag also drives the microVM user.
-	createCmd.Flags().StringVar(&flagFCKernelImage, "kernel-image", "~/.onctl/firecracker/images/vmlinux", "Firecracker: path to the uncompressed kernel (vmlinux)")
-	createCmd.Flags().StringVar(&flagFCRootfsImage, "rootfs-image", "~/.onctl/firecracker/images/rootfs.ext4", "Firecracker: path to the base rootfs (ext4)")
+	createCmd.Flags().StringVar(&flagFCKernelImage, "kernel-image", "/opt/fc/images/vmlinux", "Firecracker: path to the uncompressed kernel (vmlinux)")
+	createCmd.Flags().StringVar(&flagFCRootfsImage, "rootfs-image", "/opt/fc/images/rootfs.ext4", "Firecracker: path to the base rootfs (ext4), or oci://<image> to build one from an image in the host's podman image store")
 	createCmd.Flags().StringVar(&flagFCBinary, "fc-binary", "firecracker", "Firecracker: path to the firecracker binary")
 	createCmd.Flags().Int64Var(&flagFCVCPU, "vcpu", 1, "Firecracker: number of vCPUs")
 	createCmd.Flags().Int64Var(&flagFCMemory, "memory", 2048, "Firecracker: memory size in MiB")
@@ -239,57 +239,40 @@ var createCmd = &cobra.Command{
 				viper.Set("aws.vm.image", opt.Vm.Image)
 			}
 		}
-		if opt.Vm.Image != "" && cloudProvider != "hetzner" && cloudProvider != "aws" && cloudProvider != "ovh" && cloudProvider != "boxes" && cloudProvider != "ac" {
-			log.Fatalf("--image flag is only supported for the hetzner, aws, ovh, boxes and ac providers (current provider: %s)", cloudProvider)
+		if cloudProvider == "boxes" && cmd.Flags().Changed("type") {
+			opt.Vm.Type = flagType
 		}
-		if cloudProvider == "boxes" {
-			if opt.Domain != "" {
-				log.Fatalln("--domain points a DNS record at the VM's public IP, and a box has none")
-			}
-			if cmd.Flags().Changed("type") {
-				opt.Vm.Type = flagType
-			}
+		c := boxClient()
+		setup := box.Setup{
+			Domain:     opt.Domain,
+			Uploads:    parseUploads(opt.UploadFiles),
+			ApplyFiles: opt.ApplyFiles,
+			Downloads:  parseDownloads(opt.DownloadFiles),
+		}
+		if err := c.CheckSetup(opt.Vm, setup); err != nil {
+			log.Fatalln(err)
 		}
 		s := ui.New() // Build our new spinner
 		s.Suffix = " Checking vm..."
 		s.Start()
-		list, err := provider.List()
+		// box.Client.Create checks this again; checking here first fails
+		// before the key and domain steps, as it always has.
+		exists, err := c.Exists(opt.Vm.Name)
 		if err != nil {
 			s.Stop()
 			log.Println(err)
 		}
-
-		for _, vm := range list.List {
-			// A "dead" fc/ch record means the microVM's VMM process died
-			// out-of-band (e.g. host reboot) and cannot be restarted in place —
-			// Deploy() recreates it instead, so it isn't a live duplicate to abort on.
-			if (vm.Provider == "fc" || vm.Provider == "ch") && vm.Status == "dead" {
-				continue
-			}
-			if vm.Name == opt.Vm.Name {
-				s.Stop()
-				fmt.Println("\033[31m✘\033[0m VM " + opt.Vm.Name + " exists. Aborting...")
-				os.Exit(1)
-			}
+		if exists {
+			s.Stop()
+			fmt.Println("\033[31m✘\033[0m VM " + opt.Vm.Name + " exists. Aborting...")
+			os.Exit(1)
 		}
 
 		s.Stop()
 		fmt.Println("\033[32m✔\033[0m " + creatingMessage(opt.Vm.Name))
 
-		// Check Domain Env
-		if opt.Domain != "" {
-			s.Suffix = " --domain flag is set... Checking Domain Env..."
-			s.Start()
-			err := domain.NewCloudFlareService().CheckEnv()
-			if err != nil {
-				s.Stop()
-				fmt.Println("\033[31m✘\033[0m Error on Domain: ", err)
-				os.Exit(1)
-			}
-		}
-
-		applyFileFound := findFile(opt.ApplyFiles)
-		log.Println("[DEBUG] applyFileFound: ", applyFileFound)
+		setup.ApplyFiles = findFile(opt.ApplyFiles)
+		log.Println("[DEBUG] applyFileFound: ", setup.ApplyFiles)
 		opt.Vm.CloudInitFile = findSingleFile(opt.Vm.CloudInitFile)
 
 		// BEGIN SSH Key
@@ -299,7 +282,7 @@ var createCmd = &cobra.Command{
 		fmt.Println("\033[32m✔\033[0m Using Public Key:", publicKeyFile)
 		s.Suffix = " Checking SSH Keys..."
 		s.Start()
-		opt.Vm.SSHKeyID, err = provider.CreateSSHKey(publicKeyFile)
+		opt.Vm.SSHKeyID, err = c.AddSSHKey(publicKeyFile)
 		if err != nil {
 			s.Stop()
 			fmt.Println("\033[32m✘\033[0m Checking SSH Keys...")
@@ -322,76 +305,32 @@ var createCmd = &cobra.Command{
 		s.Restart()
 		// END Set VM Name
 
-		vm, err := provider.Deploy(opt.Vm)
+		vm, err := c.Create(opt.Vm)
 		if err != nil {
 			s.Stop()
 			fmt.Println("\033[31m✘\033[0m VM Starting...")
 			log.Fatalln(err)
 		}
 		s.Stop()
-		if _, viaProvider := provider.(cloud.Dialer); viaProvider {
+		if c.Tunneled() {
 			// No public address (boxes): reached through the provider.
-			fmt.Println("\033[32m✔\033[0m VM: " + vm.Name + " (private IP " + vm.PrivateIP + ")")
+			if vm.PrivateIP != "" {
+				fmt.Println("\033[32m✔\033[0m VM: " + vm.Name + " (private IP " + vm.PrivateIP + ")")
+			} else {
+				fmt.Println("\033[32m✔\033[0m VM: " + vm.Name)
+			}
 		} else {
 			fmt.Println("\033[32m✔\033[0m VM IP: " + vm.IP)
 		}
 
 		log.Println("[DEBUG] Vm:" + vm.String())
-		privateKey, err := os.ReadFile(privateKeyFile)
-		if err != nil {
-			log.Println(err)
-		}
-
-		// BEGIN Cloud-init
-		log.Println("[DEBUG] waiting for cloud-init")
-		log.Println("[DEBUG] ssh port: ", opt.Vm.SSHPort)
 		s.Stop()
-		// fmt.Println("\033[32m✔\033[0m VM Starting...")
-		remote := tools.Remote{
-			Username:   viper.GetString(cloudProvider + ".vm.username"),
-			IPAddress:  vm.IP,
-			SSHPort:    opt.Vm.SSHPort,
-			PrivateKey: string(privateKey),
-			Spinner:    s,
+		conn, err := connect(vm, privateKeyFile, opt.Vm.SSHPort, s)
+		if err != nil {
+			log.Fatalln(err)
 		}
-		attachDialer(&remote, vm)
+		defer func() { _ = conn.Close() }()
 
-		// BEGIN Domain
-		if opt.Domain != "" {
-			s.Suffix = " Requesting Domain..."
-			s.Restart()
-			_, err := domain.NewCloudFlareService().SetRecord(&domain.SetRecordRequest{
-				Subdomain: opt.Domain,
-				Ipaddress: vm.IP,
-			})
-			s.Stop()
-			if err != nil {
-				fmt.Println("\033[31m✘\033[0m Error on Domain: ")
-				log.Println(err)
-			} else {
-				fmt.Println("\033[32m✔\033[0m Domain is ready: ")
-			}
-		}
-
-		if cloudProvider != "fc" && cloudProvider != "ch" && cloudProvider != "ac" && cloudProvider != "boxes" {
-			s.Suffix = " Waiting for VM to be ready..."
-			s.Restart()
-			remote.WaitForCloudInit(viper.GetString("vm.cloud-init.timeout"))
-			s.Stop()
-			fmt.Println("\033[32m✔\033[0m VM is Ready")
-			log.Println("[DEBUG] cloud-init finished")
-		} else {
-			s.Suffix = " Waiting for SSH to be ready..."
-			s.Restart()
-			remote.WaitForSSH(viper.GetString("vm.cloud-init.timeout"))
-			s.Stop()
-			fmt.Println("\033[32m✔\033[0m VM is Ready")
-			log.Println("[DEBUG] SSH ready")
-		}
-		// END Cloud-init
-
-		s.Suffix = " Configuring VM..."
-		s.Restart()
 		if opt.DotEnvFile != "" {
 			dotEnvVars, err := tools.ParseDotEnvFile(opt.DotEnvFile)
 			if err != nil {
@@ -399,35 +338,15 @@ var createCmd = &cobra.Command{
 			}
 			opt.Variables = append(dotEnvVars, opt.Variables...)
 		}
-
-		// Upload Files
-		if len(opt.UploadFiles) > 0 {
-			ProcessUploadSlice(opt.UploadFiles, remote)
-		}
-
-		// BEGIN Apply File
-		for i, applyFile := range applyFileFound {
-			// No spinner here: the apply file's own output streams to
-			// stdout (see tools.CopyAndRunRemoteFile) and would be
-			// garbled by one.
-			s.Stop()
-			fmt.Println("Running " + opt.ApplyFiles[i] + " on Remote...")
-
-			err = remote.CopyAndRunRemoteFile(&tools.CopyAndRunRemoteFileConfig{
-				File: applyFile,
-				Vars: opt.Variables,
-			})
-			if err != nil {
-				log.Println(err)
-			}
-			s.Stop()
-			fmt.Println("\033[32m✔\033[0m " + opt.ApplyFiles[i] + " ran on Remote")
-
-		}
-		if len(opt.DownloadFiles) > 0 {
-			ProcessDownloadSlice(opt.DownloadFiles, remote)
-		}
+		setup.Vars = opt.Variables
+		setup.ReadyTimeout = cloudInitTimeout()
+		setup.Out = os.Stdout
+		printProgress(s, &setup)
+		err = c.Provision(conn, setup)
 		s.Stop()
+		if err != nil {
+			log.Fatalln("Exiting.. " + err.Error())
+		}
 		fmt.Println("\033[32m✔\033[0m VM Configured...")
 	},
 }

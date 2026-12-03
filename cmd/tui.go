@@ -3,6 +3,8 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"github.com/cdalar/onctl/pkg/box"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"io"
 	"log"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/internal/tools"
+	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/cloud"
 	bspinner "github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -39,7 +42,11 @@ var tuiCmd = &cobra.Command{
 	Short: "Browse and manage your VMs in a k9s-style terminal UI",
 	Long: `Opens a live, full-screen view of your VMs, laid out like k9s.
 
-  :vms :agents :images :sizes :repos   switch view (also :q, :help, :create)
+  onctl opens on the home screen: the VMs (:vms :images :sizes :providers)
+  and the agents (:runs :backlog :repos); enter opens a side, esc goes back up
+
+  :vms :runs :backlog :images :sizes :repos     switch view (also :home, :agents, :q, :help, :create)
+  ctrl-t       switch between the VMs and the agents (each stays where you left it)
   :provider [name]      switch cloud provider (a list to pick from without a name)
   :claude [vm]          run Claude Code on a VM (onctl claude --box vm; the project's box without one)
   /text        filter the rows; esc clears
@@ -50,11 +57,17 @@ var tuiCmd = &cobra.Command{
   enter        in :repos (your GitHub repos, newest push first, from gh), start Claude
                on a box of this provider with the repo cloned (onctl claude --repo):
                a new box, or the repo's own box, is asked
-  :agents      Claude sessions on boxes, with herdr's status and their PRs; n starts
-               one (pick a repo, say the task), enter attaches, P pushes and opens
+  :runs        Claude's runs on boxes, with herdr's status and their PRs; n starts
+               one (pick a repo, describe the task), enter attaches, P pushes and opens
                a PR, o opens it. You get a desktop notification when Claude waits
+  :backlog     onctl backlog: the open items and what dispatch is doing; n adds a
+               task (pick a repo), enter shows one, m merges a ready one, c asks for
+               changes, x cancels, r retries, o opens its PR, l shows what dispatch
+               did. The tui runs dispatch's passes while it's open on boxes, unless
+               another process does; t gives it the GitHub token its runs need
   c            create a VM (name, image and type are asked; runs onctl create)
-  p / r        pause / resume
+  p / r        pause (asks first) / resume
+  t            restart the VM from its disk (fc only; asks first)
   space        mark the VM (again: unmark), for ctrl-d
   ctrl-d       destroy the VM, or the marked ones (asks first)
   0 / 1 / 2    all VMs / running only / paused only
@@ -66,24 +79,46 @@ var tuiCmd = &cobra.Command{
 		}
 		var flash string
 		var flashErr bool
+		// Where it opens: bare `onctl` on the split above both sides,
+		// `onctl tui` on the VMs side's home; after a provider switch, on
+		// that provider's VMs (or, when the switch was the first pick, where
+		// it would have opened).
+		start := tuiStart
 		for {
 			m := newTUI(provider)
-			// No provider asked for (bare `onctl`, no -p or ONCTL_CLOUD): the tui
-			// opens on the providers list, and enter on one restarts it there.
-			if provider == nil {
+			switch {
+			case provider == nil:
+				// No provider asked for (no -p or ONCTL_CLOUD): the tui opens
+				// on the providers list, and enter on one restarts it there.
 				m.picking = true
 				m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
+			case start == startTop:
+				m.goHome() // enter from the split opens the side's home
+				m.goTop()
+			case start == startHome:
+				m.goHome()
 			}
 			m.startFlash, m.startFlashErr = flash, flashErr
+			if !m.picking {
+				if m.disp = newTUIDispatch(); m.disp != nil {
+					m.disp.run()
+				}
+			}
 			restore := quietLogs()
 			final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 			restore()
+			if m.disp != nil {
+				m.disp.stop(os.Stderr)
+			}
 			if err != nil {
 				return err
 			}
 			name := final.(tuiModel).switchTo
 			if name == "" {
 				return nil
+			}
+			if !final.(tuiModel).picking {
+				start = startVMs
 			}
 			// `:provider name` quit the tui to switch: it starts again
 			// on the other provider, or on this one with the reason it
@@ -93,6 +128,9 @@ var tuiCmd = &cobra.Command{
 				flash, flashErr = err.Error(), true
 			} else {
 				saveTUIProvider(name)
+				if userOnctlCloud != "" && userOnctlCloud != name {
+					flash += fmt.Sprintf(" (ONCTL_CLOUD=%s in your shell still wins next time; unset it to keep %s)", userOnctlCloud, name)
+				}
 			}
 		}
 	},
@@ -128,9 +166,26 @@ func switchProvider(name string) error {
 	return nil
 }
 
+// tuiStartAt is the page the tui opens on.
+type tuiStartAt int
+
+const (
+	startHome tuiStartAt = iota // the VMs side's home: `onctl tui`
+	startTop                    // the split above both sides: bare `onctl`
+	startVMs                    // the VMs table, after a provider switch
+)
+
+// tuiStart is where this run of the tui opens; runBareRoot sets the split.
+var tuiStart = startHome
+
+// userOnctlCloud is ONCTL_CLOUD as the shell set it, before -p or a
+// switch in the tui overwrites it: when set, it picks the provider over
+// the one saved here.
+var userOnctlCloud = os.Getenv("ONCTL_CLOUD")
+
 // tuiProviderPath, ~/.onctl/tui-provider, holds the provider last
-// picked in the tui, which the next `onctl` opens on when neither -p
-// nor ONCTL_CLOUD says one.
+// picked in the tui, which every later onctl command uses when neither
+// -p nor ONCTL_CLOUD says one (useSavedProvider).
 func tuiProviderPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -157,7 +212,7 @@ func loadTUIProvider() string {
 	return name
 }
 
-// saveTUIProvider remembers name for the next tui. Failing to is only
+// saveTUIProvider remembers name for the next onctl command. Failing to is only
 // logged: the provider is picked again next time.
 func saveTUIProvider(name string) {
 	path, err := tuiProviderPath()
@@ -185,6 +240,7 @@ func runBareRoot(cmd *cobra.Command, args []string) error {
 	if !term.IsTerminal(int(os.Stdout.Fd())) || !term.IsTerminal(int(os.Stdin.Fd())) {
 		return cmd.Help()
 	}
+	tuiStart = startTop
 	if err := rootCmd.PersistentPreRunE(tuiCmd, args); err != nil {
 		return err
 	}
@@ -225,18 +281,21 @@ var tuiFlashFor = 5 * time.Second
 // Messages from the commands the model runs.
 type (
 	tuiListMsg struct {
-		resource string // vms, images, sizes, repos, agents
+		resource string // vms, images, sizes, repos, runs
 		vms      []cloud.Vm
 		images   []cloud.CloudImage
 		sizes    []cloud.CloudSize
 		repos    []ghRepo
-		agents   []agentSession
+		runs     []boxrun.Run
+		backlog  []*backlog.Item
+		dispatch bool // backlog: a dispatch is running its passes
 		err      error
 	}
 	tuiActionMsg struct {
 		name, verb string
 		err        error
 		result     string // what to flash on success, "" for the default
+		relist     string // a resource to list again after it, success or not
 	}
 	tuiChildDoneMsg struct { // `onctl ssh`/`onctl create`/`onctl claude` exited
 		verb   string // ssh, create, claude
@@ -264,6 +323,7 @@ type pageKind int
 const (
 	pageTable pageKind = iota
 	pageText
+	pageHome // a side's tiles (tuihome.go); only ever the bottom page
 )
 
 // page is one level of the navigation stack: a table view with its own
@@ -294,6 +354,10 @@ type tuiDialog struct {
 	yes     func(m tuiModel) (tea.Model, tea.Cmd)
 	choices []tuiChoice
 	alert   bool
+	// sel is the highlighted button, which arrows move and enter presses:
+	// yes, no for a question; each choice, then cancel, for a choice. It
+	// starts on the last -- no, cancel -- so enter alone still declines.
+	sel int
 }
 
 // tuiChoice is one key of a choice dialog and what it does.
@@ -303,7 +367,7 @@ type tuiChoice struct {
 }
 
 type tuiModel struct {
-	p cloud.CloudProviderInterface
+	c *box.Client
 
 	vms     []cloud.Vm // every VM, running then paused, as sortVMs orders them
 	images  []cloud.CloudImage
@@ -318,13 +382,33 @@ type tuiModel struct {
 	// doesn't open it again every 15 seconds.
 	listErrShown map[string]string
 
-	agents        []agentSession    // :agents (tuiagents.go)
-	agentStatuses map[string]string // each box's status at the last poll; nil before the first
-	tasking       bool              // typing a new session's task
-	task          textinput.Model
-	taskRepo      string
+	runs        []boxrun.Run      // :runs (tuiruns.go)
+	runStatuses map[string]string // each box's status at the last poll; nil before the first
+	tasking     bool              // typing in the task prompt: a new run's task, or taskFor's
+	task        textinput.Model
+	taskRepo    string
+	taskFor     taskKind // what the task prompt is for
+	taskItem    int      // the backlog item a change request is for
 
-	pages       []page // the navigation stack; the last is shown
+	backlog     []*backlog.Item // :backlog's open items (tuibacklog.go)
+	backlogAt   time.Time       // when they were listed
+	dispatching bool            // a dispatch is running the backlog's passes
+	bl          *backlog.Local
+	// disp runs the passes in the background (tuidispatch.go), nil off
+	// boxes; dispState and dispWhy are what it said at the last tick.
+	disp       *tuiDispatch
+	dispState  dispatchState
+	dispWhy    string
+	tokenAsked bool // :backlog asked for the GitHub token the passes need
+
+	pages []page // the navigation stack; the last is shown
+	// app is the side shown (tuihome.go); atTop: the split above both is
+	// shown instead, topCursor its selected side. stacks keeps the other
+	// side's pages, so ctrl-t comes back to where it was left.
+	app         *tuiApp
+	atTop       bool
+	topCursor   int
+	stacks      map[*tuiApp][]page
 	stateFilter stateFilter
 	filter      textinput.Model
 	filtering   bool // typing in the filter prompt
@@ -365,7 +449,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	f.CharLimit = 80
 	cmd := textinput.New()
 	cmd.Prompt = ""
-	cmd.Placeholder = "vms, agents, images, sizes, repos, create, claude, provider, help, q"
+	cmd.Placeholder = "vms, runs, backlog, images, sizes, repos, create, claude, provider, help, q"
 	cmd.CharLimit = 80
 	task := textinput.New()
 	task.Prompt = ""
@@ -373,12 +457,14 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	sp := bspinner.New(bspinner.WithSpinner(bspinner.Spinner{Frames: tuiSpinnerFrames, FPS: 80 * time.Millisecond}))
 	sp.Style = k9s.logo
 	return tuiModel{
-		p:            p,
+		c:            box.Wrap(cloudProvider, p),
 		loaded:       map[string]bool{},
 		loading:      map[string]bool{},
 		listErr:      map[string]error{},
 		listErrShown: map[string]string{},
-		pages:        []page{{kind: pageTable, view: vmsView, sortCol: -1}},
+		app:          vmsApp,
+		stacks:       map[*tuiApp][]page{},
+		pages:        []page{homePage(vmsApp), {kind: pageTable, view: vmsView, sortCol: -1}},
 		stateFilter:  showAllVMs,
 		filter:       f,
 		command:      cmd,
@@ -426,20 +512,26 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 		return nil
 	}
 	m.loading[resource] = true
-	p := m.p
+	c := m.c
+	var l *backlog.Local
+	if resource == "backlog" {
+		l = m.backlogLocal()
+	}
 	return func() tea.Msg {
 		msg := tuiListMsg{resource: resource}
 		switch resource {
 		case "vms":
-			running, paused, err := listVMs(p)
+			running, paused, err := c.List()
 			msg.vms = append(append([]cloud.Vm{}, running.List...), paused.List...)
 			msg.err = err
 		case "images":
-			msg.images, msg.err = tuiListImages(p)
+			msg.images, msg.err = tuiListImages(c)
 		case "sizes":
-			msg.sizes, msg.err = tuiListSizes(p)
-		case "agents":
-			msg.agents, msg.err = pollAgents()
+			msg.sizes, msg.err = tuiListSizes(c)
+		case "runs":
+			msg.runs, msg.err = pollRuns()
+		case "backlog":
+			msg.backlog, msg.dispatch, msg.err = listBacklog(l)
 		}
 		return msg
 	}
@@ -447,22 +539,22 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 
 // tuiListImages is `onctl images`: the provider's images, when it lists
 // them.
-func tuiListImages(p cloud.CloudProviderInterface) ([]cloud.CloudImage, error) {
-	lister, ok := p.(cloud.ImageLister)
-	if !ok {
+func tuiListImages(c *box.Client) ([]cloud.CloudImage, error) {
+	images, err := c.Images()
+	if errors.Is(err, box.ErrUnsupported) {
 		return nil, fmt.Errorf("the %s provider does not list images", cloudProvider)
 	}
-	return lister.ListImages()
+	return images, err
 }
 
 // tuiListSizes is `onctl sizes`: the provider's sizes, when it lists them.
-func tuiListSizes(p cloud.CloudProviderInterface) ([]cloud.CloudSize, error) {
-	lister, ok := p.(cloud.SizeLister)
-	if !ok {
+func tuiListSizes(c *box.Client) ([]cloud.CloudSize, error) {
+	sizes, err := c.Sizes()
+	if errors.Is(err, box.ErrUnsupported) {
 		first, _, _ := strings.Cut(sizesUnsupported(cloudProvider), "\n")
 		return nil, errors.New(first)
 	}
-	return lister.ListSizes()
+	return sizes, err
 }
 
 // refresh lists the VMs (the header and most pages need them). The
@@ -473,12 +565,16 @@ func (m *tuiModel) refresh() tea.Cmd {
 	if m.picking {
 		return nil
 	}
-	if m.loaded["agents"] {
-		// Once :agents has been opened its boxes are polled in every
-		// view, so a Claude waiting for you is noticed wherever you are.
-		return tea.Batch(m.list("vms"), m.list("agents"), m.spinIfBusy())
+	var backlogCmd tea.Cmd
+	if t := m.top(); !m.atTop && t.kind == pageTable && t.view == backlogView && time.Since(m.backlogAt) >= backlogRefreshEvery {
+		backlogCmd = m.list("backlog")
 	}
-	return tea.Batch(m.list("vms"), m.spinIfBusy())
+	if m.loaded["runs"] {
+		// Once :runs has been opened its boxes are polled in every
+		// view, so a Claude waiting for you is noticed wherever you are.
+		return tea.Batch(m.list("vms"), m.list("runs"), backlogCmd, m.spinIfBusy())
+	}
+	return tea.Batch(m.list("vms"), backlogCmd, m.spinIfBusy())
 }
 
 // refreshAll is R: the VMs and the top page's catalog too.
@@ -560,7 +656,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tuiTickMsg:
-		return m, tea.Batch(m.refresh(), m.tick())
+		return m, tea.Batch(m.gotDispatch(), m.refresh(), m.tick())
 
 	case bspinner.TickMsg:
 		if !m.busy() {
@@ -625,8 +721,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "repos":
 			m.repos = msg.repos
 			m.reposAt = time.Now()
-		case "agents":
-			m.gotAgents(msg.agents)
+		case "runs":
+			m.gotRuns(msg.runs)
+		case "backlog":
+			if say := m.gotBacklog(msg.backlog, msg.dispatch); say != nil && cmd == nil {
+				cmd = say
+			}
 		}
 		// A describe/json page follows its VM.
 		for i := range m.pages {
@@ -640,14 +740,18 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tuiActionMsg:
 		delete(m.pending, msg.name)
+		var relist tea.Cmd
+		if msg.relist != "" {
+			relist = m.list(msg.relist)
+		}
 		if msg.err != nil {
-			return m, tea.Batch(m.fail("%s %s: %v", presentTense(msg.verb), msg.name, msg.err), m.refresh())
+			return m, tea.Batch(m.fail("%s %s: %v", presentTense(msg.verb), msg.name, msg.err), m.refresh(), relist)
 		}
 		result := msg.result
 		if result == "" {
 			result = fmt.Sprintf("%s %s", pastTense(msg.verb), msg.name)
 		}
-		return m, tea.Batch(m.say("%s", result), m.refresh())
+		return m, tea.Batch(m.say("%s", result), m.refresh(), relist)
 
 	case tuiChildDoneMsg:
 		if msg.verb == "init" {
@@ -697,7 +801,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.say("created %s", what), list, m.refresh())
 		}
 		if msg.verb == "start" {
-			return m, tea.Batch(m.say("Claude is working on %s; you're notified when it waits for you", what), m.refresh(), m.list("agents"))
+			return m, tea.Batch(m.say("Claude is working on %s; you're notified when it waits for you", what), m.refresh(), m.list("runs"))
 		}
 		return m, m.refresh()
 
@@ -793,7 +897,7 @@ func (m *tuiModel) currentVM() *cloud.Vm {
 	switch {
 	case t.kind == pageText:
 		name = t.vm
-	case t.view == vmsView || t.view == agentsView:
+	case t.view == vmsView || t.view == runsView:
 		if r := m.currentRow(); r != nil {
 			name = r.key
 		}
@@ -836,12 +940,14 @@ func (m *tuiModel) moveTo(last bool) {
 	t.selected = rows[t.cursor].key
 }
 
-// openView makes v the only page (k9s's `:resource`), listing what it
-// needs.
+// openView makes v the only page over its side's home (k9s's
+// `:resource`), listing what it needs. A view of the other side switches
+// to it first.
 func (m *tuiModel) openView(v *tableView) tea.Cmd {
-	m.pages = []page{{kind: pageTable, view: v, sortCol: -1}}
+	side := m.enter(appOf(v))
+	m.pages = []page{homePage(m.app), {kind: pageTable, view: v, sortCol: -1}}
 	m.filter.SetValue("")
-	return tea.Batch(m.list(v.resource), m.spinIfBusy())
+	return tea.Batch(side, m.list(v.resource), m.spinIfBusy())
 }
 
 // vmStateRank groups statuses the way `onctl ls` does: 0 live, 1 paused
@@ -885,6 +991,8 @@ func presentTense(verb string) string {
 		return "destroying"
 	case "create":
 		return "creating"
+	case "merge":
+		return "merging"
 	}
 	return verb + "ing"
 }

@@ -19,9 +19,10 @@ Check 🌍 https://onctl.sh for detailed documentation
 - 🌍 Simple intuitive CLI to run VMs in seconds.  
 - ⛅️ Supports multi cloud providers (aws, azure, gcp, hetzner, ovh, more coming soon...)
 - 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run -- `onctl login` once with a token from [boxctl.io](https://boxctl.io), then `onctl create -p boxes`. Boxes have no public address; `onctl ssh` (and plain ssh via `onctl ssh-proxy`) reach them through the service.
-- 🤖 `onctl claude`: run Claude Code on a box instead of your laptop -- a hosted box, or your own VM on any provider (`onctl -p hetzner claude`; on a Mac, `onctl -p ac claude` runs it in an Apple container from the prebuilt claude-agent image) -- a fresh box per run with your project cloned (or copied) there, its work fetched back as `box/*` and the box deleted when Claude exits (`--keep` for a long-lived project box; `--repo owner/name` clones a GitHub repository with no local copy), Claude in tmux so it keeps going when you detach, several tasks at once (`--task`), and the work back as git (`onctl claude fetch`/`push`).
+- 🤖 `onctl claude`: run Claude Code on a box instead of your laptop -- a hosted box, or your own VM on any provider (`onctl -p hetzner claude`; on a Mac, `onctl -p ac claude` runs it in an Apple container from the prebuilt claude-agent image) -- a fresh box per run with your project cloned (or copied) there, its work fetched back as `box/*` and the box deleted when Claude exits (`--keep` for a long-lived project box; `--repo owner/name` clones a GitHub repository with no local copy), Claude in herdr so it keeps going when you detach, several workspaces at once (`--workspace`), and the work back as git (`onctl claude fetch`/`push`).
 - 🔥 Run local microVMs with the `fc` (Firecracker) provider (Linux + KVM, no cloud account needed). No bare-metal Linux box? Create a nested-virtualization-enabled GCP VM (`gcp.vm.nestedVirtualization: true`) with `onctl create -n fc-host -a firecracker/firecracker-host-setup.sh`, then SSH in and run `ONCTL_CLOUD=fc onctl create -n my-microvm`.
 - 🍎 Run local sandboxes on a Mac with the `ac` ([Apple container](https://github.com/apple/container)) provider: each one is a lightweight Linux VM on Virtualization.framework (macOS 26+, no cloud account needed). Install the `container` CLI, run `container system start`, then `ONCTL_CLOUD=ac onctl create -n my-sandbox` (any OCI image via `--image`; sshd is set up on first boot). `pause`/`resume` map to `container stop`/`start`.
+- 🛡️ Run policy-enforced sandboxes on an [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateway with the `openshell` provider: outbound connections are denied by default and credentials stay out of the sandbox. Set up a gateway on any VM with `onctl create --image ubuntu-24.04 -a openshell/openshell.sh`, register it with `openshell gateway add` (the template prints how), then `onctl create -p openshell -n my-sandbox`. Sandboxes are unprivileged, so their software comes from `--image`, not `-a`.
 - 🐮 Run local microVMs with the `ch` ([Cloud Hypervisor](https://github.com/cloud-hypervisor/cloud-hypervisor)) provider — same idea as `fc` (Linux + KVM, no cloud account needed), no pause/resume support yet. Point `ch.kernelImage`/`ch.rootfsImage` at a kernel + rootfs image and run `ONCTL_CLOUD=ch onctl create -n my-microvm`. Also supports **Windows guests** via `--ch-os windows` (UEFI boot) — see [TESTING-ch-windows.md](TESTING-ch-windows.md) for base-image prep; unverified against real hardware.
 - 🚀 Sets your public key and Gives you SSH access with `onctl ssh <vm-name>`
 - ✨ Cloud-init support. Set your own cloud-init file `onctl up -n qwe --cloud-init <cloud.init.file>`
@@ -70,10 +71,9 @@ Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-89-generic x86_64)
 root@onctl-test:~# 
 ```
 
-Or browse and manage your VMs in a k9s-style terminal UI: `s` opens a shell, `a` runs Claude Code on the VM (`onctl claude`), `c` creates, `p`/`r` pause and resume, `space` marks VMs and `ctrl-d` destroys the marked ones (or the one under the cursor), `:images` and `:sizes` show what the provider offers, `:repos` lists your GitHub repositories and `enter` starts Claude on a box with one cloned (`onctl claude --repo`), `:provider` switches clouds, `?` lists every key.
-Running `onctl` with no subcommand opens it too:
+Or browse and manage your VMs and agents in a k9s-style terminal UI. It opens on a home screen with two sides, the VMs and the agents (Claude's runs and your repos); `ctrl-t` switches between them. On the VMs: `s` opens a shell, `a` runs Claude Code on the VM (`onctl claude`), `c` creates, `p`/`r` pause and resume, `ctrl-d` destroys, `:images` and `:sizes` show what the provider offers, `:repos` lists your GitHub repositories and `enter` starts Claude on a box with one cloned (`onctl claude --repo`), `:provider` switches clouds, `?` lists every key.
 ```
-❯ onctl tui
+❯ onctl        # or: onctl tui
 ```
 
 ## Import an existing server
@@ -89,6 +89,26 @@ Use it with: onctl --provider static ssh myauctionbox
 ```
 Imported hosts only support `ssh`/`ls`/`destroy` — `destroy` just forgets the host locally, it never touches the real machine, since onctl didn't create it and has no lifecycle API for it.
 
+## Provider capabilities
+
+What each provider can do. `onctl capabilities` prints the same table, and `onctl capabilities <provider>` shows one provider in detail; the [docs](https://onctl.sh/docs/capabilities) explain each column.
+
+<!-- capabilities:start -->
+| Provider | `onctl pause` | `onctl images` | `onctl sizes` | `onctl restart` |
+| --- | --- | --- | --- | --- |
+| ac | ✅ | — | — | — |
+| aws | ✅ | — | — | — |
+| azure | ✅ | — | — | — |
+| boxes | ✅ | ✅ | ✅ | — |
+| ch | — | — | — | — |
+| fc | ✅ | ✅ | — | ✅ |
+| gcp | ✅ | — | ✅ | — |
+| hetzner | ✅ | ✅ | ✅ | — |
+| openshell | ✅ | — | — | — |
+| ovh | ✅ | — | ✅ | — |
+| static | — | — | — | — |
+<!-- capabilities:end -->
+
 ## Installation
 
 ### macOS and Linux
@@ -99,13 +119,15 @@ curl -fsSL https://onctl.sh/get.sh | bash
 
 The installer downloads the release for your OS and architecture, verifies it against the release checksums, installs `onctl` to `~/.local/bin` (override with `ONCTL_INSTALL_DIR`), and adds that directory to your PATH in `~/.bashrc`, `~/.zshrc` or fish's config if it isn't there already. No sudo. Open a new terminal afterwards. To install a specific version, set `ONCTL_VERSION=v0.1.34`. Windows users can grab `onctl-windows-amd64.zip` from the [releases page](https://github.com/cdalar/onctl/releases).
 
-#### Edge build (latest `main`, Linux and macOS)
+#### Edge build (latest `main`, Linux, macOS and Windows)
 
-To install or update to the `edge` build, a binary rebuilt from the tip of `main` on every push (no Windows build):
+To install or update to the `edge` build, a binary rebuilt from the tip of `main` on every push:
 
 ```bash
 curl -fsSL https://onctl.sh/get-edge.sh | bash
 ```
+
+On Windows, download `onctl-windows-amd64.zip` from the [edge release](https://github.com/cdalar/onctl/releases/tag/edge).
 
 #### Tab completion
 
@@ -150,6 +172,9 @@ Usage:
   onctl [command]
 
 Examples:
+  # Browse and manage your VMs in the k9s-style terminal UI
+  onctl
+
   # List all VMs
   onctl ls
 
@@ -164,6 +189,8 @@ Examples:
 
 Available Commands:
   action       Execute a custom action from GitHub
+  backlog      Tasks for Claude to turn into pull requests, a few at a time
+  capabilities Show what each provider can do
   claude       Run Claude Code on a box, with this project on it
   completion   Generate the autocompletion script for the specified shell
   create       Create a VM
@@ -171,6 +198,7 @@ Available Commands:
   destroy      Destroy VM(s)
   env          Manage environments
   help         Help about any command
+  host-agent   Run this machine as a box host for a control plane (boxctl, onctl-runners)
   images       List available OS images for the current cloud provider
   import       Import an existing server so it can be managed with ssh/ls
   init         init onctl environment
@@ -190,9 +218,9 @@ Available Commands:
 
 Flags:
   -c, --config string                             Path to onctl.yaml configuration file (overrides the .onctl directory lookup)
-  -h, --help                                      help for onctl
+  -h, --help                                     help for onctl
       --project gcloud config get-value project   GCP: project ID (falls back to gcloud config get-value project when the onctl.yaml placeholder is present)
-  -p, --provider string                           cloud provider: aws, hetzner, azure, gcp, ovh, fc, ch, ac, static, boxes (overrides ONCTL_CLOUD)
+  -p, --provider string                           cloud provider: aws, hetzner, azure, gcp, ovh, fc, ch, ac, static, boxes, openshell (overrides ONCTL_CLOUD)
       --resource-group string                     Azure: resource group (required for the azure provider; falls back to the az CLI's configured default group, if any)
       --service-name string                       OVH: Public Cloud project service name (required for the ovh provider)
       --subscription-id az account show           Azure: subscription ID (required for the azure provider; falls back to az account show)
@@ -207,7 +235,3 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report issues and what a pull 
 For development guidelines — especially when using AI coding agents (opencode, Claude, etc.) — see [AGENTS.md](AGENTS.md).
 
 **Important:** When running multiple AI agents in parallel on this repo, you must use separate git worktrees (or clones) for isolation. See the "Coordinating multiple agents..." section in AGENTS.md.
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=cdalar/onctl&type=Date)](https://star-history.com/#cdalar/onctl&Date)

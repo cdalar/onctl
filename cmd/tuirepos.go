@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"io"
 	"os"
 	"os/exec"
@@ -259,7 +260,7 @@ func describeRepo(r ghRepo) []string {
 	}
 	lines = append(lines, "",
 		"enter starts Claude on a box with it cloned (`"+strings.Join(append([]string{"onctl"}, claudeRepoArgs(r.FullName, "")...), " ")+"`),",
-		"asking which: a new box, "+repoBoxPrefix(r.FullName)+"-<word>-<word>-<id> (--box), or the repo's own, "+claudeBoxName(repoDir(r.FullName))+".")
+		"asking which: a new box, "+repoBoxPrefix(r.FullName)+"-<word>-<word>-<id> (--box), or the repo's own, "+boxrun.BoxName(boxrun.RepoDir(r.FullName))+".")
 	if r.Private {
 		lines = append(lines, "A private repository needs a token on the box: `onctl claude --repo "+r.FullName+" --github store`.")
 	}
@@ -292,7 +293,7 @@ func claudeRepoArgs(repo, box string) []string {
 // askRepoBox is enter on a repository: which box Claude works on it
 // in -- a new one, or the repository's own -- then claudeRepo on it.
 func (m tuiModel) askRepoBox(repo string) (tea.Model, tea.Cmd) {
-	own := claudeBoxName(repoDir(repo))
+	own := boxrun.BoxName(boxrun.RepoDir(repo))
 	ownState := "not made yet: it is created"
 	if vm := m.vm(own); vm != nil {
 		ownState = vm.Status + ", with what was done on it"

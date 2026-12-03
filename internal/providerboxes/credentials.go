@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 )
 
+// DefaultAPIURL is the hosted service.
+const DefaultAPIURL = "https://vms-backend.boxctl.io"
+
 // Credentials are what `onctl login` saves: the service's URL and a
 // personal token from its dashboard.
 type Credentials struct {

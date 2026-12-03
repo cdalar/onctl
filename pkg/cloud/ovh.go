@@ -145,7 +145,7 @@ func (p ProviderOvh) Deploy(server Vm) (Vm, error) {
 
 	var created ovhInstance
 	if err := p.Client.Post(p.projectPath("/instance"), req, &created); err != nil {
-		log.Fatalln(err)
+		return Vm{}, err
 	}
 
 	final, err := p.waitForStatus(created.ID, ovhStatusActive, 10*time.Minute)
@@ -273,11 +273,11 @@ func (p ProviderOvh) GetByName(serverName string) (Vm, error) {
 func (p ProviderOvh) CreateSSHKey(publicKeyFile string) (keyID string, err error) {
 	publicKey, err := os.ReadFile(publicKeyFile)
 	if err != nil {
-		log.Fatalln(err)
+		return "", err
 	}
 	pk, _, _, _, err := ssh.ParseAuthorizedKey(publicKey)
 	if err != nil {
-		panic(err)
+		return "", fmt.Errorf("parsing %s: %w", publicKeyFile, err)
 	}
 	fingerprint := ssh.FingerprintSHA256(pk)
 
@@ -307,16 +307,18 @@ func (p ProviderOvh) CreateSSHKey(publicKeyFile string) (keyID string, err error
 	return created.ID, nil
 }
 
-func (p ProviderOvh) SSHInto(serverName string, port int, privateKey string, command []string) {
+func (p ProviderOvh) SSHInto(serverName string, port int, privateKey string, command []string, stdio Stdio) error {
 	server, err := p.GetByName(serverName)
 	if err != nil || server.ID == "" {
-		fmt.Println("No Server found with name: " + serverName)
-		os.Exit(1)
+		return errors.New("No Server found with name: " + serverName)
 	}
 	if privateKey == "" {
 		privateKey = p.Config.SSHPrivateKey
 	}
-	tools.SSHIntoVM(tools.SSHIntoVMRequest{
+	return tools.SSHIntoVM(tools.SSHIntoVMRequest{
+		Stdin:          stdio.In,
+		Stdout:         stdio.Out,
+		Stderr:         stdio.Err,
 		IPAddress:      server.IP,
 		User:           p.Config.Username,
 		Port:           port,

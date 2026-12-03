@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cdalar/onctl/internal/providerboxes"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/gorilla/websocket"
 )
 
@@ -18,14 +18,14 @@ import (
 // provider.
 type fakeBoxes struct {
 	mu      sync.Mutex
-	boxes   map[string]*providerboxes.VM
+	boxes   map[string]*boxesapi.VM
 	created map[string]string // name -> "image size"
 	execs   []string
 	resumed []string
 }
 
 func newFakeBoxes(t *testing.T) (*fakeBoxes, *ProviderBoxes) {
-	f := &fakeBoxes{boxes: map[string]*providerboxes.VM{}, created: map[string]string{}}
+	f := &fakeBoxes{boxes: map[string]*boxesapi.VM{}, created: map[string]string{}}
 	up := websocket.Upgrader{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -40,9 +40,9 @@ func newFakeBoxes(t *testing.T) (*fakeBoxes, *ProviderBoxes) {
 		}
 		switch {
 		case r.URL.Path == "/api/images":
-			_ = json.NewEncoder(w).Encode([]providerboxes.Image{{Name: "claude-agent", Description: "Claude Code"}})
+			_ = json.NewEncoder(w).Encode([]boxesapi.Image{{Name: "claude-agent", Description: "Claude Code"}})
 		case r.Method == http.MethodGet && name == "":
-			out := []providerboxes.VM{}
+			out := []boxesapi.VM{}
 			for _, b := range f.boxes {
 				out = append(out, *b)
 			}
@@ -51,7 +51,7 @@ func newFakeBoxes(t *testing.T) (*fakeBoxes, *ProviderBoxes) {
 			var body map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.created[body["name"]] = body["image"] + " " + body["size"]
-			f.boxes[body["name"]] = &providerboxes.VM{Name: body["name"], State: "running", Ready: true, Image: body["image"], Size: body["size"]}
+			f.boxes[body["name"]] = &boxesapi.VM{Name: body["name"], State: "running", Ready: true, Image: body["image"], Size: body["size"]}
 			_ = json.NewEncoder(w).Encode(f.boxes[body["name"]])
 		case f.boxes[name] == nil:
 			http.Error(w, "no such box", http.StatusNotFound)
@@ -59,7 +59,7 @@ func newFakeBoxes(t *testing.T) (*fakeBoxes, *ProviderBoxes) {
 			var body struct{ Command string }
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.execs = append(f.execs, name+": "+body.Command)
-			_ = json.NewEncoder(w).Encode(providerboxes.ExecResult{})
+			_ = json.NewEncoder(w).Encode(boxesapi.ExecResult{})
 		case action == "resume":
 			f.resumed = append(f.resumed, name)
 			f.boxes[name].State, f.boxes[name].Ready = "running", true
@@ -88,7 +88,7 @@ func newFakeBoxes(t *testing.T) (*fakeBoxes, *ProviderBoxes) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return f, &ProviderBoxes{Client: providerboxes.New(srv.URL, "t"), Config: BoxesConfig{Image: "debian-slim"}}
+	return f, &ProviderBoxes{Client: boxesapi.New(srv.URL, "t"), Config: BoxesConfig{Image: "debian-slim"}}
 }
 
 func TestBoxesDeployAuthorizesKey(t *testing.T) {
@@ -185,7 +185,7 @@ func TestBoxesProxyCommand(t *testing.T) {
 	}
 }
 
-func newBoxesClient(url string) *providerboxes.Client { return providerboxes.New(url, "t") }
+func newBoxesClient(url string) *boxesapi.Client { return boxesapi.New(url, "t") }
 
 func TestBoxesListOrderAndAddresses(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -3,14 +3,17 @@ package tools
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/cdalar/onctl/internal/files"
@@ -36,6 +39,12 @@ type Remote struct {
 	// TCP dial to IPAddress -- for providers whose VMs have no reachable
 	// address (cloud.Dialer).
 	Dial func(ctx context.Context, port int) (net.Conn, error)
+	// AskPassphrase, when set, is asked for an encrypted key's passphrase
+	// instead of reading it from the terminal.
+	AskPassphrase func() (string, error)
+	// Hint, when set, gets WaitForSSH's hints (a firewall, a VPN) instead
+	// of stderr.
+	Hint func(string)
 }
 
 type RemoteRunConfig struct {
@@ -46,6 +55,8 @@ type RemoteRunConfig struct {
 type CopyAndRunRemoteFileConfig struct {
 	File string
 	Vars []string
+	// Out gets the file's output; nil is stdout.
+	Out io.Writer
 }
 
 func (r *Remote) ReadPassphrase() (string, error) {
@@ -78,12 +89,18 @@ func (r *Remote) NewSSHConnection() error {
 	if err != nil {
 		if _, ok := err.(*ssh.PassphraseMissingError); ok {
 			// fmt.Println("Error: Passphrase is missing for the private key")
-			if r.Spinner != nil {
-				r.Spinner.Stop()
-			}
-			passphrase, err := r.ReadPassphrase()
-			if r.Spinner != nil {
-				r.Spinner.Restart()
+			var passphrase string
+			if r.AskPassphrase != nil {
+				passphrase, err = r.AskPassphrase()
+				r.Passphrase = passphrase
+			} else {
+				if r.Spinner != nil {
+					r.Spinner.Stop()
+				}
+				passphrase, err = r.ReadPassphrase()
+				if r.Spinner != nil {
+					r.Spinner.Restart()
+				}
 			}
 			if err != nil {
 				return fmt.Errorf("error reading passphrase: %w", err)
@@ -134,26 +151,61 @@ func (r *Remote) NewSSHConnection() error {
 
 // WaitForSSH waits until an SSH connection to the remote can be established.
 // It is used by providers (e.g. Firecracker) whose microVMs have no
-// cloud-init readiness signal to wait on.
-func (r *Remote) WaitForSSH(timeout string) {
+// cloud-init readiness signal to wait on. It fails once timeout (a
+// time.ParseDuration string) has passed.
+func (r *Remote) WaitForSSH(timeout string) error {
 	log.Println("[DEBUG] Waiting for SSH to be ready timeout:", timeout)
 
 	duration, err := time.ParseDuration(timeout)
 	if err != nil {
-		log.Fatalf("Invalid timeout value: %v", err)
+		return fmt.Errorf("invalid timeout value: %w", err)
 	}
 
 	timer := time.After(duration)
 
 	r.DialTimeout = 2 * time.Second
+	var lastErr error
+	var hintSince time.Time // when the current hint-worthy failure began
+	hinted := false
 	for {
 		select {
 		case <-timer:
-			log.Fatalln("Exiting.. Timeout reached while waiting for SSH on IP " + r.IPAddress + " on port " + strconv.Itoa(r.SSHPort))
-			return
+			msg := "timeout reached while waiting for SSH on IP " + r.IPAddress + " on port " + strconv.Itoa(r.SSHPort)
+			if lastErr != nil {
+				msg += ": " + lastErr.Error()
+			}
+			return errors.New(msg)
 		default:
-			if err := r.NewSSHConnection(); err == nil {
-				return
+			err := r.NewSSHConnection()
+			if err == nil {
+				return nil
+			}
+			// Log each distinct failure, not every 100ms retry of it.
+			if lastErr == nil || err.Error() != lastErr.Error() {
+				log.Println("[DEBUG] SSH not ready:", err)
+			}
+			lastErr = err
+			// The hint waits out a few seconds of the failure, in case
+			// it is a guest still coming up rather than a block.
+			hint := sshWaitHint(err, runtime.GOOS)
+			if hint == "" {
+				hintSince = time.Time{}
+			} else if hintSince.IsZero() {
+				hintSince = time.Now()
+			}
+			if hint != "" && !hinted && time.Since(hintSince) >= 3*time.Second {
+				hinted = true
+				if r.Hint != nil {
+					r.Hint(hint)
+				} else {
+					if r.Spinner != nil {
+						r.Spinner.Stop()
+					}
+					fmt.Fprintln(os.Stderr, hint)
+					if r.Spinner != nil {
+						r.Spinner.Restart()
+					}
+				}
 			}
 			// 100ms: measured against a real firecracker microVM, a failed
 			// dial while the guest is still booting fails in well under a
@@ -164,6 +216,19 @@ func (r *Remote) WaitForSSH(timeout string) {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
+}
+
+// sshWaitHint explains a dial failure that retrying won't fix, or returns
+// "". On macOS, "no route to host" to a LAN address (an Apple container's
+// 192.168.64.0/18 vmnet, say) that /usr/bin/ssh reaches fine is Local
+// Network privacy refusing this binary: the connect fails with EHOSTUNREACH
+// until the terminal app running onctl is allowed in System Settings.
+func sshWaitHint(err error, goos string) string {
+	if goos != "darwin" || !errors.Is(err, syscall.EHOSTUNREACH) {
+		return ""
+	}
+	return "\033[33m!\033[0m SSH: no route to host. If `ssh` reaches this address but onctl can't, macOS is blocking it:\n" +
+		"  allow your terminal app in System Settings > Privacy & Security > Local Network, then run onctl again."
 }
 
 // exists returns whether the given file or directory exists
@@ -341,7 +406,7 @@ func (r *Remote) CopyAndRunRemoteFile(config *CopyAndRunRemoteFileConfig) error 
 	fileBaseName := filepath.Base(config.File)
 	fileContent, err := files.EmbededFiles.ReadFile("apply_dir.sh")
 	if err != nil {
-		log.Fatalln(err)
+		return err
 	}
 	command := string(fileContent)
 	nextApplyDir, err := r.RemoteRun(&RemoteRunConfig{
@@ -350,8 +415,7 @@ func (r *Remote) CopyAndRunRemoteFile(config *CopyAndRunRemoteFileConfig) error 
 	})
 	log.Println("[DEBUG] nextApplyDir: ", nextApplyDir)
 	if err != nil {
-		fmt.Println(nextApplyDir)
-		log.Fatalln(err)
+		return fmt.Errorf("making the apply dir: %w: %s", err, nextApplyDir)
 	}
 	dstPath := ONCTLDIR + "/" + nextApplyDir + "/" + fileBaseName
 	log.Println("[DEBUG] dstPath:", dstPath)
@@ -365,7 +429,11 @@ func (r *Remote) CopyAndRunRemoteFile(config *CopyAndRunRemoteFileConfig) error 
 	command = applyCommand(ONCTLDIR+"/"+nextApplyDir, fileBaseName, variablesToEnvVars(config.Vars))
 
 	log.Println("[DEBUG] command: ", command)
-	return r.remoteRunStream(command, os.Stdout)
+	out := config.Out
+	if out == nil {
+		out = os.Stdout
+	}
+	return r.remoteRunStream(command, out)
 }
 
 // applyCommand is the remote shell script that runs an apply file and

@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Bumps the patch version of the latest git tag and pushes it,
-# which triggers the goreleaser pipeline (.github/workflows/goreleaser.yml).
-# Also makes sure the local self-hosted Actions runner is running,
-# since the release job runs on [self-hosted, macOS, ARM64].
+# Bumps the patch version of the latest git tag and pushes it, which
+# triggers the release workflow (.github/workflows/release.yml, on a
+# GitHub-hosted runner).
 set -euo pipefail
 
-RUNNER_DIR="${RUNNER_DIR:-$HOME/cdalar/actions-runner}"
 RELEASE_BRANCH="${RELEASE_BRANCH:-main}"
 
 cd "$(git rev-parse --show-toplevel)"
@@ -49,23 +47,7 @@ new_tag="v${major}.${minor}.$((patch + 1))"
 echo "Latest tag: $latest_tag"
 echo "New tag:    $new_tag"
 
-# Make sure the self-hosted runner is up (release job needs it).
-if pgrep -f "$RUNNER_DIR/bin/Runner.Listener" >/dev/null 2>&1; then
-  echo "Self-hosted runner already running."
-else
-  echo "Self-hosted runner not running, starting it..."
-  nohup "$RUNNER_DIR/run.sh" >"$RUNNER_DIR/run.log" 2>&1 &
-  disown
-  sleep 2
-  if pgrep -f "$RUNNER_DIR/bin/Runner.Listener" >/dev/null 2>&1; then
-    echo "Runner started."
-  else
-    echo "Failed to start runner, check $RUNNER_DIR/run.log" >&2
-    exit 1
-  fi
-fi
-
 git tag -a "$new_tag" -m "Release $new_tag"
 git push origin "$new_tag"
 
-echo "Pushed $new_tag — goreleaser pipeline triggered."
+echo "Pushed $new_tag -- the release workflow is building it."

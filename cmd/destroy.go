@@ -31,7 +31,7 @@ var destroyCmd = &cobra.Command{
 		if provider == nil {
 			return nil, cobra.ShellCompDirectiveError
 		}
-		VMList, err := provider.List()
+		VMList, err := boxClient().Servers()
 		list := []string{}
 		for _, vm := range VMList.List {
 			list = append(list, vm.Name)
@@ -61,7 +61,8 @@ var destroyCmd = &cobra.Command{
 				}
 			}
 			log.Println("[DEBUG] Tear down all servers")
-			servers, err := provider.List()
+			c := boxClient()
+			servers, err := c.Servers()
 			if err != nil {
 				log.Println(err)
 			}
@@ -73,7 +74,7 @@ var destroyCmd = &cobra.Command{
 					defer wg.Done()
 					s.Suffix = " Destroying VM..."
 					s.Start()
-					if err := provider.Destroy(server); err != nil {
+					if err := c.Destroy(server.Name); err != nil {
 						fmt.Println("\033[31m✘\033[0m Could not destroy VM: " + server.Name)
 						log.Println(err)
 					}
@@ -87,8 +88,10 @@ var destroyCmd = &cobra.Command{
 			// Tear down specific server
 			serverName := args[0]
 			log.Println("[DEBUG] Tear down server: " + serverName)
-			if sd, ok := provider.(cloud.SnapshotDestroyer); ok && isPaused(serverName) {
-				destroySnapshot(sd, serverName)
+			// box.Client.Destroy tells a snapshot from a VM itself; this
+			// asks first so the prompt and the result say which it is.
+			if boxClient().IsSnapshot(serverName) {
+				destroySnapshot(serverName)
 				return
 			}
 			if !force {
@@ -99,7 +102,7 @@ var destroyCmd = &cobra.Command{
 			}
 			s.Suffix = " Destroying VM..."
 			s.Start()
-			if err := provider.Destroy(cloud.Vm{Name: serverName}); err != nil {
+			if err := boxClient().Destroy(serverName); err != nil {
 				s.Stop()
 				fmt.Println("\033[31m✘\033[0m Cannot destroy VM: " + serverName)
 				fmt.Println(err)
@@ -111,24 +114,9 @@ var destroyCmd = &cobra.Command{
 	},
 }
 
-// isPaused tells whether name is among the provider's paused VMs.
-func isPaused(name string) bool {
-	paused, err := provider.ListPaused()
-	if err != nil {
-		log.Println("[DEBUG] listing paused VMs: ", err)
-		return false
-	}
-	for _, vm := range paused.List {
-		if vm.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
 // destroySnapshot deletes a paused VM that's only a snapshot (Hetzner's),
 // saying that's what it is first: deleted, it can never be resumed.
-func destroySnapshot(sd cloud.SnapshotDestroyer, name string) {
+func destroySnapshot(name string) {
 	if !force {
 		fmt.Printf("%q is paused: all that's left of it is a snapshot (and the public IP kept for it).\n", name)
 		fmt.Println("This will permanently delete the snapshot, so it can never be resumed. This cannot be undone.")
@@ -136,7 +124,7 @@ func destroySnapshot(sd cloud.SnapshotDestroyer, name string) {
 			os.Exit(0)
 		}
 	}
-	if err := sd.DestroySnapshot(name); err != nil {
+	if err := boxClient().Destroy(name); err != nil {
 		fmt.Println("\033[31m✘\033[0m Cannot delete the snapshot of " + name)
 		fmt.Println(err)
 		os.Exit(1)

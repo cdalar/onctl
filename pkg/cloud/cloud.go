@@ -3,6 +3,7 @@ package cloud
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"reflect"
 	"sync"
@@ -70,6 +71,16 @@ type Vm struct {
 	Provider string
 	// Cost is the cost of the vm
 	Cost CostStruct
+	// KernelImage, DiskMiB and OS are per-VM choices a local VMM takes at
+	// Deploy instead of its configured default: fc boots KernelImage and
+	// grows the rootfs to DiskMiB; ch boots a Windows guest when OS is
+	// "windows". Empty or 0 keeps the configuration's.
+	KernelImage string `json:",omitempty" yaml:"kernelImage,omitempty"`
+	DiskMiB     int64  `json:",omitempty" yaml:"diskMiB,omitempty"`
+	OS          string `json:",omitempty" yaml:"os,omitempty"`
+	// CPUSet pins an fc microVM to these host CPUs (taskset -c's list
+	// form, e.g. "0-3,8"); empty runs it on any.
+	CPUSet string `json:",omitempty" yaml:"cpuset,omitempty"`
 }
 
 type CostStruct struct {
@@ -161,6 +172,10 @@ type CloudImage struct {
 	Type        string
 	OSFlavor    string
 	OSVersion   string
+	// Size and URL are set for an image that is a file to download (the
+	// fc provider's public catalog): its unpacked size and where to get it.
+	Size string
+	URL  string
 }
 
 // ImageLister is an optional interface for providers that support listing
@@ -250,8 +265,19 @@ type CloudProviderInterface interface {
 	ListPaused() (VmList, error)
 	// CreateSSHKey creates a new SSH key
 	CreateSSHKey(publicKeyFile string) (keyID string, err error)
-	// SSHInto connects to a VM
-	SSHInto(serverName string, port int, privateKey string, command []string)
+	// SSHInto runs command on a VM over ssh, or opens a shell when command
+	// is empty, wired to stdio. It fails when the VM can't be found or
+	// reached; a command that ran and exited non-zero is an *exec.ExitError
+	// carrying its exit code (ssh's own failures exit 255).
+	SSHInto(serverName string, port int, privateKey string, command []string, stdio Stdio) error
 	// GetByName gets a VM by name
 	GetByName(serverName string) (Vm, error)
+}
+
+// Stdio is what SSHInto wires the ssh session to. A nil field is this
+// process's own stream (os.Stdin, os.Stdout, os.Stderr), as the CLI wants;
+// a server passes buffers to capture the output instead.
+type Stdio struct {
+	In       io.Reader
+	Out, Err io.Writer
 }

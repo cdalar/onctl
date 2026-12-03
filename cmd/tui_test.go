@@ -54,7 +54,7 @@ func (f *tuiFakeProvider) CreateSSHKey(string) (string, error) {
 	f.calls = append(f.calls, "sshkey")
 	return "key-1", nil
 }
-func (f *tuiFakeProvider) SSHInto(string, int, string, []string) {}
+func (f *tuiFakeProvider) SSHInto(string, int, string, []string, cloud.Stdio) error { return nil }
 func (f *tuiFakeProvider) GetByName(name string) (cloud.Vm, error) {
 	for _, v := range append(f.vms, f.paused...) {
 		if v.Name == name {
@@ -356,6 +356,39 @@ func TestTUIListAndKeys(t *testing.T) {
 	if m.dialog != nil || hasAction(cmd) != nil {
 		t.Errorf("enter: dialog=%v", m.dialog)
 	}
+	// The arrows move the highlight between yes and no without answering;
+	// enter on no (where it starts, and where right leaves it) declines.
+	m, _ = press(t, m, "ctrl+d")
+	m, cmd = press(t, m, "right")
+	if m.dialog == nil || cmd != nil {
+		t.Fatalf("right closed the dialog or acted: dialog=%v", m.dialog)
+	}
+	m, cmd = press(t, m, "enter")
+	if m.dialog != nil || hasAction(cmd) != nil {
+		t.Errorf("right, enter: dialog=%v", m.dialog)
+	}
+	m, _ = press(t, m, "ctrl+d")
+	m, _ = press(t, m, "left")
+	m, _ = press(t, m, "right")
+	m, cmd = press(t, m, "enter")
+	if m.dialog != nil || hasAction(cmd) != nil {
+		t.Errorf("left, right, enter: dialog=%v", m.dialog)
+	}
+	// left onto yes, then enter, sends it -- the same as y below.
+	m, _ = press(t, m, "ctrl+d")
+	m, _ = press(t, m, "left")
+	m, cmd = press(t, m, "enter")
+	if m.pending["booting"] != "destroy" {
+		t.Fatalf("left, enter: pending=%v", m.pending)
+	}
+	if am := hasAction(cmd); am == nil || am.err != nil {
+		t.Fatalf("left, enter: destroy's result: %#v", am)
+	}
+	if got := strings.Join(f.calls, ", "); got != "destroy booting" {
+		t.Errorf("left, enter: provider saw %q", got)
+	}
+	f.calls = nil
+	delete(m.pending, "booting")
 	// y sends it.
 	m, _ = press(t, m, "ctrl+d")
 	m, cmd = press(t, m, "y")
@@ -395,17 +428,28 @@ func TestTUIListAndKeys(t *testing.T) {
 	m, _ = press(t, m, "j")
 	m, _ = press(t, m, "j") // web
 	m, _ = press(t, m, "enter")
-	if len(m.pages) != 2 || m.top().kind != pageText || !strings.Contains(m.View(), "Public IP:      1.2.3.4") || !strings.Contains(m.View(), "<web>") {
+	if len(m.pages) != 3 || m.top().kind != pageText || !strings.Contains(m.View(), "Public IP:      1.2.3.4") || !strings.Contains(m.View(), "<web>") {
 		t.Errorf("enter didn't describe web:\n%s", m.View())
 	}
 	m, _ = press(t, m, "y")
-	if len(m.pages) != 3 || !strings.Contains(m.View(), `"Name": "web"`) || !strings.Contains(m.View(), "<web.json>") {
+	if len(m.pages) != 4 || !strings.Contains(m.View(), `"Name": "web"`) || !strings.Contains(m.View(), "<web.json>") {
 		t.Errorf("y didn't show web's json:\n%s", m.View())
 	}
-	// The page's VM takes the VM keys too: pause.go's call, by name.
+	// The page's VM takes the VM keys too. p asks first, as pause.go does
+	// without -f: a pause deletes the server, so a stray key mustn't.
 	m, cmd = press(t, m, "p")
+	if v := m.View(); hasAction(cmd) != nil || m.pending["web"] != "" || !strings.Contains(v, "Pause web?") || !strings.Contains(v, "onctl resume web") {
+		t.Fatalf("p on web's json page didn't ask first: pending=%v\n%s", m.pending, v)
+	}
+	m, _ = press(t, m, "esc")
+	if m.dialog != nil || len(f.calls) != 0 {
+		t.Fatalf("esc on the pause question: dialog=%v calls=%v", m.dialog, f.calls)
+	}
+	// y on the question is pause.go's call, by name.
+	m, _ = press(t, m, "p")
+	m, cmd = press(t, m, "y")
 	if hasAction(cmd) == nil || m.pending["web"] != "pause" {
-		t.Errorf("p on web's json page: pending=%v", m.pending)
+		t.Errorf("y on the pause question: pending=%v", m.pending)
 	}
 	if got := strings.Join(f.calls, ", "); got != "pause web" {
 		t.Errorf("provider saw %q", got)
@@ -414,7 +458,7 @@ func TestTUIListAndKeys(t *testing.T) {
 	m = next.(tuiModel)
 	m, _ = press(t, m, "esc")
 	m, _ = press(t, m, "esc")
-	if len(m.pages) != 1 || m.top().view != vmsView {
+	if len(m.pages) != 2 || m.top().view != vmsView {
 		t.Errorf("esc esc didn't come back: %d pages", len(m.pages))
 	}
 
@@ -971,6 +1015,20 @@ func TestTUIRepos(t *testing.T) {
 			t.Errorf("enter, %s: cmd=%v dialog=%v flash=%q", k, cmd != nil, m.dialog != nil, m.flash)
 		}
 	}
+	// The highlight starts on cancel, so enter alone cancels; left onto a
+	// choice and enter picks it, as its key would.
+	m, _ = press(t, m, "enter")
+	m, cmd = press(t, m, "enter")
+	if cmd != nil || m.dialog != nil {
+		t.Errorf("enter, enter: cmd=%v dialog=%v", cmd != nil, m.dialog != nil)
+	}
+	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "left")
+	m, _ = press(t, m, "left")
+	m, cmd = press(t, m, "enter")
+	if cmd == nil || m.dialog != nil {
+		t.Errorf("enter, left, left, enter: cmd=%v dialog=%v", cmd != nil, m.dialog != nil)
+	}
 	// With the repo's box there, the dialog says so.
 	m.vms = []cloud.Vm{{Name: "claude-onctl", Status: "running"}}
 	m, _ = press(t, m, "enter")
@@ -1383,7 +1441,7 @@ func TestTUICreateGoesToVMs(t *testing.T) {
 
 	next, _ = m.Update(tuiChildDoneMsg{verb: "create", name: "db"})
 	m = next.(tuiModel)
-	if m.top().view != vmsView || len(m.pages) != 1 {
+	if m.top().view != vmsView || len(m.pages) != 2 {
 		t.Fatalf("after create: on %s (%d pages), want :vms", m.top().view.name, len(m.pages))
 	}
 	if r := m.currentRow(); r == nil || r.key != "db" {
@@ -1470,5 +1528,129 @@ func TestTUIProviderRemembered(t *testing.T) {
 	}
 	if got := loadTUIProvider(); got != "" {
 		t.Errorf("unknown provider in the file: got %q, want it asked again", got)
+	}
+}
+
+// tuiRestartProvider is a provider that can restart (cloud.Restarter),
+// as fc is.
+type tuiRestartProvider struct{ *tuiFakeProvider }
+
+func (f tuiRestartProvider) Restart(v cloud.Vm, opts cloud.RestartOptions) (cloud.Vm, error) {
+	f.calls = append(f.calls, "restart "+v.Name+" kernel="+opts.KernelImage)
+	return cloud.Vm{Name: v.Name, IP: "10.0.0.7"}, nil
+}
+
+// t is `onctl restart`: a reboot loses what's only in the VM's memory,
+// so, as the subcommand does, it asks first and restarts only on yes --
+// on the VM's current kernel. Where the provider can't restart the key
+// isn't offered, and pressing it says why instead of doing nothing.
+func TestTUIRestart(t *testing.T) {
+	f := tuiFixture()
+	m := newTUI(tuiRestartProvider{f})
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	m = next.(tuiModel)
+	next, _ = m.Update(m.list("vms")())
+	m = next.(tuiModel)
+	if !strings.Contains(m.View(), "restart") {
+		t.Errorf("no restart hotkey on a provider that restarts:\n%s", m.View())
+	}
+
+	m.top().selected = "web"
+	m, cmd := press(t, m, "t")
+	if v := m.View(); hasAction(cmd) != nil || !strings.Contains(v, "Restart web?") || !strings.Contains(v, "memory is lost") {
+		t.Fatalf("t didn't ask first:\n%s", v)
+	}
+	m, _ = press(t, m, "esc")
+	if m.dialog != nil || len(f.calls) != 0 {
+		t.Fatalf("esc on the question: dialog=%v calls=%v", m.dialog, f.calls)
+	}
+
+	m, _ = press(t, m, "t")
+	m, cmd = press(t, m, "y")
+	if m.pending["web"] != "restart" || !strings.Contains(m.View(), "restarting") {
+		t.Fatalf("y on the question: pending=%v", m.pending)
+	}
+	am := hasAction(cmd)
+	if am == nil || am.err != nil || am.result != "restarted web (IP 10.0.0.7)" {
+		t.Fatalf("restart's result: %#v", am)
+	}
+	if got := strings.Join(f.calls, ", "); got != "restart web kernel=" {
+		t.Errorf("provider saw %q", got)
+	}
+
+	// A provider that can't restart: no hotkey, and the key says so.
+	f = tuiFixture()
+	m = listed(t, f, 140, 40)
+	if strings.Contains(m.View(), "restart") {
+		t.Errorf("restart hotkey on a provider that can't:\n%s", m.View())
+	}
+	m, cmd = press(t, m, "t")
+	if hasAction(cmd) != nil || !strings.Contains(m.flash, "does not support restart") {
+		t.Errorf("t on a provider that can't restart: flash=%q", m.flash)
+	}
+}
+
+// tuiFailingRestartProvider is a provider whose restart fails, as a VM
+// whose disk is gone would.
+type tuiFailingRestartProvider struct{ *tuiFakeProvider }
+
+func (f tuiFailingRestartProvider) Restart(v cloud.Vm, _ cloud.RestartOptions) (cloud.Vm, error) {
+	f.calls = append(f.calls, "restart "+v.Name)
+	return cloud.Vm{}, errors.New("no disk")
+}
+
+// Restart's edges: a VM with a call already in flight isn't rebooted
+// under it (nothing asked, nothing sent); one that's gone by the time
+// the question is answered isn't restarted blind; and a failed restart
+// is shown as an error, not a success with an empty IP.
+func TestTUIRestartEdges(t *testing.T) {
+	newModel := func(p cloud.CloudProviderInterface) tuiModel {
+		m := newTUI(p)
+		next, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+		m = next.(tuiModel)
+		next, _ = m.Update(m.list("vms")())
+		m = next.(tuiModel)
+		m.top().selected = "web"
+		return m
+	}
+
+	// In flight: refused, with why.
+	f := tuiFixture()
+	m := newModel(tuiRestartProvider{f})
+	m.pending["web"] = "pause"
+	m, _ = press(t, m, "t")
+	if !strings.Contains(m.flash, "web is being paused") {
+		t.Errorf("t on a VM being paused: flash=%q", m.flash)
+	}
+	m = ack(t, m)
+	if strings.Contains(m.View(), "Restart web?") || len(f.calls) != 0 {
+		t.Errorf("t on a VM being paused asked or called: calls=%v", f.calls)
+	}
+
+	// Gone before yes: no restart of a VM that's no longer listed.
+	f = tuiFixture()
+	m = newModel(tuiRestartProvider{f})
+	m, _ = press(t, m, "t")
+	f.vms = f.vms[1:] // web is deleted elsewhere while the question is up
+	next, _ := m.Update(m.list("vms")())
+	m = next.(tuiModel)
+	m, cmd := press(t, m, "y")
+	if hasAction(cmd) != nil || len(f.calls) != 0 || m.pending["web"] != "" {
+		t.Errorf("y after web vanished: calls=%v pending=%v", f.calls, m.pending)
+	}
+
+	// The provider fails: the error comes back, and is shown as one.
+	f = tuiFixture()
+	m = newModel(tuiFailingRestartProvider{f})
+	m, _ = press(t, m, "t")
+	m, cmd = press(t, m, "y")
+	am := hasAction(cmd)
+	if am == nil || am.err == nil || am.result != "" {
+		t.Fatalf("failed restart's result: %#v", am)
+	}
+	next, _ = m.Update(*am)
+	m = next.(tuiModel)
+	if !strings.Contains(m.flash, "no disk") || m.dialog == nil || !m.dialog.alert {
+		t.Errorf("failed restart not shown as an error: flash=%q", m.flash)
 	}
 }
