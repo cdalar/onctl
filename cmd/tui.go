@@ -227,6 +227,43 @@ func saveTUIProvider(name string) {
 	}
 }
 
+// tuiRepoPath, ~/.onctl/tui-repo, holds the tui's active repo: the one
+// :runs' and :backlog's n start work on, and :backlog shows. enter on
+// :repos sets it, as enter on :providers sets the provider. A variable
+// so tests don't read or write the real one.
+var tuiRepoPath = func() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".onctl", "tui-repo"), nil
+}
+
+// loadTUIRepo is the active repo saved last; "" when none is.
+func loadTUIRepo() string {
+	path, err := tuiRepoPath()
+	if err != nil {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// saveTUIRepo remembers repo as the active repo for the next tui.
+func saveTUIRepo(repo string) error {
+	path, err := tuiRepoPath()
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(path), 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(path, []byte(repo+"\n"), 0o644)
+	}
+	return err
+}
+
 func init() {
 	rootCmd.AddCommand(tuiCmd)
 	rootCmd.RunE = runBareRoot
@@ -389,7 +426,10 @@ type tuiModel struct {
 	taskRepo    string
 	taskFor     taskKind // what the task prompt is for
 	taskAsk     string   // the task prompt's question, shown in its dialog
-	taskItem    int      // the backlog item a change request is for
+
+	activeRepo     string // owner/name: what n on :runs and :backlog works on, and :backlog shows (tui-repo)
+	backlogAllRepo bool   // :backlog shows every repo's items, not only activeRepo's (0 toggles)
+	taskItem       int    // the backlog item a change request is for
 
 	backlog     []*backlog.Item // :backlog's open items (tuibacklog.go)
 	backlogAt   time.Time       // when they were listed
@@ -467,6 +507,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		stacks:       map[*tuiApp][]page{},
 		pages:        []page{homePage(vmsApp), {kind: pageTable, view: vmsView, sortCol: -1}},
 		stateFilter:  showAllVMs,
+		activeRepo:   loadTUIRepo(),
 		filter:       f,
 		command:      cmd,
 		task:         task,

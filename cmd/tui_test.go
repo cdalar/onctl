@@ -913,6 +913,7 @@ func TestTUICreateForm(t *testing.T) {
 func TestTUIRepos(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
+	withTUIRepo(t, "")
 	cache := filepath.Join(t.TempDir(), "repos.json")
 	origPath, origList := repoCachePath, listGitHubRepos
 	t.Cleanup(func() { repoCachePath, listGitHubRepos = origPath, origList })
@@ -993,13 +994,28 @@ func TestTUIRepos(t *testing.T) {
 		t.Errorf("json page: title=%q\n%s", m.top().title, m.View())
 	}
 	m, _ = press(t, m, "esc")
-	// enter asks which box -- a new one, or the repo's own, claude-onctl,
+	// enter makes the row the active repo: marked in the list, on the
+	// header of every page, and saved for the next tui, as a provider is.
+	m, _ = press(t, m, "enter")
+	if m.dialog != nil || m.activeRepo != "cdalar/onctl" {
+		t.Fatalf("enter: dialog=%v active=%q", m.dialog != nil, m.activeRepo)
+	}
+	for _, want := range []string{"Repo:      cdalar/onctl", "● cdalar/onctl", "is the active repo"} {
+		if !strings.Contains(m.View(), want) {
+			t.Errorf("after enter, view lacks %q:\n%s", want, m.View())
+		}
+	}
+	if got := newTUI(tuiFixture()).activeRepo; got != "cdalar/onctl" {
+		t.Errorf("a new tui's active repo = %q: not saved", got)
+	}
+	m.flash = ""
+	// a asks which box -- a new one, or the repo's own, claude-onctl,
 	// not made yet here -- and esc cancels; n or r hands the terminal to
 	// onctl claude --repo. The VM keys do nothing here (there's no VM
 	// under the cursor).
-	m, cmd = press(t, m, "enter")
+	m, cmd = press(t, m, "a")
 	if cmd != nil || m.dialog == nil || len(m.dialog.choices) != 2 {
-		t.Fatalf("enter: cmd=%v dialog=%v", cmd != nil, m.dialog)
+		t.Fatalf("a: cmd=%v dialog=%v", cmd != nil, m.dialog)
 	}
 	for _, want := range []string{"Claude on cdalar/onctl", "<n> new box", "<r> repo's box", "<esc> cancel", "claude-onctl (not made yet", "onctl-<word>-<word>-<id>"} {
 		if !strings.Contains(m.View(), want) {
@@ -1011,29 +1027,29 @@ func TestTUIRepos(t *testing.T) {
 		t.Errorf("esc: cmd=%v dialog=%v flash=%q", cmd != nil, m.dialog != nil, m.flash)
 	}
 	for _, k := range []string{"n", "r"} {
-		m, _ = press(t, m, "enter")
+		m, _ = press(t, m, "a")
 		m, cmd = press(t, m, k)
 		if cmd == nil || m.dialog != nil || m.flash != "" {
-			t.Errorf("enter, %s: cmd=%v dialog=%v flash=%q", k, cmd != nil, m.dialog != nil, m.flash)
+			t.Errorf("a, %s: cmd=%v dialog=%v flash=%q", k, cmd != nil, m.dialog != nil, m.flash)
 		}
 	}
 	// The highlight starts on cancel, so enter alone cancels; left onto a
 	// choice and enter picks it, as its key would.
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "a")
 	m, cmd = press(t, m, "enter")
 	if cmd != nil || m.dialog != nil {
-		t.Errorf("enter, enter: cmd=%v dialog=%v", cmd != nil, m.dialog != nil)
+		t.Errorf("a, enter: cmd=%v dialog=%v", cmd != nil, m.dialog != nil)
 	}
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "a")
 	m, _ = press(t, m, "left")
 	m, _ = press(t, m, "left")
 	m, cmd = press(t, m, "enter")
 	if cmd == nil || m.dialog != nil {
-		t.Errorf("enter, left, left, enter: cmd=%v dialog=%v", cmd != nil, m.dialog != nil)
+		t.Errorf("a, left, left, enter: cmd=%v dialog=%v", cmd != nil, m.dialog != nil)
 	}
 	// With the repo's box there, the dialog says so.
 	m.vms = []cloud.Vm{{Name: "claude-onctl", Status: "running"}}
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "a")
 	if !strings.Contains(m.View(), "claude-onctl (running, with what was done on it)") {
 		t.Errorf("dialog with the box there:\n%s", m.View())
 	}
@@ -1655,5 +1671,31 @@ func TestTUIRestartEdges(t *testing.T) {
 	m = next.(tuiModel)
 	if !strings.Contains(m.flash, "no disk") || m.dialog == nil || !m.dialog.alert {
 		t.Errorf("failed restart not shown as an error: flash=%q", m.flash)
+	}
+}
+
+// The tests' tuis keep their active repo in a directory of their own,
+// not in ~/.onctl/tui-repo: a developer's saved repo would otherwise
+// filter :backlog in every test, and enter on :repos would overwrite it.
+func init() {
+	dir, err := os.MkdirTemp("", "onctl-tui-repo-")
+	if err != nil {
+		panic(err)
+	}
+	tuiRepoPath = func() (string, error) { return filepath.Join(dir, "tui-repo"), nil }
+}
+
+// withTUIRepo gives the test an active repo file of its own, saved as
+// repo ("" for none), so what one test selects doesn't leak into others.
+func withTUIRepo(t *testing.T, repo string) {
+	t.Helper()
+	orig := tuiRepoPath
+	path := filepath.Join(t.TempDir(), "tui-repo")
+	tuiRepoPath = func() (string, error) { return path, nil }
+	t.Cleanup(func() { tuiRepoPath = orig })
+	if repo != "" {
+		if err := saveTUIRepo(repo); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

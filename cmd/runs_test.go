@@ -63,6 +63,7 @@ func TestTUIRuns(t *testing.T) {
 		return []ghRepo{{FullName: "acme/web", PushedAt: time.Now()}}, nil
 	}
 	boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
+	withTUIRepo(t, "")
 	var notified []string
 	var mu sync.Mutex
 	notifyDesktop = func(title, _ string) { mu.Lock(); notified = append(notified, title); mu.Unlock() }
@@ -90,11 +91,11 @@ func TestTUIRuns(t *testing.T) {
 	// :runs on screen.
 	assert.True(t, m.loaded["runs"])
 
-	// n -> :repos on top of :runs, the same :repos as ever: enter still
-	// asks which box, and r is what starts a run.
+	// n with no active repo: :repos, to pick one; enter there makes it
+	// active, and esc goes back.
 	m, cmd := press(t, m, "n")
 	assert.Equal(t, reposView, m.top().view)
-	assert.Contains(t, m.flash, "r starts a run")
+	assert.Contains(t, m.flash, "no active repo")
 	for _, msg := range runCmd(cmd) {
 		if lm, ok := msg.(tuiListMsg); ok {
 			next, _ := m.Update(lm)
@@ -102,12 +103,17 @@ func TestTUIRuns(t *testing.T) {
 		}
 	}
 	m, _ = press(t, m, "enter")
-	assert.False(t, m.tasking, "enter is Claude on a box, whoever opened :repos")
-	require.NotNil(t, m.dialog)
-	assert.Contains(t, m.View(), "Which box should Claude work on it in?")
+	assert.Equal(t, "acme/web", m.activeRepo)
+	assert.False(t, m.tasking)
+	assert.Nil(t, m.dialog)
 	m, _ = press(t, m, "esc")
-	m, _ = press(t, m, "r")
-	assert.True(t, m.tasking, "r asks for the run's task")
+	require.Equal(t, runsView, m.top().view)
+
+	// With an active repo, n asks for the task on it straight away: no
+	// picking the repo for every run.
+	m, _ = press(t, m, "n")
+	assert.Equal(t, runsView, m.top().view, "no :repos detour")
+	assert.True(t, m.tasking, "n asks for the run's task")
 	assert.Nil(t, m.dialog)
 	m = typeIn(t, m, "fix login")
 	view := m.View()
@@ -133,10 +139,10 @@ func TestTUIRuns(t *testing.T) {
 	assert.NotNil(t, m.dialog)
 	m.dialog = nil
 
-	// :repos opened by itself: the same keys. enter asks which box, and
-	// r starts a run too, landing on :runs, which it wasn't opened from.
+	// :repos opened by itself: a asks which box, and r starts a run on
+	// the row's repo, landing on :runs, which it wasn't opened from.
 	_ = m.openView(reposView)
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "a")
 	assert.False(t, m.tasking)
 	assert.NotNil(t, m.dialog)
 	m, _ = press(t, m, "esc")
@@ -398,7 +404,7 @@ func TestTUIRunsKeys(t *testing.T) {
 
 	// The help page explains the view.
 	m, _ = press(t, m, "?")
-	assert.Contains(t, strings.Join(m.top().lines, "\n"), "n opens :repos, where r on a repo asks for the task's description")
+	assert.Contains(t, strings.Join(m.top().lines, "\n"), "n asks for the task's description on the active repo")
 	m.pop()
 
 	// A run's start coming back says what happens next.

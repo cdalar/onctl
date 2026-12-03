@@ -16,8 +16,9 @@ import (
 // ending in one pull request, with what the dispatcher is doing about
 // it. The passes are `onctl backlog dispatch`'s, which the tui runs in
 // the background (tuidispatch.go) unless another process does; this view
-// watches them and acts on items as the backlog's commands do. n opens
-// :repos, where b asks for a task and queues it; m merges a ready item, c
+// watches them and acts on items as the backlog's commands do. It lists
+// the active repo's items (0: every repo's); n asks for a task on the
+// active repo and queues it; m merges a ready item, c
 // asks for changes, x cancels, r retries, l shows what dispatch did.
 //
 // With repositories named (onctl backlog repos) the backlog is their
@@ -40,11 +41,14 @@ var backlogView = &tableView{
 	empty:    "The backlog is empty. Press n to add a task.",
 	hotkeys: []hotkey{
 		{"n", "new task"}, {"enter", "details"}, {"m", "merge"}, {"c", "ask for changes"},
-		{"x", "cancel"}, {"r", "retry"}, {"o", "open PR"}, {"l", "dispatch log"}, {"t", "GitHub token"},
+		{"x", "cancel"}, {"r", "retry"}, {"o", "open PR"}, {"l", "dispatch log"}, {"t", "GitHub token"}, {"0", "all repos"},
 	},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
 		for _, it := range m.backlog {
+			if !m.backlogShows(it) {
+				continue
+			}
 			state, colour := string(it.State), ""
 			switch {
 			case it.ReadySHA != "":
@@ -64,6 +68,20 @@ var backlogView = &tableView{
 		}
 		return rows
 	},
+}
+
+// backlogShows reports whether :backlog lists it: the active repo's
+// items, or every repo's with none active or after 0.
+func (m *tuiModel) backlogShows(it *backlog.Item) bool {
+	return m.activeRepo == "" || m.backlogAllRepo || it.Repo == m.activeRepo
+}
+
+// backlogScope is :backlog's title note: whose items it lists.
+func (m tuiModel) backlogScope() string {
+	if m.activeRepo == "" || m.backlogAllRepo {
+		return "all repos"
+	}
+	return m.activeRepo
 }
 
 // listBacklog is the backlog's open items, as `onctl backlog` lists
@@ -225,8 +243,13 @@ func (m tuiModel) handleBacklogKey(key string) (next tea.Model, cmd tea.Cmd, ok 
 	}
 	switch key {
 	case "n":
-		m.push(page{kind: pageTable, view: reposView, sortCol: -1})
-		return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("pick the repo; b queues a task on it")), true
+		next, cmd := m.newOnActiveRepo(tuiModel.askBacklogTask)
+		return next, cmd, true
+	case "0":
+		if m.activeRepo != "" {
+			m.backlogAllRepo = !m.backlogAllRepo
+		}
+		return m, nil, true
 	case "enter", "d":
 		if it != nil {
 			m.describeBacklogItem(it.ID)
