@@ -415,6 +415,22 @@ func TestProviderFC_Deploy_GrowsRootfs(t *testing.T) {
 	assert.Equal(t, []string{wantPath + ":30720"}, rootfs.growCalls)
 }
 
+// A VM's own kernel and disk size win over the configured ones: the boxctl
+// server creates boxes of different sizes and kernels on one host, at the
+// same time, so they can't be host-wide settings.
+func TestProviderFC_Deploy_PerVMKernelAndDisk(t *testing.T) {
+	p, _, _, _, rootfs := newTestFCProvider(t)
+	p.Config.RootfsSizeMib = 10240
+
+	_, err := p.Deploy(Vm{Name: "test-vm", KernelImage: "/images/boxctl-kernel.vmlinux", DiskMiB: 30720})
+	require.NoError(t, err)
+	wantPath := filepath.Join(p.vmDir("test-vm"), "rootfs.ext4")
+	assert.Equal(t, []string{wantPath + ":30720"}, rootfs.growCalls)
+	meta, err := loadFCMetadata(p.metadataPath("test-vm"))
+	require.NoError(t, err)
+	assert.Equal(t, "/images/boxctl-kernel.vmlinux", meta.KernelImage)
+}
+
 func TestProviderFC_Deploy_GrowFailureCleansUp(t *testing.T) {
 	p, proc, _, _, rootfs := newTestFCProvider(t)
 	p.Config.RootfsSizeMib = 30720
@@ -1213,4 +1229,50 @@ func TestProviderFC_Restart_GivesOldVMVsock(t *testing.T) {
 	after, err := loadFCMetadata(p.metadataPath("test-vm"))
 	require.NoError(t, err)
 	assert.Equal(t, want, after.VsockPath)
+}
+
+// ociRootfsPreparer is a fakeRootfsPreparer that can also build a rootfs
+// from a container image, recording what it was asked for.
+type ociRootfsPreparer struct {
+	*fakeRootfsPreparer
+	refs, cacheDirs []string
+}
+
+func (f *ociRootfsPreparer) ResolveOCIImage(ref, cacheDir string) (string, error) {
+	f.refs = append(f.refs, ref)
+	f.cacheDirs = append(f.cacheDirs, cacheDir)
+	return "/built/" + ref + ".ext4", nil
+}
+
+// An oci:// rootfs image boots from the ext4 file built for it, and the
+// VM records that file as its base image, as it would a path given
+// directly -- export's diffing keys off it.
+func TestProviderFC_Deploy_OCIImage(t *testing.T) {
+	p, _, _, _, rootfs := newTestFCProvider(t)
+	oci := &ociRootfsPreparer{fakeRootfsPreparer: rootfs}
+	p.Rootfs = oci
+
+	vm, err := p.Deploy(Vm{Name: "test-vm", Image: "oci://localhost/rhel9:latest"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"localhost/rhel9:latest"}, oci.refs)
+	assert.Equal(t, []string{filepath.Join(p.Config.StateDir, "images")}, oci.cacheDirs)
+	assert.Equal(t, "/built/localhost/rhel9:latest.ext4", vm.BaseImage)
+
+	meta, err := loadFCMetadata(p.metadataPath("test-vm"))
+	require.NoError(t, err)
+	assert.Equal(t, "/built/localhost/rhel9:latest.ext4", meta.BaseImagePath)
+}
+
+// A preparer that can't build from a container image must fail Deploy up
+// front, not hand "oci://..." to Prepare as if it were a file path.
+func TestProviderFC_Deploy_OCIImageUnsupported(t *testing.T) {
+	p, proc, _, _, rootfs := newTestFCProvider(t)
+	p.Config.RootfsImage = "oci://rhel9"
+
+	_, err := p.Deploy(Vm{Name: "test-vm"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "can't build a rootfs from a container image")
+	assert.Empty(t, rootfs.calls)
+	assert.Zero(t, proc.startCalls)
+	assert.NoDirExists(t, p.vmDir("test-vm"))
 }

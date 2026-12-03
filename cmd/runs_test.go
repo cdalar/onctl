@@ -12,68 +12,11 @@ import (
 	"testing"
 	"time"
 
+	boxrun "github.com/cdalar/onctl/pkg/run"
+
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/stretchr/testify/assert"
 )
-
-func TestNewlyWaiting(t *testing.T) {
-	blocked := boxRun{box: "a", status: "blocked"}
-	done := boxRun{box: "a", status: "done"}
-	working := boxRun{box: "a", status: "working"}
-
-	// Opening the view must not fire a notification for every run
-	// that was already waiting: you'd be told what you can see.
-	assert.Empty(t, newlyWaiting(nil, []boxRun{blocked}))
-
-	// The point of the view: Claude went from working to asking you.
-	assert.Equal(t, []boxRun{blocked}, newlyWaiting(map[string]string{"a": "working"}, []boxRun{blocked}))
-
-	// Still blocked on the next poll is the same question: one
-	// notification per wait, not one every ten seconds.
-	assert.Empty(t, newlyWaiting(map[string]string{"a": "blocked"}, []boxRun{blocked}))
-
-	// Answering a permission and Claude then finishing is a new reason
-	// to come back.
-	assert.Equal(t, []boxRun{done}, newlyWaiting(map[string]string{"a": "blocked"}, []boxRun{done}))
-
-	// Back to work needs nothing from you.
-	assert.Empty(t, newlyWaiting(map[string]string{"a": "blocked"}, []boxRun{working}))
-
-	// A run started after the view opened that is already waiting
-	// by its first poll still needs you.
-	assert.Equal(t, []boxRun{blocked}, newlyWaiting(map[string]string{}, []boxRun{blocked}))
-}
-
-func TestParseRunStatus(t *testing.T) {
-	// A box without a project isn't a run, whatever runs on it.
-	_, ok := parseRunStatus("plain", "")
-	assert.False(t, ok)
-
-	herdr := `{"result":{"workspaces":[{"label":"claude-other","agent_status":"working","workspace_id":"w2"},{"label":"claude","agent_status":"blocked","workspace_id":"w1"}]}}`
-	out := strings.Join([]string{
-		"dir=/root/onctl", "mux=herdr", "origin=https://github.com/cdalar/onctl.git",
-		"branch=onctl/a1b2c3", "pr=https://github.com/cdalar/onctl/pull/7", "herdr=" + herdr,
-	}, "\n")
-	s, ok := parseRunStatus("onctl-fix-x-1a2b", out)
-	assert.True(t, ok)
-	// The status is the main session's, not another workspace's on the
-	// same box: that's the Claude this row starts and attaches to.
-	assert.Equal(t, boxRun{
-		box: "onctl-fix-x-1a2b", repo: "cdalar/onctl", dir: "/root/onctl", branch: "onctl/a1b2c3",
-		mux: "herdr", status: "blocked", pr: "https://github.com/cdalar/onctl/pull/7",
-	}, s)
-
-	// Claude exited: its workspace is gone, and the row must not keep
-	// showing it as working.
-	s, _ = parseRunStatus("b", "dir=/root/x\nmux=herdr\nherdr="+`{"result":{"workspaces":[]}}`)
-	assert.Equal(t, "stopped", s.status)
-
-	// tmux can't tell what Claude is doing, so such a box never claims
-	// to be waiting (and never notifies).
-	s, _ = parseRunStatus("c", "dir=/root/x\nmux=tmux")
-	assert.Equal(t, "tmux", s.status)
-	assert.False(t, s.waiting())
-}
 
 func TestRunStartArgs(t *testing.T) {
 	args := strings.Join(runStartArgs("cdalar/onctl", "onctl-x-1a2b", "fix the bug"), " ")
@@ -85,36 +28,20 @@ func TestRunStartArgs(t *testing.T) {
 	assert.Contains(t, args, "--detach")
 	// A new box per run, never the repo's shared one.
 	assert.Contains(t, args, "--box onctl-x-1a2b")
-	assert.Contains(t, args, "fix the bug"+runPRInstruction)
-}
-
-func TestOpenPRScriptNeverCommits(t *testing.T) {
-	// P publishes what Claude committed; committing whatever is lying in
-	// the working tree would put half-done work up for review.
-	s := openPRScript("/root/onctl")
-	assert.NotContains(t, s, "git commit")
-	assert.NotContains(t, s, "git add")
-	assert.Contains(t, s, "git push -u origin HEAD")
+	assert.Contains(t, args, "fix the bug"+boxrun.PRInstruction)
 }
 
 func TestAgentsRegistry(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "agents.json")
-	prev := agentsRegistryPath
-	agentsRegistryPath = func() (string, error) { return p, nil }
-	defer func() { agentsRegistryPath = prev }()
+	prev := boxrun.RegistryPath
+	boxrun.RegistryPath = func() (string, error) { return p, nil }
+	defer func() { boxrun.RegistryPath = prev }()
 
 	// Off the boxes provider only these VMs are polled, so a box started
 	// here must be remembered across runs of the view.
-	assert.NoError(t, addToAgentsRegistry("a", "o/a"))
-	assert.NoError(t, addToAgentsRegistry("b", "o/b"))
-	assert.Equal(t, map[string]string{"a": "o/a", "b": "o/b"}, readAgentsRegistry())
-}
-
-func TestOriginRepo(t *testing.T) {
-	for _, url := range []string{"git@github.com:o/r.git", "https://github.com/o/r.git", "ssh://git@github.com/o/r"} {
-		assert.Equal(t, "o/r", originRepo(url), url)
-	}
-	assert.Equal(t, "", originRepo(""))
+	assert.NoError(t, boxrun.AddToRegistry("a", "o/a"))
+	assert.NoError(t, boxrun.AddToRegistry("b", "o/b"))
+	assert.Equal(t, map[string]string{"a": "o/a", "b": "o/b"}, boxrun.ReadRegistry())
 }
 
 // :runs in the tui: the runs come in with each poll, a desktop
@@ -126,15 +53,15 @@ func TestTUIRuns(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	dir := t.TempDir()
-	origCache, origList, origReg, origNotify := repoCachePath, listGitHubRepos, agentsRegistryPath, notifyDesktop
+	origCache, origList, origReg, origNotify := repoCachePath, listGitHubRepos, boxrun.RegistryPath, notifyDesktop
 	t.Cleanup(func() {
-		repoCachePath, listGitHubRepos, agentsRegistryPath, notifyDesktop = origCache, origList, origReg, origNotify
+		repoCachePath, listGitHubRepos, boxrun.RegistryPath, notifyDesktop = origCache, origList, origReg, origNotify
 	})
 	repoCachePath = func() (string, error) { return filepath.Join(dir, "repos.json"), nil }
 	listGitHubRepos = func(context.Context) ([]ghRepo, error) {
 		return []ghRepo{{FullName: "acme/web", PushedAt: time.Now()}}, nil
 	}
-	agentsRegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
 	var notified []string
 	var mu sync.Mutex
 	notifyDesktop = func(title, _ string) { mu.Lock(); notified = append(notified, title); mu.Unlock() }
@@ -147,14 +74,14 @@ func TestTUIRuns(t *testing.T) {
 
 	m := listed(t, tuiFixture(), 140, 40)
 	_ = m.openView(runsView) // its poll is ssh; the test delivers the runs itself
-	poll := func(runs ...boxRun) {
+	poll := func(runs ...boxrun.Run) {
 		next, _ := m.Update(tuiListMsg{resource: "runs", runs: runs})
 		m = next.(tuiModel)
 	}
-	poll(boxRun{box: "db", status: "working"}, boxRun{box: "web", repo: "acme/web", status: "blocked"})
+	poll(boxrun.Run{Box: "db", Status: "working"}, boxrun.Run{Box: "web", Repo: "acme/web", Status: "blocked"})
 	assert.Equal(t, "db web", keys(m.rows()))
 	assert.Empty(t, notifications(), "already waiting when the view opened")
-	poll(boxRun{box: "db", status: "blocked"}, boxRun{box: "web", repo: "acme/web", status: "blocked"})
+	poll(boxrun.Run{Box: "db", Status: "blocked"}, boxrun.Run{Box: "web", Repo: "acme/web", Status: "blocked"})
 	assert.Equal(t, []string{"Claude is waiting: db"}, notifications())
 	assert.Contains(t, m.View(), "blocked")
 
@@ -180,7 +107,7 @@ func TestTUIRuns(t *testing.T) {
 	assert.NotNil(t, cmd, "onctl claude runs")
 	assert.False(t, m.tasking)
 	assert.Equal(t, runsView, m.top().view, "back to the runs")
-	reg := readAgentsRegistry()
+	reg := boxrun.ReadRegistry()
 	assert.Len(t, reg, 1)
 	for box, repo := range reg {
 		assert.True(t, strings.HasPrefix(box, "web-fix-login-"), box)
@@ -235,9 +162,9 @@ esac`,
 		assert.NoError(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755))
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	prevGH := boxGH
-	t.Cleanup(func() { boxGH = prevGH })
-	boxGH = filepath.Join(bin, "gh")
+	prevGH := boxrun.BoxGH
+	t.Cleanup(func() { boxrun.BoxGH = prevGH })
+	boxrun.BoxGH = filepath.Join(bin, "gh")
 	t.Setenv("FAKE_ROOT", root)
 	t.Setenv("FAKE_LOG", logFile)
 	t.Setenv("HOME", root) // newVMSSH's control dir; and no global git config (signing)
@@ -302,26 +229,18 @@ func TestRunStatusScriptOnABox(t *testing.T) {
 	b, err := newVMSSH("web", "root", "web", 22, "key")
 	assert.NoError(t, err)
 
-	out, err := b.output(context.Background(), runStatusScript())
+	out, err := b.Output(context.Background(), boxrun.StatusScript())
 	assert.NoError(t, err)
-	s, ok := parseRunStatus("web", string(out))
+	s, ok := boxrun.ParseStatus("web", string(out))
 	assert.True(t, ok)
-	assert.Equal(t, boxRun{box: "web", repo: "acme/web", dir: dir, branch: "onctl/abc", mux: "herdr",
-		status: "blocked", pr: "https://github.com/acme/web/pull/1"}, s)
+	assert.Equal(t, boxrun.Run{Box: "web", Repo: "acme/web", Dir: dir, Branch: "onctl/abc", Mux: "herdr",
+		Status: "blocked", PR: "https://github.com/acme/web/pull/1"}, s)
 
 	assert.NoError(t, os.Remove(filepath.Join(root, "boxctl", "project")))
-	out, err = b.output(context.Background(), runStatusScript())
+	out, err = b.Output(context.Background(), boxrun.StatusScript())
 	assert.NoError(t, err)
-	_, ok = parseRunStatus("web", string(out))
+	_, ok = boxrun.ParseStatus("web", string(out))
 	assert.False(t, ok)
-}
-
-// A box whose runs haven't started yet (no multiplexer recorded) says
-// so rather than looking stopped.
-func TestParseRunStatusNotStarted(t *testing.T) {
-	s, ok := parseRunStatus("b", "dir=/root/x")
-	assert.True(t, ok)
-	assert.Equal(t, "not started", s.status)
 }
 
 // Off the boxes provider only the VMs started from the view are
@@ -341,21 +260,21 @@ func TestPollRunsOnlyTouchesItsOwnVMs(t *testing.T) {
 		},
 		paused: []cloud.Vm{{Name: "old", Status: "paused"}},
 	}
-	prevReg := agentsRegistryPath
-	t.Cleanup(func() { agentsRegistryPath = prevReg })
-	agentsRegistryPath = func() (string, error) { return filepath.Join(root, "agents.json"), nil }
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(root, "agents.json"), nil }
 	for box, repo := range map[string]string{"web": "acme/web", "unreachable": "acme/api", "old": "acme/old"} {
-		assert.NoError(t, addToAgentsRegistry(box, repo))
+		assert.NoError(t, boxrun.AddToRegistry(box, repo))
 	}
 
 	runs, err := pollRuns()
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"unreachable", "web"}, connected(), "db isn't ours, old is paused")
 	if assert.Len(t, runs, 2) {
-		assert.Equal(t, "unreachable", runs[0].box)
-		assert.Equal(t, "acme/api", runs[0].repo, "the repo it was started for")
-		assert.NotEmpty(t, runs[0].err)
-		assert.Equal(t, boxRun{box: "web", repo: "acme/web", dir: dir, branch: "onctl/abc", mux: "herdr", status: "blocked"}, runs[1])
+		assert.Equal(t, "unreachable", runs[0].Box)
+		assert.Equal(t, "acme/api", runs[0].Repo, "the repo it was started for")
+		assert.NotEmpty(t, runs[0].Err)
+		assert.Equal(t, boxrun.Run{Box: "web", Repo: "acme/web", Dir: dir, Branch: "onctl/abc", Mux: "herdr", Status: "blocked"}, runs[1])
 	}
 }
 
@@ -365,12 +284,12 @@ func TestPollRunsOnlyTouchesItsOwnVMs(t *testing.T) {
 func TestRunAttachScript(t *testing.T) {
 	root, log, _ := fakeRunBox(t)
 	assert.NoError(t, os.WriteFile(filepath.Join(root, "herdr.json"), []byte(herdrBlocked), 0o600))
-	out, err := exec.Command("sh", "-c", runAttachScript(boxRun{mux: "herdr"})).CombinedOutput()
+	out, err := exec.Command("sh", "-c", boxrun.AttachScript(boxrun.Run{Mux: "herdr"})).CombinedOutput()
 	assert.NoError(t, err, string(out))
 	assert.Equal(t, "herdr workspace list\nherdr workspace focus w1\nherdr \n", log())
 
 	assert.NoError(t, os.Remove(filepath.Join(root, "log")))
-	out, err = exec.Command("sh", "-c", runAttachScript(boxRun{mux: "tmux"})).CombinedOutput()
+	out, err = exec.Command("sh", "-c", boxrun.AttachScript(boxrun.Run{Mux: "tmux"})).CombinedOutput()
 	assert.NoError(t, err, string(out))
 	assert.Equal(t, "tmux -u attach -t =claude\n", log())
 }
@@ -384,7 +303,7 @@ func TestTUIRunsPushPR(t *testing.T) {
 	dir, bare := boxProject(t, root)
 	m := listed(t, tuiFixture(), 140, 40)
 	_ = m.openView(runsView)
-	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxRun{{box: "gone"}, {box: "web", dir: dir}}})
+	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "gone"}, {Box: "web", Dir: dir}}})
 	m = next.(tuiModel)
 
 	pressP := func(box string) tuiModel {
@@ -416,9 +335,9 @@ func TestTUIRunsKeys(t *testing.T) {
 	withCloudProvider(t, "hetzner")
 	fakeRunBox(t)
 	dir := t.TempDir()
-	prevReg := agentsRegistryPath
-	t.Cleanup(func() { agentsRegistryPath = prevReg })
-	agentsRegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
 
 	m := listed(t, tuiFixture(), 140, 40)
 	_ = m.openView(runsView)
@@ -430,7 +349,7 @@ func TestTUIRunsKeys(t *testing.T) {
 		assert.Empty(t, mm.flash, k)
 	}
 
-	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxRun{{box: "gone"}, {box: "web", mux: "herdr"}}})
+	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "gone"}, {Box: "web", Mux: "herdr"}}})
 	m = next.(tuiModel)
 
 	// Polled on every refresh from now on, whichever view shows.
@@ -481,7 +400,7 @@ func TestTUIRunsKeys(t *testing.T) {
 	// A box that couldn't be remembered isn't started: off the boxes
 	// provider it would never be polled, and nobody would be told when
 	// its Claude waits.
-	agentsRegistryPath = func() (string, error) { return "", errors.New("no home") }
+	boxrun.RegistryPath = func() (string, error) { return "", errors.New("no home") }
 	ask()
 	m = typeIn(t, m, "fix login")
 	m, cmd = press(t, m, "enter")

@@ -16,6 +16,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/cdalar/onctl/internal/providerac"
@@ -29,6 +30,7 @@ import (
 	"github.com/cdalar/onctl/internal/provideropenshell"
 	"github.com/cdalar/onctl/internal/providerovh"
 	"github.com/cdalar/onctl/internal/tools"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 
 	"github.com/spf13/viper"
@@ -97,17 +99,15 @@ func Wrap(id string, p cloud.CloudProviderInterface) *Client {
 // ID is the provider's ID.
 func (c *Client) ID() string { return c.id }
 
-// Provider is the provider itself, for what this package doesn't cover
-// (images, sizes, restart, dialing a VM).
+// Provider is the provider itself, for what this package doesn't cover.
 func (c *Client) Provider() cloud.CloudProviderInterface { return c.p }
 
-// Exists reports whether a live VM is named name. A dead fc or ch microVM
-// (its VMM process gone, e.g. after a host reboot) doesn't count: Create
-// recreates it.
+// Exists reports whether a live VM is named name. A dead VM (IsDead)
+// doesn't count: Create recreates it.
 func (c *Client) Exists(name string) (bool, error) {
 	list, err := c.p.List()
 	for _, vm := range list.List {
-		if (vm.Provider == "fc" || vm.Provider == "ch") && vm.Status == "dead" {
+		if c.IsDead(vm) {
 			continue
 		}
 		if vm.Name == name {
@@ -115,6 +115,50 @@ func (c *Client) Exists(name string) (bool, error) {
 		}
 	}
 	return false, err
+}
+
+// IsDead reports whether vm, as List returned it, is dead: a local
+// microVM whose VMM process is gone (e.g. after a host reboot), on a
+// provider that reports those (fc, ch). It can't be started in place, and
+// Create makes a new one in its place.
+func (c *Client) IsDead(vm cloud.Vm) bool {
+	if vm.Status != "dead" {
+		return false
+	}
+	caps, err := cloud.CapabilitiesOf(c.id)
+	if err != nil {
+		return vm.Provider == "fc" || vm.Provider == "ch"
+	}
+	return caps.ReportsDead.Value
+}
+
+// WithSizeAndImage is vm with the size (Vm.Type) and image asked for, put
+// where this provider's Deploy reads them: on the Vm, or in its config
+// key. A size or image the provider can't take fails it with
+// ErrUnsupported, before anything is set. Empty ones are left to the
+// provider's defaults.
+func (c *Client) WithSizeAndImage(vm cloud.Vm, size, image string) (cloud.Vm, error) {
+	// An id with no declared row gets the zero row: both on the Vm.
+	caps, _ := cloud.CapabilitiesOf(c.id)
+	if size != "" && caps.Size.Value.Kind == cloud.Unsupported {
+		return cloud.Vm{}, c.unsupported(fmt.Sprintf("choosing size %q", size))
+	}
+	if image != "" && caps.Image.Value.Kind == cloud.Unsupported {
+		return cloud.Vm{}, c.unsupported(fmt.Sprintf("choosing image %q", image))
+	}
+	if size != "" {
+		vm.Type = size
+		if caps.Size.Value.Kind == cloud.FromConfig {
+			viper.Set(caps.Size.Value.Key, size)
+		}
+	}
+	if image != "" {
+		vm.Image = image
+		if caps.Image.Value.Kind == cloud.FromConfig {
+			viper.Set(caps.Image.Value.Key, image)
+		}
+	}
+	return vm, nil
 }
 
 // AddSSHKey puts the public key in publicKeyFile on the provider (where it
@@ -152,10 +196,11 @@ func (c *Client) List() (running, paused cloud.VmList, err error) {
 	log.Println("[DEBUG] VM List: ", all)
 	snapshots, pausedErr := c.p.ListPaused()
 	log.Println("[DEBUG] Paused List: ", snapshots)
+	isPaused := c.pausedCheck()
 	live := map[string]bool{}
 	for _, vm := range all.List {
 		live[vm.Name] = true
-		if PausedStatus(vm.Status) {
+		if isPaused(vm.Status) {
 			paused.List = append(paused.List, vm)
 		} else {
 			running.List = append(running.List, vm)
@@ -170,6 +215,29 @@ func (c *Client) List() (running, paused cloud.VmList, err error) {
 		}
 	}
 	return running, paused, errors.Join(listErr, pausedErr)
+}
+
+// Servers is the VMs the provider has as servers, running or stopped,
+// without the paused ones that are only a snapshot (Hetzner's): what
+// `onctl destroy all` tears down and shell completion offers.
+func (c *Client) Servers() (cloud.VmList, error) {
+	return c.p.List()
+}
+
+// Get is the VM named name, as the provider reports it.
+func (c *Client) Get(name string) (cloud.Vm, error) {
+	return c.p.GetByName(name)
+}
+
+// pausedCheck reports whether a status means paused on this provider:
+// one of its declared paused statuses, or PausedStatus for a provider
+// with none declared.
+func (c *Client) pausedCheck() func(status string) bool {
+	caps, err := cloud.CapabilitiesOf(c.id)
+	if err != nil {
+		return PausedStatus
+	}
+	return func(status string) bool { return slices.Contains(caps.PausedStatuses.Value, status) }
 }
 
 // PausedStatus reports whether a VM status means stopped/paused rather
@@ -190,14 +258,19 @@ func PausedStatus(status string) bool {
 // snapshot (Hetzner's pause deletes the server) has its snapshot deleted,
 // so it can never be resumed.
 func (c *Client) Destroy(name string) error {
-	if sd, ok := c.p.(cloud.SnapshotDestroyer); ok && c.isSnapshot(name) {
+	if sd, ok := c.p.(cloud.SnapshotDestroyer); ok && c.IsSnapshot(name) {
 		return sd.DestroySnapshot(name)
 	}
 	return c.p.Destroy(cloud.Vm{Name: name})
 }
 
-// isSnapshot tells whether name is among the provider's paused VMs.
-func (c *Client) isSnapshot(name string) bool {
+// IsSnapshot reports whether the VM named name is paused on a provider
+// where that leaves only a snapshot (Hetzner): destroying it deletes the
+// snapshot, and it can never be resumed.
+func (c *Client) IsSnapshot(name string) bool {
+	if _, ok := c.p.(cloud.SnapshotDestroyer); !ok {
+		return false
+	}
 	paused, err := c.p.ListPaused()
 	if err != nil {
 		log.Println("[DEBUG] listing paused VMs: ", err)
@@ -337,7 +410,7 @@ func build(id, onctlBin string) (cloud.CloudProviderInterface, error) {
 			return nil, err
 		}
 		return &cloud.ProviderBoxes{
-			Client: providerboxes.New(creds.APIURL, creds.Token),
+			Client: boxesapi.New(creds.APIURL, creds.Token),
 			Config: cloud.BoxesConfig{
 				VMType:   viper.GetString("boxes.vm.type"),
 				Image:    viper.GetString("boxes.vm.image"),

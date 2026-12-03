@@ -1,9 +1,12 @@
 package cmd
 
 import (
+	"encoding/base64"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestVersionCmd_CommandProperties(t *testing.T) {
@@ -21,9 +24,38 @@ func TestVersion_Variable(t *testing.T) {
 func TestVersionCmd_RunFunction(t *testing.T) {
 	// Test that the Run function is not nil and callable
 	assert.NotNil(t, versionCmd.Run)
-
-	// We can test that the function doesn't panic when called
 	assert.NotPanics(t, func() {
 		versionCmd.Run(versionCmd, []string{})
 	})
+}
+
+// The commit list is baked in at build time (the release script's git log
+// output, base64'd so quotes in subjects survive -ldflags), so decoding must
+// round-trip that exact format -- subjects with tabs and quotes included.
+func TestBuildCommits_DecodesGitLogFormat(t *testing.T) {
+	log := "88da263\t1764324000\tfeat: export 'StreamTar'\n77b03c6\t1763805600\tfix: a\tb\n"
+	commits := buildCommits(base64.StdEncoding.EncodeToString([]byte(log)))
+	require.Len(t, commits, 2)
+	assert.Equal(t, "88da263", commits[0].SHA)
+	assert.Equal(t, "feat: export 'StreamTar'", commits[0].Subject)
+	assert.Equal(t, time.Unix(1764324000, 0), commits[0].When)
+	assert.Equal(t, "fix: a\tb", commits[1].Subject)
+}
+
+// A plain `go build` has no commits; `onctl version` must then print only
+// the version, not an empty heading or an error.
+func TestBuildCommits_EmptyOrGarbage(t *testing.T) {
+	assert.Empty(t, buildCommits(""))
+	assert.Empty(t, buildCommits("not base64!"))
+}
+
+func TestHumanAgo(t *testing.T) {
+	assert.Equal(t, "just now", humanAgo(30*time.Second))
+	assert.Equal(t, "1 min ago", humanAgo(90*time.Second))
+	assert.Equal(t, "15 mins ago", humanAgo(15*time.Minute))
+	assert.Equal(t, "1 hour ago", humanAgo(time.Hour))
+	assert.Equal(t, "5 hours ago", humanAgo(5*time.Hour+59*time.Minute))
+	assert.Equal(t, "6 days ago", humanAgo(6*24*time.Hour))
+	assert.Equal(t, "2 months ago", humanAgo(65*24*time.Hour))
+	assert.Equal(t, "1 year ago", humanAgo(400*24*time.Hour))
 }

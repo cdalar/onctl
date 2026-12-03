@@ -37,10 +37,10 @@ var listCmd = &cobra.Command{
 		)
 		var pausedList cloud.VmList
 		if output == "puppet" || output == "ansible" {
-			serverList, err = provider.List()
+			serverList, err = boxClient().Servers()
 			log.Println("[DEBUG] VM List: ", serverList)
 		} else {
-			serverList, pausedList, err = listVMs(provider)
+			serverList, pausedList, err = boxClient().List()
 		}
 		// What a failed call returned is still shown (listVMs hands back
 		// the other call's VMs); the failure is the command's result.
@@ -117,12 +117,6 @@ var listCmd = &cobra.Command{
 		}
 		return listErr
 	},
-}
-
-// listVMs is what `onctl ls` and `onctl tui` show: the provider's VMs
-// split into running and paused (box.Client.List).
-func listVMs(p cloud.CloudProviderInterface) (running, paused cloud.VmList, err error) {
-	return box.Wrap(cloudProvider, p).List()
 }
 
 // isPausedStatus reports whether a VM status means stopped/paused rather

@@ -7,7 +7,8 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
-	"time"
+
+	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/spf13/cobra"
 )
@@ -36,7 +37,7 @@ func claudeList(ctx context.Context) error {
 	}
 	main := claudeBox
 	if main == "" {
-		main = claudeBoxName(dir)
+		main = boxrun.BoxName(dir)
 	}
 	vms, err := listClaudeVMs(ctx)
 	if err != nil {
@@ -74,66 +75,38 @@ func claudeList(ctx context.Context) error {
 // listBoxWorkspaces writes a row per workspace on the project's
 // (running) box.
 func listBoxWorkspaces(ctx context.Context, tw *tabwriter.Writer, dir string) (int, error) {
-	t, err := openClaudeBox(ctx, false, false)
+	t, err := openClaudeBox(ctx)
 	if err != nil {
 		return 0, err
 	}
-	defer t.box.close()
-	if t.needsCopy {
+	defer t.Box.Close()
+	if t.NeedsCopy {
 		return 0, nil
 	}
-	out, err := t.box.output(ctx, "git -C "+shellQuote(dir)+" worktree list --porcelain 2>/dev/null; echo '--sessions--'; "+mux.list())
+	out, err := t.Box.Output(ctx, "git -C "+shellQuote(dir)+" worktree list --porcelain 2>/dev/null; echo '--sessions--'; "+mux.List())
 	if err != nil {
 		return 0, err
 	}
 	porcelain, sessions, _ := strings.Cut(string(out), "--sessions--")
-	branches := worktreeBranches(porcelain)
-	activity := mux.parseList(sessions)
-	worktrees := parseWorktrees(porcelain, dir)
-	sort.SliceStable(worktrees, func(i, j int) bool { return worktrees[i].name < worktrees[j].name })
+	branches := boxrun.WorktreeBranches(porcelain)
+	activity := mux.ParseList(sessions)
+	worktrees := boxrun.ParseWorktrees(porcelain, dir)
+	sort.SliceStable(worktrees, func(i, j int) bool { return worktrees[i].Name < worktrees[j].Name })
 	for _, w := range worktrees {
-		s := newWorkspace(dir, w.name)
-		name := w.name
+		s := boxrun.NewWorkspace(dir, w.Name)
+		name := w.Name
 		if name == "" {
 			name = "(main)"
 		}
 		state, active := "stopped", "-"
-		if a, ok := activity[s.session]; ok {
+		if a, ok := activity[s.Session]; ok {
 			state, active = "running", a
 		}
-		branch := branches[w.dir]
+		branch := branches[w.Dir]
 		if branch == "" {
 			branch = "-"
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", name, branch, state, active, t.name)
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", name, branch, state, active, t.Name)
 	}
 	return len(worktrees), nil
-}
-
-// worktreeBranches maps each worktree's path to its branch, from `git
-// worktree list --porcelain`.
-func worktreeBranches(porcelain string) map[string]string {
-	branches := map[string]string{}
-	path := ""
-	for _, line := range strings.Split(porcelain, "\n") {
-		if p, ok := strings.CutPrefix(line, "worktree "); ok {
-			path = p
-		} else if b, ok := strings.CutPrefix(line, "branch refs/heads/"); ok {
-			branches[path] = b
-		}
-	}
-	return branches
-}
-
-func ago(t time.Time) string {
-	d := time.Since(t).Round(time.Second)
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	}
-	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 }

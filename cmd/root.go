@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/cdalar/onctl/internal/providerazure"
 	"github.com/cdalar/onctl/internal/providergcp"
@@ -52,7 +53,7 @@ var (
 				return nil
 			}
 			switch cmd.Name() {
-			case "init", "version", "help", "import", "login", "logout", "__complete", "__completeNoDesc":
+			case "init", "version", "help", "import", "login", "logout", "host-agent", "capabilities", "__complete", "__completeNoDesc":
 				return nil
 			}
 			// `onctl completion <shell>` only prints a script; the install
@@ -60,16 +61,21 @@ var (
 			if cmd.Parent().Name() == "completion" {
 				return nil
 			}
-			// onctl tui with neither -p nor ONCTL_CLOUD: the provider last
-			// picked in the tui, or, the first time, none yet and the tui
-			// asks for one on its providers list (picking, in tui.go).
-			if cmd == tuiCmd && providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" && term.IsTerminal(int(os.Stdin.Fd())) {
-				if providerFlag = loadTUIProvider(); providerFlag == "" {
-					return nil
-				}
+			// The backlog is a file or a forge's issues: only dispatch, which
+			// starts runs on boxes, needs a provider -- boxes, as onctl
+			// claude's.
+			if isBacklogCommand(cmd) && cmd != backlogDispatchCmd {
+				return nil
 			}
-			if isClaudeCommand(cmd) {
+			if isClaudeCommand(cmd) || cmd == backlogDispatchCmd {
 				providerFlag = claudeProvider(providerFlag, os.Getenv("ONCTL_CLOUD"))
+			} else {
+				useSavedProvider()
+			}
+			// onctl tui with no provider named or picked before: it asks
+			// for one on its providers list (picking, in tui.go).
+			if cmd == tuiCmd && providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" && term.IsTerminal(int(os.Stdin.Fd())) {
+				return nil
 			}
 			if err := applyProviderFlag(); err != nil {
 				return err
@@ -120,6 +126,14 @@ func checkCloudProvider() string {
 // Execute executes the root command. Provider selection and config loading now
 // happen in rootCmd.PersistentPreRunE (after flag parsing) so CLI flags can
 // override config values.
+// interruptHandled is set while the running command answers Ctrl-C
+// itself, as backlog dispatch does: main lets the first one through.
+var interruptHandled atomic.Bool
+
+// InterruptHandled reports whether the running command answers Ctrl-C
+// itself, finishing what it was doing; a second Ctrl-C still exits.
+func InterruptHandled() bool { return interruptHandled.Load() }
+
 func Execute() error {
 	log.Println("[DEBUG] Args: " + strings.Join(os.Args, ","))
 	return rootCmd.Execute()
@@ -250,6 +264,27 @@ func isClaudeCommand(cmd *cobra.Command) bool {
 	return false
 }
 
+// isBacklogCommand reports whether cmd is onctl backlog or one of its
+// subcommands.
+func isBacklogCommand(cmd *cobra.Command) bool {
+	for c := cmd; c != nil; c = c.Parent() {
+		if c == backlogCmd {
+			return true
+		}
+	}
+	return false
+}
+
+// useSavedProvider makes the provider last picked in the tui the one a
+// command uses when neither -p nor ONCTL_CLOUD names one, ahead of
+// guessing one from credentials (tools.WhichCloudProvider). onctl claude
+// doesn't call it: it keeps boxes as its default (claudeProvider).
+func useSavedProvider() {
+	if providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" {
+		providerFlag = loadTUIProvider()
+	}
+}
+
 // applyProviderFlag makes -p/--provider win over ONCTL_CLOUD, which is what
 // checkCloudProvider reads.
 func applyProviderFlag() error {
@@ -266,13 +301,14 @@ func applyProviderFlag() error {
 // Cobra's shell-completion machinery (`__complete`) resolves
 // ValidArgsFunction without running PersistentPreRunE
 // (https://github.com/spf13/cobra/issues/1291), so completion functions that
-// call provider.List() (destroy, ssh) must invoke this themselves, or they'd
+// list VMs (destroy, ssh) must invoke this themselves, or they'd
 // dereference a nil provider. Cobra does parse flags first, so -p is applied
 // here too: `onctl -p ac destroy <TAB>` must list ac's VMs, not ONCTL_CLOUD's.
 func ensureProvider() {
 	if provider != nil {
 		return
 	}
+	useSavedProvider()
 	if err := applyProviderFlag(); err != nil {
 		log.Println("[DEBUG] completion: " + err.Error())
 		return

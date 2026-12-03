@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"github.com/cdalar/onctl/pkg/box"
 	"log"
 	"os"
 
@@ -9,7 +10,6 @@ import (
 	"github.com/cdalar/onctl/internal/ui"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 	"gopkg.in/yaml.v2"
 )
 
@@ -87,7 +87,7 @@ var sshCmd = &cobra.Command{
 		if provider == nil {
 			return nil, cobra.ShellCompDirectiveError
 		}
-		VMList, err := provider.List()
+		VMList, err := boxClient().Servers()
 		list := []string{}
 		for _, vm := range VMList.List {
 			list = append(list, vm.Name)
@@ -154,50 +154,22 @@ var sshCmd = &cobra.Command{
 				log.Fatalln(err)
 			}
 		}
-		// Imported (static) hosts carry their own key/port from `onctl import`;
-		// skip reading the global default key — we'll load credentials from inventory below.
+		// Imported (static) hosts carry their own key/port from `onctl
+		// import`; box.Connect uses them unless -k/--port say otherwise.
 		usesImportedKey := cloudProvider == "static" && sshOpt.Key == ""
-
-		var privateKey []byte
-		if !usesImportedKey {
-			pk, err := os.ReadFile(privateKeyFile)
-			if err != nil {
-				log.Fatal(err)
-			}
-			privateKey = pk
+		sshPort := sshOpt.Port
+		if cloudProvider == "static" && !cmd.Flags().Changed("port") {
+			sshPort = 0
 		}
-		vm, err := provider.GetByName(args[0])
+		vm, err := boxClient().Get(args[0])
 		if err != nil {
 			log.Fatalln(err)
 		}
-		remote := tools.Remote{
-			Username:   viper.GetString(cloudProvider + ".vm.username"),
-			IPAddress:  vm.IP,
-			SSHPort:    sshOpt.Port,
-			PrivateKey: string(privateKey),
-			Spinner:    s,
+		conn, err := connect(vm, sshOpt.Key, sshPort, s)
+		if err != nil {
+			log.Fatalln(err)
 		}
-		attachDialer(&remote, vm)
-		// For imported (static) hosts, the username/port/key live in the
-		// inventory, not in viper config or global SSH defaults.
-		if cloudProvider == "static" {
-			if sp, spErr := staticProvider(); spErr == nil {
-				if h, hErr := sp.GetHost(args[0]); hErr == nil {
-					remote.Username = h.Username
-					if !cmd.Flags().Changed("port") {
-						remote.SSHPort = h.SSHPort
-					}
-					if sshOpt.Key == "" && h.PrivateKey != "" {
-						_, privateKeyPath := getSSHKeyFilePaths(h.PrivateKey)
-						if pk, err := os.ReadFile(privateKeyPath); err == nil {
-							remote.PrivateKey = string(pk)
-						} else {
-							log.Println("[DEBUG] failed to read imported host private key:", err)
-						}
-					}
-				}
-			}
-		}
+		defer func() { _ = conn.Close() }()
 
 		if sshOpt.DotEnvFile != "" {
 			dotEnvVars, err := tools.ParseDotEnvFile(sshOpt.DotEnvFile)
@@ -207,33 +179,20 @@ var sshCmd = &cobra.Command{
 			sshOpt.Variables = append(dotEnvVars, sshOpt.Variables...)
 		}
 
-		if len(sshOpt.UploadFiles) > 0 {
-			ProcessUploadSlice(sshOpt.UploadFiles, remote)
+		setup := box.Setup{
+			Uploads:    parseUploads(sshOpt.UploadFiles),
+			ApplyFiles: applyFileFound,
+			Vars:       sshOpt.Variables,
+			Downloads:  parseDownloads(sshOpt.DownloadFiles),
+			Out:        os.Stdout,
 		}
-
-		// BEGIN Apply File
-		for i, applyFile := range applyFileFound {
-			// No spinner here: the apply file's own output streams to
-			// stdout (see tools.CopyAndRunRemoteFile) and would be
-			// garbled by one.
-			s.Stop()
-			fmt.Println("Running " + sshOpt.ApplyFiles[i] + " on Remote...")
-
-			err = remote.CopyAndRunRemoteFile(&tools.CopyAndRunRemoteFileConfig{
-				File: applyFile,
-				Vars: sshOpt.Variables,
-			})
-			if err != nil {
-				log.Println(err)
-			}
-			s.Stop()
-			fmt.Println("\033[32m\u2714\033[0m " + sshOpt.ApplyFiles[i] + " ran on Remote")
-
-		}
-		// END Apply File
-
-		if len(sshOpt.DownloadFiles) > 0 {
-			ProcessDownloadSlice(sshOpt.DownloadFiles, remote)
+		printProgress(s, &setup)
+		// A failed upload, apply file or download doesn't stop the
+		// trailing command; it fails the command after.
+		provisionErr := boxClient().Provision(conn, setup)
+		s.Stop()
+		if provisionErr != nil {
+			log.Println(provisionErr)
 		}
 		remoteCmd := parseRemoteCmd(os.Args)
 		// Run the trailing `-- command` whenever one is given, even alongside
@@ -241,15 +200,8 @@ var sshCmd = &cobra.Command{
 		// it was silently dropped whenever those flags were also present.
 		if shouldSSHInto(isDirectSSH, remoteCmd) {
 			sshKey := privateKeyFile
-			sshPort := sshOpt.Port
-			if cloudProvider == "static" {
-				if usesImportedKey {
-					sshKey = ""
-				}
-				if !cmd.Flags().Changed("port") {
-					// let static.SSHInto fall back to the imported host's own port
-					sshPort = 0
-				}
+			if usesImportedKey {
+				sshKey = ""
 			}
 			code, err := boxClient().SSH(args[0], sshPort, sshKey, remoteCmd, cloud.Stdio{})
 			if err != nil {
@@ -258,6 +210,9 @@ var sshCmd = &cobra.Command{
 			if code != 0 {
 				os.Exit(code)
 			}
+		}
+		if provisionErr != nil {
+			os.Exit(1)
 		}
 	},
 }

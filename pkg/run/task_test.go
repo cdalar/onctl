@@ -1,0 +1,305 @@
+package run
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The agent pushes and writes the pull request down; the runner opens
+// it, so the agent needs no forge CLI.
+func TestTaskPrompt(t *testing.T) {
+	p := TaskPrompt("fix the bug", []string{"o/n"}, []string{"/root/n"}, "boxctl/fix-the-bug-ab12cd", "/g")
+	for _, want := range []string{"fix the bug\n", "o/n", "git push -u origin boxctl/fix-the-bug-ab12cd", "/g/pr.md", "word for word", "Don't open the pull request yourself"} {
+		assert.Contains(t, p, want)
+	}
+	assert.NotContains(t, p, "gh pr create")
+
+	p = TaskPrompt("bump it", []string{"o/a", "p/b"}, []string{"/root/workspace/a", "/root/workspace/b"}, "boxctl/bump-ab12cd", "/g")
+	for _, want := range []string{"bump it\n", "- o/a, in /root/workspace/a; its pull request goes in /g/pr-a.md", "- p/b, in /root/workspace/b; its pull request goes in /g/pr-b.md", "for each repository you changed", "word for word"} {
+		assert.Contains(t, p, want)
+	}
+	assert.NotContains(t, p, "gh pr create")
+}
+
+// A follow-up works on the pull request's own branch: pushing over it or
+// opening another would lose what's there.
+func TestFollowUpPrompt(t *testing.T) {
+	p := FollowUpPrompt("make CI pass", "o/r", 7, "fix/x")
+	for _, want := range []string{"make CI pass\n", "o/r", "fix/x", "#7", "never force-push", "don't open a new pull request", "gh pr comment 7"} {
+		assert.Contains(t, p, want)
+	}
+}
+
+// taskRunner sets up root as a box for g's runner: a claude and a gh
+// that behave as given (gh records what it's asked to open: its
+// arguments, then the body it was given), binDir first on PATH if set.
+// It runs the runner and returns status.json and what was opened.
+func taskRunner(t *testing.T, root, binDir string, g TaskRunner, claude, gh string) (status, created string) {
+	t.Helper()
+	home := filepath.Join(root, "home")
+	write(t, filepath.Join(g.TaskDir, "prompt.txt"), "the goal\nline two")
+	claudeBin := filepath.Join(home, ".local", "bin", "claude")
+	write(t, claudeBin, "#!/bin/sh\n"+claude)
+	rec := filepath.Join(root, "created")
+	write(t, g.GH, "#!/bin/sh\n"+`if [ "$2" = create ]; then echo "$*" >>`+rec+`; for a; do [ -n "$body" ] && { cat "$a" >>`+rec+`; body=; }; [ "$a" = --body-file ] && body=1; done; fi
+`+gh)
+	for _, f := range []string{claudeBin, g.GH} {
+		require.NoError(t, os.Chmod(f, 0o755))
+	}
+	path := "/usr/bin:/bin"
+	if binDir != "" {
+		path = binDir + ":" + path
+	}
+	c := exec.Command("sh", "-c", g.Script())
+	c.Env = []string{"HOME=" + home, "PATH=" + path, "GIT_CONFIG_GLOBAL=" + os.DevNull}
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Logf("runner: %v %s", err, out)
+	}
+	s, _ := os.ReadFile(filepath.Join(g.TaskDir, "status.json"))
+	cr, _ := os.ReadFile(rec)
+	return strings.TrimSpace(string(s)), string(cr)
+}
+
+// plainRunner is a runner in root/project, which isn't a git repository.
+func plainRunner(t *testing.T, root string) TaskRunner {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "project"), 0o755))
+	return TaskRunner{Dir: filepath.Join(root, "project"), Branch: "boxctl/x-ab12cd", TaskDir: filepath.Join(root, "goal"),
+		EnvFile: filepath.Join(root, "env"), Args: []string{"--model", "opus"}, GH: filepath.Join(root, "gh")}
+}
+
+// The runner picks up the credentials and deletes them, runs claude
+// with the task in a sandbox, and records the pull request it finds.
+func TestTaskRunnerDone(t *testing.T) {
+	root := t.TempDir()
+	g := plainRunner(t, root)
+	write(t, g.EnvFile, "export CLAUDE_CODE_OAUTH_TOKEN=secret\n")
+	status, _ := taskRunner(t, root, "", g,
+		`echo "token=$CLAUDE_CODE_OAUTH_TOKEN sandbox=$IS_SANDBOX cwd=$(basename "$PWD") args=$*"`,
+		`echo https://github.com/o/n/pull/7`)
+	assert.Contains(t, status, `"status":"done"`)
+	assert.Contains(t, status, `"pr_url":"https://github.com/o/n/pull/7"`)
+	assert.Contains(t, status, `"branch":"boxctl/x-ab12cd"`)
+	log, _ := os.ReadFile(filepath.Join(g.TaskDir, "claude.log"))
+	for _, want := range []string{"token=secret", "sandbox=1", "cwd=project", "-p the goal\nline two", "--dangerously-skip-permissions", "--model opus"} {
+		assert.Contains(t, string(log), want)
+	}
+	assert.NoFileExists(t, g.EnvFile, "the credentials outlive the start")
+}
+
+// A run fails when claude does, and when it ends with no pull request.
+func TestTaskRunnerFailed(t *testing.T) {
+	root := t.TempDir()
+	status, _ := taskRunner(t, root, "", plainRunner(t, root), `echo trouble; exit 3`, `echo https://github.com/o/n/pull/7`)
+	assert.Contains(t, status, `"status":"failed"`)
+	assert.Contains(t, status, "exited with status 3")
+
+	root = t.TempDir()
+	status, _ = taskRunner(t, root, "", plainRunner(t, root), `echo done`, `exit 0`)
+	assert.Contains(t, status, `"status":"failed"`)
+	assert.Contains(t, status, `"pr_url":""`)
+	assert.Contains(t, status, "without a pull request")
+}
+
+// pushedClone is a clone at root/ws/name of a new origin, on branch,
+// which is on origin too if pushed.
+func pushedClone(t *testing.T, root, name, branch string, pushed bool) string {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	origin, dir := filepath.Join(root, name+".git"), filepath.Join(root, "ws", name)
+	runIn(t, root, "git", "init", "-q", "--bare", origin)
+	runIn(t, root, "git", "clone", "-q", origin, dir)
+	runIn(t, dir, "git", "checkout", "-q", "-b", branch)
+	write(t, filepath.Join(dir, "a.txt"), "a")
+	runIn(t, dir, "git", "add", ".")
+	runIn(t, dir, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "the change")
+	if pushed {
+		runIn(t, dir, "git", "push", "-q", "-u", "origin", branch)
+	}
+	return dir
+}
+
+// The runner opens the pull request the agent wrote down, once the agent
+// has pushed its branch: title from the first line, body from the rest.
+// A branch that wasn't pushed, a run that failed, or a pull request
+// that's there already (a follow-up's) opens nothing.
+func TestTaskRunnerOpensThePR(t *testing.T) {
+	const branch = "boxctl/x-ab12cd"
+	const listNone = `[ "$2" = list ] && exit 0; echo https://github.com/o/n/pull/9`
+	writePR := `printf 'Fix the bug\n\n## Task\nthe goal\n\n## Summary\nfixed\n' >"$GOAL/pr.md"`
+	runner := func(root string, pushed bool) TaskRunner {
+		return TaskRunner{Dir: pushedClone(t, root, "n", branch, pushed), Branch: branch, TaskDir: filepath.Join(root, "goal"), EnvFile: filepath.Join(root, "none"), GH: filepath.Join(root, "gh")}
+	}
+
+	root := t.TempDir()
+	g := runner(root, true)
+	status, created := taskRunner(t, root, "", g, "GOAL="+g.TaskDir+"; "+writePR, listNone)
+	assert.Contains(t, status, `"status":"done"`)
+	assert.Contains(t, status, `"pr_url":"https://github.com/o/n/pull/9"`)
+	assert.Equal(t, "pr create --head "+branch+" --title Fix the bug --body-file "+g.TaskDir+"/pr.md.body\n## Task\nthe goal\n\n## Summary\nfixed\n", created)
+
+	// No file: the pull request comes from the commits.
+	root = t.TempDir()
+	_, created = taskRunner(t, root, "", runner(root, true), "true", listNone)
+	assert.Equal(t, "pr create --head "+branch+" --fill\n", created)
+
+	for name, tc := range map[string]struct {
+		pushed     bool
+		claude, gh string
+	}{
+		"not pushed":   {false, writePR, listNone},
+		"claude fails": {true, writePR + "; exit 3", listNone},
+		"one's there":  {true, writePR, `echo https://github.com/o/n/pull/4`},
+	} {
+		root := t.TempDir()
+		g := runner(root, tc.pushed)
+		_, created := taskRunner(t, root, "", g, "GOAL="+g.TaskDir+"; "+tc.claude, tc.gh)
+		assert.Empty(t, created, name)
+	}
+}
+
+// With several repositories each one's pull request is opened from its
+// own file, one the agent didn't push gets none, and every one found is
+// reported.
+func TestTaskRunnerSeveralRepos(t *testing.T) {
+	const branch = "boxctl/x-ab12cd"
+	root := t.TempDir()
+	a, b := pushedClone(t, root, "a", branch, true), pushedClone(t, root, "b", branch, false)
+	c := pushedClone(t, root, "c", branch, true)
+	g := TaskRunner{Dir: filepath.Join(root, "ws"), RepoDirs: []string{a, b, c}, Branch: branch, TaskDir: filepath.Join(root, "goal"), EnvFile: filepath.Join(root, "none"), GH: filepath.Join(root, "gh")}
+	claude := `printf 'In a\n\nbody a\n' >` + g.TaskDir + `/pr-a.md; printf 'In b\n\nbody b\n' >` + g.TaskDir + `/pr-b.md`
+	// c has one already (a follow-up's): it's found, not opened.
+	gh := `case "$2-$PWD" in list-*/c) echo https://github.com/o/c/pull/3;; list-*) exit 0;; *) echo https://github.com/o/$(basename "$PWD")/pull/1;; esac`
+	status, created := taskRunner(t, root, "", g, claude, gh)
+	assert.Contains(t, status, `"status":"done"`)
+	assert.Contains(t, status, `"pr_url":"https://github.com/o/a/pull/1"`)
+	assert.Contains(t, status, `"pr_urls":["https://github.com/o/a/pull/1","https://github.com/o/c/pull/3"]`)
+	assert.Contains(t, created, "--title In a")
+	assert.Contains(t, created, "body a")
+	assert.NotContains(t, created, "In b")
+}
+
+// The runner reports each status to the control plane through the
+// image's boxctl-status, handing it status.json -- not a copy, so the
+// sender can re-read it (the newest status wins a race) -- and waits for
+// the reports, so a run that ends doesn't lose its last one.
+func TestTaskRunnerReports(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	rec := filepath.Join(root, "reports")
+	// setsid too: boxes have it, macOS doesn't.
+	write(t, filepath.Join(bin, "setsid"), "#!/bin/sh\nexec \"$@\"\n")
+	// A slow sender: the runner must still wait for it.
+	write(t, filepath.Join(bin, "boxctl-status"), "#!/bin/sh\nsleep 0.3\necho \"$1 $(cat \"$1\")\" >>"+rec+"\n")
+	for _, f := range []string{"setsid", "boxctl-status"} {
+		require.NoError(t, os.Chmod(filepath.Join(bin, f), 0o755))
+	}
+	g := plainRunner(t, root)
+	status, _ := taskRunner(t, root, bin, g, `echo ok`, `echo https://github.com/o/n/pull/7`)
+	require.Contains(t, status, `"status":"done"`)
+	b, _ := os.ReadFile(rec)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	require.Len(t, lines, 2, "running, then done")
+	for _, l := range lines {
+		assert.True(t, strings.HasPrefix(l, filepath.Join(g.TaskDir, "status.json")+" {"), "report %q: want status.json's path, then its content", l)
+	}
+	assert.Contains(t, lines[1], `"status":"done"`)
+}
+
+// StartTask stages the credentials, writes the prompt and the runner in
+// the run's own directory, and starts the runner detached in the box's
+// multiplexer -- in the project, on its branch.
+func TestStartTask(t *testing.T) {
+	cmds := sshLogging(t)
+	s := &Session{o: Options{Branch: "boxctl/fix-ab12cd"}, Name: "b", Dir: "/root/api", RepoDirs: []string{"/root/api"}, Box: NewSSH("b", "root@b"), Mux: Tmux{}}
+	require.NoError(t, s.StartTask(context.Background(), Task{ID: "ab12cd", Prompt: "fix it", Env: "export X=1\n", Args: []string{"--model", "opus"}}))
+	got := cmds()
+	require.Len(t, got, 4)
+	assert.Contains(t, got[0], "claude-goal-ab12cd.env", "the credentials go where the runner picks them up")
+	assert.Contains(t, got[1], "cat >"+ShellQuote(TaskDir("ab12cd")+"/prompt.txt"))
+	assert.Contains(t, got[2], "cat >"+ShellQuote(TaskDir("ab12cd")+"/run.sh"))
+	assert.Contains(t, got[2], "ln -sfn "+ShellQuote(TaskDir("ab12cd"))+" "+TasksDir+"/latest")
+	w := NewWorkspace("/root/api", "")
+	w.Session = "claude-goal-ab12cd"
+	assert.Equal(t, strings.Join(strings.Fields(Tmux{}.Start(w, "sh "+ShellQuote(TaskDir("ab12cd")+"/run.sh"), true)), " "),
+		strings.Join(strings.Fields(got[3]), " "))
+}
+
+// taskBoxes is a Boxes whose Open makes the box named (or finds it, if
+// there) unless it's told to fail, and records what's deleted.
+type taskBoxes struct {
+	there   bool  // the box was there before
+	openErr error // Open's, after making the box
+	made    []string
+	deleted []string
+}
+
+func (b *taskBoxes) Open(_ context.Context, name string, _ BoxSpec, create bool) (*SSH, bool, error) {
+	if !b.there {
+		b.made = append(b.made, name)
+	}
+	if b.openErr != nil {
+		return nil, false, b.openErr
+	}
+	return NewSSH(name, "root@"+name), !b.there, nil
+}
+
+func (b *taskBoxes) Destroy(_ context.Context, name string) error {
+	b.deleted = append(b.deleted, name)
+	return nil
+}
+
+func (b *taskBoxes) List(context.Context) ([]BoxInfo, error) {
+	var out []BoxInfo
+	for _, n := range b.made {
+		out = append(out, BoxInfo{Name: n, State: "running"})
+	}
+	return out, nil
+}
+
+// An unattended run's box holds nothing until its runner starts, and a
+// box with no run never reports a status: one StartUnattended made is
+// deleted if anything fails before that. A box that was there before
+// isn't its to delete.
+func TestStartUnattended(t *testing.T) {
+	cmds := sshLogging(t)
+	// A new box holds no project yet: the clone goes there.
+	ssh, err := exec.LookPath("ssh")
+	require.NoError(t, err)
+	b, err := os.ReadFile(ssh)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(ssh, []byte(strings.Replace(string(b), "cat >/dev/null\n", "cat >/dev/null\ncase \"$last\" in *s=copy*) echo copy;; esac\n", 1)), 0o755))
+	o := Options{Box: "q1-code-1", Repos: []string{"o/r"}, Create: true, GitHub: GitHubOff, Branch: "onctl/ab12", Mux: Tmux{}}
+	task := Task{ID: "q1-code-1", Prompt: "fix it"}
+	broken := o
+	broken.Configure = func(context.Context, *SSH) error { return errors.New("no harness") }
+
+	boxes := &taskBoxes{}
+	require.NoError(t, StartUnattended(t.Context(), boxes, o, task))
+	assert.Empty(t, boxes.deleted)
+	assert.True(t, slices.ContainsFunc(cmds(), func(l string) bool { return strings.Contains(l, TaskDir("q1-code-1")+"/run.sh") }), "the runner starts")
+
+	boxes = &taskBoxes{}
+	assert.ErrorContains(t, StartUnattended(t.Context(), boxes, broken, task), "no harness")
+	assert.Equal(t, []string{"q1-code-1"}, boxes.deleted, "a box it made, set up wrong")
+
+	boxes = &taskBoxes{openErr: errors.New("can't ssh into q1-code-1")}
+	assert.Error(t, StartUnattended(t.Context(), boxes, o, task))
+	assert.Equal(t, []string{"q1-code-1"}, boxes.deleted, "a box it made and couldn't reach")
+
+	boxes = &taskBoxes{there: true}
+	assert.Error(t, StartUnattended(t.Context(), boxes, broken, task))
+	assert.Empty(t, boxes.deleted, "a box that was there before")
+
+	o.Box = ""
+	assert.Error(t, StartUnattended(t.Context(), &taskBoxes{}, o, task), "a box of its own, named")
+}

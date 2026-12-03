@@ -2,7 +2,10 @@ package box_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
+	"net"
 	"os/exec"
 	"strings"
 	"testing"
@@ -88,7 +91,12 @@ func (f *fakeProvider) SSHInto(name string, port int, key string, command []stri
 }
 
 func (f *fakeProvider) GetByName(name string) (cloud.Vm, error) {
-	return cloud.Vm{}, errors.New("not used")
+	for _, vm := range f.vms {
+		if vm.Name == name {
+			return vm, nil
+		}
+	}
+	return cloud.Vm{}, errors.New("no VM " + name)
 }
 
 // snapshotProvider is a provider whose paused VMs are only snapshots
@@ -306,4 +314,181 @@ func TestNew_MissingCredentialsIsAnError(t *testing.T) {
 func TestHetznerDeploy_BadKeyIDIsAnError(t *testing.T) {
 	_, err := (cloud.ProviderHetzner{}).Deploy(cloud.Vm{Name: "x", SSHKeyID: "not-a-number"})
 	assert.Error(t, err)
+}
+
+// A provider without a capability says so with ErrUnsupported, which the
+// CLIs turn into their own "not supported" message rather than an error.
+func TestCapabilities_UnsupportedIsErrUnsupported(t *testing.T) {
+	c := box.Wrap("fake", &fakeProvider{})
+	_, err := c.Images()
+	assert.ErrorIs(t, err, box.ErrUnsupported)
+	_, err = c.Sizes()
+	assert.ErrorIs(t, err, box.ErrUnsupported)
+	_, err = c.Restart("web", cloud.RestartOptions{})
+	assert.ErrorIs(t, err, box.ErrUnsupported)
+	assert.ErrorIs(t, c.AuthorizeKey(cloud.Vm{Name: "web"}, "ssh-ed25519 AAAA"), box.ErrUnsupported)
+	assert.False(t, c.CanRestart())
+	assert.False(t, c.Tunneled())
+}
+
+// Dial on a provider whose VMs have addresses goes straight to the VM's
+// IP, looked up by name: that's what lets ssh-proxy and port-forward
+// work on every provider, not only boxes.
+func TestDial_DirectLooksUpTheIP(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	go func() {
+		if conn, err := ln.Accept(); err == nil {
+			_, _ = conn.Write([]byte("SSH-2.0-fake\r\n"))
+			_ = conn.Close()
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+	p := &fakeProvider{vms: []cloud.Vm{{Name: "web", IP: "127.0.0.1"}}}
+
+	conn, err := box.Wrap("fake", p).Dial(context.Background(), cloud.Vm{Name: "web"}, port)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	got, err := io.ReadAll(conn)
+	require.NoError(t, err)
+	assert.Equal(t, "SSH-2.0-fake\r\n", string(got))
+}
+
+// A stopped openshell sandbox or boxes VM is listed with status "paused";
+// counting it as running sends callers to ssh into a box that isn't up
+// instead of resuming it.
+func TestList_PausedStatusOfTheProvider(t *testing.T) {
+	for _, id := range []string{"openshell", "boxes"} {
+		p := &fakeProvider{vms: []cloud.Vm{{Name: "web", Status: "paused"}, {Name: "api", Status: "running"}}}
+		running, paused, err := box.Wrap(id, p).List()
+		require.NoError(t, err)
+		assert.Equal(t, []string{"api"}, names(running), id)
+		assert.Equal(t, []string{"web"}, names(paused), id)
+	}
+}
+
+// A stopped AWS instance was paused before the declarations took over,
+// and must stay so: resume is how it comes back.
+func TestList_StoppedAWSIsPaused(t *testing.T) {
+	p := &fakeProvider{vms: []cloud.Vm{{Name: "web", Status: "stopped"}}}
+	running, paused, err := box.Wrap("aws", p).List()
+	require.NoError(t, err)
+	assert.Empty(t, running.List)
+	assert.Equal(t, []string{"web"}, names(paused))
+}
+
+// Outside openshell and boxes, moving classification to the declarations
+// must not move any VM between running and paused: each status a provider
+// emits lands where PausedStatus put it.
+func TestList_DeclaredStatusesMatchPausedStatus(t *testing.T) {
+	emitted := map[string][]string{
+		"azure":   {"VM deallocated", "VM running"},
+		"gcp":     {"TERMINATED", "RUNNING"},
+		"hetzner": {"off", "running"},
+		"ovh":     {"SHELVED", "SHELVED_OFFLOADED", "ACTIVE"},
+		"ac":      {"stopped", "running"},
+		"aws":     {"stopped", "running"},
+		"fc":      {"running", "dead"},
+		"ch":      {"running", "dead"},
+		"static":  {"imported"},
+	}
+	for id, statuses := range emitted {
+		for _, s := range statuses {
+			p := &fakeProvider{vms: []cloud.Vm{{Name: "web", Status: s}}}
+			_, paused, err := box.Wrap(id, p).List()
+			require.NoError(t, err)
+			assert.Equal(t, box.PausedStatus(s), len(paused.List) == 1, "%s %q", id, s)
+		}
+	}
+}
+
+// gcp's Deploy reads the machine type from gcp.type, not the Vm: a size
+// asked for has to land there, or the VM silently gets the default.
+func TestWithSizeAndImage_GCPSizeGoesToConfig(t *testing.T) {
+	t.Cleanup(func() { viper.Set("gcp.type", nil) })
+	_, err := box.Wrap("gcp", &fakeProvider{}).WithSizeAndImage(cloud.Vm{Name: "web"}, "e2-small", "")
+	require.NoError(t, err)
+	assert.Equal(t, "e2-small", viper.GetString("gcp.type"))
+}
+
+// hetzner takes the size off the Vm; writing a config key too would leak
+// one box's size into every later create in the process.
+func TestWithSizeAndImage_HetznerSizeOnTheVm(t *testing.T) {
+	t.Cleanup(func() { viper.Set("hetzner.vm.type", nil) })
+	vm, err := box.Wrap("hetzner", &fakeProvider{}).WithSizeAndImage(cloud.Vm{Name: "web"}, "cx22", "")
+	require.NoError(t, err)
+	assert.Equal(t, "cx22", vm.Type)
+	assert.False(t, viper.IsSet("hetzner.vm.type"), "no config key is written")
+}
+
+// A size or image the provider can't take used to be dropped without a
+// word, so the caller got a box unlike the one asked for. It must fail,
+// say which provider and value, and be ErrUnsupported so callers can tell
+// it from a provider failure -- before any config key is written.
+func TestWithSizeAndImage_UnsupportedFails(t *testing.T) {
+	t.Cleanup(func() {
+		viper.Set("gcp.type", nil)
+		viper.Set("azure.vm.image", nil)
+	})
+	for _, tc := range []struct{ id, size, image, named string }{
+		{"gcp", "e2-small", "debian-12", "debian-12"},
+		{"azure", "", "ubuntu-24.04", "ubuntu-24.04"},
+		{"openshell", "large", "", "large"},
+		{"static", "large", "", "large"},
+	} {
+		_, err := box.Wrap(tc.id, &fakeProvider{}).WithSizeAndImage(cloud.Vm{Name: "web"}, tc.size, tc.image)
+		require.ErrorIs(t, err, box.ErrUnsupported, tc.id)
+		assert.ErrorContains(t, err, tc.id)
+		assert.ErrorContains(t, err, tc.named)
+	}
+	assert.False(t, viper.IsSet("gcp.type"), "the gcp size isn't applied when its image fails")
+	assert.False(t, viper.IsSet("azure.vm.image"))
+}
+
+// No size or image asked for means the provider's defaults: nothing on the
+// Vm, no config written, no error even where choosing one is unsupported.
+func TestWithSizeAndImage_EmptyChangesNothing(t *testing.T) {
+	for _, id := range box.Providers {
+		in := cloud.Vm{Name: "web"}
+		vm, err := box.Wrap(id, &fakeProvider{}).WithSizeAndImage(in, "", "")
+		require.NoError(t, err, id)
+		assert.Equal(t, in, vm, id)
+	}
+	assert.False(t, viper.IsSet("gcp.type"))
+	assert.False(t, viper.IsSet("azure.vm.type"))
+	assert.False(t, viper.IsSet("aws.vm.image"))
+}
+
+// box.Wrap takes ids with no declaration (tests' fakes, callers' own
+// providers); they keep the behavior they had: PausedStatus, the fc/ch
+// dead rule on the VM's provider, and size and image on the Vm.
+func TestUndeclaredProviderKeepsOldBehavior(t *testing.T) {
+	p := &fakeProvider{vms: []cloud.Vm{
+		{Name: "a", Status: "stopped"}, {Name: "b", Status: "paused"}, {Name: "c", Status: "TERMINATED"},
+	}}
+	c := box.Wrap("fake", p)
+	running, paused, err := c.List()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"b"}, names(running))
+	assert.Equal(t, []string{"a", "c"}, names(paused))
+
+	assert.True(t, c.IsDead(cloud.Vm{Provider: "fc", Status: "dead"}))
+	assert.True(t, c.IsDead(cloud.Vm{Provider: "ch", Status: "dead"}))
+	assert.False(t, c.IsDead(cloud.Vm{Provider: "aws", Status: "dead"}))
+
+	vm, err := c.WithSizeAndImage(cloud.Vm{Name: "web"}, "big", "img")
+	require.NoError(t, err)
+	assert.Equal(t, "big", vm.Type)
+	assert.Equal(t, "img", vm.Image)
+}
+
+// Only providers that report dead VMs (fc, ch) have one Create replaces;
+// elsewhere a "dead" status is the provider's own and the name is taken.
+func TestIsDead_FromTheDeclaration(t *testing.T) {
+	dead := cloud.Vm{Name: "web", Status: "dead"}
+	assert.True(t, box.Wrap("fc", &fakeProvider{}).IsDead(dead))
+	assert.True(t, box.Wrap("ch", &fakeProvider{}).IsDead(dead))
+	assert.False(t, box.Wrap("aws", &fakeProvider{}).IsDead(dead))
+	assert.False(t, box.Wrap("fc", &fakeProvider{}).IsDead(cloud.Vm{Name: "web", Status: "running"}))
 }

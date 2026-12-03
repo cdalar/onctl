@@ -70,8 +70,9 @@ on any machine with Claude Code:
 echo "$TOKEN" | onctl claude login
 ```
 
-The token is kept in the macOS Keychain (elsewhere in
-`~/.onctl/claude/oauth-token`, mode 0600). Each box's Claude gets it in its
+The token is kept in `~/.onctl/claude/oauth-token` (mode 0600), on macOS
+and Linux alike; one an older onctl kept in the macOS Keychain moves there
+the first time it's used. Each box's Claude gets it in its
 environment when it starts, never on the box's disk. `onctl claude logout`
 forgets it.
 

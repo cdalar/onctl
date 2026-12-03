@@ -1,26 +1,21 @@
 package cmd
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
+	"github.com/cdalar/onctl/internal/ui"
+	"github.com/cdalar/onctl/pkg/box"
+	"golang.org/x/term"
 	"log"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
-	"sync"
 	"text/tabwriter"
 	"text/template"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"github.com/cdalar/onctl/internal/files"
-	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/gofrs/uuid/v5"
 	"github.com/manifoldco/promptui"
@@ -55,68 +50,17 @@ func GenerateIDToken() uuid.UUID {
 // lookup in resolveConfigDir. Set by rootCmd's persistent flag in root.go.
 var flagConfigFile string
 
-// resolveConfigDir finds the .onctl directory to use: an explicit
-// --config/-c file's directory takes precedence, then the current working
-// directory's .onctl, then the one in the user's home directory.
+// resolveConfigDir is box.ConfigDir for the --config/-c file, if any.
 func resolveConfigDir() (string, error) {
-	if flagConfigFile != "" {
-		if _, err := os.Stat(flagConfigFile); err != nil {
-			return "", fmt.Errorf("config file %s: %w", flagConfigFile, err)
-		}
-		return filepath.Dir(flagConfigFile), nil
-	}
-
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("failed to get working directory: %v", err)
-	}
-
-	localConfigPath := filepath.Join(dir, ".onctl")
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("failed to get home directory: %v", err)
-	}
-	homeConfigPath := filepath.Join(homeDir, ".onctl")
-
-	log.Println("[DEBUG] Local Config Path:", localConfigPath)
-	log.Println("[DEBUG] Home Config Path:", homeConfigPath)
-	if _, err := os.Stat(localConfigPath); err == nil {
-		log.Println("[DEBUG] Using local config directory")
-		return localConfigPath, nil
-	}
-	if _, err := os.Stat(homeConfigPath); err == nil {
-		log.Println("[DEBUG] Using home config directory")
-		return homeConfigPath, nil
-	}
-	return "", fmt.Errorf("no configuration directory found in current directory or home directory. Please run `onctl init` first")
+	return box.ConfigDir(flagConfigFile)
 }
 
 func ReadConfig() error {
-	if flagConfigFile != "" {
-		viper.SetConfigFile(flagConfigFile)
-		if err := viper.ReadInConfig(); err != nil {
-			return fmt.Errorf("failed to read config file %s: %w", flagConfigFile, err)
-		}
-		warnLegacyProviderConfigFiles(filepath.Dir(flagConfigFile))
-		log.Println("[DEBUG] Loaded Settings:", viper.AllSettings())
-		return nil
-	}
-
-	configDir, err := resolveConfigDir()
+	dir, err := box.LoadConfig(flagConfigFile)
 	if err != nil {
 		return err
 	}
-
-	viper.SetConfigName("onctl") // single config file holds settings for every provider
-	viper.AddConfigPath(configDir)
-
-	if err := viper.ReadInConfig(); err != nil {
-		return fmt.Errorf("failed to read onctl.yaml in %s: %w", configDir, err)
-	}
-
-	warnLegacyProviderConfigFiles(configDir)
-
-	log.Println("[DEBUG] Loaded Settings:", viper.AllSettings())
+	warnLegacyProviderConfigFiles(dir)
 	return nil
 }
 
@@ -199,147 +143,21 @@ func findFile(files []string) []string {
 	return filePaths
 }
 
+// findSingleFile is box.ResolveFile for the CLI: a name it can't find
+// anywhere ends onctl.
 func findSingleFile(filename string) (filePath string) {
-	if filename == "" {
-		return ""
-	}
-
-	// Checking file in filesystem
-	_, err := os.Stat(filename)
-	if err == nil { // file found in filesystem
-		return filename
-	} else {
-		log.Println("[DEBUG]", filename, "file not found in filesystem, trying to find in embeded files")
-	}
-
-	// file not found in filesystem, trying to find in embeded files
-	fileContent, err := files.EmbededFiles.ReadFile(filename)
-	if err == nil {
-		log.Println("[DEBUG]", filename, "file found in embeded files")
-
-		dir, err := os.MkdirTemp("", "onctl")
-		if err != nil {
-			log.Fatal(err)
-		}
-
-		file := filepath.Join(dir, filename)
-		if err := os.WriteFile(file, fileContent, 0666); err != nil {
-			log.Fatal(err)
-		}
-
-		return file
-
-	} else {
-		log.Println("[DEBUG]", filename, "not found in embeded files, trying to find in templates.onctl.com/")
-	}
-
-	// file not found in embeded files, trying to find in templates.onctl.com/
-	if filename[0:4] != "http" {
-		filename = "https://templates.onctl.com/" + filename
-	}
-
-	resp, err := http.Get(filename)
-	if err == nil && resp.StatusCode == 200 {
-		log.Println("[DEBUG]", filename, "file found in templates.onctl.com/")
-
-		defer func() {
-			if err := resp.Body.Close(); err != nil {
-				log.Printf("Failed to close response body: %v", err)
-			}
-		}()
-		dir, err := os.MkdirTemp("", "onctl")
-		if err != nil {
-			log.Fatal(err)
-		}
-
-		fileBaseName := filepath.Base(filename)
-		filePath := filepath.Join(dir, fileBaseName)
-		fileContent, err := io.ReadAll(resp.Body)
-		if err != nil {
-			log.Fatal(err)
-		}
-		if err := os.WriteFile(filePath, fileContent, 0666); err != nil {
-			log.Fatal(err)
-		}
-
-		return filePath
-	} else {
-		log.Println("[DEBUG]", filename, "not found in templates.onctl.com/")
-		fmt.Println("Error: " + filename + " not found in (filesystem, embeded files and templates.onctl.com/)")
+	path, err := box.ResolveFile(filename)
+	if err != nil {
+		fmt.Println("Error: " + err.Error())
 		os.Exit(1)
 	}
-	return ""
+	return path
 }
 
-// sshKeyTypeFallbackOrder lists the key basenames tried, in order, when the
-// configured default SSH key (ssh.publicKey/ssh.privateKey in onctl.yaml)
-// does not exist on disk. Newer, more secure key types are preferred first.
-var sshKeyTypeFallbackOrder = []string{"id_ed25519", "id_ecdsa", "id_rsa"}
-
+// getSSHKeyFilePaths is box.KeyFiles: filename's key pair, or the
+// configured default's (falling back to another key type on disk).
 func getSSHKeyFilePaths(filename string) (publicKeyFile, privateKeyFile string) {
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		log.Println(err)
-	}
-
-	usingConfigDefault := filename == ""
-
-	if filename == "" {
-		publicKeyFile = viper.GetString("ssh.publicKey")
-		privateKeyFile = viper.GetString("ssh.privateKey")
-	} else {
-		// check if filename has .pub extension
-		if filename[len(filename)-4:] == ".pub" {
-			publicKeyFile = filename
-			privateKeyFile = filename[:len(filename)-4]
-		} else {
-			privateKeyFile = filename
-			publicKeyFile = filename + ".pub"
-		}
-	}
-
-	// change ~ char with home directory
-	publicKeyFile = strings.Replace(publicKeyFile, "~", home, 1)
-	privateKeyFile = strings.Replace(privateKeyFile, "~", home, 1)
-
-	// The configured default (ssh.publicKey/ssh.privateKey) may point to a
-	// key type the user never generated (e.g. onctl.yaml defaults to
-	// id_rsa, but the machine only has an id_ed25519 key). Rather than
-	// failing outright, fall back to another common key type that actually
-	// exists in the same directory. Explicit -k/--publicKey/--key values are
-	// never overridden this way.
-	if usingConfigDefault {
-		_, publicStatErr := os.Stat(publicKeyFile)
-		_, privateStatErr := os.Stat(privateKeyFile)
-		if publicStatErr != nil || privateStatErr != nil {
-			keyDir := filepath.Dir(publicKeyFile)
-			for _, candidate := range sshKeyTypeFallbackOrder {
-				candidatePublic := filepath.Join(keyDir, candidate+".pub")
-				candidatePrivate := filepath.Join(keyDir, candidate)
-				if _, err := os.Stat(candidatePublic); err == nil {
-					if _, err := os.Stat(candidatePrivate); err == nil {
-						log.Println("[DEBUG] configured SSH key", publicKeyFile, "not found, falling back to", candidatePublic)
-						publicKeyFile = candidatePublic
-						privateKeyFile = candidatePrivate
-						break
-					}
-				}
-			}
-		}
-	}
-
-	log.Println("[DEBUG] publicKeyFile:", publicKeyFile)
-	log.Println("[DEBUG] privateKeyFile:", privateKeyFile)
-	if _, err := os.Stat(publicKeyFile); err != nil {
-		log.Println("[DEBUG]", publicKeyFile, "Public key file not found")
-	}
-
-	if _, err := os.Stat(privateKeyFile); err != nil {
-		log.Println("[DEBUG]", privateKeyFile, "Private key file not found")
-	}
-
-	return publicKeyFile, privateKeyFile
+	return box.KeyFiles(filename)
 }
 
 func dirSize(path string) (int64, error) {
@@ -358,133 +176,6 @@ func dirSize(path string) (int64, error) {
 		return nil
 	})
 	return size, err
-}
-
-func ProcessUploadSlice(uploadSlice []string, remote tools.Remote) {
-	if len(uploadSlice) == 0 {
-		return
-	}
-
-	spinnerWasActive := remote.Spinner != nil && remote.Spinner.Active()
-	if spinnerWasActive {
-		remote.Spinner.Stop()
-	}
-
-	for _, dfile := range uploadSlice {
-		var localFile, remoteFile string
-		if strings.Contains(dfile, ":") {
-			parts := strings.SplitN(dfile, ":", 2)
-			localFile = parts[0]
-			remoteFile = parts[1]
-		} else {
-			localFile = dfile
-			remoteFile = filepath.Base(dfile)
-		}
-
-		log.Println("[DEBUG] localFile: " + localFile)
-		log.Println("[DEBUG] remoteFile: " + remoteFile)
-
-		fileInfo, err := os.Stat(localFile)
-		if err != nil {
-			log.Printf("[ERROR] Failed to stat %s: %v", localFile, err)
-			continue
-		}
-
-		var totalBytes int64
-		if fileInfo.IsDir() {
-			totalBytes, err = dirSize(localFile)
-			if err != nil {
-				log.Printf("[ERROR] Failed to calculate size of %s: %v", localFile, err)
-				continue
-			}
-		} else {
-			totalBytes = fileInfo.Size()
-		}
-
-		if fileInfo.IsDir() {
-			fmt.Printf("Uploading directory: %s -> %s (%.1f MB)\n", localFile, remoteFile, float64(totalBytes)/(1024*1024))
-		} else {
-			fmt.Printf("Uploading file: %s -> %s (%.1f MB)\n", localFile, remoteFile, float64(totalBytes)/(1024*1024))
-		}
-
-		startTime := time.Now()
-		progressCallback := func(current, total int64) {
-			if total == 0 {
-				return
-			}
-
-			percentage := float64(current) / float64(total) * 100
-			progressBarWidth := 20
-			filled := int(float64(progressBarWidth) * float64(current) / float64(total))
-			if filled > progressBarWidth {
-				filled = progressBarWidth
-			}
-			bar := strings.Repeat("=", filled) + strings.Repeat(".", progressBarWidth-filled)
-
-			var mbPerSecond float64
-			elapsed := time.Since(startTime)
-			if elapsed.Seconds() > 0 {
-				mbPerSecond = float64(current) / elapsed.Seconds() / (1024 * 1024)
-			}
-
-			fmt.Printf("\r[%s] %5.1f%% (%.1f/%.1f MB) %.1f MB/s", bar, percentage, float64(current)/(1024*1024), float64(total)/(1024*1024), mbPerSecond)
-		}
-
-		if fileInfo.IsDir() {
-			err = remote.SSHUploadDir(localFile, remoteFile, totalBytes, progressCallback)
-			if err != nil {
-				fmt.Print("\n")
-				log.Printf("[ERROR] Failed to upload directory %s: %v", localFile, err)
-				continue
-			}
-			progressCallback(totalBytes, totalBytes)
-			fmt.Printf("\n\033[32m\u2714\033[0m Uploaded directory %s\n", remoteFile)
-		} else {
-			err = remote.SSHCopyFileWithProgress(localFile, remoteFile, progressCallback)
-			if err != nil {
-				fmt.Print("\n")
-				log.Printf("[ERROR] Failed to upload %s: %v", localFile, err)
-				continue
-			}
-			progressCallback(totalBytes, totalBytes)
-			fmt.Printf("\n\033[32m\u2714\033[0m Uploaded %s\n", remoteFile)
-		}
-	}
-
-	if spinnerWasActive {
-		remote.Spinner.Restart()
-	}
-}
-
-func ProcessDownloadSlice(downloadSlice []string, remote tools.Remote) {
-	if len(downloadSlice) > 0 {
-		var wg sync.WaitGroup
-		for _, dfile := range downloadSlice {
-			wg.Add(1)
-			go func(dfile string) {
-				defer wg.Done()
-
-				var remoteFile, localFile string
-				// Split by colon to determine if a rename is required
-				if strings.Contains(dfile, ":") {
-					parts := strings.SplitN(dfile, ":", 2)
-					remoteFile = parts[0]
-					localFile = parts[1]
-				} else {
-					remoteFile = dfile
-					localFile = filepath.Base(dfile)
-				}
-
-				log.Printf("Downloading file: %s -> %s", remoteFile, localFile)
-
-				err := remote.DownloadFile(remoteFile, localFile)
-				if err != nil {
-					log.Printf("[ERROR] Failed to download %s: %v", remoteFile, err)
-				}
-			}(dfile)
-		}
-		wg.Wait() // Wait for all goroutines to finish
-	}
 }
 
 // MergeConfig merges the options from the configuration file into the command-line options.
@@ -530,17 +221,47 @@ func MergeConfig(opt *cmdCreateOptions, config *cmdCreateOptions) {
 	log.Println("[DEBUG] Merged options: ", opt)
 }
 
-// attachDialer routes remote's ssh connection through the provider when
-// the provider's VMs have no reachable address of their own
-// (cloud.Dialer, e.g. boxes); otherwise remote dials vm's IP as usual.
-func attachDialer(remote *tools.Remote, vm cloud.Vm) {
-	d, ok := provider.(cloud.Dialer)
-	if !ok {
-		return
+// connect is box.Connect for the CLI: an encrypted key's passphrase is
+// read from the terminal and WaitForSSH's hints printed, with s (when
+// set) paused for each. keyFlag is -k's value (empty: an imported host's
+// own key, else the configured one); port 0 is an imported host's own.
+func connect(vm cloud.Vm, keyFlag string, port int, s *ui.Spinner) (*box.Conn, error) {
+	paused := func(f func()) {
+		active := s != nil && s.Active()
+		if active {
+			s.Stop()
+		}
+		f()
+		if active {
+			s.Restart()
+		}
 	}
-	remote.Dial = func(ctx context.Context, port int) (net.Conn, error) {
-		return d.DialVM(ctx, vm, port)
+	return boxClient().Connect(vm, box.ConnectOptions{
+		KeyFile: keyFlag,
+		Port:    port,
+		Passphrase: func() (passphrase string, err error) {
+			paused(func() {
+				fmt.Print("Enter passphrase for private key:")
+				var b []byte
+				b, err = term.ReadPassword(int(os.Stdin.Fd()))
+				fmt.Println()
+				passphrase = string(b)
+			})
+			return passphrase, err
+		},
+		Hint: func(hint string) {
+			paused(func() { fmt.Fprintln(os.Stderr, hint) })
+		},
+	})
+}
+
+// cloudInitTimeout is --cloud-init-timeout (vm.cloud-init.timeout).
+func cloudInitTimeout() time.Duration {
+	d, err := time.ParseDuration(viper.GetString("vm.cloud-init.timeout"))
+	if err != nil {
+		log.Fatalf("Invalid timeout value: %v", err)
 	}
+	return d
 }
 
 // completeVMName completes a command's first argument with the provider's
@@ -553,7 +274,7 @@ func completeVMName(cmd *cobra.Command, args []string, toComplete string) ([]str
 	if provider == nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
-	vms, err := provider.List()
+	vms, err := boxClient().Servers()
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}

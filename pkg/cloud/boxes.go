@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cdalar/onctl/internal/providerboxes"
 	"github.com/cdalar/onctl/internal/tools"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 )
 
 // BoxesConfig is the boxes provider's settings (onctl.yaml's boxes:).
@@ -31,7 +31,7 @@ type BoxesConfig struct {
 // address of its own you can connect to, so ssh goes through the
 // service's tunnel (DialVM, and `onctl ssh-proxy` for the system ssh).
 type ProviderBoxes struct {
-	Client *providerboxes.Client
+	Client *boxesapi.Client
 	Config BoxesConfig
 }
 
@@ -60,7 +60,7 @@ const (
 	boxesDefaultImage = "debian-slim"
 )
 
-func mapBoxesVM(b providerboxes.VM) Vm {
+func mapBoxesVM(b boxesapi.VM) Vm {
 	return Vm{
 		ID:   b.Name,
 		Name: b.Name,
@@ -96,7 +96,7 @@ func (p *ProviderBoxes) Deploy(server Vm) (Vm, error) {
 	if image == "" {
 		image = boxesDefaultImage
 	}
-	if _, err := p.Client.Create(ctx, server.Name, image, size); err != nil {
+	if _, err := p.Client.Create(ctx, server.Name, "", image, size, nil); err != nil {
 		return Vm{}, fmt.Errorf("creating box %s: %w", server.Name, err)
 	}
 	box, err := p.Client.WaitReady(ctx, server.Name, boxesReadyTimeout)
@@ -120,7 +120,7 @@ func (p *ProviderBoxes) authorizeKey(ctx context.Context, name, publicKey string
 	}
 	cmd := "set -e; umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; " +
 		"grep -qxF '" + publicKey + "' ~/.ssh/authorized_keys || printf '%s\\n' '" + publicKey + "' >> ~/.ssh/authorized_keys"
-	res, err := p.Client.Exec(ctx, name, cmd, boxesExecTimeout)
+	res, err := p.Client.ExecWhenUp(ctx, name, cmd, boxesExecTimeout, boxesapi.SSHWait)
 	if err != nil {
 		return fmt.Errorf("authorizing your ssh key on %s: %w", name, err)
 	}
@@ -258,11 +258,11 @@ func (p *ProviderBoxes) DialVM(ctx context.Context, vm Vm, port int) (net.Conn, 
 	if err := p.ensureRunning(ctx, vm.Name); err != nil {
 		return nil, err
 	}
-	conn, err := p.Client.DialPort(ctx, vm.Name, port)
+	ws, err := p.Client.DialPort(ctx, vm.Name, port)
 	if err != nil {
 		return nil, fmt.Errorf("connecting to %s:%d: %w", vm.Name, port, err)
 	}
-	return conn, nil
+	return boxesapi.NewWSConn(ws), nil
 }
 
 // ensureRunning resumes name if it's paused and waits until it's ready.

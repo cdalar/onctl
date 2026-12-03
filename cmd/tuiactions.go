@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"io"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/cdalar/onctl/internal/tools"
+	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/pflag"
@@ -48,8 +50,17 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return next, tea.Batch(cmds...)
 	}
-	if m.top().kind == pageText {
+	if msg.String() == "ctrl+t" && !m.picking {
+		return m, m.enter(m.app.other())
+	}
+	if m.atTop {
+		return m.handleTopKey(msg)
+	}
+	switch m.top().kind {
+	case pageText:
 		return m.handleTextKey(msg)
+	case pageHome:
+		return m.handleHomeKey(msg)
 	}
 	return m.handleTableKey(msg)
 }
@@ -79,7 +90,7 @@ func (m tuiModel) handleCommandKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // tuiCommands is what tab completes at the `:` prompt: the views' names
 // and the other commands. Aliases (`:vm`, `:ctx`) are typed out.
 func tuiCommands() []string {
-	names := []string{"create", "ssh", "claude", "help", "q"}
+	names := []string{"create", "ssh", "claude", "help", "home", "agents", "q"}
 	for _, v := range tuiViews {
 		names = append(names, v.name)
 	}
@@ -140,10 +151,20 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 	case "q", "quit", "exit":
 		return m, tea.Quit
 	case "help", "h", "?":
+		m.atTop = false
 		m.pushHelp()
 		return m, nil
+	case "home", "main", "top":
+		m.goTop()
+		return m, nil
+	case "agents", "agent", "work":
+		cmd := m.enter(agentsApp)
+		m.goHome()
+		return m, cmd
 	case "create", "new":
-		return m.openCreate("", "")
+		cmd := m.enter(vmsApp)
+		next, more := m.openCreate("", "")
+		return next, tea.Batch(cmd, more)
 	case "ssh", "shell":
 		if len(words) < 2 {
 			return m, m.fail("usage: :ssh <vm>")
@@ -168,7 +189,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	return m, m.fail("unknown command %q (try :vms, :runs, :images, :sizes, :repos, :provider, :claude, :help, :q)", words[0])
+	return m, m.fail("unknown command %q (try :home, :vms, :runs, :images, :sizes, :repos, :agents, :provider, :claude, :help, :q)", words[0])
 }
 
 // --- the / filter ---------------------------------------------------------
@@ -273,6 +294,11 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return next, cmd
 		}
 	}
+	if t.view == backlogView {
+		if next, cmd, ok := m.handleBacklogKey(key); ok {
+			return next, cmd
+		}
+	}
 	switch key {
 	case "up", "k":
 		m.move(-1)
@@ -347,6 +373,9 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if m.pickedForRun() {
 					return m.askTask(r.key)
 				}
+				if m.pickedFrom(backlogView) {
+					return m.askText(taskForBacklog, r.key, 0, "what should Claude do on "+r.key+"? (a backlog task: dispatch runs it to a pull request)")
+				}
 				return m.askRepoBox(r.key)
 			}
 		}
@@ -397,28 +426,24 @@ func (m tuiModel) handleVMKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if vm == nil {
 		return m, nil
 	}
-	p := m.p
+	c := m.c
 	switch msg.String() {
 	case "s":
 		return m.ssh(vm.Name)
 	case "a":
 		return m.claude(vm.Name)
 	case "p":
-		// pause.go: the name is all the providers need.
-		name := vm.Name
-		return m.act(vm, "pause", 0, func() (string, error) {
-			return "", p.Pause(cloud.Vm{Name: name}, false)
-		})
+		return m.askPause(vm)
 	case "r":
 		// resume.go: make sure the onctl SSH key exists and attach it.
 		name := vm.Name
 		return m.act(vm, "resume", 1, func() (string, error) {
 			publicKeyFile, _ := getSSHKeyFilePaths("")
-			keyID, err := p.CreateSSHKey(publicKeyFile)
+			keyID, err := c.AddSSHKey(publicKeyFile)
 			if err != nil {
 				return "", err
 			}
-			resumed, err := p.Resume(cloud.Vm{Name: name, SSHKeyID: keyID})
+			resumed, err := c.Resume(name, keyID)
 			if err != nil {
 				return "", err
 			}
@@ -430,13 +455,42 @@ func (m tuiModel) handleVMKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// askPause is pause.go, after asking as pause.go does without -f: on a
+// cloud provider a pause snapshots the VM and deletes the server, so one
+// stray keypress on the selected row took down whatever ran there. A VM
+// that's already pending or isn't running is refused before the question.
+func (m tuiModel) askPause(vm *cloud.Vm) (tea.Model, tea.Cmd) {
+	if v, ok := m.pending[vm.Name]; ok {
+		return m, m.fail("%s is being %s", vm.Name, pastTense(v))
+	}
+	if vmStateRank(vm.Status) != 0 {
+		return m, m.fail("%s is %s, not running; can't pause it", vm.Name, vm.Status)
+	}
+	c := m.c
+	name := vm.Name
+	m.ask(fmt.Sprintf("Pause %s?", name), []string{
+		fmt.Sprintf("This will pause VM %q to stop its compute cost; it stops until resumed.", name),
+		fmt.Sprintf("Data is preserved; resume with r (onctl resume %s).", name),
+	}, func(m tuiModel) (tea.Model, tea.Cmd) {
+		vm := m.vm(name)
+		if vm == nil {
+			return m, nil
+		}
+		// pause.go: the name is all the providers need.
+		return m.act(vm, "pause", 0, func() (string, error) {
+			return "", c.Pause(name, false)
+		})
+	})
+	return m, nil
+}
+
 // askRestart is restart.go: a cold boot from the VM's own disk, on the
 // providers that can (cloud.Restarter), after asking -- what's only in
 // the VM's memory is lost. Any state will do: restart also brings back
 // a paused VM and one whose process died.
 func (m tuiModel) askRestart(vm *cloud.Vm) (tea.Model, tea.Cmd) {
-	restarter, ok := m.p.(cloud.Restarter)
-	if !ok {
+	c := m.c
+	if !c.CanRestart() {
 		return m, m.fail("this provider does not support restart (only fc does)")
 	}
 	if v, ok := m.pending[vm.Name]; ok {
@@ -452,7 +506,7 @@ func (m tuiModel) askRestart(vm *cloud.Vm) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.act(vm, "restart", -1, func() (string, error) {
-			restarted, err := restarter.Restart(cloud.Vm{Name: name}, cloud.RestartOptions{})
+			restarted, err := c.Restart(name, cloud.RestartOptions{})
 			if err != nil {
 				return "", err
 			}
@@ -512,7 +566,9 @@ func (m *tuiModel) pushHelp() {
 	}
 	lines := []string{"General", ""}
 	general := [][2]string{
-		{":<view>", "switch view: vms, runs, images, sizes, repos (`:vms web` filters too)"},
+		{":<view>", "switch view: vms, images, sizes, providers; runs, backlog, repos (`:vms web` filters too)"},
+		{":home", "the split above the VMs and the agents (esc on a side's home too)"},
+		{"ctrl-t", "switch between the VMs and the agents (each stays where you left it)"},
 		{":create", "create a VM"}, {":ssh <vm>", "open a terminal on a VM"},
 		{":claude [vm]", "run Claude Code on a VM (the project's box without one)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
@@ -684,7 +740,7 @@ func (m tuiModel) askDestroy() (tea.Model, tea.Cmd) {
 		if vm == nil {
 			return m, nil
 		}
-		return m.act(vm, "destroy", -1, destroyCall(m.p, name, snapshot))
+		return m.act(vm, "destroy", -1, destroyCall(m.c, name, snapshot))
 	})
 	return m, nil
 }
@@ -694,19 +750,20 @@ func (m tuiModel) askDestroy() (tea.Model, tea.Cmd) {
 // Exactly "paused", ListPaused's: a powered-off server ("off") is filed
 // with the paused ones too, but it's still a server.
 func (m tuiModel) isSnapshot(vm *cloud.Vm) bool {
-	_, ok := m.p.(cloud.SnapshotDestroyer)
+	_, ok := m.c.Provider().(cloud.SnapshotDestroyer)
 	return ok && vm.Status == "paused"
 }
 
-// destroyCall is the provider call destroying the VM named name: its
-// snapshot's deletion when that's all there is of it.
-func destroyCall(p cloud.CloudProviderInterface, name string, snapshot bool) func() (string, error) {
-	if sd, ok := p.(cloud.SnapshotDestroyer); ok && snapshot {
+// destroyCall destroys the VM named name through pkg/box, which deletes
+// its snapshot when that's all there is of it; snapshot only picks the
+// message saying so.
+func destroyCall(c *box.Client, name string, snapshot bool) func() (string, error) {
+	if snapshot {
 		return func() (string, error) {
-			return "deleted " + name + "'s snapshot", sd.DestroySnapshot(name)
+			return "deleted " + name + "'s snapshot", c.Destroy(name)
 		}
 	}
-	return func() (string, error) { return "", p.Destroy(cloud.Vm{Name: name}) }
+	return func() (string, error) { return "", c.Destroy(name) }
 }
 
 // markedVMs is the names of the marked VMs still listed, in list order.
@@ -754,7 +811,7 @@ func (m tuiModel) askDestroyMarked() (tea.Model, tea.Cmd) {
 				if vm == nil {
 					continue
 				}
-				next, cmd := m.act(vm, "destroy", -1, destroyCall(m.p, name, snapshots[name]))
+				next, cmd := m.act(vm, "destroy", -1, destroyCall(m.c, name, snapshots[name]))
 				m, cmds = next.(tuiModel), append(cmds, cmd)
 			}
 			return m, tea.Batch(cmds...)
@@ -782,7 +839,7 @@ func (m tuiModel) claude(name string) (tea.Model, tea.Cmd) {
 		if err != nil {
 			return m, m.fail("claude: %v", err)
 		}
-		name = claudeBoxName(dir)
+		name = boxrun.BoxName(dir)
 	}
 	return m.runChild("claude", name, claudeArgs(name))
 }

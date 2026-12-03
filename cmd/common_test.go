@@ -11,7 +11,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"github.com/cdalar/onctl/internal/tools"
 	"github.com/gofrs/uuid/v5"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
@@ -368,66 +367,6 @@ func TestDirSize_NonExistentPath(t *testing.T) {
 	if err == nil {
 		t.Error("Expected error for non-existent path, got nil")
 	}
-}
-
-func TestProcessUploadSlice_Directory(t *testing.T) {
-	mockRemote := tools.Remote{
-		Username:   "test",
-		IPAddress:  "127.0.0.1",
-		SSHPort:    22,
-		PrivateKey: "fake-key",
-	}
-
-	tmpDir, err := os.MkdirTemp("", "upload-dir-test-")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
-
-	if err := os.WriteFile(filepath.Join(tmpDir, "file1.txt"), []byte("hello"), 0o600); err != nil {
-		t.Fatalf("Failed to write file: %v", err)
-	}
-
-	// Without a real SSH server, SSHUploadDir will fail to connect, but
-	// ProcessUploadSlice should handle that gracefully (log and continue)
-	// rather than panicking.
-	assert.NotPanics(t, func() {
-		ProcessUploadSlice([]string{tmpDir + ":/remote/dir"}, mockRemote)
-	})
-}
-
-func TestProcessUploadSlice(t *testing.T) {
-	// Mock Remote struct
-	mockRemote := tools.Remote{
-		Username:  "test",
-		IPAddress: "127.0.0.1",
-		SSHPort:   22,
-	}
-
-	// Test with empty slice - should not panic and should do nothing
-	assert.NotPanics(t, func() {
-		ProcessUploadSlice([]string{}, mockRemote)
-	})
-
-	// Test that function exists and is callable
-	assert.NotNil(t, ProcessUploadSlice)
-}
-
-func TestProcessDownloadSlice(t *testing.T) {
-	// Mock Remote struct
-	mockRemote := tools.Remote{
-		Username:  "test",
-		IPAddress: "127.0.0.1",
-		SSHPort:   22,
-	}
-
-	// Test with empty slice - should not panic and should do nothing
-	assert.NotPanics(t, func() {
-		ProcessDownloadSlice([]string{}, mockRemote)
-	})
-
-	// Test that function exists and is callable
-	assert.NotNil(t, ProcessDownloadSlice)
 }
 
 func TestMergeConfig(t *testing.T) {

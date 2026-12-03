@@ -92,6 +92,10 @@ type FCConfig struct {
 // FCVMConfig describes a microVM to be configured and booted by a
 // FCProcess.
 type FCVMConfig struct {
+	// CPUSet, when set, pins the firecracker process to these host CPUs
+	// before it boots, so its vCPU threads start there (taskset -c's list
+	// form).
+	CPUSet      string
 	KernelImage string
 	KernelArgs  string
 	RootfsPath  string
@@ -251,6 +255,22 @@ type BaseImageIdentifier interface {
 	// same golden image don't re-hash a multi-GB file every time. Recorded
 	// on each VM at Deploy time (see fcVM.BaseImageSHA256).
 	BaseImageIdentity(baseImage string) (sha256Hex string, sizeBytes int64, err error)
+}
+
+// OCIImagePrefix marks a rootfs image given as a container image in the
+// host's podman image store (oci://<name or id>) rather than as a path to
+// an ext4 file.
+const OCIImagePrefix = "oci://"
+
+// OCIImageResolver is implemented by a RootfsPreparer that can turn a
+// container image into an ext4 base image, for an OCIImagePrefix rootfs
+// image. Optional for the same reason as BaseImageIdentifier; Deploy
+// fails when the image asks for it and the preparer can't.
+type OCIImageResolver interface {
+	// ResolveOCIImage returns the path of an ext4 base image built from
+	// the local container image ref, building it under cacheDir the first
+	// time that image is used and reusing it after that.
+	ResolveOCIImage(ref, cacheDir string) (string, error)
 }
 
 // RootfsResizer is implemented by a RootfsPreparer that can grow a
@@ -666,12 +686,26 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 	}
 
 	kernelImage := p.Config.KernelImage
+	if server.KernelImage != "" {
+		kernelImage = server.KernelImage
+	}
 	rootfsImage := p.Config.RootfsImage
 	if server.Image != "" {
 		rootfsImage = server.Image
 	}
 	if kernelImage == "" || rootfsImage == "" {
 		return Vm{}, errors.New("fc.kernelImage and fc.rootfsImage must be configured (see onctl init)")
+	}
+	if ref, ok := strings.CutPrefix(rootfsImage, OCIImagePrefix); ok {
+		resolver, ok := p.Rootfs.(OCIImageResolver)
+		if !ok {
+			return Vm{}, fmt.Errorf("rootfs image %s: this rootfs preparer can't build a rootfs from a container image", rootfsImage)
+		}
+		path, err := resolver.ResolveOCIImage(ref, filepath.Join(p.Config.StateDir, "images"))
+		if err != nil {
+			return Vm{}, fmt.Errorf("failed to build a rootfs from %s: %w", rootfsImage, err)
+		}
+		rootfsImage = path
 	}
 
 	dir := p.vmDir(server.Name)
@@ -701,13 +735,17 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 		_ = os.RemoveAll(dir)
 		return Vm{}, fmt.Errorf("failed to prepare rootfs: %w", err)
 	}
-	if p.Config.RootfsSizeMib > 0 {
+	rootfsSize := p.Config.RootfsSizeMib
+	if server.DiskMiB > 0 {
+		rootfsSize = server.DiskMiB
+	}
+	if rootfsSize > 0 {
 		resizer, ok := p.Rootfs.(RootfsResizer)
 		if !ok {
 			_ = os.RemoveAll(dir)
 			return Vm{}, errors.New("fc.rootfsSizeMib is set but this rootfs preparer can't grow a rootfs")
 		}
-		if err := resizer.GrowRootfs(rootfsPath, p.Config.RootfsSizeMib); err != nil {
+		if err := resizer.GrowRootfs(rootfsPath, rootfsSize); err != nil {
 			_ = os.RemoveAll(dir)
 			return Vm{}, fmt.Errorf("failed to grow rootfs: %w", err)
 		}
@@ -784,6 +822,7 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 	vsockPath := fcVsockPath(dir)
 
 	pid, err := p.Process.Start(socketPath, FCVMConfig{
+		CPUSet:      server.CPUSet,
 		KernelImage: kernelImage,
 		KernelArgs:  kernelArgs,
 		RootfsPath:  rootfsPath,

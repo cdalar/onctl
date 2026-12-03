@@ -1,4 +1,4 @@
-# Groups in GitHub's generated release notes (goreleaser's changelog and the
+# Groups in GitHub's generated release notes (tagged releases and the
 # edge release both use them): Dependabot's bumps apart from the changes.
 changelog:
   categories:
