@@ -8,6 +8,7 @@ import { FitAddon } from "./vendor/addon-fit.mjs";
 // browser doesn't run a cached onctl or linux.js from the deploy before.
 const V = new URL(import.meta.url).search;
 const linux = await import(`./linux.js${V}`);
+const boxterm = await import(`./boxterm.js${V}`);
 
 const $ = (id) => document.getElementById(id);
 const TOKENS = ["HCLOUD_TOKEN", "ONCTL_BOXES_TOKEN"];
@@ -125,11 +126,19 @@ globalThis.onctlLinux = {
   pause: (name) => linux.pause(name),
   resume: (name) => linux.resume(name),
 };
+// ssh on a box is the boxes service's terminal (boxterm.js).
+globalThis.onctlTerminal = {
+  open: (url, done) => boxterm.open(term, url, done),
+};
 term.onData((d) => {
-  if (linux.attached()) linux.input(d);
+  if (boxterm.attached()) boxterm.input(d);
+  else if (linux.attached()) linux.input(d);
   else if (globalThis.onctl && running) globalThis.onctl.input(d);
 });
-term.onResize(({ cols, rows }) => globalThis.onctl && globalThis.onctl.resize(cols, rows));
+term.onResize(({ cols, rows }) => {
+  boxterm.resize(cols, rows);
+  if (globalThis.onctl) globalThis.onctl.resize(cols, rows);
+});
 $("restart").addEventListener("click", () => {
   if (running) {
     // The tui quits; exit() then starts it again, with the provider and
