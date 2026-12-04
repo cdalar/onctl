@@ -71,7 +71,9 @@ func (b *browserLogin) run(ctx context.Context) (*boxesapi.LoginStatus, error) {
 		}
 		go func() { _ = srv.Serve(ln) }()
 		defer func() {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+			// Not long: the callback's answer is already sent, and a
+			// browser's spare connections would hold this the whole time.
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 			defer cancel()
 			_ = srv.Shutdown(shutdownCtx)
 		}()
@@ -154,11 +156,16 @@ func callbackHandler(state, doneURL string, arrived chan<- struct{}) http.Handle
 			http.Error(w, "this isn't the login onctl is waiting for", http.StatusBadRequest)
 			return
 		}
+		// The redirect is on its way to the browser before the wait is
+		// told: run stops this server as soon as it has the token.
+		http.Redirect(w, r, doneURL, http.StatusFound)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
 		select {
 		case arrived <- struct{}{}:
 		default:
 		}
-		http.Redirect(w, r, doneURL, http.StatusFound)
 	})
 }
 
