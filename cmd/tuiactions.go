@@ -437,8 +437,7 @@ func (m tuiModel) handleVMKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// resume.go: make sure the onctl SSH key exists and attach it.
 		name := vm.Name
 		return m.act(vm, "resume", 1, func() (string, error) {
-			publicKeyFile, _ := getSSHKeyFilePaths("")
-			keyID, err := c.AddSSHKey(publicKeyFile)
+			keyID, err := resumeKey(c)
 			if err != nil {
 				return "", err
 			}
@@ -871,6 +870,14 @@ func (m tuiModel) switchProvider(name string) (tea.Model, tea.Cmd) {
 	}
 	m.switchTo = name
 	return m, tea.Quit
+}
+
+// resumeKey puts the onctl SSH key on the provider and is its ID, for the
+// VM a resume recreates (a variable so the page, with no ~/.ssh, can do
+// without).
+var resumeKey = func(c *box.Client) (string, error) {
+	publicKeyFile, _ := getSSHKeyFilePaths("")
+	return c.AddSSHKey(publicKeyFile)
 }
 
 // tuiNeedsInit reports that no .onctl directory exists yet (a variable so
