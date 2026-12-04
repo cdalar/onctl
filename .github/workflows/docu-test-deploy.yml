@@ -37,7 +37,7 @@ jobs:
         working-directory: .
         run: |
           if [ "${{ github.event_name }}" != "pull_request" ] ||
-             ! git diff --quiet "origin/${{ github.base_ref }}...HEAD" -- docs .github/workflows/docu-test-deploy.yml; then
+             ! git diff --quiet "origin/${{ github.base_ref }}...HEAD" -- docs web/play .github/workflows/docu-test-deploy.yml; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "No docs changes; skipping the docs build."
@@ -49,6 +49,11 @@ jobs:
           cache: npm
           cache-dependency-path: docs/package-lock.json
 
+      # The play page's own script tests (web/play): no dependencies.
+      - name: Test the play page
+        if: steps.docs.outputs.changed == 'true'
+        working-directory: .
+        run: node --test web/play/
       - name: Install dependencies
         if: steps.docs.outputs.changed == 'true'
         run: npm ci

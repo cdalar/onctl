@@ -334,6 +334,9 @@ func (m tuiModel) setActiveRepo(repo string) (tea.Model, tea.Cmd) {
 
 // repoLabel is the header's Repo line.
 func (m tuiModel) repoLabel() string {
+	if repoInPage != nil {
+		return "-" // enter on :repos starts a session in the page, not an active repo
+	}
 	if m.activeRepo == "" {
 		return "- (enter on :repos)"
 	}
@@ -361,6 +364,13 @@ func (m tuiModel) askBacklogTask(repo string) (tea.Model, tea.Cmd) {
 // dispatch to run. ok is false for the keys every table has.
 func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
 	r := m.currentRow()
+	if repoInPage != nil && (key == "enter" || key == "a") {
+		if r == nil {
+			return m, nil, true
+		}
+		next, cmd = repoInPage(m, r.key)
+		return next, cmd, true
+	}
 	switch key {
 	case "a", "r", "b":
 	default:
@@ -379,6 +389,11 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	}
 	return next, cmd, true
 }
+
+// repoInPage, when set, is enter and a on :repos instead: the browser
+// build (browserrepos_js.go), which can't run `onctl claude` and has no
+// ~/.onctl to keep an active repo in, starts a local LLM session there.
+var repoInPage func(m tuiModel, repo string) (tea.Model, tea.Cmd)
 
 // repoBoxPrefix is the first part of a box name for repo: its name,
 // as a name part.

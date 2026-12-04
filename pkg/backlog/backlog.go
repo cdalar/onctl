@@ -1,22 +1,16 @@
-// Package backlog is the work backlog behind `boxctl backlog` and the tui's
+// Package backlog is the work backlog behind `onctl backlog` and the tui's
 // :backlog view: goals waiting to become pull requests, each worked on by
-// one unattended `boxctl claude --task` run at a time, with follow-up
+// one unattended `onctl claude --task` run at a time, with follow-up
 // runs on the pull request's branch (`--pr`) when its CI fails or it
-// conflicts with its base. It's the boxctl-orchestrator design
-// (boxctl-orchestrator's docs/designs/boxctl_orchestrator.md) built into
-// the CLI on top of what goal runs already do.
+// conflicts with its base.
 //
-// The backlog file (~/.boxctl/backlog.json) holds only what boxctl and
-// GitHub don't know: the goals, their order, which runs belong to which
-// item, and what was already tried. Everything else -- how a run is
-// going (the box's run_status), the pull request's state, its checks --
-// is asked for again on every pass. Decide (engine.go) is the pure part:
-// the backlog and one pass's observations in, the state changes made and
-// the actions to take out.
-//
-// It moved here from boxctl-cli's internal/backlog as it was (step 4.2 of
-// docs/plans/agent-layer.md), so it still speaks of boxctl and keeps
-// boxctl's file; tasks move to the forge's issues in step 4.4.
+// The backlog file (~/.onctl/backlog.json) holds only what the boxes
+// service and GitHub don't know: the goals, their order, which runs
+// belong to which item, and what was already tried. Everything else --
+// how a run is going (the box's run_status), the pull request's state,
+// its checks -- is asked for again on every pass. Decide (engine.go) is
+// the pure part: the backlog and one pass's observations in, the state
+// changes made and the actions to take out.
 package backlog
 
 import (
@@ -74,16 +68,16 @@ const MaxLost = 3
 const RunTimeLimit = 3 * time.Hour
 
 // LaunchGrace is how long after its start a run's box may be missing, or
-// silent, before the run counts as lost: the launch (`boxctl claude`
+// silent, before the run counts as lost: the launch (`onctl claude`
 // creating the box, cloning, installing Claude) takes a few minutes.
 const LaunchGrace = 20 * time.Minute
 
-// Run is one `boxctl claude --task` on one box.
+// Run is one `onctl claude --task` on one box.
 type Run struct {
 	Kind     Kind       `json:"kind"`
 	Box      string     `json:"box"`
 	Started  time.Time  `json:"started"`
-	Launched bool       `json:"launched,omitempty"` // boxctl claude returned with Claude started
+	Launched bool       `json:"launched,omitempty"` // onctl claude returned with Claude started
 	Ended    *time.Time `json:"ended,omitempty"`
 	Outcome  string     `json:"outcome,omitempty"`
 	Error    string     `json:"error,omitempty"`
@@ -229,7 +223,7 @@ var DefaultLimits = Limits{Global: 2, PerRepo: 2}
 
 // Backlog is the file.
 type Backlog struct {
-	// Version is the file's format (the Version constant of the boxctl
+	// Version is the file's format (the Version constant of the onctl
 	// that last wrote it); 0 is a file from before there was one.
 	Version int     `json:"version,omitempty"`
 	Next    int     `json:"next"`
@@ -239,7 +233,7 @@ type Backlog struct {
 	// limit, or no room on the fleet), until it passes.
 	Backoff    time.Time `json:"backoff,omitempty"`
 	BackoffWhy string    `json:"backoff_why,omitempty"`
-	// Loop is who runs the passes (a tui or `boxctl backlog dispatch`) and when
+	// Loop is who runs the passes (a tui or `onctl backlog dispatch`) and when
 	// it last did one, so a second one doesn't run them too.
 	Loop     string    `json:"loop,omitempty"`
 	LoopSeen time.Time `json:"loop_seen,omitempty"`
@@ -263,6 +257,33 @@ func (q *Backlog) Item(id int) *Item {
 	return nil
 }
 
+// Import copies from's open items into q whole, each under a new ID: its
+// state, branch, pull request, runs and budget come along, so a run
+// that's going or a pull request being watched carries on instead of
+// starting again. An item q already has, by repository and task, is
+// skipped, so importing the same backlog twice adds nothing. It returns
+// the copies.
+func (q *Backlog) Import(from *Backlog) []*Item {
+	type task struct{ repo, goal string }
+	have := map[task]bool{}
+	for _, it := range q.Items {
+		have[task{it.Repo, it.Goal}] = true
+	}
+	var added []*Item
+	for _, it := range from.Items {
+		if it.State == Done || it.State == Cancelled || have[task{it.Repo, it.Goal}] {
+			continue
+		}
+		have[task{it.Repo, it.Goal}] = true
+		c := cloneItem(it)
+		q.Next++
+		c.ID = q.Next
+		q.Items = append(q.Items, c)
+		added = append(added, c)
+	}
+	return added
+}
+
 // Sorted is the items in the order they're shown and dispatched: open
 // ones first (active, needs you, queued), highest priority, oldest.
 func (q *Backlog) Sorted() []*Item {
@@ -283,7 +304,8 @@ func (q *Backlog) Sorted() []*Item {
 
 // --- the file ---------------------------------------------------------------
 
-// Path is ~/.boxctl/backlog.json.
+// Path is ~/.boxctl/backlog.json, the file the boxctl CLI keeps its
+// backlog in. onctl's own is Local.Path.
 func Path() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -294,16 +316,16 @@ func Path() (string, error) {
 
 // Version is the backlog file's format. Bump it whenever a field is added
 // to (or removed from) Backlog, Item or Run -- TestVersionPinsFields fails
-// until you do. A boxctl finding a newer version refuses the file instead
+// until you do. An onctl finding a newer version refuses the file instead
 // of saving it: it would drop the fields it doesn't know (a change you
 // requested, say) and decide on the rest with older rules.
 const Version = 1
 
-// ErrNewer is Load's error for a file a newer boxctl wrote.
-var ErrNewer = errors.New("written by a newer boxctl")
+// ErrNewer is Load's error for a file a newer onctl wrote.
+var ErrNewer = errors.New("written by a newer onctl")
 
 // Load reads the backlog at path; an empty one when there's no file yet.
-// A file from a newer boxctl (a later Version) is refused with ErrNewer.
+// A file from a newer onctl (a later Version) is refused with ErrNewer.
 func Load(path string) (*Backlog, error) {
 	q := &Backlog{Limits: DefaultLimits}
 	data, err := os.ReadFile(path)
@@ -317,7 +339,7 @@ func Load(path string) (*Backlog, error) {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 	if q.Version > Version {
-		return nil, fmt.Errorf("%s was %w (format %d; this one knows %d): quit this boxctl and run the newer one, or update it", path, ErrNewer, q.Version, Version)
+		return nil, fmt.Errorf("%s was %w (format %d; this one knows %d): quit this onctl and run the newer one, or update it", path, ErrNewer, q.Version, Version)
 	}
 	if q.Limits.Global < 1 {
 		q.Limits.Global = DefaultLimits.Global
@@ -383,7 +405,7 @@ func encode(q *Backlog) ([]byte, error) {
 const lockStale = 30 * time.Second
 
 // Update loads the backlog, lets fn change it and saves it, holding a lock
-// file (path.lock) throughout, so a tui, `boxctl backlog dispatch` and `boxctl
+// file (path.lock) throughout, so a tui, `onctl backlog dispatch` and `onctl
 // backlog add` never write over each other's changes. fn returning an
 // error saves nothing.
 func Update(path string, fn func(q *Backlog) error) error {
@@ -406,7 +428,7 @@ func Update(path string, fn func(q *Backlog) error) error {
 			continue
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the backlog is locked (%s); remove it if no boxctl is running", lock)
+			return fmt.Errorf("the backlog is locked (%s); remove it if no onctl is running", lock)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

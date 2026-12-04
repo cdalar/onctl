@@ -20,14 +20,18 @@ package cmd
 // ~/.onctl, and only reaches APIs that answer cross-origin requests, so:
 // the providers are demo (an in-memory one, browserdemo_js.go), hetzner
 // and boxes; the config is the built-in onctl.yaml; create runs in this
-// process, on the demo; ssh on a demo VM boots Linux in the page
-// (browserShell); ssh on a real VM, claude, the backlog and creating a
-// real VM say they need onctl installed.
+// process, on demo and boxes; ssh on a demo VM boots Linux in the page,
+// and on a box is the service's terminal (browserShell); :repos lists
+// GitHub's answer, and enter there is a local LLM session on a new box
+// (browserrepos_js.go); ssh on a Hetzner server, claude, the backlog and
+// creating a Hetzner server say they need onctl installed.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -46,10 +50,11 @@ import (
 var browserProviders = []string{"demo", "hetzner", "boxes"}
 
 // browserCredential is, per provider, the variable its token is in and
-// what to tell someone who hasn't given one.
-var browserCredential = map[string]struct{ env, what string }{
-	"hetzner": {"HCLOUD_TOKEN", "a Hetzner Cloud API token"},
-	"boxes":   {"ONCTL_BOXES_TOKEN", "a boxctl.io personal token"},
+// what to tell someone who hasn't given one: the page has a field for
+// each, and a button that gets the boxes one by a login on boxctl.io.
+var browserCredential = map[string]struct{ env, need string }{
+	"hetzner": {"HCLOUD_TOKEN", "a Hetzner Cloud API token: add it above the terminal and start again"},
+	"boxes":   {"ONCTL_BOXES_TOKEN", "a boxctl.io token: press Connect boxctl.io above the terminal"},
 }
 
 // browserTerm is the page's terminal: where output goes, and the input
@@ -119,10 +124,17 @@ func (in *browserInput) wake() {
 
 // browserShell is ssh on a demo VM: the page boots Linux for it in v86
 // (docs/static/play/linux.js, globalThis.onctlLinux) and has the terminal
-// until it calls done, on Ctrl-] or when the shell exits. Run through
+// until it calls done, on Ctrl-] or when the shell exits. On a box, it is the
+// service's own terminal: a ticket minted with the personal token and a
+// WebSocket to /ws/terminal/{id}, as boxctl.io's dashboard opens
+// (docs/static/play/boxterm.js, globalThis.onctlTerminal). Run through
 // tea.Exec, so the tui lets go of the screen first, as it does for the
 // `onctl ssh` child it runs natively.
-type browserShell struct{ name string }
+type browserShell struct {
+	name  string
+	box   *cloud.ProviderBoxes // set for a box
+	input string               // typed into a box's shell once it opens (a local LLM session's command)
+}
 
 func (s browserShell) SetStdin(io.Reader)  {}
 func (s browserShell) SetStdout(io.Writer) {}
@@ -135,8 +147,15 @@ func (s browserShell) Run() error {
 	if in != nil {
 		in.wake()
 	}
-	linux := js.Global().Get("onctlLinux")
-	if !linux.Truthy() {
+	target, args := js.Global().Get("onctlLinux"), []any{s.name}
+	if s.box != nil {
+		url, err := boxTerminalURL(s.box, s.name)
+		if err != nil {
+			return err
+		}
+		target, args = js.Global().Get("onctlTerminal"), []any{url, s.input}
+	}
+	if !target.Truthy() {
 		return errNeedsOnctl
 	}
 	done := make(chan string, 1)
@@ -149,11 +168,26 @@ func (s browserShell) Run() error {
 		return nil
 	})
 	defer cb.Release()
-	linux.Call("open", s.name, cb)
+	// onctlLinux.open(name, done), onctlTerminal.open(url, input, done)
+	target.Call("open", append(args, cb)...)
 	if msg := <-done; msg != "" {
 		return errors.New(msg)
 	}
 	return nil
+}
+
+// boxTerminalURL is the WebSocket URL of a shell on box name: a
+// single-use ticket for it, on the service's /ws/terminal/{id}. It is
+// the box's persistent shell (persist=1), as boxctl.io's dashboard
+// opens: Ctrl-] leaves it running, and the next s comes back to it -- to
+// a local LLM session, say (browserrepos_js.go).
+func boxTerminalURL(p *cloud.ProviderBoxes, name string) (string, error) {
+	ticket, id, err := p.Client.MintTerminalTicket(context.Background(), name)
+	if err != nil {
+		return "", fmt.Errorf("opening a terminal on %s: %w", name, err)
+	}
+	base := strings.Replace(p.Client.BaseURL(), "http", "ws", 1)
+	return base + "/ws/terminal/" + url.PathEscape(id) + "?ticket=" + url.QueryEscape(ticket) + "&persist=1", nil
 }
 
 // ServeBrowser sets up globalThis.onctl and never returns: the page
@@ -244,8 +278,10 @@ func runBrowserTUI(env map[string]string) error {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	lipgloss.SetHasDarkBackground(true)
 	cloudProviderList = browserProviders
+	browserRepos()
 	tuiNeedsInit = func() bool { return false }
 	childInProcess = browserChild
+	resumeKey = browserResumeKey
 	if err := loadBuiltinConfig(); err != nil {
 		return err
 	}
@@ -326,7 +362,7 @@ func browserSwitch(name string) error {
 	case "hetzner", "boxes":
 		cred := browserCredential[name]
 		if os.Getenv(cred.env) == "" {
-			return fmt.Errorf("%s needs %s: add it above the terminal and start again", name, cred.what)
+			return fmt.Errorf("%s needs %s", name, cred.need)
 		}
 		c, err := box.New(box.Options{Provider: name})
 		if err != nil {
@@ -340,16 +376,43 @@ func browserSwitch(name string) error {
 	return os.Setenv("ONCTL_CLOUD", name)
 }
 
+// browserResumeKey is resumeKey for the page: a box and a demo VM come
+// back as they were, with no key to attach; a Hetzner server is made
+// again from its snapshot with your SSH key on it, and there is none in
+// a page.
+func browserResumeKey(*box.Client) (string, error) {
+	if cloudProvider == "hetzner" {
+		return "", errors.New("resuming a server on hetzner needs your SSH key, which a web page can't read: install onctl (onctl.sh)")
+	}
+	return "", nil
+}
+
 // errNeedsOnctl is what a child the page can't run answers.
 var errNeedsOnctl = errors.New("needs a terminal on your own computer: install onctl (onctl.sh)")
 
-// browserChild runs the tui's children in this process: create on the
-// demo through pkg/box, as `onctl create` would, and ssh on the demo in
-// Linux the page boots (browserShell); claude, ssh and create anywhere
-// else (they need ~/.ssh) can't run in a page.
+// browserChild runs the tui's children in this process: create on demo
+// and boxes through pkg/box, as `onctl create` would, and ssh on them in
+// Linux the page boots or the boxes service's terminal (browserShell);
+// claude, ssh and create anywhere else (they need ~/.ssh) can't run in a
+// page.
 func browserChild(verb, name string, args []string) tea.Cmd {
-	if verb == "ssh" && cloudProvider == "demo" {
-		return tea.Exec(browserShell{name}, func(err error) tea.Msg {
+	inPage := cloudProvider == "demo"
+	if verb == "ssh" && cloudProvider == "boxes" {
+		if p, ok := provider.(*cloud.ProviderBoxes); ok {
+			return tea.Exec(browserShell{name: name, box: p}, func(err error) tea.Msg {
+				msg := tuiChildDoneMsg{verb: verb, name: name, err: err}
+				if err != nil {
+					msg.stderr = err.Error()
+				}
+				return msg
+			})
+		}
+	}
+	// A box needs no SSH key: the page reaches it through the service's
+	// terminal, not ssh.
+	creates := inPage || cloudProvider == "boxes"
+	if verb == "ssh" && inPage {
+		return tea.Exec(browserShell{name: name}, func(err error) tea.Msg {
 			msg := tuiChildDoneMsg{verb: verb, name: name, err: err}
 			if err != nil {
 				msg.stderr = err.Error()
@@ -358,7 +421,7 @@ func browserChild(verb, name string, args []string) tea.Cmd {
 		})
 	}
 	return func() tea.Msg {
-		if verb == "create" && cloudProvider != "demo" {
+		if verb == "create" && !creates {
 			// A server needs your SSH key on it, which onctl uploads from
 			// ~/.ssh: there is none in a page.
 			err := fmt.Errorf("creating a VM on %s needs your SSH key, which a web page can't read: install onctl (onctl.sh)", cloudProvider)

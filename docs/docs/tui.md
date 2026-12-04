@@ -16,7 +16,7 @@ onctl tui -p hetzner
 
 ## Two sides: VMs and agents
 
-Bare `onctl` opens on a home screen with two tiles, as boxctl's does: the
+Bare `onctl` opens on a home screen with two tiles: the
 **VMs** (`:vms`, `:images`, `:sizes`, `:providers`) and the **agents**
 (`:runs`, `:backlog`, `:repos`), each with a live summary. `enter` opens a side's own home,
 a tile per view with its count; `enter` on a tile opens the view. `esc` from a

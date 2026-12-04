@@ -19,7 +19,7 @@ Check 🌍 https://onctl.sh for detailed documentation
 
 - 🌍 Simple intuitive CLI to run VMs in seconds.
 - ⛅️ One CLI for aws, azure, gcp, hetzner and ovh, plus local microVMs with Firecracker (`fc`), Cloud Hypervisor (`ch`) and, on a Mac, Apple containers (`ac`) -- no cloud account needed for those three.
-- 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run. `onctl login` once with a token from [boxctl.io](https://boxctl.io), then `onctl create -p boxes`.
+- 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run. `onctl login` once, then `onctl create -p boxes`. See [Hosted boxes](./boxes).
 - 🛡️ Policy-enforced sandboxes with the `openshell` provider: `onctl create -p openshell` makes a sandbox on an [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateway registered with the `openshell` CLI, with outbound connections denied by default. The `openshell` template sets up a gateway on any VM.
 - 🤖 `onctl claude`: run Claude Code on a box instead of your laptop, with your project on it, and get the work back as git branches. See [Claude Code on a box](./claude).
 - 🖥️ `onctl tui`: your VMs in a k9s-style terminal UI -- shell, Claude, create, pause, resume, destroy, images, sizes, GitHub repos. See [Terminal UI](./tui).
@@ -115,29 +115,37 @@ Examples:
 
 Available Commands:
   action       Execute a custom action from GitHub
+  backlog      Tasks for Claude to turn into pull requests, a few at a time
   capabilities Show what each provider can do
   claude       Run Claude Code on a box, with this project on it
   completion   Generate the autocompletion script for the specified shell
+  cp           Copy files between a box and this machine
   create       Create a VM
   deploy       Deploy a Docker image to a remote VM
   destroy      Destroy VM(s)
   env          Manage environments
+  exec         Run a command in a fresh, disposable box and print the result as JSON
+  expose       Give a port inside a box a public HTTPS URL
+  harness      List the harnesses `onctl claude --harness` can use
   help         Help about any command
+  host-agent   Run this machine as a box host for a control plane (boxctl, onctl-runners)
   images       List available OS images for the current cloud provider
   import       Import an existing server so it can be managed with ssh/ls
   init         init onctl environment
-  login        Log in to hosted boxes (-p boxes) with a personal token
+  login        Log in to hosted boxes (-p boxes) through your browser, or with a personal token
   logout       Forget the saved boxes token
   ls           List VMs
   pause        Snapshot and delete a VM to stop compute cost (keeps its IP)
   port-forward Forward local ports to ports on a VM, over ssh
   restart      Cold-boot a VM again from its own disk, optionally on a new kernel (fc)
   resume       Recreate a paused VM from its snapshot
+  runs         List every run, going and ended
   sizes        List the VM sizes the current provider offers (what --type takes)
   ssh          Spawn an SSH connection to a VM
   ssh-proxy    Relay stdin/stdout to a VM's port through the provider (for ssh's ProxyCommand)
   templates    Manage onctl templates
   tui          Browse and manage your VMs in a k9s-style terminal UI
+  unexpose     Take a box's public URL down
   version      Print the version number of onctl
 
 Flags:

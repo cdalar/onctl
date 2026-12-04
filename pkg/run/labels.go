@@ -15,7 +15,10 @@ const (
 	LabelRepo    = "boxctl.repo"    // owner/name, comma-separated for several
 	LabelBranch  = "boxctl.branch"  // the branch the agent works on
 	LabelPR      = "boxctl.pr"      // the pull request's number, for a run on its branch
+	LabelIssue   = "boxctl.issue"   // the issue's number, for a run that resolves it
 	LabelBacklog = "boxctl.backlog" // the backlog item an unattended run is for
+	LabelModel   = "boxctl.model"   // the model the run chose (ModelChoice), when it chose one
+	LabelEffort  = "boxctl.effort"  // and its effort
 	// LabelPauseWhenDone asks the server to pause an unattended run's box
 	// once its run has finished and it's gone unused this long.
 	LabelPauseWhenDone = "boxctl.pause-when-done"

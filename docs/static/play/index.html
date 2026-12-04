@@ -23,14 +23,31 @@
       <option value="">ask in the tui</option>
     </select>
   </label>
+  <button id="connect" type="button">Connect boxctl.io</button>
   <button id="keys" type="button" aria-expanded="false" aria-controls="tokens">Tokens</button>
   <button id="restart" type="button">Restart</button>
 </header>
 
+<!-- "Connect boxctl.io": what the login is doing (play.js, connect.mjs). -->
+<section id="connect-strip" class="tokens" role="status" hidden>
+  <p>
+    <span id="connect-text"></span>
+    <a id="connect-link" target="_blank" rel="noopener" hidden>Open boxctl.io</a>
+    <button id="connect-close" type="button">Close</button>
+  </p>
+  <p class="note">
+    Connecting adds a token to your boxctl.io account, which this page then uses. It stays valid until you
+    revoke it at <a href="https://boxctl.io/dashboard/tokens" target="_blank" rel="noopener">boxctl.io/dashboard/tokens</a>.
+    Tick "Remember on this device" under Tokens to stay connected here.
+  </p>
+</section>
+
 <section id="tokens" class="tokens" hidden>
   <p>
     Tokens stay in this page: onctl runs here, in WebAssembly, and sends each token only to its own
-    provider's API (api.hetzner.cloud, vms-backend.boxctl.io). Nothing goes to onctl.sh.
+    provider's API (api.hetzner.cloud, vms-backend.boxctl.io, api.github.com). Nothing goes to onctl.sh.
+    The GitHub token also goes, through boxctl.io, to a box that clones one of your private repositories
+    for a local LLM session; it isn't saved there.
   </p>
   <label class="field wide">
     <span>Hetzner Cloud API token</span>
@@ -38,12 +55,13 @@
   </label>
   <label class="field wide">
     <span>boxctl.io personal token</span>
-    <input id="ONCTL_BOXES_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="from boxctl.io/dashboard/tokens">
+    <input id="ONCTL_BOXES_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="Connect boxctl.io fills this in, or paste one from boxctl.io/dashboard/tokens">
+  </label>
+  <label class="field wide">
+    <span>GitHub token</span>
+    <input id="ONCTL_GITHUB_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="lists your repositories on :repos; repo scope to clone private ones (github.com/settings/tokens)">
   </label>
   <label class="check"><input id="remember" type="checkbox"> Remember on this device (localStorage)</label>
-  <p class="note">
-    The boxes API doesn't accept requests from web pages yet, so boxes will fail here for now.
-  </p>
 </section>
 
 <main class="stage">
@@ -61,8 +79,11 @@
   <span>
     Browsing, pausing, resuming and destroying VMs work here, and creating them on the demo.
     A shell (<kbd>s</kbd>) on a demo VM boots a real Alpine Linux in this tab.
-    A shell on a real VM, Claude Code (<kbd>a</kbd>), the backlog and creating real VMs need
-    onctl on your computer:
+    On <b>boxes</b>, after <b>Connect boxctl.io</b>, creating a box makes a real one, and <kbd>s</kbd> opens
+    its shell through boxctl.io. On <b>boxes</b>, <kbd>:repos</kbd> lists your GitHub repositories (with a GitHub
+    token under Tokens), and <kbd>Enter</kbd> on one starts a local LLM session: a box with it cloned and
+    Claude Code running on aimax's own model. A shell on a Hetzner server, Claude Code (<kbd>a</kbd>), the backlog and
+    creating Hetzner servers need onctl on your computer:
     <code>curl -fsSL https://onctl.sh/get.sh | bash</code>
   </span>
   <span id="version" class="dim"></span>

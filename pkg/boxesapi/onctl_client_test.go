@@ -39,9 +39,6 @@ func TestClientErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := New(srv.URL, "tok")
-	saved := Commands.Login
-	t.Cleanup(func() { Commands.Login = saved })
-	Commands.Login = "onctl login"
 
 	_, err := c.List(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "onctl login") {

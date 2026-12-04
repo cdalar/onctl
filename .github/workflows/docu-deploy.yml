@@ -22,6 +22,86 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # onctl.sh/play's bundle, in a job of its own beside the docs build:
+  # onctl's tui as WebAssembly (web/wasm/build.sh) and the Linux a demo
+  # VM's shell boots in v86 (web/linux/fetch.sh). Compiling onctl for the
+  # browser was most of a deploy (~2.5 min of ~4.5), on every push, so the
+  # bundle is cached by what it is built from: a push that changes no Go
+  # reuses the last one, and one that does compiles only what changed.
+  play:
+    name: Build the browser bundle
+    runs-on: onctl-2
+    defaults:
+        run:
+            shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Restore the bundle
+        id: bundle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: play
+          key: play-bundle-${{ hashFiles('**/*.go', 'go.mod', 'go.sum', 'web/**', '.github/workflows/docu-deploy.yml') }}
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.bundle.outputs.cache-hit != 'true'
+        id: setup-go
+        with:
+          go-version-file: go.mod
+          cache: false
+      # A cache of its own (js/wasm objects are no use to the other
+      # workflows, nor theirs to this one), restored from the newest for
+      # an older go.sum, as build.yml does.
+      - name: Restore Go cache
+        if: steps.bundle.outputs.cache-hit != 'true'
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-wasm-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', '.github/workflows/docu-deploy.yml') }}
+          restore-keys: |
+            go-wasm-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
+      - name: Build onctl for the browser
+        if: steps.bundle.outputs.cache-hit != 'true'
+        run: web/wasm/build.sh play
+      - name: Fetch Linux for the browser
+        if: steps.bundle.outputs.cache-hit != 'true'
+        run: web/linux/fetch.sh play/linux
+      # A snapshot of that Linux at its root prompt, so the page restores
+      # it instead of booting (web/linux/snapshot.mjs); about 20 s.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.bundle.outputs.cache-hit != 'true'
+        with:
+          node-version: 20
+      - name: Snapshot Linux for the browser
+        if: steps.bundle.outputs.cache-hit != 'true'
+        run: node web/linux/snapshot.mjs play/linux
+      - name: Save Go cache
+        if: steps.bundle.outputs.cache-hit != 'true' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+      - name: Save the bundle
+        if: steps.bundle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: play
+          key: ${{ steps.bundle.outputs.cache-primary-key }}
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: play-bundle
+          path: play
+          retention-days: 1
+          # onctl.wasm.gz and the kernel are compressed already.
+          compression-level: 0
+
   build:
     name: Build Docusaurus
     runs-on: onctl-2
@@ -39,21 +119,6 @@ jobs:
           cache: npm
           cache-dependency-path: docs/package-lock.json
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      # onctl.sh/play: onctl's tui as WebAssembly, into static/play/
-      # beside the page that loads it (web/wasm/build.sh).
-      - name: Build onctl for the browser
-        run: ../web/wasm/build.sh static/play
-      # ssh on a demo VM there boots Alpine Linux in v86 (web/linux).
-      - name: Fetch Linux for the browser
-        run: ../web/linux/fetch.sh static/play/linux
-      # A snapshot of that Linux at its prompt, so the page restores it
-      # instead of booting (web/linux/snapshot.mjs); about 30 s.
-      - name: Snapshot Linux for the browser
-        run: node ../web/linux/snapshot.mjs static/play/linux
       # GitHub Pages serves every file with max-age=600: the page's files
       # get this commit in their URLs (?v=dev in index.html, which play.js
       # passes on), so a reload after a deploy doesn't run cached ones.
@@ -65,18 +130,16 @@ jobs:
       - name: Build website
         run: npm run build
 
-      - name: Upload Build Artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - name: Upload the site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: site
           path: docs/build
+          retention-days: 1
 
   deploy:
     name: Deploy to GitHub Pages
-    needs: build
-    defaults:
-        run:
-            shell: bash
-            working-directory: ./docs
+    needs: [build, play]
     # Grant GITHUB_TOKEN the permissions required to make a Pages deployment
     permissions:
       pages: write # to deploy to Pages
@@ -89,6 +152,22 @@ jobs:
 
     runs-on: onctl-2
     steps:
+      # The site, with the browser bundle beside the page that loads it
+      # (docs/static/play/, which the docs build put in play/).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: play-bundle
+          path: site/play
+      - name: Check the bundle is there
+        run: test -s site/play/index.html -a -s site/play/onctl.wasm.gz -a -s site/play/wasm_exec.js -a -s site/play/linux/alpine-virt.iso -a -s site/play/linux/alpine-state.bin.gz
+      - name: Upload Build Artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

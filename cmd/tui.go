@@ -345,6 +345,7 @@ type (
 		box    string // the box it ran on; "" for the repo's own
 		err    error
 		stderr string
+		said   string // what to say when it went well, instead of that it ended (the page's local LLM session)
 	}
 	tuiFlashGoneMsg int
 	tuiFlashMsg     struct { // something to flash (the start flash)
@@ -850,6 +851,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tuiClaudeDoneMsg:
 		if msg.err != nil {
 			return m, tea.Batch(m.fail("claude on %s: %s", msg.repo, claudeFailure(msg.stderr, msg.err)), m.refresh())
+		}
+		if msg.said != "" {
+			return m, tea.Batch(m.say("%s", msg.said), m.refresh())
 		}
 		if msg.box != "" {
 			return m, tea.Batch(m.say("claude on %s ended (%s is kept)", msg.repo, msg.box), m.refresh())
