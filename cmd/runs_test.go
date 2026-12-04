@@ -2,11 +2,15 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,7 +18,10 @@ import (
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
+	"github.com/cdalar/onctl/pkg/backlog"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -436,5 +443,213 @@ func TestTUIRunsKeys(t *testing.T) {
 	for _, msg := range runCmd(cmd) {
 		_, isExec := msg.(tuiChildDoneMsg)
 		assert.False(t, isExec, "no onctl claude ran")
+	}
+}
+
+// fakeRunsBoxes serves the boxes list that `onctl runs` reads. A nil list
+// makes the listing fail.
+func fakeRunsBoxes(t *testing.T, vms []boxesapi.VM) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if vms == nil {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(vms)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// seedBacklogRuns puts item #1 with runs in a temporary backlog.
+func seedBacklogRuns(t *testing.T, runs ...backlog.Run) {
+	t.Helper()
+	path := stubBacklogHere(t, nil)
+	require.NoError(t, backlog.Update(path, func(q *backlog.Backlog) error {
+		q.Items = append(q.Items, &backlog.Item{ID: 1, Repo: "o/r", Runs: runs})
+		return nil
+	}))
+}
+
+// runRunsCmd runs `onctl runs` with args and returns what it printed on
+// stdout and stderr.
+func runRunsCmd(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	runsCmd.SetContext(t.Context())
+	require.NoError(t, runsCmd.Flags().Set("output", "table"))
+	require.NoError(t, runsCmd.ParseFlags(args))
+	stderr = captureStderr(t, func() {
+		stdout = captureStdout(t, func() { err = runRuns(runsCmd, nil) })
+	})
+	return stdout, stderr, err
+}
+
+// A backlog item's runs are listed one row each with the going one first,
+// so what is happening now is at the top of the table.
+func TestRunsListsBacklogRunsGoingFirst(t *testing.T) {
+	now := time.Now()
+	ended := now.Add(-time.Minute)
+	seedBacklogRuns(t,
+		backlog.Run{Kind: backlog.Code, Box: "b-code-1", Started: now.Add(-3 * time.Hour), Ended: &ended, Outcome: backlog.OutcomeFailed},
+		backlog.Run{Kind: backlog.CIFix, Box: "b-ci-2", Started: now.Add(-2 * time.Hour), Launched: true})
+	srv := fakeRunsBoxes(t, []boxesapi.VM{{Name: "b-ci-2", State: "running", RunStatus: json.RawMessage(`{"status":"running"}`)}})
+	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+
+	out, _, err := runRunsCmd(t)
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	require.Len(t, lines, 3, out)
+	assert.Equal(t, []string{"ITEM", "REPO", "KIND", "BOX", "STATE", "AGE"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{"#1", "o/r", "ci_fix", "b-ci-2", "running"}, strings.Fields(lines[1])[:5])
+	assert.Equal(t, []string{"#1", "o/r", "code", "b-code-1", "failed"}, strings.Fields(lines[2])[:5])
+	assert.Regexp(t, `\s(120m|2h\d*m?)$`, lines[1], "age is how long ago the run started")
+}
+
+// A box that no backlog item owns is still a run: an unattended --task
+// box shows its kind, and an attended one shows as interactive. A box no
+// run made is not listed, and a box a backlog item owns is not listed
+// twice.
+func TestRunsListsBoxesOutsideTheBacklog(t *testing.T) {
+	now := time.Now()
+	seedBacklogRuns(t, backlog.Run{Kind: backlog.Code, Box: "b-code-1", Started: now.Add(-time.Hour), Launched: true})
+	srv := fakeRunsBoxes(t, []boxesapi.VM{
+		{Name: "b-code-1", State: "running", CreatedAt: now.Add(-time.Hour), Labels: map[string]string{boxrun.LabelRun: "code", boxrun.LabelBacklog: "1"}},
+		{Name: "goal-x", State: "running", CreatedAt: now.Add(-30 * time.Minute), Labels: map[string]string{boxrun.LabelRun: "code", boxrun.LabelRepo: "o/x"},
+			RunStatus: json.RawMessage(`{"status":"done"}`)},
+		{Name: "claude-app", State: "paused", CreatedAt: now.Add(-10 * time.Minute), Labels: map[string]string{boxrun.LabelRun: boxrun.RunBox, boxrun.LabelProject: "/w/app"}},
+		{Name: "web", State: "running", CreatedAt: now},
+	})
+	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+
+	out, _, err := runRunsCmd(t, "-o", "json")
+	require.NoError(t, err)
+	var rows []runJSON
+	require.NoError(t, json.Unmarshal([]byte(out), &rows))
+	var got []string
+	for _, r := range rows {
+		got = append(got, strings.Join([]string{strconv.Itoa(r.Item), r.Repo, r.Kind, r.Box, r.State}, " "))
+	}
+	assert.Equal(t, []string{
+		"0 app interactive claude-app paused",
+		"1 o/r code b-code-1 running",
+		"0 o/x code goal-x done",
+	}, got, "going runs first, a finished box run after them; the plain box is not a run")
+
+	out, _, err = runRunsCmd(t)
+	require.NoError(t, err)
+	assert.Contains(t, out, "-     app", "a box outside the backlog has no item")
+	assert.Regexp(t, `goal-x\s+done\s+30m`, out, "age comes from the box's creation time")
+}
+
+// Going backlog runs are looked up on the service even when the provider
+// is not boxes, because that is where backlog runs are.
+func TestRunsAsksTheServiceWhateverTheProvider(t *testing.T) {
+	seedBacklogRuns(t, backlog.Run{Kind: backlog.Code, Box: "b-code-1", Started: time.Now(), Launched: true})
+	srv := fakeRunsBoxes(t, []boxesapi.VM{{Name: "b-code-1", State: "running", RunStatus: json.RawMessage(`{"status":"blocked"}`)}})
+	withProvider(t, nil)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ONCTL_BOXES_TOKEN", "t")
+	withViper(t, "boxes.apiURL", srv.URL)
+
+	out, _, err := runRunsCmd(t)
+	require.NoError(t, err)
+	assert.Contains(t, out, "blocked")
+}
+
+// A going run whose box is gone is said to be gone; when the boxes cannot
+// be listed nothing is known, so it shows ? and a warning says why.
+func TestRunsStateWhenTheBoxIsGoneOrUnlisted(t *testing.T) {
+	seedBacklogRuns(t, backlog.Run{Kind: backlog.Code, Box: "b-code-1", Started: time.Now(), Launched: true})
+
+	srv := fakeRunsBoxes(t, []boxesapi.VM{{Name: "other", State: "running"}})
+	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+	out, stderr, err := runRunsCmd(t)
+	require.NoError(t, err)
+	assert.Regexp(t, `b-code-1\s+gone`, out)
+	assert.Empty(t, stderr)
+
+	srv = fakeRunsBoxes(t, nil)
+	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+	out, stderr, err = runRunsCmd(t)
+	require.NoError(t, err)
+	assert.Regexp(t, `b-code-1\s+\?`, out)
+	assert.Contains(t, stderr, "Listing boxes")
+}
+
+// A run that ended stays in the list after its box is destroyed: the
+// backlog keeps how it went.
+func TestRunsKeepsEndedRunAfterItsBoxIsDestroyed(t *testing.T) {
+	ended := time.Now().Add(-time.Minute)
+	seedBacklogRuns(t, backlog.Run{Kind: backlog.Code, Box: "b-code-1", Started: time.Now().Add(-time.Hour), Launched: true, Ended: &ended, Outcome: backlog.OutcomeDone})
+	srv := fakeRunsBoxes(t, []boxesapi.VM{})
+	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+
+	out, _, err := runRunsCmd(t)
+	require.NoError(t, err)
+	assert.Regexp(t, `b-code-1\s+done`, out)
+}
+
+// -o json carries every field a script needs, and an empty list is [],
+// not null and not the table's sentence.
+func TestRunsJSON(t *testing.T) {
+	started := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	ended := started.Add(time.Minute)
+	seedBacklogRuns(t, backlog.Run{Kind: backlog.CIFix, Box: "b-ci-1", Started: started, Launched: true, Ended: &ended, Outcome: backlog.OutcomeFailed, Error: "no pr"})
+	srv := fakeRunsBoxes(t, []boxesapi.VM{})
+	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+
+	out, _, err := runRunsCmd(t, "-o", "json")
+	require.NoError(t, err)
+	var raw []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(out), &raw))
+	require.Len(t, raw, 1)
+	row := raw[0]
+	assert.Equal(t, float64(1), row["item"])
+	assert.Equal(t, "o/r", row["repo"])
+	assert.Equal(t, "ci_fix", row["kind"])
+	assert.Equal(t, "b-ci-1", row["box"])
+	assert.Equal(t, "failed", row["state"])
+	assert.Equal(t, started.Format(time.RFC3339), row["started"])
+	assert.Equal(t, ended.Format(time.RFC3339), row["ended"])
+	assert.Equal(t, "no pr", row["error"])
+
+	seedBacklogRuns(t)
+	out, stderr, err := runRunsCmd(t, "-o", "json")
+	require.NoError(t, err)
+	assert.Equal(t, "[]", strings.TrimSpace(out))
+	assert.Empty(t, stderr)
+}
+
+// An unknown output format fails before anything is read or listed.
+func TestRunsRejectsUnknownOutputFormat(t *testing.T) {
+	_, _, err := runRunsCmd(t, "-o", "yaml")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "yaml")
+}
+
+// onctl runs is on the service like onctl backlog dispatch: with no
+// provider named it uses boxes, even when another one was saved in the
+// tui, while other commands follow the saved one.
+func TestRunsDefaultsToBoxes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(t.TempDir())
+	t.Setenv("ONCTL_CLOUD", "")
+	t.Setenv("ONCTL_BOXES_TOKEN", "t")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".onctl"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".onctl", "onctl.yaml"), []byte("ac:\n"), 0o644))
+	saveTUIProvider("ac")
+	origFlag, origCloud := providerFlag, cloudProvider
+	t.Cleanup(func() { providerFlag, cloudProvider = origFlag, origCloud })
+
+	for _, tc := range []struct {
+		cmd  *cobra.Command
+		want string
+	}{{runsCmd, "boxes"}, {listCmd, "ac"}} {
+		providerFlag = ""
+		t.Setenv("ONCTL_CLOUD", "")
+		withProvider(t, nil)
+		require.NoError(t, rootCmd.PersistentPreRunE(tc.cmd, nil), tc.cmd.Name())
+		assert.Equal(t, tc.want, cloudProvider, tc.cmd.Name())
 	}
 }
