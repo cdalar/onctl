@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/forge"
@@ -97,6 +98,49 @@ func TestBacklogCommands(t *testing.T) {
 
 	assert.ErrorContains(t, backlogCancelCmd.RunE(backlogCancelCmd, []string{"1"}), "done already")
 	assert.ErrorContains(t, backlogRetryCmd.RunE(backlogRetryCmd, []string{"x"}), "use an item's number")
+}
+
+// onctl backlog import --from carries another backlog file's open items
+// in, once: a second import of the same file adds nothing, so no task is
+// run twice. Without --from the command still moves the file's items to
+// issues, which needs repositories named.
+func TestBacklogImportFrom(t *testing.T) {
+	stubBacklogHere(t, &mergeForge{})
+	from := filepath.Join(t.TempDir(), "other.json")
+	now := time.Now()
+	require.NoError(t, backlog.Update(from, func(q *backlog.Backlog) error {
+		q.Add("o/r", "fix the bug", "", 0, now)
+		q.Add("o/r", "bump Go", "", 0, now)
+		q.Add("o/r", "merged long ago", "", 0, now).State = backlog.Done
+		return nil
+	}))
+	list := func() []backlog.Item {
+		out, err := stdout(t, func() error { return runBacklogLs(backlogLsCmd, nil) })
+		require.NoError(t, err)
+		var items []backlog.Item
+		require.NoError(t, json.Unmarshal([]byte(out), &items))
+		return items
+	}
+	backlogOutput = "json"
+	t.Cleanup(func() { backlogOutput, backlogFrom = "tab", "" })
+
+	assert.ErrorContains(t, backlogImportCmd.RunE(backlogImportCmd, nil), "onctl backlog repos add",
+		"without --from it moves the file's items to issues")
+	assert.Empty(t, list())
+
+	backlogFrom = from
+	out, err := stdout(t, func() error { return backlogImportCmd.RunE(backlogImportCmd, nil) })
+	require.NoError(t, err)
+	assert.Equal(t, "Imported #1 on o/r.\nImported #2 on o/r.\n", out)
+	assert.Len(t, list(), 2)
+
+	out, err = stdout(t, func() error { return backlogImportCmd.RunE(backlogImportCmd, nil) })
+	require.NoError(t, err)
+	assert.Contains(t, out, "Nothing to import")
+	assert.Len(t, list(), 2)
+
+	backlogFrom = filepath.Join(t.TempDir(), "nope.json")
+	assert.ErrorContains(t, backlogImportCmd.RunE(backlogImportCmd, nil), backlogFrom)
 }
 
 // A run goes on without you, so dispatch refuses to start without the

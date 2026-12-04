@@ -143,7 +143,4 @@ func init() {
 	loginCmd.Flags().BoolVar(&loginPaste, "paste", false, "paste a token from "+boxesDashboardURL+" at a hidden prompt instead of logging in through the browser")
 	rootCmd.AddCommand(loginCmd)
 	rootCmd.AddCommand(logoutCmd)
-	// What the boxes service's errors tell you to run, in onctl's words.
-	boxesapi.Commands.Login, boxesapi.Commands.Destroy = "onctl login", "onctl destroy"
-	boxesapi.Commands.PortForward, boxesapi.Commands.SSHDetached = "onctl port-forward", ""
 }

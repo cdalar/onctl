@@ -36,13 +36,13 @@ type Client struct {
 }
 
 // Commands are the CLI commands the client's messages tell you to run;
-// a CLI other than boxctl sets its own.
+// a CLI other than onctl sets its own.
 var Commands = struct {
 	// Login logs in again; Destroy deletes a box (a box name follows);
 	// PortForward reaches a box's port privately; SSHDetached runs a long
 	// command on a box ("" when the CLI has none).
 	Login, Destroy, PortForward, SSHDetached string
-}{"boxctl login", "boxctl rm", "boxctl port-forward", "boxctl ssh <box> --detach -- command"}
+}{"onctl login", "onctl destroy", "onctl port-forward", ""}
 
 // PublicURLsDocs is the docs page named when an account's plan has no
 // public URLs; cmd sets it from the dashboard setting.

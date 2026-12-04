@@ -81,6 +81,7 @@ var (
 	backlogAll       bool
 	backlogOutput    string
 	backlogClaudeKey bool
+	backlogFrom      string
 )
 
 // backlogLocal is this machine's backlog; a variable so tests can stand
@@ -542,12 +543,33 @@ var backlogImportCmd = &cobra.Command{
 	Long: `Opens an issue for each open item in ~/.onctl/backlog.json of a
 repository onctl backlog repos names, with its runs as comments, so it
 carries on there with the attempts it has used. In backlog.json each one
-is then cancelled, with the issue it moved to.`,
+is then cancelled, with the issue it moved to.
+
+With --from, copies another backlog file's open items into this backlog
+instead, each under a new number and with its state, branch, pull request
+and runs, so it carries on where it was. Items already here, by
+repository and task, are skipped, and the other file is left as it is:
+stop whatever runs its passes first, or its runs are followed twice.
+
+  onctl backlog import --from other/backlog.json`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, cancel := backlogCtx(cmd.Context())
 		defer cancel()
 		l := backlogLocal()
+		if backlogFrom != "" {
+			added, err := l.ImportFrom(ctx, backlogFrom)
+			if err != nil {
+				return err
+			}
+			for _, it := range added {
+				fmt.Printf("Imported #%d on %s.\n", it.ID, it.Repo)
+			}
+			if len(added) == 0 {
+				fmt.Println("Nothing to import: " + backlogFrom + " has no open items that aren't in the backlog already.")
+			}
+			return nil
+		}
 		opened, err := l.Import(ctx)
 		for _, o := range opened {
 			fmt.Println("Opened " + o)
@@ -572,6 +594,7 @@ func init() {
 	backlogAddCmd.Flags().IntVar(&backlogPriority, "priority", 0, "higher starts first")
 	backlogAddCmd.Flags().StringVar(&backlogModel, "model", "", "model for its runs (claude --model)")
 	backlogDispatchCmd.Flags().BoolVar(&backlogClaudeKey, "claude-api-key", false, "log Claude in on run boxes with ANTHROPIC_API_KEY instead of the token onctl claude login saved")
+	backlogImportCmd.Flags().StringVar(&backlogFrom, "from", "", "copy the open items of this backlog file into the backlog")
 	backlogMergeCmd.Flags().StringVar(&backlogMethod, "method", "squash", "merge, squash or rebase")
 	backlogLimitCmd.Flags().IntVar(&backlogGlobal, "global", 0, "runs at once in all")
 	backlogLimitCmd.Flags().IntVar(&backlogPerRepo, "per-repo", 0, "runs at once on one repository")

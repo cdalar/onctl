@@ -15,7 +15,7 @@ func TestRefusalMessages(t *testing.T) {
 		want   string
 	}{
 		{409, `{"error":"box_limit","limit":2,"boxes":["a","b"],"message":"..."}`,
-			"You have 2 active boxes (a, b). Delete one with `boxctl rm <box>` or keep working in an existing one."},
+			"You have 2 active boxes (a, b). Delete one with `onctl destroy <box>` or keep working in an existing one."},
 		{503, `{"error":"capacity","waitlisted":true}`, "You're on the list"},
 		{503, `{"error":"capacity","waitlisted":false}`, "Try again in a while"},
 		{409, "vm already exists\n", "vm already exists (HTTP 409)"},
