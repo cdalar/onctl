@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/cdalar/onctl/pkg/box"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/spf13/viper"
 )
@@ -32,6 +34,19 @@ import (
 func onBoxes() bool {
 	_, ok := provider.(*cloud.ProviderBoxes)
 	return ok
+}
+
+// requireBoxes is the boxes service's client for a command (what, e.g.
+// "exec") that only the service can serve. On any other provider it
+// fails, naming the provider and wrapping box.ErrUnsupported, with the
+// flag that selects the service.
+func requireBoxes(what string) (*boxesapi.Client, error) {
+	p, ok := provider.(*cloud.ProviderBoxes)
+	if !ok {
+		return nil, fmt.Errorf("%s: %s needs the boxes service: %w -- use -p boxes",
+			cloudProvider, what, box.ErrUnsupported)
+	}
+	return p.Client, nil
 }
 
 // onAC reports whether the selected provider is ac (Apple containers).

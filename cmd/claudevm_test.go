@@ -8,9 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cdalar/onctl/pkg/box"
+	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestClaudeSetupScriptInstallsOnlyWhatIsMissing: on the claude-agent
@@ -98,4 +101,26 @@ func TestClaudeSetupScriptInstallsOnlyWhatIsMissing(t *testing.T) {
 	if got := run(t, "tmux"); !strings.Contains(got, "install -y -qq git curl jq") {
 		t.Errorf("git, curl and jq not installed: %q", got)
 	}
+}
+
+// TestRequireBoxes: a command only the boxes service can serve must say
+// which provider it is on and how to switch, instead of calling an API
+// that isn't there.
+func TestRequireBoxes(t *testing.T) {
+	withProvider(t, &cloud.ProviderHetzner{})
+	orig := cloudProvider
+	t.Cleanup(func() { cloudProvider = orig })
+	cloudProvider = "hetzner"
+	client, err := requireBoxes("exec")
+	assert.Nil(t, client)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, box.ErrUnsupported)
+	assert.Contains(t, err.Error(), "hetzner")
+	assert.Contains(t, err.Error(), "-p boxes")
+
+	service := &cloud.ProviderBoxes{Client: boxesapi.New("http://example.invalid", "t")}
+	withProvider(t, service)
+	client, err = requireBoxes("exec")
+	require.NoError(t, err)
+	assert.Same(t, service.Client, client)
 }
