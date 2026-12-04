@@ -14,18 +14,22 @@
 >    `--prompt` lost its `-p` shorthand, which is onctl's `--provider`.
 >
 >
-> Steps 4 and 5 are not happening:
-> 4. The Claude Code plugin was copied here as `onctl` and then removed
->    again: it stays in `cdalar/boxctl` (`/boxctl:on`...), where it drives
->    the boxctl CLI. One plugin is enough, and a second copy of its helper
->    was only more to keep in step.
-> 5. boxctl isn't being retired. Its CLI and plugin continue next to
->    `onctl -p boxes` and `onctl claude`.
+> Steps 4 and 5 were dropped at first and are now happening, under
+> [2026-12-04-1703-feat-retire-boxctl-cli-plan.md](2026-12-04-1703-feat-retire-boxctl-cli-plan.md):
+> 4. The Claude Code plugin is in this repository as `onctl`
+>    (`claude-plugin/`, `/onctl:on`...) and uses only the `onctl` command.
+>    It was copied here once before and removed again, when the boxctl
+>    CLI still had a plugin of its own.
+> 5. The boxctl CLI is being retired: no last release, no command of
+>    that name. onctl gains the terminal commands only boxctl had, then
+>    `boxctl-io/boxctl-cli` is archived. "boxctl" stays the name of the
+>    hosted service.
 >
 > Open questions 1, 2 and 5 were settled as proposed: provider ID `boxes`,
-> `onctl login`, `gorilla/websocket`. The sections below on the plugin and
-> on retiring the boxctl names describe the original proposal, not what
-> was done.
+> `onctl login`, `gorilla/websocket`. The sections below on retiring the
+> boxctl names describe the original proposal, not what is
+> done: there is no deprecation release, the dashboard is not renamed, and onctl no
+> longer reads `~/.boxctl` on this machine.
 
 ## Context
 

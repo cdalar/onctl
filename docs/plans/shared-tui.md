@@ -1,5 +1,12 @@
 # pkg/tui: one tui for onctl and boxctl-cli
 
+> **Status:** superseded by
+> [2026-12-04-1703-feat-retire-boxctl-cli-plan.md](2026-12-04-1703-feat-retire-boxctl-cli-plan.md).
+> There is no boxctl CLI any more, so there is no second tui to share
+> code with. onctl's tui stays in `cmd`. That plan lists the boxctl tui
+> views still to be ported to onctl's tui or dropped. The text below is
+> kept as a record of the proposal.
+
 boxctl-cli's tui began as a copy of onctl's `cmd/tui*.go` and has drifted
 from it since. A change made in one is made by hand in the other or not
 at all: `:repos`' keys needed two PRs (cdalar/onctl#1474,

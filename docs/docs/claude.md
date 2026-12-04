@@ -20,8 +20,8 @@ Claude exits, whatever it did comes back as git branches (`box/*`, see
 
 ## Where it runs
 
-The box is a hosted one by default (`-p boxes`: `onctl login` once with a token
-from [boxctl.io](https://boxctl.io), no cloud account, no host to run). It can
+The box is a hosted one by default (`-p boxes`: `onctl login` once, no cloud
+account, no host to run; see [Hosted boxes](./boxes)). It can
 also be a VM of any other provider, or an Apple container on a Mac:
 
 ```bash
@@ -47,6 +47,15 @@ Either way the project lands at the same absolute path it has here. With
 `--repo owner/name` there needs to be no local copy at all: a box named
 `claude-<name>` gets the repository cloned from GitHub onto a new `onctl/...`
 branch, and Claude starts in it.
+
+Repeat `--repo`, or separate the names with commas, to work on several
+repositories at once. They are cloned side by side on one box,
+`claude-workspace`, each on the same new branch:
+
+```bash
+onctl claude --repo owner/api --repo owner/web
+onctl claude --repo owner/api,owner/web
+```
 
 ## Logging in
 
@@ -108,17 +117,18 @@ Your git `user.name` and `user.email` are set on the box either way.
 
 ## Detaching and coming back
 
-Claude runs in tmux, so it keeps going when you detach (`Ctrl-b d`) or the
-connection drops. The message on detaching says how to come back:
+Claude runs in [herdr](https://herdr.dev), so it keeps going when you detach
+(`Ctrl-b q`) or the connection drops. herdr is a terminal workspace manager
+for coding agents: it shows every run on the box in one window, each marked
+working, blocked or idle. The message on detaching says how to come back:
 
 ```bash
 onctl claude --box <name>
 ```
 
-`--mux herdr` runs Claude in [herdr](https://herdr.dev) instead, a terminal
-workspace manager for coding agents that shows every run on the box in one
-window, each marked working, blocked or idle (`Ctrl-b q` detaches).
-`ONCTL_MUX=herdr` makes it the default.
+`--mux tmux` runs Claude in tmux instead (`Ctrl-b d` detaches).
+`ONCTL_MUX=tmux` makes it the default. A box keeps using the one its sessions
+were started in.
 
 ## Keeping a box
 
@@ -147,6 +157,184 @@ with a Claude of its own and its own GitHub forwarding, so several Claudes
 can work on one project without touching each other's files. `onctl claude ls`
 lists them with their branch, whether Claude is running and when it last showed
 activity.
+
+## Unattended runs
+
+With `--task`, Claude carries out a task with nobody attached:
+
+```bash
+onctl claude --task "fix the flaky auth test"
+onctl claude --repo owner/name --task "fix the flaky auth test"
+```
+
+- The run gets a new box of its own.
+- The repository is cloned onto a new branch. The repository is `--repo`, or
+  without it this directory's `origin` on GitHub.
+- Claude works until it pushes the branch and a pull request is opened. With
+  several `--repo`, one pull request is opened per repository it changed.
+- The command returns once the run is going. It prints the box's name and how
+  to follow the run.
+
+The task's description needs at least three words.
+
+`--issue N` does the same for a GitHub issue. Claude reads the issue, and the
+pull request closes it. Add `--task` to give instructions on top:
+
+```bash
+onctl claude --repo owner/name --issue 12
+onctl claude --repo owner/name --issue 12 --task "keep the public API as it is"
+```
+
+`--pr N` works on an open pull request's own branch instead of a new one, and
+opens no new pull request. With `--task` the run is unattended, for example to
+fix its CI or address a review. Without `--task` you are attached:
+
+```bash
+onctl claude --repo owner/name --pr 7 --task "make CI pass"
+onctl claude --repo owner/name --pr 7
+```
+
+`--issue` and `--pr` take one repository.
+
+These runs need two things:
+
+- A GitHub token kept on the box (`--github store`): `ONCTL_GITHUB_TOKEN`, or
+  one onctl asks you for.
+- For an unattended run, the Claude token that `onctl claude login` saves
+  ([Logging in](#logging-in)).
+
+### Following a run
+
+```bash
+onctl claude status <box>            # how the task is going
+onctl claude status --wait <box>     # wait for it to finish
+onctl claude logs <box>              # what Claude said and did
+onctl claude logs -f <box>           # keep following until the run ends
+onctl claude evidence <box>          # fetch the run's screenshots and recordings
+onctl runs                           # every run, going and ended
+```
+
+`onctl claude status <box>` prints the box's state, how its task is going, when
+that last changed, its branch and its pull request. It reads what the box
+reports to the service, so it works on a paused box too, and it needs hosted
+boxes. With `--wait` it waits for the task to finish, then exits 0 if the task
+is done and 1 if it failed:
+
+```bash
+onctl claude status --wait goal-web-fix-login-a1b2 && echo done
+```
+
+`onctl claude logs <box>` prints the status of the box's latest unattended run
+(running, done or failed, and the pull request's URL), then its log, one step
+per line. `--raw` prints Claude's JSON lines instead. `-f` keeps following the
+log until the run ends.
+
+`onctl claude evidence <box> [dir]` copies the box's `/root/evidence/` (the
+screenshots and recordings a run leaves there) into `./evidence/<box>/`, or
+into `dir`, and lists the files with their sizes. A box with no
+`/root/evidence` says so and the command exits non-zero. Symbolic links and
+other special files are skipped.
+
+[`onctl runs`](./boxes#list-runs) lists every run.
+
+## Harnesses
+
+A harness is a directory of rules for Claude on the box. `--harness` gives a
+run one:
+
+```bash
+onctl claude --harness ./my-rules           # a directory
+onctl claude --harness docs-only            # yours: ~/.onctl/harness/docs-only
+onctl claude --task "..." --harness pr-only # from the harness repository
+onctl claude --task "..." --harness none    # no harness
+onctl harness ls                            # the harnesses you can name
+```
+
+A harness directory can hold:
+
+| | |
+|---|---|
+| `CLAUDE.md` | instructions for Claude; goes to `/etc/claude-code` on the box |
+| `managed-settings.json` | Claude Code settings the run cannot change; goes to `/etc/claude-code` on the box |
+| `agents/`, `skills/`, `commands/` | go to `~/.claude` on the box, on top of your own |
+| `model.json` | the run's model and effort ([Model and effort](#model-and-effort)); read on this machine, not copied to the box |
+| `harness.json` | a label and description for `onctl harness ls` |
+
+`--harness` takes one of:
+
+- a directory;
+- a name. onctl looks in `~/.onctl/harness/<name>` first, then in that
+  directory of the harness repository;
+- `name@ref`, for the harness repository's at that git ref, for example
+  `pr-only@v1`;
+- `none`, for no harness.
+
+The harness repository is `boxctl-io/harnesses`. To use another, set
+`ONCTL_HARNESS_REPO=owner/name`, or `claude.harnessRepo` in `onctl.yaml`. The
+variable wins. A harness fetched from the repository is cached in
+`~/.onctl/harness-cache`.
+
+Without `--harness`:
+
+- `~/.onctl/harness/default` is used when it exists.
+- Otherwise a `--task` or `--issue` run gets `pr-only`: open a pull request,
+  never merge. Any other run gets no harness.
+
+A harness that holds only a `model.json` has no rules. A `--task` or `--issue`
+run with such a harness also gets `pr-only`.
+
+`onctl backlog add --harness` sets the harness for one task's runs. Without
+it they get `pr-only`.
+
+`onctl harness ls` lists your harnesses first, then the harness repository's
+that yours do not shadow. `-o json` prints them as JSON. It needs no provider
+and no login. A harness's description comes from its `harness.json`:
+
+```json
+{"label": "Docs only", "description": "Edits under docs/, nothing else"}
+```
+
+Without that file the description is the first line of the harness's
+`CLAUDE.md`.
+
+## Model and effort
+
+`--model` and `--effort` choose the model and the effort for a run:
+
+```bash
+onctl claude --model opus --effort high
+onctl claude --task "fix the flaky auth test" --model sonnet
+```
+
+The efforts are `low`, `medium`, `high`, `xhigh` and `max`. Any other value is
+refused.
+
+The model and the effort are each taken from the first of these that sets
+one:
+
+1. the flag: `--model` or `--effort`
+2. a `--model` or `--effort` passed to `claude` after `--`; an effort given
+   this way is not checked by onctl
+3. the harness's `model.json`
+4. the variable: `ONCTL_CLAUDE_MODEL` or `ONCTL_CLAUDE_EFFORT`
+5. `onctl.yaml`: `claude.model` or `claude.effort`
+6. your own Claude settings
+
+A `model.json` sets either or both:
+
+```json
+{"model": "opus", "effort": "high"}
+```
+
+In `onctl.yaml`:
+
+```yaml
+claude:
+  model: opus
+  effort: high
+```
+
+`onctl backlog add --model` sets the model for one task's runs.
 
 ## Getting the work back
 
@@ -178,10 +366,17 @@ onctl claude [flags] [-- claude-args...]
   -k, --keep               use the project's own box, claude-<project>, and keep it
       --box string         box to use, kept after the run
       --project string     project directory (default: the git repository, or directory, you're in)
-  -R, --repo string        GitHub repository (owner/name) to clone on a box of its own
+  -R, --repo strings       GitHub repository (owner/name) to clone on a box of its own; repeat or comma-separate for several
+      --task string        a task for Claude to carry out unattended, ending in a pull request
+      --issue int          number of a GitHub issue for Claude to resolve unattended
+      --pr int             work on this open pull request's branch instead of a new one
+      --harness string     rules for Claude on the box: a directory, a name[@ref], or none
+      --model string       model for the run
+      --effort string      effort for the run: low, medium, high, xhigh or max
   -w, --workspace string   work in a workspace of its own, in parallel: a worktree and Claude on the box
       --own-box            with --workspace: a box of its own instead of a worktree
       --prompt string      first message for a newly started Claude
+  -f, --force              copy a project directory even if it isn't a git repository
   -d, --detach             start Claude on the box without attaching to it
       --handoff string     continue this local Claude Code session (its ID) on the box
       --claude-auth string how Claude on the box logs in: auto, token, login or api-key
@@ -189,13 +384,13 @@ onctl claude [flags] [-- claude-args...]
   -s, --size string        size of a box created for this (default medium)
   -i, --image string       image of a box created for this (default claude-agent)
       --idle-ttl duration  pause the box after this long unused, 10m to 720h (default 24h)
-      --mux string         tmux or herdr (default tmux, or $ONCTL_MUX)
+      --mux string         herdr or tmux (default herdr, or $ONCTL_MUX)
 ```
 
 Everything after `--` goes to `claude` itself:
 
 ```bash
-onctl claude -- --model opus
+onctl claude -- --verbose
 ```
 
 ## Subcommands
@@ -207,6 +402,9 @@ onctl claude -- --model opus
 | `onctl claude ls` | list this project's workspaces and their runs ([Several workspaces at once](#several-workspaces-at-once)) |
 | `onctl claude fetch` | fetch the box's branches and uncommitted work as `box/*` ([Getting the work back](#getting-the-work-back)) |
 | `onctl claude push [refspec...]` | push local commits to the project on its box |
+| `onctl claude status <box>` | show how an unattended run is going ([Following a run](#following-a-run)) |
+| `onctl claude logs <box>` | show the log of an unattended run |
+| `onctl claude evidence <box> [dir]` | fetch a run's `/root/evidence/` from its box |
 
 :::tip From the TUI
 In `onctl tui`, `a` runs Claude Code on the VM under the cursor, and `:repos`

@@ -20,7 +20,8 @@ actions:
   githubOwner: cdalar             # used to resolve GitHub Action runner images
 
 # ---- Claude on a box (onctl claude, onctl backlog) ----
-# Each is overridden by its flag, then by its environment variable.
+# Each is overridden by its environment variable, then by its flag. For the
+# model and effort a harness's model.json ranks between the two.
 # claude:
 #   model: opus                     # model of a run (--model, ONCTL_CLAUDE_MODEL); default: your Claude settings
 #   effort: high                    # effort of a run: low, medium, high, xhigh or max (--effort, ONCTL_CLAUDE_EFFORT)
