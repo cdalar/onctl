@@ -12,7 +12,7 @@ const boxterm = await import(`./boxterm.js${V}`);
 const connect = await import(`./connect.mjs${V}`);
 
 const $ = (id) => document.getElementById(id);
-const TOKENS = ["HCLOUD_TOKEN", "ONCTL_BOXES_TOKEN"];
+const TOKENS = ["HCLOUD_TOKEN", "ONCTL_BOXES_TOKEN", "ONCTL_GITHUB_TOKEN"];
 const STORE = "onctl-play";
 
 // Tokens and the provider: kept only when "remember" is ticked.
@@ -219,7 +219,7 @@ globalThis.onctlLinux = {
 };
 // ssh on a box is the boxes service's terminal (boxterm.js).
 globalThis.onctlTerminal = {
-  open: (url, done) => boxterm.open(term, url, done),
+  open: (url, input, done) => boxterm.open(term, url, done, input),
 };
 term.onData((d) => {
   if (boxterm.attached()) boxterm.input(d);
