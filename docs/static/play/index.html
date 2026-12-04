@@ -45,7 +45,9 @@
 <section id="tokens" class="tokens" hidden>
   <p>
     Tokens stay in this page: onctl runs here, in WebAssembly, and sends each token only to its own
-    provider's API (api.hetzner.cloud, vms-backend.boxctl.io). Nothing goes to onctl.sh.
+    provider's API (api.hetzner.cloud, vms-backend.boxctl.io, api.github.com). Nothing goes to onctl.sh.
+    The GitHub token also goes, through boxctl.io, to a box that clones one of your private repositories
+    for a local LLM session; it isn't saved there.
   </p>
   <label class="field wide">
     <span>Hetzner Cloud API token</span>
@@ -54,6 +56,10 @@
   <label class="field wide">
     <span>boxctl.io personal token</span>
     <input id="ONCTL_BOXES_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="Connect boxctl.io fills this in, or paste one from boxctl.io/dashboard/tokens">
+  </label>
+  <label class="field wide">
+    <span>GitHub token</span>
+    <input id="ONCTL_GITHUB_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="lists your repositories on :repos; repo scope to clone private ones (github.com/settings/tokens)">
   </label>
   <label class="check"><input id="remember" type="checkbox"> Remember on this device (localStorage)</label>
 </section>
@@ -74,7 +80,9 @@
     Browsing, pausing, resuming and destroying VMs work here, and creating them on the demo.
     A shell (<kbd>s</kbd>) on a demo VM boots a real Alpine Linux in this tab.
     On <b>boxes</b>, after <b>Connect boxctl.io</b>, creating a box makes a real one, and <kbd>s</kbd> opens
-    its shell through boxctl.io. A shell on a Hetzner server, Claude Code (<kbd>a</kbd>), the backlog and
+    its shell through boxctl.io. On <b>boxes</b>, <kbd>:repos</kbd> lists your GitHub repositories (with a GitHub
+    token under Tokens), and <kbd>Enter</kbd> on one starts a local LLM session: a box with it cloned and
+    Claude Code running on aimax's own model. A shell on a Hetzner server, Claude Code (<kbd>a</kbd>), the backlog and
     creating Hetzner servers need onctl on your computer:
     <code>curl -fsSL https://onctl.sh/get.sh | bash</code>
   </span>

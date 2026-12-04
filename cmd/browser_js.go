@@ -21,9 +21,10 @@ package cmd
 // the providers are demo (an in-memory one, browserdemo_js.go), hetzner
 // and boxes; the config is the built-in onctl.yaml; create runs in this
 // process, on demo and boxes; ssh on a demo VM boots Linux in the page,
-// and on a box is the service's terminal (browserShell); ssh on a
-// Hetzner server, claude, the backlog and creating a Hetzner server say
-// they need onctl installed.
+// and on a box is the service's terminal (browserShell); :repos lists
+// GitHub's answer, and enter there is a local LLM session on a new box
+// (browserrepos_js.go); ssh on a Hetzner server, claude, the backlog and
+// creating a Hetzner server say they need onctl installed.
 
 import (
 	"context"
@@ -130,8 +131,9 @@ func (in *browserInput) wake() {
 // tea.Exec, so the tui lets go of the screen first, as it does for the
 // `onctl ssh` child it runs natively.
 type browserShell struct {
-	name string
-	box  *cloud.ProviderBoxes // set for a box
+	name  string
+	box   *cloud.ProviderBoxes // set for a box
+	input string               // typed into a box's shell once it opens (a local LLM session's command)
 }
 
 func (s browserShell) SetStdin(io.Reader)  {}
@@ -151,7 +153,7 @@ func (s browserShell) Run() error {
 		if err != nil {
 			return err
 		}
-		target, args = js.Global().Get("onctlTerminal"), []any{url}
+		target, args = js.Global().Get("onctlTerminal"), []any{url, s.input}
 	}
 	if !target.Truthy() {
 		return errNeedsOnctl
@@ -166,6 +168,7 @@ func (s browserShell) Run() error {
 		return nil
 	})
 	defer cb.Release()
+	// onctlLinux.open(name, done), onctlTerminal.open(url, input, done)
 	target.Call("open", append(args, cb)...)
 	if msg := <-done; msg != "" {
 		return errors.New(msg)
@@ -174,14 +177,17 @@ func (s browserShell) Run() error {
 }
 
 // boxTerminalURL is the WebSocket URL of a shell on box name: a
-// single-use ticket for it, on the service's /ws/terminal/{id}.
+// single-use ticket for it, on the service's /ws/terminal/{id}. It is
+// the box's persistent shell (persist=1), as boxctl.io's dashboard
+// opens: Ctrl-] leaves it running, and the next s comes back to it -- to
+// a local LLM session, say (browserrepos_js.go).
 func boxTerminalURL(p *cloud.ProviderBoxes, name string) (string, error) {
 	ticket, id, err := p.Client.MintTerminalTicket(context.Background(), name)
 	if err != nil {
 		return "", fmt.Errorf("opening a terminal on %s: %w", name, err)
 	}
 	base := strings.Replace(p.Client.BaseURL(), "http", "ws", 1)
-	return base + "/ws/terminal/" + url.PathEscape(id) + "?ticket=" + url.QueryEscape(ticket), nil
+	return base + "/ws/terminal/" + url.PathEscape(id) + "?ticket=" + url.QueryEscape(ticket) + "&persist=1", nil
 }
 
 // ServeBrowser sets up globalThis.onctl and never returns: the page
@@ -272,6 +278,7 @@ func runBrowserTUI(env map[string]string) error {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	lipgloss.SetHasDarkBackground(true)
 	cloudProviderList = browserProviders
+	browserRepos()
 	tuiNeedsInit = func() bool { return false }
 	childInProcess = browserChild
 	resumeKey = browserResumeKey
