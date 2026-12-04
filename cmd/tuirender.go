@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/lipgloss"
 )
 
@@ -477,11 +478,55 @@ func (m tuiModel) dialogTitleAndLines(w, inner int) (string, []string) {
 func (m tuiModel) taskDialog(w, inner int) (string, []string) {
 	bw := max(min(w-6, 76), 20) // the body's width inside the frame
 	body := wrapLines(m.taskAsk, bw)
-	in := m.task
-	in.Width = max(bw-4, 1)
-	body = append(body, "", k9s.prompt.Render(">")+" "+in.View(), "",
+	body = append(body, "")
+	width := max(bw-4, 1)
+	lines := taskLines(m.task, width)
+	// Past the box's height, the lines up to the cursor's: the frame's 4
+	// and the body's others leave the rest for the text.
+	room := max(inner-4-len(body)-2, 1)
+	first := max(min(m.task.Position()/width+1, len(lines))-room, 0)
+	for i, l := range lines[first:min(first+room, len(lines))] {
+		lead := "  "
+		if first+i == 0 {
+			lead = k9s.prompt.Render(">") + " "
+		}
+		body = append(body, lead+l)
+	}
+	body = append(body, "",
 		" "+k9s.hotKey.Render("<enter>")+" ok   "+k9s.hotKey.Render("<esc>")+" cancel ")
 	return k9s.title.Render(m.pageTitle()), dialogFrame(w, inner, m.taskTitle(), body)
+}
+
+// taskLines is the text typed in the task prompt, width runes a line
+// with the cursor on it: a long task grows down the dialog instead of
+// scrolling off to its right on one line. A token, which is hidden,
+// stays the one line textinput draws.
+func taskLines(in textinput.Model, width int) []string {
+	if in.EchoMode != textinput.EchoNormal {
+		in.Width = width
+		return []string{in.View()}
+	}
+	value, pos := []rune(in.Value()), in.Position()
+	var lines []string
+	for start := 0; start <= len(value); start += width {
+		if start == len(value) && start > 0 && pos < start {
+			break // no line left for the cursor to sit on
+		}
+		end := min(start+width, len(value))
+		var b strings.Builder
+		for i := start; i < end; i++ {
+			if i == pos && in.Focused() {
+				b.WriteString(k9s.selected.Render(string(value[i])))
+			} else {
+				b.WriteRune(value[i])
+			}
+		}
+		if pos == len(value) && end == len(value) && in.Focused() {
+			b.WriteString(k9s.selected.Render(" "))
+		}
+		lines = append(lines, b.String())
+	}
+	return lines
 }
 
 // dialogFrame draws title and body in a bordered box centred in the
