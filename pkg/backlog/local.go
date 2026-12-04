@@ -135,6 +135,35 @@ func (l *Local) Import(ctx context.Context) ([]string, error) {
 	return is.Import(ctx)
 }
 
+// ImportFrom copies the open items of the backlog file at path into this
+// backlog (Backlog.Import), and returns the copies. While the backlog is
+// repositories' issues, an item of a repository that isn't one of them
+// refuses the import, as Add refuses it.
+func (l *Local) ImportFrom(ctx context.Context, path string) ([]*Item, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	from, err := Load(path)
+	if err != nil {
+		return nil, err
+	}
+	repos, err := l.Repos()
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range from.Items {
+		if len(repos) > 0 && it.State != Done && it.State != Cancelled && !slices.Contains(repos, it.Repo) {
+			return nil, fmt.Errorf("the backlog is the issues of %s, not %s: %s backlog repos add %s first", strings.Join(repos, ", "), it.Repo, l.Command, it.Repo)
+		}
+	}
+	var added []*Item
+	err = l.Update(ctx, func(q *Backlog) error {
+		added = q.Import(from)
+		return nil
+	})
+	return added, err
+}
+
 // Add queues a task on repo. A repository whose issues aren't the
 // backlog is refused: its issue would be opened and then never read.
 func (l *Local) Add(ctx context.Context, repo, goal, model, harness string, priority int) (*Item, error) {

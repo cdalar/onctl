@@ -75,12 +75,14 @@ var (
 	backlogRepo      string
 	backlogPriority  int
 	backlogModel     string
+	backlogHarness   string
 	backlogMethod    string
 	backlogGlobal    int
 	backlogPerRepo   int
 	backlogAll       bool
 	backlogOutput    string
 	backlogClaudeKey bool
+	backlogFrom      string
 )
 
 // backlogLocal is this machine's backlog; a variable so tests can stand
@@ -131,7 +133,7 @@ var backlogAddCmd = &cobra.Command{
 		ctx, cancel := backlogCtx(cmd.Context())
 		defer cancel()
 		l := backlogLocal()
-		it, err := l.Add(ctx, repo, goal, backlogModel, "", backlogPriority)
+		it, err := l.Add(ctx, repo, goal, backlogModel, backlogHarness, backlogPriority)
 		if err != nil {
 			return err
 		}
@@ -334,22 +336,44 @@ var launchBacklogRun = func(ctx context.Context, a backlog.Action, env, apiKey, 
 	if sb, ok := boxes.(*boxrun.ServiceBoxes); ok {
 		sb.Progress, sb.Stderr = log, log
 	}
+	o, task, err := backlogRun(ctx, a, env, apiKey, token, log)
+	if err == nil {
+		err = boxrun.StartUnattended(ctx, boxes, o, task)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(log, "error: %v\n", err)
+	}
+	return err
+}
+
+// backlogRun is a's run as pkg/run starts it: backlog.StartOptions on top
+// of this CLI's part -- the box's image and size, the credentials, and
+// the item's harness: pr-only unless it names another, or none, and its
+// model. What's said goes to log.
+func backlogRun(ctx context.Context, a backlog.Action, env, apiKey, token string, log io.Writer) (boxrun.Options, boxrun.Task, error) {
 	image := claudeDefaultImage
 	if repoHasGoMod(ctx, a.Repo) {
 		image = claudeGoImage
 	}
-	o, task := backlog.StartOptions(a, boxrun.Options{
+	base := boxrun.Options{
 		Spec:        boxrun.BoxSpec{Image: image, Size: claudeDefaultSize, IdleTTL: claudeDefaultIdleTTL},
 		GitHubToken: func(string, string) (string, error) { return token, nil },
 		Env:         env, APIKey: apiKey,
 		Command: "onctl claude", Destroy: "onctl destroy",
 		Progress: log,
-	})
-	err = boxrun.StartUnattended(ctx, boxes, o, task)
-	if err != nil {
-		_, _ = fmt.Fprintf(log, "error: %v\n", err)
 	}
-	return err
+	h, err := useHarness(ctx, a.Harness, true, &base)
+	if err != nil {
+		return base, boxrun.Task{}, err
+	}
+	// The item's model is the run's --model: in base.Args with what else
+	// claude gets, so StartOptions doesn't add it again.
+	if err := useModel(&base, h, boxrun.ModelSource{ModelFrom: "the backlog item", Model: a.Model}, true); err != nil {
+		return base, boxrun.Task{}, err
+	}
+	a.Model = ""
+	o, task := backlog.StartOptions(a, base)
+	return o, task, nil
 }
 
 var backlogMergeCmd = &cobra.Command{
@@ -542,12 +566,33 @@ var backlogImportCmd = &cobra.Command{
 	Long: `Opens an issue for each open item in ~/.onctl/backlog.json of a
 repository onctl backlog repos names, with its runs as comments, so it
 carries on there with the attempts it has used. In backlog.json each one
-is then cancelled, with the issue it moved to.`,
+is then cancelled, with the issue it moved to.
+
+With --from, copies another backlog file's open items into this backlog
+instead, each under a new number and with its state, branch, pull request
+and runs, so it carries on where it was. Items already here, by
+repository and task, are skipped, and the other file is left as it is:
+stop whatever runs its passes first, or its runs are followed twice.
+
+  onctl backlog import --from other/backlog.json`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, cancel := backlogCtx(cmd.Context())
 		defer cancel()
 		l := backlogLocal()
+		if backlogFrom != "" {
+			added, err := l.ImportFrom(ctx, backlogFrom)
+			if err != nil {
+				return err
+			}
+			for _, it := range added {
+				fmt.Printf("Imported #%d on %s.\n", it.ID, it.Repo)
+			}
+			if len(added) == 0 {
+				fmt.Println("Nothing to import: " + backlogFrom + " has no open items that aren't in the backlog already.")
+			}
+			return nil
+		}
 		opened, err := l.Import(ctx)
 		for _, o := range opened {
 			fmt.Println("Opened " + o)
@@ -571,7 +616,9 @@ func init() {
 	backlogAddCmd.Flags().StringVarP(&backlogRepo, "repo", "R", "", "GitHub repository (owner/name; default: this directory's origin)")
 	backlogAddCmd.Flags().IntVar(&backlogPriority, "priority", 0, "higher starts first")
 	backlogAddCmd.Flags().StringVar(&backlogModel, "model", "", "model for its runs (claude --model)")
+	backlogAddCmd.Flags().StringVar(&backlogHarness, "harness", "", "harness for its runs (claude --harness: a directory, a name[@ref], or none; default pr-only)")
 	backlogDispatchCmd.Flags().BoolVar(&backlogClaudeKey, "claude-api-key", false, "log Claude in on run boxes with ANTHROPIC_API_KEY instead of the token onctl claude login saved")
+	backlogImportCmd.Flags().StringVar(&backlogFrom, "from", "", "copy the open items of this backlog file into the backlog")
 	backlogMergeCmd.Flags().StringVar(&backlogMethod, "method", "squash", "merge, squash or rebase")
 	backlogLimitCmd.Flags().IntVar(&backlogGlobal, "global", 0, "runs at once in all")
 	backlogLimitCmd.Flags().IntVar(&backlogPerRepo, "per-repo", 0, "runs at once on one repository")

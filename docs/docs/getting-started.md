@@ -52,7 +52,7 @@ onctl -p hetzner ls
 | `azure` | Azure VMs | an `az login`; `azure.subscriptionId` and a resource group (`--subscription-id`, `--resource-group`, or the `az` CLI's defaults) |
 | `gcp` | Google Compute Engine | `gcloud` credentials (or `GOOGLE_CREDENTIALS`); `gcp.project`, or `--project`, falling back to `gcloud config get-value project` |
 | `ovh` | OVH Public Cloud | a one-time consumer key from [api.ovh.com/createToken](https://api.ovh.com/createToken/), then `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY`, and `ovh.serviceName` (or `--service-name`) |
-| `boxes` | hosted microVMs from [boxctl.io](https://boxctl.io), no cloud account and no host to run | `onctl login` once with a token from the dashboard (`ONCTL_BOXES_TOKEN` overrides it, for CI) |
+| `boxes` | hosted microVMs from [boxctl.io](https://boxctl.io), no cloud account and no host to run | `onctl login` once: it opens your browser for approval (`ONCTL_BOXES_TOKEN` overrides the saved token, for CI); see [Hosted boxes](./boxes) |
 | `fc` | local [Firecracker](https://firecracker-microvm.github.io) microVMs | Linux with KVM, the `firecracker` binary, a kernel and rootfs image (`fc.kernelImage`, `fc.rootfsImage`) |
 | `ch` | local [Cloud Hypervisor](https://github.com/cloud-hypervisor/cloud-hypervisor) microVMs | Linux with KVM, the `cloud-hypervisor` binary, a kernel and rootfs image (`ch.kernelImage`, `ch.rootfsImage`); no pause/resume yet |
 | `ac` | local sandboxes on a Mac with [Apple container](https://github.com/apple/container): each a lightweight Linux VM on Virtualization.framework | macOS 26+, the `container` CLI and `container system start`; any OCI image via `--image` (default `ubuntu:24.04`), sshd set up on first boot; `pause`/`resume` are `container stop`/`start` |
@@ -219,6 +219,9 @@ the sandbox; `ch` has no pause/resume yet.
   `ctrl-d` destroy, `:images`, `:sizes`, `:repos`, `:provider`.
 - **[Claude Code on a box](./claude)**: `onctl claude` runs Claude Code on a
   box with your project on it.
+- **[Hosted boxes](./boxes)**: `onctl login`, and the commands only hosted
+  boxes have: `onctl exec`, `onctl expose` and `onctl runs`. `onctl cp` copies
+  files to and from a box.
 - **Import a server onctl didn't create**, a Hetzner auction box say, so
   `ls` and `ssh` work on it too: `onctl import NAME --ip 1.2.3.4 --user root
   --key ~/.ssh/key`, then `onctl -p static ssh NAME`. It's written to

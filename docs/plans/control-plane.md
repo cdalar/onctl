@@ -42,9 +42,12 @@ Checked in `boxctl-io/boxctl` at `2994b92` and `boxctl-io/boxctl-cli` at
    only a hosted service needs (accounts, billing, the dashboard,
    admission, usage) stays in the server.
 2. **One CLI: onctl.** "boxctl" stays the name of the hosted service and
-   the server. The boxctl CLI stays as a thin wrapper: onctl with the
-   boxctl.io provider preset, so the hosted service keeps a command of its
-   own name.
+   the server. There is no boxctl CLI: boxctl is a backend service whose
+   interfaces are the web and its API, and onctl is the optional CLI for
+   it. onctl gains the terminal commands only the boxctl CLI had, then
+   `boxctl-io/boxctl-cli` is archived. This replaces the earlier decision
+   to keep the boxctl CLI as a thin wrapper around onctl. See
+   [2026-12-04-1703-feat-retire-boxctl-cli-plan.md](2026-12-04-1703-feat-retire-boxctl-cli-plan.md).
 3. **Internet-free (air-gapped) on-prem installs are supported.** Nothing
    a box or a run needs may be fetched from the internet when the install
    has no route to it: Claude, Kilo, herdr, images and the forge (where
@@ -161,8 +164,13 @@ boxctl-cli. Independent of the rest.
 
 - onctl's tui gets boxctl's split: Boxes (boxes, URLs, images, sizes,
   backups) and Board (backlog, runs, PRs, repos), with its home tiles.
-- The boxctl CLI becomes the thin wrapper (decision 2). The duplicated
-  agent code in both repositories goes.
+- There is no boxctl CLI (decision 2). onctl gains the terminal commands
+  only the boxctl CLI had: `exec`, `cp`, `expose`, `runs`, the browser
+  login, harnesses, and unattended `claude` runs with their status, logs
+  and evidence. Then `boxctl-io/boxctl-cli` is archived, and the
+  duplicated agent code goes with it. Which of boxctl's tui views onctl's
+  tui takes over is decided before the archive. See
+  [2026-12-04-1703-feat-retire-boxctl-cli-plan.md](2026-12-04-1703-feat-retire-boxctl-cli-plan.md).
 
 ## Later
 

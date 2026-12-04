@@ -109,3 +109,21 @@ func TestAttachArgsDetectADeadConnectionSooner(t *testing.T) {
 		t.Fatalf("ssh takes an option's first value; the attach's must come first: %v", got)
 	}
 }
+
+// onctl cp hands these options to scp, where -p is not the port (it
+// keeps modification times, and the number after it would be read as a
+// file to copy). -o Port= means the same to ssh, scp and git.
+func TestVMSSHNamesThePortAsAnOption(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("no ssh")
+	}
+	t.Setenv("HOME", t.TempDir())
+	b, err := NewVMSSH("vm", "root", "203.0.113.7", 2222, "/k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := b.Args()
+	if !slices.Contains(args, "Port=2222") || slices.Contains(args, "-p") {
+		t.Errorf("args = %v", args)
+	}
+}

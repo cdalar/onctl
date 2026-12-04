@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/forge"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -99,6 +102,49 @@ func TestBacklogCommands(t *testing.T) {
 	assert.ErrorContains(t, backlogRetryCmd.RunE(backlogRetryCmd, []string{"x"}), "use an item's number")
 }
 
+// onctl backlog import --from carries another backlog file's open items
+// in, once: a second import of the same file adds nothing, so no task is
+// run twice. Without --from the command still moves the file's items to
+// issues, which needs repositories named.
+func TestBacklogImportFrom(t *testing.T) {
+	stubBacklogHere(t, &mergeForge{})
+	from := filepath.Join(t.TempDir(), "other.json")
+	now := time.Now()
+	require.NoError(t, backlog.Update(from, func(q *backlog.Backlog) error {
+		q.Add("o/r", "fix the bug", "", 0, now)
+		q.Add("o/r", "bump Go", "", 0, now)
+		q.Add("o/r", "merged long ago", "", 0, now).State = backlog.Done
+		return nil
+	}))
+	list := func() []backlog.Item {
+		out, err := stdout(t, func() error { return runBacklogLs(backlogLsCmd, nil) })
+		require.NoError(t, err)
+		var items []backlog.Item
+		require.NoError(t, json.Unmarshal([]byte(out), &items))
+		return items
+	}
+	backlogOutput = "json"
+	t.Cleanup(func() { backlogOutput, backlogFrom = "tab", "" })
+
+	assert.ErrorContains(t, backlogImportCmd.RunE(backlogImportCmd, nil), "onctl backlog repos add",
+		"without --from it moves the file's items to issues")
+	assert.Empty(t, list())
+
+	backlogFrom = from
+	out, err := stdout(t, func() error { return backlogImportCmd.RunE(backlogImportCmd, nil) })
+	require.NoError(t, err)
+	assert.Equal(t, "Imported #1 on o/r.\nImported #2 on o/r.\n", out)
+	assert.Len(t, list(), 2)
+
+	out, err = stdout(t, func() error { return backlogImportCmd.RunE(backlogImportCmd, nil) })
+	require.NoError(t, err)
+	assert.Contains(t, out, "Nothing to import")
+	assert.Len(t, list(), 2)
+
+	backlogFrom = filepath.Join(t.TempDir(), "nope.json")
+	assert.ErrorContains(t, backlogImportCmd.RunE(backlogImportCmd, nil), backlogFrom)
+}
+
 // A run goes on without you, so dispatch refuses to start without the
 // credentials it can't ask for -- before it runs a pass -- and only on
 // boxes, whose run status is how a pass sees a run end.
@@ -182,4 +228,55 @@ func TestCut(t *testing.T) {
 			assert.LessOrEqual(t, len([]rune(got)), tt.n)
 		})
 	}
+}
+
+// A backlog run goes on with nobody watching, so it gets pr-only's
+// rules unless its item names another harness; none is how an item says
+// it wants no rules at all.
+func TestBacklogRunGetsItsHarness(t *testing.T) {
+	withHarnessRepo(t)
+	oldGoMod := repoHasGoMod
+	repoHasGoMod = func(context.Context, string) bool { return false }
+	t.Cleanup(func() { repoHasGoMod = oldGoMod })
+	a := backlog.Action{Kind: backlog.Launch, Item: 3, Repo: "acme/web", Box: "web-fix-1a2b", Run: backlog.Code, Goal: "fix the login bug"}
+
+	var log bytes.Buffer
+	o, task, err := backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	require.NoError(t, err)
+	assert.NotNil(t, o.Configure)
+	assert.Contains(t, log.String(), "An unattended run gets the pr-only (o/h@main 0123456) harness")
+	assert.Equal(t, "web-fix-1a2b", o.Box)
+	assert.Equal(t, "3", o.Spec.Labels[boxrun.LabelBacklog])
+	assert.Contains(t, task.Prompt, "fix the login bug")
+
+	log.Reset()
+	a.Harness = "none"
+	o, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	require.NoError(t, err)
+	assert.Nil(t, o.Configure)
+	assert.NotContains(t, log.String(), "harness")
+
+	a.Harness = "docs"
+	o, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	require.NoError(t, err)
+	assert.NotNil(t, o.Configure)
+	assert.NotContains(t, log.String(), "pr-only", "a harness with rules of its own stands in for pr-only")
+
+	a.Harness = "nope"
+	_, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	assert.ErrorContains(t, err, "--harness nope")
+}
+
+// onctl backlog add --harness is kept on the item, for its runs.
+func TestBacklogAddKeepsTheHarness(t *testing.T) {
+	stubBacklogHere(t, &mergeForge{})
+	backlogRepo, backlogHarness = "o/r", "none"
+	t.Cleanup(func() { backlogRepo, backlogHarness = "", "" })
+	_, err := stdout(t, func() error { return backlogAddCmd.RunE(backlogAddCmd, []string{"fix", "the", "bug"}) })
+	require.NoError(t, err)
+	q, err := backlogLocal().Load(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, q.Item(1))
+	assert.Equal(t, "none", q.Item(1).Harness)
+	assert.NotNil(t, backlogAddCmd.Flags().Lookup("harness"))
 }
