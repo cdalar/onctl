@@ -171,6 +171,10 @@ func extractTar(r io.Reader, root string) (files []tarFile, skipped []string, er
 			return files, skipped, fmt.Errorf("refusing tar entry %q: %w", h.Name, errTarEscape)
 		}
 		target := filepath.Join(root, filepath.FromSlash(rel))
+		// The same refusal, read off the path that will be written.
+		if !strings.HasPrefix(target, filepath.Clean(root)+string(os.PathSeparator)) {
+			return files, skipped, fmt.Errorf("refusing tar entry %q: %w", h.Name, errTarEscape)
+		}
 		switch h.Typeflag {
 		case tar.TypeDir:
 			if err := os.MkdirAll(target, 0o755); err != nil {

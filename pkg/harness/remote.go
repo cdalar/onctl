@@ -338,6 +338,10 @@ func extractTar(r io.Reader, root string) error {
 			return fmt.Errorf("refusing tar entry %q: outside the destination", h.Name)
 		}
 		target := filepath.Join(root, filepath.FromSlash(rel))
+		// The same refusal, read off the path that will be written.
+		if !strings.HasPrefix(target, filepath.Clean(root)+string(os.PathSeparator)) {
+			return fmt.Errorf("refusing tar entry %q: outside the destination", h.Name)
+		}
 		if h.Typeflag == tar.TypeDir {
 			if err := os.MkdirAll(target, 0o755); err != nil {
 				return err
