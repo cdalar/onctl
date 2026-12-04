@@ -254,7 +254,7 @@ func TestBacklogRunGetsItsHarness(t *testing.T) {
 	o, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
 	require.NoError(t, err)
 	assert.Nil(t, o.Configure)
-	assert.Empty(t, log.String())
+	assert.NotContains(t, log.String(), "harness")
 
 	a.Harness = "docs"
 	o, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)

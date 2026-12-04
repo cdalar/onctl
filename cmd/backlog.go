@@ -348,8 +348,8 @@ var launchBacklogRun = func(ctx context.Context, a backlog.Action, env, apiKey, 
 
 // backlogRun is a's run as pkg/run starts it: backlog.StartOptions on top
 // of this CLI's part -- the box's image and size, the credentials, and
-// the item's harness: pr-only unless it names another, or none. What's
-// said goes to log.
+// the item's harness: pr-only unless it names another, or none, and its
+// model. What's said goes to log.
 func backlogRun(ctx context.Context, a backlog.Action, env, apiKey, token string, log io.Writer) (boxrun.Options, boxrun.Task, error) {
 	image := claudeDefaultImage
 	if repoHasGoMod(ctx, a.Repo) {
@@ -362,9 +362,16 @@ func backlogRun(ctx context.Context, a backlog.Action, env, apiKey, token string
 		Command: "onctl claude", Destroy: "onctl destroy",
 		Progress: log,
 	}
-	if _, err := useHarness(ctx, a.Harness, true, &base); err != nil {
+	h, err := useHarness(ctx, a.Harness, true, &base)
+	if err != nil {
 		return base, boxrun.Task{}, err
 	}
+	// The item's model is the run's --model: in base.Args with what else
+	// claude gets, so StartOptions doesn't add it again.
+	if err := useModel(&base, h, boxrun.ModelSource{ModelFrom: "the backlog item", Model: a.Model}, true); err != nil {
+		return base, boxrun.Task{}, err
+	}
+	a.Model = ""
 	o, task := backlog.StartOptions(a, base)
 	return o, task, nil
 }

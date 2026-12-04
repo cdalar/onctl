@@ -230,6 +230,7 @@ func TestList(t *testing.T) {
 	writeFile(t, filepath.Join(s.Dir, "docs"), "CLAUDE.md", "# Docs only rules\n\nbody")
 	writeFile(t, filepath.Join(s.Dir, "docs"), "harness.json", `{"label":"Docs","description":"Edits docs"}`)
 	writeFile(t, filepath.Join(s.Dir, "default"), "CLAUDE.md", "\n## Fallback rules\n")
+	writeFile(t, filepath.Join(s.Dir, "default"), ModelFile, `{"model":"sonnet","effort":"high"}`)
 	writeFile(t, filepath.Join(s.Dir, "empty"), "notes.txt", "x")
 
 	es, err := s.List(ctx)
@@ -247,6 +248,7 @@ func TestList(t *testing.T) {
 	assert.Equal(t, Entry{Name: "docs", Label: "Docs", Description: "Edits docs", Source: "yours",
 		Dir: filepath.Join(s.Dir, "docs"), Files: []string{"CLAUDE.md"}}, got["docs"])
 	assert.True(t, got["default"].Default)
+	assert.Equal(t, "sonnet/high", got["default"].Model, "the model its runs get is listed with it")
 	assert.Equal(t, "Fallback rules", got["default"].Description)
 	assert.NotEmpty(t, got["empty"].Error, "a directory with no rules can't be used")
 

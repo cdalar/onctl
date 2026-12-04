@@ -65,7 +65,7 @@ func TestClaudeStatusDone(t *testing.T) {
 	})
 	out, err := runClaudeStatus(t, "goal-web", false)
 	require.NoError(t, err)
-	assert.Equal(t, "Box:     goal-web (paused)\nRun:     claude code\nStatus:  done\nBranch:  onctl/fix-login\nPR:      https://github.com/acme/web/pull/7\n", out)
+	assert.Equal(t, "Box:     goal-web (paused)\nRun:     claude code\nStatus:  done\nModel:   -\nBranch:  onctl/fix-login\nPR:      https://github.com/acme/web/pull/7\n", out)
 }
 
 // A script waiting on a run must learn that it failed, and why: --wait

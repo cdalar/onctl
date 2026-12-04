@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,6 +96,9 @@ type Options struct {
 	// it (a model chosen, and the box labelled with it). What it returns
 	// goes before Args.
 	NewSession func(ctx context.Context) ([]string, error)
+	// ExtraLabels go on a boxes box made for the run, on top of the
+	// run's own (Spec.Labels, or RunLabels): the model it chose.
+	ExtraLabels map[string]string
 	// Handoff is a session here to carry on with on the box: its
 	// transcript is copied, and the agent resumes it.
 	Handoff string
@@ -202,6 +206,10 @@ func (s *Session) open(ctx context.Context) error {
 	spec := s.o.Spec
 	if spec.Labels == nil {
 		spec.Labels = s.labels()
+	}
+	if len(s.o.ExtraLabels) > 0 {
+		spec.Labels = maps.Clone(spec.Labels)
+		maps.Copy(spec.Labels, s.o.ExtraLabels)
 	}
 	box, created, err := s.boxes.Open(ctx, s.Name, spec, s.o.Create)
 	if err != nil {

@@ -382,6 +382,7 @@ type Entry struct {
 	Source      string   `json:"source"` // "yours", or the harness repository's owner/name
 	Dir         string   `json:"dir,omitempty"`
 	Files       []string `json:"files"`           // what it has: CLAUDE.md, managed-settings.json, agents, ...
+	Model       string   `json:"model,omitempty"` // its model.json, as "model/effort"
 	Default     bool     `json:"default"`         // your default, for every run
 	Error       string   `json:"error,omitempty"` // why it can't be used
 }
@@ -406,6 +407,12 @@ func describe(name, source, dir string) Entry {
 	e.Label, e.Description = meta.Label, meta.Description
 	if e.Description == "" {
 		e.Description = mdTitle(filepath.Join(dir, "CLAUDE.md"))
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, ModelFile)); err == nil {
+		var m struct{ Model, Effort string }
+		if json.Unmarshal(data, &m) == nil {
+			e.Model = strings.Trim(m.Model+"/"+m.Effort, "/")
+		}
 	}
 	if _, err := Load(dir); err != nil && e.Error == "" {
 		e.Error = strings.TrimPrefix(err.Error(), "harness "+dir+": ")

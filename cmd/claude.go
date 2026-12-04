@@ -237,7 +237,11 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	defer stop()
 	o := claudeOptions(cmd, env, apiKey, args)
 	o.Dir, o.DirSet, o.Ephemeral = dir, claudeProject != "", ephemeralRun()
-	if _, err := useHarness(ctx, claudeHarnessArg, false, &o); err != nil {
+	h, err := useHarness(ctx, claudeHarnessArg, false, &o)
+	if err != nil {
+		return err
+	}
+	if err := useModel(&o, h, claudeModelFlags(), false); err != nil {
 		return err
 	}
 	if o.Ephemeral {
@@ -301,7 +305,18 @@ func openSession(ctx context.Context, o boxrun.Options) (*boxrun.Session, error)
 	if err != nil {
 		return nil, err
 	}
-	s, err := boxrun.Open(ctx, boxes, o)
+	var s *boxrun.Session
+	// A new session on a box that was already there: the box's labels
+	// still name the last session's model.
+	if newSession := o.NewSession; newSession != nil && onBoxes() {
+		o.NewSession = func(ctx context.Context) ([]string, error) {
+			if !s.Created {
+				relabelModel(ctx, s.Name, o.ExtraLabels)
+			}
+			return newSession(ctx)
+		}
+	}
+	s, err = boxrun.Open(ctx, boxes, o)
 	if err != nil {
 		return nil, noBoxHint(err, o.Box, o.Dir)
 	}

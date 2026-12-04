@@ -150,7 +150,7 @@ func printTaskStatus(vm boxesapi.VM, st *boxrun.ReportedStatus) {
 			pr += fmt.Sprintf(" (+%d more)", n-1)
 		}
 	}
-	fmt.Printf("Box:     %s (%s)\nRun:     %s\nStatus:  %s\nBranch:  %s\nPR:      %s\n", vm.Name, vm.State, run, status, branch, pr)
+	fmt.Printf("Box:     %s (%s)\nRun:     %s\nStatus:  %s\nModel:   %s\nBranch:  %s\nPR:      %s\n", vm.Name, vm.State, run, status, modelText(vm.Labels), branch, pr)
 	if st != nil && st.Error != "" {
 		fmt.Printf("Error:   %s\n", st.Error)
 	}
