@@ -274,6 +274,7 @@ func runBrowserTUI(env map[string]string) error {
 	cloudProviderList = browserProviders
 	tuiNeedsInit = func() bool { return false }
 	childInProcess = browserChild
+	resumeKey = browserResumeKey
 	if err := loadBuiltinConfig(); err != nil {
 		return err
 	}
@@ -366,6 +367,17 @@ func browserSwitch(name string) error {
 	}
 	provider, cloudProvider = p, name
 	return os.Setenv("ONCTL_CLOUD", name)
+}
+
+// browserResumeKey is resumeKey for the page: a box and a demo VM come
+// back as they were, with no key to attach; a Hetzner server is made
+// again from its snapshot with your SSH key on it, and there is none in
+// a page.
+func browserResumeKey(*box.Client) (string, error) {
+	if cloudProvider == "hetzner" {
+		return "", errors.New("resuming a server on hetzner needs your SSH key, which a web page can't read: install onctl (onctl.sh)")
+	}
+	return "", nil
 }
 
 // errNeedsOnctl is what a child the page can't run answers.
