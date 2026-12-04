@@ -67,7 +67,12 @@ var (
 			if isBacklogCommand(cmd) && cmd != backlogDispatchCmd {
 				return nil
 			}
-			if isClaudeCommand(cmd) || cmd == backlogDispatchCmd {
+			// onctl harness lists this machine's directories and a public
+			// repository.
+			if cmd == harnessCmd || cmd.Parent() == harnessCmd {
+				return nil
+			}
+			if isClaudeCommand(cmd) || cmd == backlogDispatchCmd || cmd == runsCmd {
 				providerFlag = claudeProvider(providerFlag, os.Getenv("ONCTL_CLOUD"))
 			} else {
 				useSavedProvider()

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/forge"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -226,4 +228,55 @@ func TestCut(t *testing.T) {
 			assert.LessOrEqual(t, len([]rune(got)), tt.n)
 		})
 	}
+}
+
+// A backlog run goes on with nobody watching, so it gets pr-only's
+// rules unless its item names another harness; none is how an item says
+// it wants no rules at all.
+func TestBacklogRunGetsItsHarness(t *testing.T) {
+	withHarnessRepo(t)
+	oldGoMod := repoHasGoMod
+	repoHasGoMod = func(context.Context, string) bool { return false }
+	t.Cleanup(func() { repoHasGoMod = oldGoMod })
+	a := backlog.Action{Kind: backlog.Launch, Item: 3, Repo: "acme/web", Box: "web-fix-1a2b", Run: backlog.Code, Goal: "fix the login bug"}
+
+	var log bytes.Buffer
+	o, task, err := backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	require.NoError(t, err)
+	assert.NotNil(t, o.Configure)
+	assert.Contains(t, log.String(), "An unattended run gets the pr-only (o/h@main 0123456) harness")
+	assert.Equal(t, "web-fix-1a2b", o.Box)
+	assert.Equal(t, "3", o.Spec.Labels[boxrun.LabelBacklog])
+	assert.Contains(t, task.Prompt, "fix the login bug")
+
+	log.Reset()
+	a.Harness = "none"
+	o, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	require.NoError(t, err)
+	assert.Nil(t, o.Configure)
+	assert.Empty(t, log.String())
+
+	a.Harness = "docs"
+	o, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	require.NoError(t, err)
+	assert.NotNil(t, o.Configure)
+	assert.NotContains(t, log.String(), "pr-only", "a harness with rules of its own stands in for pr-only")
+
+	a.Harness = "nope"
+	_, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	assert.ErrorContains(t, err, "--harness nope")
+}
+
+// onctl backlog add --harness is kept on the item, for its runs.
+func TestBacklogAddKeepsTheHarness(t *testing.T) {
+	stubBacklogHere(t, &mergeForge{})
+	backlogRepo, backlogHarness = "o/r", "none"
+	t.Cleanup(func() { backlogRepo, backlogHarness = "", "" })
+	_, err := stdout(t, func() error { return backlogAddCmd.RunE(backlogAddCmd, []string{"fix", "the", "bug"}) })
+	require.NoError(t, err)
+	q, err := backlogLocal().Load(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, q.Item(1))
+	assert.Equal(t, "none", q.Item(1).Harness)
+	assert.NotNil(t, backlogAddCmd.Flags().Lookup("harness"))
 }

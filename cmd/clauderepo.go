@@ -109,6 +109,11 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	o := claudeOptions(cmd, env, apiKey, args)
 	o.Repos = repos
+	// An unattended run gets the pr-only harness unless --harness says
+	// otherwise.
+	if _, err := useHarness(cmd.Context(), claudeHarnessArg, task != "", &o); err != nil {
+		return none, nil, err
+	}
 	if task == "" && claudePR == 0 {
 		o.Branch, o.AttachHint = boxrun.RepoBranch(), repoAttachHint(repos, claudeBox)
 		return o, nil, nil

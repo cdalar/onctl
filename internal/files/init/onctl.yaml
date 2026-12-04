@@ -19,6 +19,13 @@ ssh:
 actions:
   githubOwner: cdalar             # used to resolve GitHub Action runner images
 
+# ---- Claude on a box (onctl claude, onctl backlog) ----
+# Each is overridden by its flag, then by its environment variable.
+# claude:
+#   model: opus                     # model of a run (--model, ONCTL_CLAUDE_MODEL); default: your Claude settings
+#   effort: high                    # effort of a run: low, medium, high, xhigh or max (--effort, ONCTL_CLAUDE_EFFORT)
+#   harnessRepo: boxctl-io/harnesses # repository harness names come from (ONCTL_HARNESS_REPO)
+
 # ---- Hetzner Cloud ----
 hetzner:
   location: fsn1                  # datacenter location

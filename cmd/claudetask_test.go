@@ -30,7 +30,7 @@ type taskStart struct {
 // back afterwards.
 func withTaskRun(t *testing.T) *taskStart {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	withHarnessRepo(t) // a home directory of the test's own, and GitHub's harness repository
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-test-xxxxxxxxxxxx")
 	t.Setenv("ONCTL_GITHUB_TOKEN", "github_pat_test")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

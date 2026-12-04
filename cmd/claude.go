@@ -237,6 +237,9 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	defer stop()
 	o := claudeOptions(cmd, env, apiKey, args)
 	o.Dir, o.DirSet, o.Ephemeral = dir, claudeProject != "", ephemeralRun()
+	if _, err := useHarness(ctx, claudeHarnessArg, false, &o); err != nil {
+		return err
+	}
 	if o.Ephemeral {
 		n, err := ephemeralBoxName(ctx, dir)
 		if err != nil {

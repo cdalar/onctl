@@ -75,6 +75,7 @@ var (
 	backlogRepo      string
 	backlogPriority  int
 	backlogModel     string
+	backlogHarness   string
 	backlogMethod    string
 	backlogGlobal    int
 	backlogPerRepo   int
@@ -132,7 +133,7 @@ var backlogAddCmd = &cobra.Command{
 		ctx, cancel := backlogCtx(cmd.Context())
 		defer cancel()
 		l := backlogLocal()
-		it, err := l.Add(ctx, repo, goal, backlogModel, "", backlogPriority)
+		it, err := l.Add(ctx, repo, goal, backlogModel, backlogHarness, backlogPriority)
 		if err != nil {
 			return err
 		}
@@ -335,22 +336,37 @@ var launchBacklogRun = func(ctx context.Context, a backlog.Action, env, apiKey, 
 	if sb, ok := boxes.(*boxrun.ServiceBoxes); ok {
 		sb.Progress, sb.Stderr = log, log
 	}
+	o, task, err := backlogRun(ctx, a, env, apiKey, token, log)
+	if err == nil {
+		err = boxrun.StartUnattended(ctx, boxes, o, task)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(log, "error: %v\n", err)
+	}
+	return err
+}
+
+// backlogRun is a's run as pkg/run starts it: backlog.StartOptions on top
+// of this CLI's part -- the box's image and size, the credentials, and
+// the item's harness: pr-only unless it names another, or none. What's
+// said goes to log.
+func backlogRun(ctx context.Context, a backlog.Action, env, apiKey, token string, log io.Writer) (boxrun.Options, boxrun.Task, error) {
 	image := claudeDefaultImage
 	if repoHasGoMod(ctx, a.Repo) {
 		image = claudeGoImage
 	}
-	o, task := backlog.StartOptions(a, boxrun.Options{
+	base := boxrun.Options{
 		Spec:        boxrun.BoxSpec{Image: image, Size: claudeDefaultSize, IdleTTL: claudeDefaultIdleTTL},
 		GitHubToken: func(string, string) (string, error) { return token, nil },
 		Env:         env, APIKey: apiKey,
 		Command: "onctl claude", Destroy: "onctl destroy",
 		Progress: log,
-	})
-	err = boxrun.StartUnattended(ctx, boxes, o, task)
-	if err != nil {
-		_, _ = fmt.Fprintf(log, "error: %v\n", err)
 	}
-	return err
+	if _, err := useHarness(ctx, a.Harness, true, &base); err != nil {
+		return base, boxrun.Task{}, err
+	}
+	o, task := backlog.StartOptions(a, base)
+	return o, task, nil
 }
 
 var backlogMergeCmd = &cobra.Command{
@@ -593,6 +609,7 @@ func init() {
 	backlogAddCmd.Flags().StringVarP(&backlogRepo, "repo", "R", "", "GitHub repository (owner/name; default: this directory's origin)")
 	backlogAddCmd.Flags().IntVar(&backlogPriority, "priority", 0, "higher starts first")
 	backlogAddCmd.Flags().StringVar(&backlogModel, "model", "", "model for its runs (claude --model)")
+	backlogAddCmd.Flags().StringVar(&backlogHarness, "harness", "", "harness for its runs (claude --harness: a directory, a name[@ref], or none; default pr-only)")
 	backlogDispatchCmd.Flags().BoolVar(&backlogClaudeKey, "claude-api-key", false, "log Claude in on run boxes with ANTHROPIC_API_KEY instead of the token onctl claude login saved")
 	backlogImportCmd.Flags().StringVar(&backlogFrom, "from", "", "copy the open items of this backlog file into the backlog")
 	backlogMergeCmd.Flags().StringVar(&backlogMethod, "method", "squash", "merge, squash or rebase")
