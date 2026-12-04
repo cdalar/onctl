@@ -61,3 +61,31 @@ func TestLogFormatterColor(t *testing.T) {
 		}
 	}
 }
+
+// A run's log repeats what the run read: an issue anyone can write, a
+// file, a command's output. None of it may reach the terminal as an
+// escape sequence, in a JSON line (where \u001b decodes to ESC) or a
+// plain one.
+func TestLogFormatterDropsControlCharacters(t *testing.T) {
+	in := `{"type":"system","subtype":"init","model":"m\u001b[2J","session_id":"s"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Ba\u001b]0;x\u0007sh","input":{"command":"ls \u001b[31m"}}]},"session_id":"s"}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"out\u001b[2J"}]},"session_id":"s"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"line one\nline\u009b two\u001b[1A"}]},"session_id":"s"}
+{"type":"result","subtype":"success","result":"bye\u001b[0m","num_turns":1,"duration_ms":1000,"total_cost_usd":0,"session_id":"s"}
+` + "plain \x1b[2J line\n"
+	var out bytes.Buffer
+	f := &logFormatter{w: &out}
+	if _, err := f.Write([]byte(in)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if strings.ContainsAny(got, "\x1b\x07\u009b") {
+		t.Errorf("control characters got through:\n%q", got)
+	}
+	if !strings.Contains(got, "line one\nline two[1A\n") {
+		t.Errorf("a text block keeps its lines:\n%q", got)
+	}
+}

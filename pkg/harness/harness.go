@@ -198,7 +198,7 @@ func (s *Store) Pick(ctx context.Context, arg string, unattended bool) (*Harness
 	if !unattended {
 		return nil, nil
 	}
-	h, err := s.Open(ctx, PROnly)
+	h, err := s.openPROnly(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("an unattended run gets the %s harness (--harness %s to skip it): %w", PROnly, None, err)
 	}
@@ -208,7 +208,16 @@ func (s *Store) Pick(ctx context.Context, arg string, unattended bool) (*Harness
 
 // Open resolves and loads arg.
 func (s *Store) Open(ctx context.Context, arg string) (*Harness, error) {
-	dir, label, err := s.Resolve(ctx, arg)
+	return s.load(s.Resolve(ctx, arg))
+}
+
+// openPROnly loads the harness an unattended run gets unasked, by name
+// only (see resolveName).
+func (s *Store) openPROnly(ctx context.Context) (*Harness, error) {
+	return s.load(s.resolveName(ctx, PROnly))
+}
+
+func (s *Store) load(dir, label string, err error) (*Harness, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +236,7 @@ func (s *Store) withRules(ctx context.Context, own *Harness, what string, unatte
 	if own.Rules() || !unattended {
 		return own, nil
 	}
-	h, err := s.Open(ctx, PROnly)
+	h, err := s.openPROnly(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%s has no rules, so this unattended run needs the %s harness too: %w", what, PROnly, err)
 	}

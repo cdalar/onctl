@@ -111,6 +111,14 @@ func (s *Store) Resolve(ctx context.Context, arg string) (dir, label string, err
 		}
 		return arg, arg, nil
 	}
+	return s.resolveName(ctx, arg)
+}
+
+// resolveName is Resolve without the path: arg is only ever a name. It
+// is how the harness a run gets unasked is found, so that a directory
+// that happens to be called the same where onctl is run can't take its
+// place.
+func (s *Store) resolveName(ctx context.Context, arg string) (dir, label string, err error) {
 	name, ref, ok := parseName(arg)
 	if !ok {
 		return "", "", fmt.Errorf("--harness %s: %w in %s", arg, errNotFound, s.Dir)

@@ -120,6 +120,9 @@ var startTask = func(ctx context.Context, o boxrun.Options, t boxrun.Task) error
 func runTask(cmd *cobra.Command, o boxrun.Options, t boxrun.Task) error {
 	// Ctrl-C while the box is set up deletes it, rather than leaving a
 	// box with no run on it.
+	// main exits on Ctrl-C unless told the command answers it.
+	interruptHandled.Store(true)
+	defer interruptHandled.Store(false)
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := startTask(ctx, o, t); err != nil {

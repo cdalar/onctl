@@ -158,7 +158,7 @@ func Decide(q *Backlog, o Obs) []Action {
 		}
 		// The last run's work is on GitHub; its box has nothing more to give.
 		acts = append(acts, removeBoxes(it, o, "")...)
-		box := boxName(it, w.kind, o.Boxes)
+		box := boxName(q.Items, it, w.kind, o.Boxes)
 		goal := GoalFor(it, w.kind, w.pr)
 		run := Run{Kind: w.kind, Box: box, Started: now}
 		if w.kind == Change {
@@ -334,8 +334,10 @@ func removeBoxes(it *Item, o Obs, keep string) []Action {
 }
 
 // boxName is a new run's box: q<item>-<kind>-<n>, with a letter added
-// while that's taken.
-func boxName(it *Item, kind Kind, boxes map[string]Box) string {
+// while that's taken: by a box, or by a run of any item in items. An
+// imported item keeps the box names of the backlog it came from, and an
+// ended run's box is removed by name, so a name is never used twice.
+func boxName(items []*Item, it *Item, kind Kind, boxes map[string]Box) string {
 	short := map[Kind]string{Code: "code", CIFix: "ci", ConflictFix: "merge", Change: "change"}[kind]
 	base := fmt.Sprintf("q%d-%s-%d", it.ID, short, len(it.Runs)+1)
 	name := base
@@ -344,9 +346,11 @@ func boxName(it *Item, kind Kind, boxes map[string]Box) string {
 		if _, ok := boxes[name]; ok {
 			taken = true
 		}
-		for _, r := range it.Runs {
-			if r.Box == name {
-				taken = true
+		for _, other := range items {
+			for _, r := range other.Runs {
+				if r.Box == name {
+					taken = true
+				}
 			}
 		}
 		if !taken {

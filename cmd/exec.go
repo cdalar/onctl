@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/cdalar/onctl/pkg/boxesapi"
@@ -65,7 +67,14 @@ command is a single shell string, e.g.:
 		if err != nil {
 			return err
 		}
-		execExit(runExec(cmd.Context(), c, args[0]))
+		// Ctrl-C stops the command and still destroys the box: main
+		// exits on it unless told the command answers it.
+		interruptHandled.Store(true)
+		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		code := runExec(ctx, c, args[0])
+		stop()
+		interruptHandled.Store(false)
+		execExit(code)
 		return nil
 	},
 }

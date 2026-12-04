@@ -218,7 +218,8 @@ onctl runs                           # every run, going and ended
 that last changed, its branch and its pull request. It reads what the box
 reports to the service, so it works on a paused box too, and it needs hosted
 boxes. With `--wait` it waits for the task to finish, then exits 0 if the task
-is done and 1 if it failed:
+is done and 1 if it failed. It also exits 1, without waiting further, when the
+box is paused or stopped before the task finished:
 
 ```bash
 onctl claude status --wait goal-web-fix-login-a1b2 && echo done

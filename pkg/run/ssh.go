@@ -96,7 +96,9 @@ func NewVMSSH(name, user, host string, port int, key string) (*SSH, error) {
 		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
 		"-o", "ServerAliveInterval=30",
 		"-o", "ControlMaster=auto", "-o", "ControlPath=" + control, "-o", "ControlPersist=60s",
-		"-p", strconv.Itoa(port),
+		// Port as an option, not -p: scp reads these too (onctl cp), and
+		// its -p means something else.
+		"-o", "Port=" + strconv.Itoa(port),
 		user + "@" + host,
 	}}, nil
 }

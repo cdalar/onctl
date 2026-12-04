@@ -85,6 +85,11 @@ func taskStatus(ctx context.Context, c *boxesapi.Client, name string, wait bool)
 				return fmt.Errorf("%s's task failed", name)
 			}
 			return nil
+		case vm.State != "running" && vm.State != "provisioning":
+			// Nothing on a box that isn't running will finish the task.
+			stop()
+			printTaskStatus(vm, st)
+			return fmt.Errorf("%s is %s with its task unfinished", name, vm.State)
 		case st == nil:
 			return fmt.Errorf("%s reports no run status\nonctl claude logs -f %s follows it on the box", name, name)
 		}

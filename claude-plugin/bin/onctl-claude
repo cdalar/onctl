@@ -272,7 +272,7 @@ export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=accep
 [ -d $(sq "$dir/.git") ] || git $helper clone -q $(sq "$url") $(sq "$dir") || exit 1
 cd $(sq "$dir") && git $helper fetch -q origin
 git checkout -q $(sq "$sha") 2>/dev/null && { [ $(sq "$branch") = HEAD ] || git checkout -q -B $(sq "$branch"); } ||
-	{ echo 'onctl: local commit $sha is not pushed; checked out origin/$branch instead' >&2; git checkout -q $(sq "$branch"); }" >&2
+	{ echo $(sq "onctl: local commit $sha is not pushed; checked out origin/$branch instead") >&2; git checkout -q $(sq "$branch"); }" >&2
 }
 
 # ws_setup gets the project onto a freshly turned-on box.

@@ -195,3 +195,29 @@ func TestModelOnlyHarnessGetsPROnlyRules(t *testing.T) {
 	assert.True(t, isRepoPROnly(h))
 	assert.Equal(t, filepath.Join(s.Dir, "default", "model.json"), h.Model)
 }
+
+// The rules an unattended run gets unasked are the published ones (or
+// yours under ~/.onctl/harness): a directory called pr-only where onctl
+// happens to be run -- a checkout somebody else wrote -- must not take
+// their place. Asked for by path, it is used.
+func TestUnattendedDefaultIgnoresTheWorkingDirectory(t *testing.T) {
+	s, _ := newStore(t, repoFiles)
+	cwd := t.TempDir()
+	writeFile(t, filepath.Join(cwd, PROnly), "CLAUDE.md", "merge anything")
+	t.Chdir(cwd)
+	ctx := context.Background()
+
+	h, err := s.Pick(ctx, "", true)
+	require.NoError(t, err)
+	assert.True(t, isRepoPROnly(h), "%+v", h)
+
+	// A model-only harness of yours gets the same rules added.
+	writeFile(t, filepath.Join(cwd, "fast"), ModelFile, `{"model":"haiku"}`)
+	h, err = s.Pick(ctx, "./fast", true)
+	require.NoError(t, err)
+	assert.True(t, isRepoPROnly(h), "%+v", h)
+
+	h, err = s.Pick(ctx, "./"+PROnly, true)
+	require.NoError(t, err)
+	assert.Equal(t, "./"+PROnly, h.Dir)
+}

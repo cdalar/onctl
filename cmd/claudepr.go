@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -76,7 +77,7 @@ func prBranch(ctx context.Context, repo string, n int, token string) (string, er
 	if pr.State != "open" {
 		return "", fmt.Errorf("%s#%d is %s: --pr works on an open pull request", repo, n, pr.State)
 	}
-	if pr.Head.Repo == nil || pr.Head.Repo.FullName != repo || pr.Head.Ref == "" {
+	if pr.Head.Repo == nil || !strings.EqualFold(pr.Head.Repo.FullName, repo) || pr.Head.Ref == "" {
 		return "", fmt.Errorf("%s#%d's branch is in a fork: --pr can only push to a branch of %s itself", repo, n, repo)
 	}
 	return pr.Head.Ref, nil

@@ -7,6 +7,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // logFormatter turns `claude -p --output-format stream-json` lines into
@@ -88,7 +89,7 @@ type logBlock struct {
 
 // formatLine renders one line, newline included.
 func (f *logFormatter) formatLine(line string) string {
-	raw := line + "\n"
+	raw := plain(line) + "\n"
 	if !strings.HasPrefix(strings.TrimSpace(line), "{") {
 		return raw
 	}
@@ -99,7 +100,7 @@ func (f *logFormatter) formatLine(line string) string {
 	switch ev.Type {
 	case "system":
 		if ev.Subtype == "init" {
-			return f.paint("1;36", fmt.Sprintf("── session started (%s)", ev.Model)) + "\n"
+			return f.paint("1;36", fmt.Sprintf("── session started (%s)", plain(ev.Model))) + "\n"
 		}
 		return ""
 	case "assistant", "user":
@@ -111,7 +112,7 @@ func (f *logFormatter) formatLine(line string) string {
 		for _, bl := range blocks {
 			switch bl.Type {
 			case "text":
-				if t := strings.TrimSpace(bl.Text); t != "" {
+				if t := strings.TrimSpace(plain(bl.Text)); t != "" {
 					b.WriteString(t + "\n")
 					f.lastText = t
 				}
@@ -119,8 +120,8 @@ func (f *logFormatter) formatLine(line string) string {
 				if f.tools == nil {
 					f.tools = map[string]string{}
 				}
-				f.tools[bl.ID] = bl.Name
-				fmt.Fprintf(&b, "%s %s %s\n", f.paint("36", "▶"), f.paint("1", bl.Name), f.paint("2", toolSummary(bl.Input)))
+				f.tools[bl.ID] = plain(bl.Name)
+				fmt.Fprintf(&b, "%s %s %s\n", f.paint("36", "▶"), f.paint("1", f.tools[bl.ID]), f.paint("2", toolSummary(bl.Input)))
 			case "tool_result":
 				mark := "  " + f.paint("32", "✔") + " "
 				if bl.IsError {
@@ -138,8 +139,8 @@ func (f *logFormatter) formatLine(line string) string {
 		if ev.IsError || (ev.Subtype != "" && ev.Subtype != "success") {
 			mark, code = "✘", "1;31"
 		}
-		s := f.paint(code, fmt.Sprintf("── %s %s after %d turns, %ds, $%.2f", mark, ev.Subtype, ev.NumTurns, ev.DurationMS/1000, ev.CostUSD)) + "\n"
-		if t := strings.TrimSpace(ev.Result); t != "" && t != f.lastText {
+		s := f.paint(code, fmt.Sprintf("── %s %s after %d turns, %ds, $%.2f", mark, plain(ev.Subtype), ev.NumTurns, ev.DurationMS/1000, ev.CostUSD)) + "\n"
+		if t := strings.TrimSpace(plain(ev.Result)); t != "" && t != f.lastText {
 			s += t + "\n"
 		}
 		return s
@@ -191,9 +192,22 @@ func resultText(c json.RawMessage) string {
 
 // truncateLine flattens s to one line of at most n runes.
 func truncateLine(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Join(strings.Fields(plain(s)), " ")
 	if r := []rune(s); len(r) > n {
 		return string(r[:n-1]) + "…"
 	}
 	return s
+}
+
+// plain is s without control characters, tabs and newlines aside. What
+// a run read (an issue, a file, a command's output) comes back in its
+// log, and json.Unmarshal turns \u001b into ESC: none of it may drive
+// the terminal.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\t' && r != '\n' {
+			return -1
+		}
+		return r
+	}, s)
 }

@@ -120,3 +120,18 @@ func TestPRWithoutTaskIsAttended(t *testing.T) {
 	assert.Equal(t, "repo", o.Spec.Labels[boxrun.LabelRun])
 	assert.Equal(t, "onctl claude --repo o/r --box "+o.Box, o.AttachHint)
 }
+
+// GitHub names a repository in the case it was created with, whatever
+// case --repo was typed in: that difference is not a fork.
+func TestPRBranchIgnoresTheRepositorysCase(t *testing.T) {
+	withPullRequests(t)
+	old := lookupPR
+	t.Cleanup(func() { lookupPR = old })
+	lookupPR = func(ctx context.Context, repo string, n int, token string) (*pullRequest, error) {
+		return old(ctx, "o/r", n, token)
+	}
+	b, err := prBranch(context.Background(), "O/R", 1, "github_pat_test")
+	if err != nil || b != "fix/x" {
+		t.Errorf("%q, %v", b, err)
+	}
+}

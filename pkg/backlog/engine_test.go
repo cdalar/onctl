@@ -509,3 +509,17 @@ func TestRequestChange(t *testing.T) {
 		t.Errorf("done: %+v %q %q", it.Current(), it.Change, it.Note)
 	}
 }
+
+// An imported item keeps the runs it had, with the box names of the
+// backlog it came from. An ended run's box is removed by name each pass,
+// so a new run must not take a name any item's run already has: its box
+// would be deleted under it.
+func TestBoxNameAvoidsOtherItemsRuns(t *testing.T) {
+	q := newQ(2)
+	q.Items[1].State = Done
+	q.Items[1].Runs = []Run{{Kind: Code, Box: "q1-code-1", Started: t0, Ended: &t0, Outcome: OutcomeDone}}
+	acts := Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})
+	if got := kinds(acts); len(got) != 1 || got[0] != "launch:q1-code-1acode" {
+		t.Fatalf("launches = %v", got)
+	}
+}

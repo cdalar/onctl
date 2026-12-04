@@ -123,6 +123,25 @@ func TestClaudeStatusWait(t *testing.T) {
 	assert.EqualValues(t, 3, calls.Load())
 }
 
+// A paused or stopped box finishes nothing: waiting on it says so
+// instead of polling forever while a script hangs.
+func TestClaudeStatusWaitStopsWhenTheBoxDoes(t *testing.T) {
+	orig := claudeStatusPoll
+	t.Cleanup(func() { claudeStatusPoll = orig })
+	claudeStatusPoll = 10 * time.Millisecond
+	var calls atomic.Int32
+	statusService(t, func() []boxesapi.VM {
+		if calls.Add(1) < 2 {
+			return []boxesapi.VM{taskVM("goal-web", "running", `{"status":"running"}`)}
+		}
+		return []boxesapi.VM{taskVM("goal-web", "paused", `{"status":"running"}`)}
+	})
+	out, err := runClaudeStatus(t, "goal-web", true)
+	require.ErrorContains(t, err, "goal-web is paused with its task unfinished")
+	assert.Contains(t, out, "Status:  running\n")
+	assert.EqualValues(t, 2, calls.Load())
+}
+
 // The run status lives on the boxes service: on another provider the
 // command says so instead of asking an API that isn't there.
 func TestClaudeStatusNeedsBoxes(t *testing.T) {
