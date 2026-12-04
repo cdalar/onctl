@@ -351,10 +351,7 @@ func writeIngressTable(out io.Writer, list []client.Ingress) error {
 		return err
 	}
 	for _, in := range list {
-		hostHeader := in.HostHeader
-		if hostHeader == "" {
-			hostHeader = "-"
-		}
+		hostHeader := orDash(in.HostHeader)
 		line := fmt.Sprintf("%d\t%s\t%s\t%s\t%s", in.Port, in.Status, in.URL, hostHeader, vmAge(in.CreatedAt))
 		if showAuth {
 			line += "\t" + authText(in)

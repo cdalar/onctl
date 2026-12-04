@@ -129,15 +129,10 @@ func (p *cpPlan) run(ctx context.Context, box *boxSSH) error {
 		if st.IsDir() && !p.recursive {
 			return fmt.Errorf("%s is a directory -- use -r", p.local)
 		}
-	} else if !p.recursive && box.Run(ctx, "test -d "+shQuote(p.remote), nil) == nil {
+	} else if !p.recursive && box.Run(ctx, "test -d "+shellQuote(p.remote), nil) == nil {
 		return fmt.Errorf("%s:%s is a directory -- use -r", p.box, p.remote)
 	}
 	return scpCopy(ctx, box, p)
-}
-
-// shQuote single-quotes s for the box's shell.
-func shQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // sshOpts is b's ssh options without the destination, for scp.

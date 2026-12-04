@@ -152,7 +152,7 @@ func allRuns(q *backlog.Backlog, vms []boxesapi.VM) []runsRow {
 		}
 		row := runsRow{repo: projectText(vm), kind: kind, box: vm.Name, state: vm.State, started: vm.CreatedAt, going: true}
 		if st, err := boxrun.ParseReportedStatus(vm.RunStatus); err == nil && st != nil && st.Status != "" {
-			row.state, row.going, row.err = st.Status, st.Status != "done" && st.Status != "failed", st.Error
+			row.state, row.going, row.err = st.Status, !taskFinished(st), st.Error
 		}
 		rows = append(rows, row)
 	}
