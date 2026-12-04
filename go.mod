@@ -9,7 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.24
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.6
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.351.0
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.352.0
 	github.com/aws/smithy-go v1.28.12
 	github.com/charmbracelet/bubbles v1.0.1
 	github.com/charmbracelet/bubbletea v1.3.11
