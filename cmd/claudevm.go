@@ -8,6 +8,7 @@ import (
 	"github.com/cdalar/onctl/pkg/run/vm"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/cdalar/onctl/pkg/box"
@@ -79,11 +80,11 @@ func goImage(image string) string {
 }
 
 // projectHasGoMod tells whether the project Claude will work on has a
-// go.mod at its top: --repo's on GitHub, else the local project's.
+// go.mod at its top: any of --repo's on GitHub, else the local project's.
 func projectHasGoMod(ctx context.Context) bool {
-	if claudeRepo != "" {
-		repo, err := boxrun.ParseRepo(claudeRepo)
-		return err == nil && repoHasGoMod(ctx, repo)
+	if len(claudeRepos) > 0 {
+		repos, err := parseRepos(claudeRepos)
+		return err == nil && slices.ContainsFunc(repos, func(repo string) bool { return repoHasGoMod(ctx, repo) })
 	}
 	dir, err := projectDir()
 	if err != nil {

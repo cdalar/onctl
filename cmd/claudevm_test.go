@@ -48,8 +48,8 @@ func TestGoImage(t *testing.T) {
 // from -- the local project, or with --repo the repository on GitHub,
 // never the directory onctl happens to run in.
 func TestProjectHasGoMod(t *testing.T) {
-	savedProject, savedRepo, savedAsk := claudeProject, claudeRepo, repoHasGoMod
-	t.Cleanup(func() { claudeProject, claudeRepo, repoHasGoMod = savedProject, savedRepo, savedAsk })
+	savedProject, savedRepos, savedAsk := claudeProject, claudeRepos, repoHasGoMod
+	t.Cleanup(func() { claudeProject, claudeRepos, repoHasGoMod = savedProject, savedRepos, savedAsk })
 	var asked []string
 	repoHasGoMod = func(_ context.Context, repo string) bool {
 		asked = append(asked, repo)
@@ -65,11 +65,14 @@ func TestProjectHasGoMod(t *testing.T) {
 	assert.Empty(t, asked, "a local project isn't looked up on GitHub")
 
 	claudeProject = goDir // --repo wins over the local project
-	claudeRepo = "acme/web"
+	claudeRepos = []string{"acme/web"}
 	assert.False(t, projectHasGoMod(context.Background()))
-	claudeRepo = "acme/api.git"
+	claudeRepos = []string{"acme/api.git"}
 	assert.True(t, projectHasGoMod(context.Background()))
 	assert.Equal(t, []string{"acme/web", "acme/api"}, asked)
+	// Of several repositories, one with a go.mod is enough.
+	claudeRepos = []string{"acme/web", "acme/api"}
+	assert.True(t, projectHasGoMod(context.Background()))
 }
 
 func TestClaudeSetupScriptInstallsOnlyWhatIsMissing(t *testing.T) {

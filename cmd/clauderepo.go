@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -15,10 +16,46 @@ import (
 // started in it -- attached, or with --detach. The box is the project's
 // box like any other: run with the same --repo again, onctl claude comes
 // back to it (the clone isn't made again), and onctl pause/destroy apply.
-// After boxctl's --repo, without its goals and ephemeral boxes.
+//
+// --repo can be given more than once (or comma-separated). The clones
+// then sit side by side under boxrun.RepoWorkspace, Claude starts in
+// that directory, and every repository gets the same new branch.
+//
+// --task and --issue start Claude on the repositories unattended
+// (claudetask.go), and --pr works on an open pull request's branch
+// (claudepr.go). Each of those runs gets a new box of its own.
 
-// repoConflicts names the claude flags that make no sense with --repo:
-// the ones about a project here, or a box that holds one.
+// claudeRepos is --repo, as given.
+var claudeRepos []string
+
+// parseRepos checks every --repo value, dropping repeats. Two
+// repositories with the same name (a/x, b/x) would be cloned to the same
+// directory, so that is refused up front rather than halfway through
+// cloning.
+func parseRepos(specs []string) ([]string, error) {
+	var repos []string
+	owners := map[string]string{} // name -> owner
+	for _, spec := range specs {
+		repo, err := boxrun.ParseRepo(spec)
+		if err != nil {
+			return nil, err
+		}
+		owner, name, _ := strings.Cut(repo, "/")
+		if prev, ok := owners[name]; ok {
+			if prev == owner {
+				continue
+			}
+			return nil, fmt.Errorf("--repo: %s/%s and %s/%s would both be cloned to a directory called %s", prev, name, owner, name, name)
+		}
+		owners[name] = owner
+		repos = append(repos, repo)
+	}
+	return repos, nil
+}
+
+// repoConflicts names the claude flags that make no sense with --repo,
+// --task, --issue or --pr: the ones about a project here, or a box that
+// holds one.
 func repoConflicts() []string {
 	var conflicts []string
 	for _, f := range []struct {
@@ -35,22 +72,122 @@ func repoConflicts() []string {
 	return conflicts
 }
 
-// runRepo is onctl claude --repo: runClaude's shape, with a clone from
-// GitHub on the box in place of a copy from here.
-func runRepo(cmd *cobra.Command, args []string) error {
-	repo, err := boxrun.ParseRepo(claudeRepo)
-	if err != nil {
-		return err
+// repoRun is the run --repo, --task, --issue and --pr describe: its
+// options, and for an unattended run the task to start there (nil for
+// an attended one). Everything that can fail without a box fails here.
+func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, error) {
+	var none boxrun.Options
+	if err := checkTaskText(claudeTask); err != nil {
+		return none, nil, err
 	}
 	if conflicts := repoConflicts(); len(conflicts) > 0 {
-		return fmt.Errorf("--repo clones a repository on a fresh box, so it can't be combined with %s", strings.Join(conflicts, ", "))
+		return none, nil, fmt.Errorf("--repo, --task, --issue and --pr work on a repository cloned on a box, so they can't be combined with %s", strings.Join(conflicts, ", "))
+	}
+	repos, err := reposToUse()
+	if err != nil {
+		return none, nil, err
+	}
+	if err := checkPRFlags(claudePR, repos, claudeIssue); err != nil {
+		return none, nil, err
+	}
+	// task is what Claude is asked to do unattended; "" for an attended
+	// run. slugText names the run's box and branch.
+	task, slugText := claudeTask, claudeTask
+	switch {
+	case claudeIssue < 0:
+		return none, nil, fmt.Errorf("--issue %d: use an issue number", claudeIssue)
+	case claudeIssue != 0 && len(repos) != 1:
+		return none, nil, errors.New("--issue is an issue of one repository: pass a single --repo")
+	case claudeIssue != 0:
+		task, slugText = issueTask(repos[0], claudeIssue, claudeTask), fmt.Sprintf("issue %d", claudeIssue)
+	case claudePR != 0 && claudeTask == "":
+		slugText = fmt.Sprintf("pr %d", claudePR)
 	}
 	env, apiKey, err := claudeEnv(claudeAuth)
 	if err != nil {
-		return err
+		return none, nil, err
 	}
 	o := claudeOptions(cmd, env, apiKey, args)
-	o.Repos, o.Branch, o.AttachHint = []string{repo}, boxrun.RepoBranch(), repoAttachHint(repo)
+	o.Repos = repos
+	if task == "" && claudePR == 0 {
+		o.Branch, o.AttachHint = boxrun.RepoBranch(), repoAttachHint(repos, claudeBox)
+		return o, nil, nil
+	}
+
+	// The run pushes with nobody attached to lend a token (or, for --pr,
+	// clones a branch before anyone is), so the box keeps one.
+	if cmd.Flags().Changed("github") && claudeGitHub != githubStore {
+		return none, nil, fmt.Errorf("--task, --issue and --pr keep a GitHub token on the box to push the branch and open the pull request, so they can't run with --github %s: leave --github out, and the box gets ONCTL_GITHUB_TOKEN, or the token you're asked for", claudeGitHub)
+	}
+	if task != "" {
+		if env == "" {
+			return none, nil, errors.New("a task runs without you, so Claude can't log in on the box with /login: run onctl claude login once, or use --claude-auth api-key")
+		}
+		if claudePrompt != "" {
+			return none, nil, errors.New("--prompt is an attended run's first message: give an unattended run its instructions with --task")
+		}
+	}
+	// The run's own box, named for the repository (or the workspace of
+	// several) and the task; --box names the box, not the branch.
+	prefix := "workspace"
+	if len(repos) == 1 {
+		_, prefix, _ = strings.Cut(repos[0], "/")
+	}
+	gen, err := newBoxName(cmd.Context(), prefix, slugText)
+	if err != nil {
+		return none, nil, err
+	}
+	name := gen.box()
+	if claudeBox != "" {
+		name = claudeBox
+	}
+	// Asked for here, not when the box is prepared, so a run with no
+	// token fails before a box is made for it.
+	token, err := githubToken(name, strings.Join(repos, ", "))
+	if err != nil {
+		return none, nil, err
+	}
+	branch := gen.branch()
+	if claudePR != 0 {
+		// The pull request's branch, not a new one.
+		if branch, err = prBranch(cmd.Context(), repos[0], claudePR, token); err != nil {
+			return none, nil, err
+		}
+	}
+	kind := ""
+	if task != "" {
+		kind = unattendedRunKind()
+	}
+	// DirSet: the repositories are the project, whatever --box holds.
+	o.Box, o.DirSet = name, true
+	o.Branch, o.BranchExists = branch, claudePR != 0
+	o.GitHub, o.GitHubSet = boxrun.GitHubStore, true
+	o.GitHubToken = func(string, string) (string, error) { return token, nil }
+	o.Spec.Labels = runLabels(kind, repos, branch, claudeIssue, claudePR)
+	if task == "" {
+		o.AttachHint = repoAttachHint(repos, name)
+		return o, nil, nil
+	}
+	o.Detach = true
+	dirs, _ := boxrun.RepoDirs(repos)
+	prompt := boxrun.TaskPrompt(task, repos, dirs, branch, boxrun.TaskDir(gen.id))
+	if claudePR != 0 {
+		prompt = boxrun.FollowUpPrompt(task, repos[0], claudePR, branch)
+	}
+	return o, &boxrun.Task{ID: gen.id, Prompt: prompt, Env: env, Args: o.Args}, nil
+}
+
+// runRepo is onctl claude --repo, --task, --issue or --pr: runClaude's
+// shape, with a clone from GitHub on the box in place of a copy from
+// here -- or, for a task, an unattended start in place of the attach.
+func runRepo(cmd *cobra.Command, args []string) error {
+	o, task, err := repoRun(cmd, args)
+	if err != nil {
+		return err
+	}
+	if task != nil {
+		return runTask(cmd, o, *task)
+	}
 	s, err := openSession(cmd.Context(), o)
 	if err != nil {
 		return err
@@ -67,10 +204,10 @@ func runRepo(cmd *cobra.Command, args []string) error {
 // with the same --box when the box was named (the tui names a new one
 // each time; --repo alone would go to claude-<name>), naming the
 // provider when it isn't the default.
-func repoAttachHint(repo string) string {
-	hint := "onctl claude --repo " + repo
-	if claudeBox != "" {
-		hint += " --box " + claudeBox
+func repoAttachHint(repos []string, box string) string {
+	hint := "onctl claude --repo " + strings.Join(repos, ",")
+	if box != "" {
+		hint += " --box " + box
 	}
 	if onBoxes() {
 		return hint
@@ -79,5 +216,5 @@ func repoAttachHint(repo string) string {
 }
 
 func init() {
-	claudeCmd.Flags().StringVarP(&claudeRepo, "repo", "R", "", "GitHub repository (owner/name) to clone on a box of its own (claude-<name>), on a new onctl/... branch, instead of copying a project from here")
+	claudeCmd.Flags().StringSliceVarP(&claudeRepos, "repo", "R", nil, "GitHub repository (owner/name) to clone on a box of its own (claude-<name>), on a new onctl/... branch, instead of copying a project from here; repeat or comma-separate for several, cloned side by side (with --task, --issue or --pr the default is this directory's origin)")
 }

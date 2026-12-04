@@ -72,7 +72,6 @@ var (
 	claudeOwnBox    bool
 	claudeForce     bool
 	claudeAuth      string
-	claudeRepo      string
 )
 
 var claudeCmd = &cobra.Command{
@@ -127,12 +126,30 @@ its sessions were started in.
   onctl claude --mux tmux                # in tmux instead of herdr
   onctl -p hetzner claude                # the same, on your own Hetzner VM
   onctl claude --repo owner/name         # no project here: a box with the repo cloned, on a new branch
+  onctl claude --task "fix the flaky auth test"   # unattended, ending in a pull request
+  onctl claude --repo owner/name --issue 12       # unattended: resolve the issue
+  onctl claude --repo owner/name --pr 7 --task "make CI pass"   # on the pull request's branch
 
 --repo owner/name needs no local copy: a box named claude-<name> gets the
 repository's default branch cloned from GitHub onto a new onctl/... branch,
 and Claude starts in it. The same --repo again comes back to that box. A
 private repository needs --github store (the clone runs before you're
-attached, so forwarding can't serve it).
+attached, so forwarding can't serve it). Repeat --repo, or separate the
+names with commas, and the repositories are cloned side by side on one
+box (claude-workspace), each on the same new branch.
+
+--task "..." gives Claude a task to carry out with nobody attached: a new
+box of the run's own, the repository (--repo, or this directory's origin
+on GitHub) cloned onto a new branch, and Claude working until it pushes
+the branch and a pull request is opened -- one per repository it changed.
+The command returns once the run is going and prints the box and how to
+follow it. --issue N is the same for a GitHub issue: Claude reads it and
+its pull request closes it; --task adds instructions. --pr N works on an
+open pull request's own branch instead of a new one and opens no new
+pull request: with --task unattended (fix its CI, address a review),
+without it attached. These runs keep a GitHub token on the box
+(--github store: ONCTL_GITHUB_TOKEN, or one you're asked for), and an
+unattended one needs the Claude token onctl claude login saves.
 
 The first time, log Claude in on the box with /login: it prints a URL to
 open here and a code to paste back. That login stays on the box.
@@ -200,7 +217,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	if !cmd.Flags().Changed("image") && projectHasGoMod(cmd.Context()) {
 		claudeImage = goImage(claudeImage)
 	}
-	if claudeRepo != "" {
+	if len(claudeRepos) > 0 || claudeTask != "" || claudeIssue != 0 || claudePR != 0 {
 		return runRepo(cmd, args)
 	}
 	if err := resolveWorkspace(); err != nil {
