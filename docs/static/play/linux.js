@@ -174,13 +174,15 @@ function output(m, b) {
   }
 }
 
-// shell is the machine at its shell prompt: named after the VM, and sized
-// to the terminal (a serial line has no size of its own). clear hides this
-// line; the motd comes back.
+// shell is the machine at its shell prompt: named after the VM, sized to
+// the terminal (a serial line has no size of its own), and set to the time
+// (a restored snapshot has the time it was made). clear hides this line;
+// the motd comes back.
 function shell(m) {
   m.state = "shell";
   const host = m.name.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 63) || "demo";
-  m.emu.serial0_send(`hostname ${host}; stty rows ${m.term.rows} cols ${m.term.cols}; clear; cat /etc/motd\n`);
+  const now = Math.floor(Date.now() / 1000);
+  m.emu.serial0_send(`hostname ${host}; date -s @${now} >/dev/null; stty rows ${m.term.rows} cols ${m.term.cols}; clear; cat /etc/motd\n`);
 }
 
 // login logs in as root, which the live ISO has without a password.
