@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 
 	"github.com/cdalar/onctl/internal/providerboxes"
@@ -17,18 +19,38 @@ import (
 // boxesDashboardURL is where personal tokens are made.
 const boxesDashboardURL = "https://boxctl.io"
 
-var loginAPIURL string
+var (
+	loginAPIURL    string
+	loginNoBrowser bool
+	loginPaste     bool
+)
+
+// stdinIsTerminal reports whether a person is typing at standard input,
+// swappable in tests.
+var stdinIsTerminal = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 
 var loginCmd = &cobra.Command{
 	Use:   "login",
-	Short: "Log in to hosted boxes (-p boxes) with a personal token",
+	Short: "Log in to hosted boxes (-p boxes) through your browser, or with a personal token",
 	Long: `Saves a personal token for the hosted boxes service to ~/.onctl/boxes.json
-(readable only by you). Create the token in the dashboard at ` + boxesDashboardURL + `.
+(readable only by you).
 
-The token is read from a hidden prompt, or from stdin when piped. It's
+On a terminal, login opens your browser: sign in, click Approve, and this
+computer is logged in. Over ssh, or with --no-browser, it prints a link to
+open on any computer instead and waits for the approval.
+
+A token made in the dashboard at ` + boxesDashboardURL + ` works too: it is
+read from stdin when piped, or from a hidden prompt with --paste. It's
 checked against the service before it's saved. $` + providerboxes.TokenEnv + `
 overrides the saved token without logging in, for CI.`,
-	Example: `  onctl login
+	Example: `  # Browser: sign in and click Approve
+  onctl login
+
+  # The browser is on another computer: open the printed link there
+  onctl login --no-browser
+
+  # A token from the dashboard instead
+  onctl login --paste
   pbpaste | onctl login`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -36,7 +58,7 @@ overrides the saved token without logging in, for CI.`,
 		if apiURL == "" {
 			apiURL = providerboxes.DefaultAPIURL
 		}
-		token, err := readBoxesToken(os.Stdin)
+		token, email, err := obtainBoxesToken(cmd.Context(), apiURL)
 		if err != nil {
 			return err
 		}
@@ -46,9 +68,34 @@ overrides the saved token without logging in, for CI.`,
 		if err := providerboxes.SaveCredentials(&providerboxes.Credentials{APIURL: apiURL, Token: token}); err != nil {
 			return fmt.Errorf("saving the token: %w", err)
 		}
-		fmt.Println("Logged in. Try: onctl ls -p boxes")
+		if email != "" {
+			fmt.Printf("Logged in as %s. Try: onctl ls -p boxes\n", email)
+		} else {
+			fmt.Println("Logged in. Try: onctl ls -p boxes")
+		}
 		return nil
 	},
+}
+
+// obtainBoxesToken is where the token comes from: piped stdin or the
+// --paste prompt give a token the user already has; otherwise the browser
+// login mints one, and may say whose it is. A service without browser
+// login falls back to the prompt.
+func obtainBoxesToken(ctx context.Context, apiURL string) (token, email string, err error) {
+	if !loginPaste && stdinIsTerminal() {
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+		defer stop()
+		st, err := newBrowserLogin(boxesapi.New(apiURL, ""), loginNoBrowser).run(ctx)
+		if err == nil {
+			return st.Token, st.Email, nil
+		}
+		if !errors.Is(err, boxesapi.ErrNoBrowserLogin) {
+			return "", "", err
+		}
+		fmt.Fprintf(os.Stderr, "%s has no browser login; paste a token instead.\n", apiURL)
+	}
+	token, err = readBoxesToken(os.Stdin)
+	return token, "", err
 }
 
 var logoutCmd = &cobra.Command{
@@ -92,6 +139,8 @@ func readBoxesToken(in *os.File) (string, error) {
 
 func init() {
 	loginCmd.Flags().StringVar(&loginAPIURL, "api-url", "", "boxes service URL (default "+providerboxes.DefaultAPIURL+")")
+	loginCmd.Flags().BoolVar(&loginNoBrowser, "no-browser", false, "don't open a browser or listen for it: print the link to open on any computer")
+	loginCmd.Flags().BoolVar(&loginPaste, "paste", false, "paste a token from "+boxesDashboardURL+" at a hidden prompt instead of logging in through the browser")
 	rootCmd.AddCommand(loginCmd)
 	rootCmd.AddCommand(logoutCmd)
 	// What the boxes service's errors tell you to run, in onctl's words.
