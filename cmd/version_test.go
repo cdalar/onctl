@@ -59,3 +59,14 @@ func TestHumanAgo(t *testing.T) {
 	assert.Equal(t, "2 months ago", humanAgo(65*24*time.Hour))
 	assert.Equal(t, "1 year ago", humanAgo(400*24*time.Hour))
 }
+
+// The installer prints `onctl version` right after installing, so a stale
+// edge build shows its age there; a plain `go build` has no build time and
+// must not print an empty or bogus "Built:" line.
+func TestBuiltLine(t *testing.T) {
+	now := time.Date(2026, 12, 6, 21, 0, 0, 0, time.UTC)
+	assert.Equal(t, "Built: 2026-12-06T18:00:00Z (3 hours ago)", builtLine("2026-12-06T18:00:00Z", now))
+	assert.Equal(t, "", builtLine("", now))
+	// A format this code doesn't know is still shown, just without the age.
+	assert.Equal(t, "Built: yesterday", builtLine("yesterday", now))
+}

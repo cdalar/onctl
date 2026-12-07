@@ -2,7 +2,8 @@
 # Installs onctl: downloads the release archive for this OS/arch from GitHub
 # Releases, verifies it against the release's checksums.txt, puts the binary
 # in $HOME/.local/bin (override with ONCTL_INSTALL_DIR), makes sure that
-# directory is on PATH, and sets up shell tab completion.
+# directory is on PATH, adds 'on' as a short name for it, and sets up shell
+# tab completion.
 #
 #   curl -fsSL https://onctl.sh/get.sh | bash                        # latest release
 #   curl -fsSL https://onctl.sh/get.sh | ONCTL_VERSION=v0.1.34 bash  # a specific tag
@@ -10,6 +11,7 @@
 #
 # Modelled on claude.ai/install.sh: no sudo, everything under $HOME, a
 # checksum-verified download, and PATH fixed up in the shell's rc file.
+# Windows is supported from Git Bash (the .zip, onctl.exe).
 
 set -euo pipefail
 
@@ -43,14 +45,11 @@ if [ -z "$tag" ] || [ "$tag" = "latest" ]; then
     fi
 fi
 
+bin=onctl
 case $(uname -s) in
     Linux) os="linux" ;;
     Darwin) os="darwin" ;;
-    CYGWIN*|MINGW*|MSYS*)
-        echo "Error: this installer does not support Windows. Download onctl-windows-amd64.zip" >&2
-        echo "from $GITHUB/$REPO/releases and put onctl.exe somewhere on your PATH." >&2
-        exit 1
-        ;;
+    CYGWIN*|MINGW*|MSYS*) os="windows"; bin=onctl.exe ;;
     *) echo "Error: unsupported operating system: $(uname -s)" >&2; exit 1 ;;
 esac
 
@@ -68,6 +67,13 @@ fi
 
 # Must match the archive names scripts/release-build.sh makes
 archive="onctl-${os}-${arch}.tar.gz"
+if [ "$os" = "windows" ]; then
+    archive="onctl-${os}-${arch}.zip"
+    if ! command -v unzip >/dev/null 2>&1; then
+        echo "Error: unzip is required but not installed." >&2
+        exit 1
+    fi
+fi
 base_url="$GITHUB/$REPO/releases/download/$tag"
 
 tmp=$(mktemp -d)
@@ -99,10 +105,39 @@ if [ "$actual" != "$expected" ]; then
     exit 1
 fi
 
-tar -xzf "$tmp/$archive" -C "$tmp" onctl
+if [ "$os" = "windows" ]; then
+    unzip -oq "$tmp/$archive" "$bin" -d "$tmp"
+else
+    tar -xzf "$tmp/$archive" -C "$tmp" "$bin"
+fi
 mkdir -p "$INSTALL_DIR"
-install -m 755 "$tmp/onctl" "$INSTALL_DIR/onctl"
-echo "Installed onctl to $INSTALL_DIR/onctl ($("$INSTALL_DIR/onctl" version))"
+install -m 755 "$tmp/$bin" "$INSTALL_DIR/$bin"
+echo "Installed onctl to $INSTALL_DIR/$bin ($("$INSTALL_DIR/$bin" version))"
+
+# on: a two-key name for onctl, as a link beside it. Only when the name is
+# free: an 'on' that is something else is left alone, wherever on PATH it
+# is, and so is anything else of that name in $INSTALL_DIR. A link this
+# script made earlier is ours and is refreshed. Set ONCTL_NO_ON=1 to skip.
+# Not on Windows: Git Bash's ln makes a copy, which the next install could
+# not tell from someone else's file.
+short=""
+if [ "$os" != "windows" ] && [ -z "${ONCTL_NO_ON:-}" ]; then
+    # Through a variable: a ':' written between two expansions is not split on.
+    dirs="$INSTALL_DIR:$PATH"
+    taken=$(IFS=:; for d in $dirs; do
+        if [ -n "$d" ] && { [ -e "$d/on" ] || [ -L "$d/on" ]; } && ! [ "$d/on" -ef "$INSTALL_DIR/onctl" ]; then
+            echo "$d/on"
+            break
+        fi
+    done)
+    if [ -n "$taken" ]; then
+        echo "Not adding the short name 'on': $taken is something else."
+    else
+        ln -sf onctl "$INSTALL_DIR/on"
+        short=on
+        echo "Added 'on' as a short name: 'on ls' is 'onctl ls'."
+    fi
+fi
 
 # Make sure $INSTALL_DIR is on PATH. This script itself always runs under
 # bash via `curl | bash`, so $SHELL is the user's login shell, not ours.
@@ -136,8 +171,8 @@ esac
 # install. Neither is fixable from here -- this script is a child process
 # of that shell -- so name the copies and say what to do.
 others=$(IFS=:; for d in $PATH; do
-    if [ -n "$d" ] && [ -x "$d/onctl" ] && ! [ "$d/onctl" -ef "$INSTALL_DIR/onctl" ]; then
-        echo "$d/onctl"
+    if [ -n "$d" ] && [ -x "$d/$bin" ] && ! [ "$d/$bin" -ef "$INSTALL_DIR/$bin" ]; then
+        echo "$d/$bin"
     fi
 done | sort -u)
 if [ -n "$others" ]; then
@@ -180,12 +215,23 @@ install_completion() {
     mkdir -p "$(dirname "$file")"
     # -s: releases before the completion command stopped needing an
     # initialized .onctl directory exit 0 here without printing a script.
-    if ! "$INSTALL_DIR/onctl" completion "$shell_name" > "$file" || [ ! -s "$file" ]; then
+    if ! "$INSTALL_DIR/$bin" completion "$shell_name" > "$file" || [ ! -s "$file" ]; then
         echo "Warning: could not generate $shell_name completion; skipping."
         rm -f "$file"
         return 0
     fi
     echo "Installed $shell_name completion to $file"
+
+    # The same completion for the short name, when it was added above.
+    # bash and zsh: one more line in the generated script, naming its
+    # function. fish looks for a file named after the command.
+    if [ -n "$short" ]; then
+        case $shell_name in
+            bash) echo "complete -o default -F __start_onctl $short" >> "$file" ;;
+            zsh)  echo "(( \$+functions[compdef] )) && compdef _onctl $short" >> "$file" ;;
+            fish) echo "complete -c $short -w onctl" > "$(dirname "$file")/$short.fish" ;;
+        esac
+    fi
 
     # ...but plenty of setups (no bash-completion package, oh-my-bash, a
     # zsh without that directory on its fpath) never look there, so also

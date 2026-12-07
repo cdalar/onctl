@@ -135,7 +135,7 @@ What each provider can do. `onctl capabilities` prints the same table, and `onct
 curl -fsSL https://onctl.sh/get.sh | bash
 ```
 
-The installer downloads the release for your OS and architecture, verifies it against the release checksums, installs `onctl` to `~/.local/bin` (override with `ONCTL_INSTALL_DIR`), and adds that directory to your PATH in `~/.bashrc`, `~/.zshrc` or fish's config if it isn't there already. No sudo. Open a new terminal afterwards. To install a specific version, set `ONCTL_VERSION=v0.1.34`. Windows users can grab `onctl-windows-amd64.zip` from the [releases page](https://github.com/cdalar/onctl/releases).
+The installer downloads the release for your OS and architecture, verifies it against the release checksums, installs `onctl` to `~/.local/bin` (override with `ONCTL_INSTALL_DIR`), and adds that directory to your PATH in `~/.bashrc`, `~/.zshrc` or fish's config if it isn't there already. No sudo. Open a new terminal afterwards. To install a specific version, set `ONCTL_VERSION=v0.1.34`. On Windows, run the same command in Git Bash, or grab `onctl-windows-amd64.zip` (or `-arm64.zip`) from the [releases page](https://github.com/cdalar/onctl/releases).
 
 #### Edge build (latest `main`, Linux, macOS and Windows)
 
@@ -145,7 +145,18 @@ To install or update to the `edge` build, a binary rebuilt from the tip of `main
 curl -fsSL https://onctl.sh/get-edge.sh | bash
 ```
 
-On Windows, download `onctl-windows-amd64.zip` from the [edge release](https://github.com/cdalar/onctl/releases/tag/edge).
+On Windows, run it in Git Bash, or download `onctl-windows-amd64.zip` (or `-arm64.zip`) from the [edge release](https://github.com/cdalar/onctl/releases/tag/edge).
+
+#### Short name: `on`
+
+The installer also adds `on` as a short name for `onctl`, a link beside
+it, so `on ls` is `onctl ls`. Tab completion works for it too. If
+something called `on` is already on your PATH, it is left alone and no
+link is made. Not on Windows. To skip this, run the installer with `ONCTL_NO_ON=1`:
+
+```bash
+curl -fsSL https://onctl.sh/get.sh | ONCTL_NO_ON=1 bash
+```
 
 #### Tab completion
 
@@ -176,8 +187,8 @@ needs an initialized `.onctl` directory and working credentials.
 
 ### Windows 
 
-- download windows binary from [releases page](https://github.com/cdalar/onctl/releases)
-- unzip and copy onctl.exe to a location in PATH
+- in Git Bash, run the installer above: it installs `onctl.exe` the same way (without the `on` short name)
+- or download `onctl-windows-amd64.zip` / `onctl-windows-arm64.zip` from the [releases page](https://github.com/cdalar/onctl/releases), unzip it and copy onctl.exe to a location in PATH
 
 # Enjoy ✅
 

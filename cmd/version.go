@@ -22,11 +22,19 @@ var Version = "Not Set"
 // (scripts/release-build.sh, Makefile). Empty in a plain `go build`.
 var Commits = ""
 
+// BuildTime is when the binary was built, in UTC as 2006-01-02T15:04:05Z,
+// set at build time (scripts/release-build.sh, Makefile). Empty in a plain
+// `go build`, and then not printed.
+var BuildTime = ""
+
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Print the version number of onctl",
 	Run: func(cmd *cobra.Command, args []string) {
 		fmt.Println("Version: " + Version)
+		if line := builtLine(BuildTime, time.Now()); line != "" {
+			fmt.Println(line)
+		}
 		commits := buildCommits(Commits)
 		if len(commits) == 0 {
 			return
@@ -38,6 +46,19 @@ var versionCmd = &cobra.Command{
 			fmt.Printf("  %s  %-14s  %s\n", c.SHA, humanAgo(now.Sub(c.When)), c.Subject)
 		}
 	},
+}
+
+// builtLine is the "Built:" line for BuildTime, with how long ago that was
+// when it parses; "" when BuildTime is unset.
+func builtLine(buildTime string, now time.Time) string {
+	if buildTime == "" {
+		return ""
+	}
+	t, err := time.Parse(time.RFC3339, buildTime)
+	if err != nil {
+		return "Built: " + buildTime
+	}
+	return fmt.Sprintf("Built: %s (%s)", buildTime, humanAgo(now.Sub(t)))
 }
 
 type buildCommit struct {
