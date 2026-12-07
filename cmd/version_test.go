@@ -70,3 +70,19 @@ func TestBuiltLine(t *testing.T) {
 	// A format this code doesn't know is still shown, just without the age.
 	assert.Equal(t, "Built: yesterday", builtLine("yesterday", now))
 }
+
+// `onctl version` prints the Built: line between the version and the commit
+// list when the build stamped a time, and leaves it out when it didn't.
+func TestVersionCmd_PrintsBuildTime(t *testing.T) {
+	prevVersion, prevBuild, prevCommits := Version, BuildTime, Commits
+	t.Cleanup(func() { Version, BuildTime, Commits = prevVersion, prevBuild, prevCommits })
+	Version, Commits = "v1.2.3", ""
+
+	BuildTime = "2026-12-06T18:00:00Z"
+	out := captureStdout(t, func() { versionCmd.Run(versionCmd, nil) })
+	assert.Contains(t, out, "Version: v1.2.3\nBuilt: 2026-12-06T18:00:00Z (")
+
+	BuildTime = ""
+	out = captureStdout(t, func() { versionCmd.Run(versionCmd, nil) })
+	assert.Equal(t, "Version: v1.2.3\n", out)
+}
