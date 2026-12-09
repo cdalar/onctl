@@ -1,6 +1,6 @@
 # Overlay knowledge repos and the task ledger: Plan
 
-Status: proposal, nothing built. Maps the design brief "OnCTL Agent
+Status: decisions 1 and 2 taken (2026-12-09, below); step 1 (`pkg/overlay`) built. Maps the design brief "OnCTL Agent
 Harness: Overlay Knowledge Repos & Task Ledger" onto what onctl already
 has, names where the brief conflicts with existing code, and proposes
 an order. Open decisions are marked **Decision**.
@@ -27,7 +27,7 @@ an order. Open decisions are marked **Decision**.
    agent's `git commit -a`. Also, as far as I know Claude Code
    auto-loads `CLAUDE.md`, not `AGENTS.md`, so a copied `AGENTS.md` is
    only read because the preamble says so anyway.
-   **Decision 1** — where the notes sit on the box:
+   **Decision 1 — taken: (a) sibling clone.** Where the notes sit on the box:
    - (a, recommended) **Sibling clone, nothing copied.** The overlay is
      cloned next to the target(s) as one more repo of the run. The
      preamble lists the notes to read by path. No clobbering, no
@@ -44,8 +44,12 @@ an order. Open decisions are marked **Decision**.
    unchanged and add a *ledger repo* setting to the issue store: issues
    live there, and each item's target repo(s) move into the existing
    fenced `onctl:` block (`repo=owner/name`), next to `model=` and
-   `harness=`. Without a ledger repo, behaviour stays as today.
-   **Decision 2.**
+   `harness=`.
+   **Decision 2 — taken:** the ledger is per *project*, not per git
+   repo. Its issues live in the project's private repo, which can span
+   many target repos. Assumed: that private repo is the overlay repo
+   itself (one private repo per project for notes and ledger); confirm
+   before step 3.
 
 3. **`last synced commit` in `project.yaml` would be a write hotspot.**
    Every task's notes PR would bump it, so parallel notes PRs conflict
