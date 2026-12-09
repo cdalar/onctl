@@ -122,6 +122,7 @@ type Blocker struct {
 	// ID is its item when it's in the backlog; 0 when it isn't, and Gone
 	// then says what became of it: "done" when it was finished, else why
 	// it can't be waited for (called off, no such issue, not a task).
+	// Notes name it "issue #n": an item's own number (#ID) is another.
 	ID   int
 	Gone string
 }

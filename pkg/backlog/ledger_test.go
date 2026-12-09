@@ -189,7 +189,7 @@ func TestBlockedItemWaitsForMerge(t *testing.T) {
 	acts := Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})
 	assert.Equal(t, []int{api.ID}, launched(acts), "only the blocker starts")
 	assert.Equal(t, Queued, web.State)
-	assert.Equal(t, "waiting for #1 to be merged", web.Note)
+	assert.Equal(t, "waiting for issue #1 to be merged", web.Note)
 
 	api.PR, api.State = 5, Active
 	api.Runs[0].Ended = &t0
@@ -207,9 +207,9 @@ func TestBlockerThatWillNeverBeDone(t *testing.T) {
 		setup   func(q *Backlog)
 		want    string
 	}{
-		"cancelled in the backlog": {Blocker{Issue: 1, ID: 1}, func(q *Backlog) { q.Items[0].State = Cancelled }, "#1, which was cancelled"},
-		"cancelled, gone from it":  {Blocker{Issue: 7, Gone: "#7 was cancelled"}, nil, "blocked by #7 was cancelled"},
-		"no such issue":            {Blocker{Issue: 99, Gone: "#99 isn't an issue of acme/shop"}, nil, "#99 isn't an issue"},
+		"cancelled in the backlog": {Blocker{Issue: 1, ID: 1}, func(q *Backlog) { q.Items[0].State = Cancelled }, "blocked by issue #1, which was cancelled"},
+		"cancelled, gone from it":  {Blocker{Issue: 7, Gone: "was cancelled"}, nil, "blocked by issue #7, which was cancelled"},
+		"no such issue":            {Blocker{Issue: 99, Gone: "doesn't exist in acme/shop"}, nil, "blocked by issue #99, which doesn't exist in acme/shop"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			q := blockedQ(2)
@@ -242,7 +242,7 @@ func TestBlockerCycle(t *testing.T) {
 		assert.Equal(t, NeedsYou, it.State)
 		assert.Contains(t, it.Note, "blocked-by cycle: ")
 	}
-	assert.Equal(t, "blocked-by cycle: #1 -> #2 -> #3 -> #1", q.Items[0].Note)
+	assert.Equal(t, "blocked-by cycle: issue #1 -> #2 -> #3 -> #1", q.Items[0].Note)
 }
 
 // The blocker check is for a task's first run: a follow-up on its own
@@ -319,10 +319,10 @@ func TestLedgerReadsBlockedByFromTheBody(t *testing.T) {
 	assert.Equal(t, []Blocker{
 		{Issue: 14, ID: api.ID},
 		{Issue: 10, Gone: "done"},
-		{Issue: 11, Gone: "#11 was cancelled"},
-		{Issue: 12, Gone: "#12 was closed without being done"},
-		{Issue: 13, Gone: "#13 isn't a backlog task (no onctl label)"},
-		{Issue: 99, Gone: "#99 isn't an issue of acme/shop"},
+		{Issue: 11, Gone: "was cancelled"},
+		{Issue: 12, Gone: "was closed without being done"},
+		{Issue: 13, Gone: "isn't a backlog task (no onctl label)"},
+		{Issue: 99, Gone: "doesn't exist in acme/shop"},
 	}, web.BlockedBy)
 	assert.Equal(t, []int{10, 11, 12, 13, 99}, st.asked, "only blockers that aren't open tasks are looked up, once each")
 	assert.Empty(t, api.BlockedBy)

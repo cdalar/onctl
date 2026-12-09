@@ -203,17 +203,17 @@ func blocked(q *Backlog, it *Item) (wait, stuck string) {
 	for _, b := range it.BlockedBy {
 		if b.ID == 0 {
 			if b.Gone != "done" {
-				return "", "blocked by " + b.Gone
+				return "", fmt.Sprintf("blocked by issue #%d, which %s", b.Issue, b.Gone)
 			}
 			continue
 		}
 		switch blocker := q.Item(b.ID); {
 		case blocker == nil:
-			return "", fmt.Sprintf("blocked by #%d, which isn't in the backlog", b.Issue)
+			return "", fmt.Sprintf("blocked by issue #%d, which isn't in the backlog", b.Issue)
 		case blocker.State == Cancelled:
-			return "", fmt.Sprintf("blocked by #%d, which was cancelled", b.Issue)
+			return "", fmt.Sprintf("blocked by issue #%d, which was cancelled", b.Issue)
 		case blocker.State != Done:
-			waiting = append(waiting, fmt.Sprintf("#%d", b.Issue))
+			waiting = append(waiting, fmt.Sprintf("issue #%d", b.Issue))
 		}
 	}
 	if len(waiting) > 0 {
@@ -264,7 +264,7 @@ func blockerCycle(q *Backlog, it *Item) string {
 	if !walk(it.ID) {
 		return ""
 	}
-	refs := []string{fmt.Sprintf("#%d", issueOf(it.ID))}
+	refs := []string{fmt.Sprintf("issue #%d", issueOf(it.ID))}
 	for _, id := range path {
 		refs = append(refs, fmt.Sprintf("#%d", issueOf(id)))
 	}

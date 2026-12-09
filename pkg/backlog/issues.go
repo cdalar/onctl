@@ -328,7 +328,7 @@ type issueStater interface {
 
 // gone says what became of ledger issue n, which isn't an open issue of
 // the backlog: "done" when its task was finished, else why it can't be
-// waited for.
+// waited for, to follow "which" ("was cancelled").
 func (s *Issues) gone(ctx context.Context, n int) (string, error) {
 	ledger := s.Repos[0]
 	st, ok := s.Tasks.(issueStater)
@@ -338,17 +338,17 @@ func (s *Issues) gone(ctx context.Context, n int) (string, error) {
 	state, labels, err := st.IssueState(ctx, ledger, n)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Sprintf("#%d isn't an issue of %s", n, ledger), nil
+		return "doesn't exist in " + ledger, nil
 	case err != nil:
 		return "", fmt.Errorf("blocker %s#%d: %w", ledger, n, err)
 	case slices.Contains(labels, stateLabels[Done]):
 		return "done", nil
 	case slices.Contains(labels, stateLabels[Cancelled]):
-		return fmt.Sprintf("#%d was cancelled", n), nil
+		return "was cancelled", nil
 	case state == "closed":
-		return fmt.Sprintf("#%d was closed without being done", n), nil
+		return "was closed without being done", nil
 	default:
-		return fmt.Sprintf("#%d isn't a backlog task (no %s label)", n, Label), nil
+		return fmt.Sprintf("isn't a backlog task (no %s label)", Label), nil
 	}
 }
 
