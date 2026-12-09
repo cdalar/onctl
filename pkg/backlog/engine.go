@@ -149,6 +149,16 @@ func Decide(q *Backlog, o Obs) []Action {
 			// label (Issues.fold): without one there is nothing to run on.
 			setNote(it, "waiting for its repository: label the issue "+RepoLabel+"<name>, a repository of the project", now)
 			continue
+		case w.kind == Code && it.PR == 0 && len(it.BlockedBy) > 0:
+			// Its first run waits for its blockers' pull requests to be
+			// merged; one that never will be is yours to decide.
+			if wait, stuck := blocked(q, it); stuck != "" {
+				setState(it, NeedsYou, stuck, now)
+				continue
+			} else if wait != "" {
+				setNote(it, wait, now)
+				continue
+			}
 		case o.Boxes == nil:
 			continue // the box names can't be checked
 		case now.Before(q.Backoff):
@@ -180,6 +190,85 @@ func Decide(q *Backlog, o Obs) []Action {
 		acts = append(acts, Action{Kind: Launch, Item: it.ID, Repo: it.Repo, Box: box, Run: w.kind, PR: it.PR, Branch: it.Branch, Goal: goal, Model: it.Model, Harness: it.Harness})
 	}
 	return acts
+}
+
+// blocked says why it can't start yet: wait names the blockers still
+// being worked on; stuck, when set, is a blocker that will never be done
+// -- called off, not a task, or waiting on it in turn -- so it needs you.
+func blocked(q *Backlog, it *Item) (wait, stuck string) {
+	if cycle := blockerCycle(q, it); cycle != "" {
+		return "", "blocked-by cycle: " + cycle
+	}
+	var waiting []string
+	for _, b := range it.BlockedBy {
+		if b.ID == 0 {
+			if b.Gone != "done" {
+				return "", "blocked by " + b.Gone
+			}
+			continue
+		}
+		switch blocker := q.Item(b.ID); {
+		case blocker == nil:
+			return "", fmt.Sprintf("blocked by #%d, which isn't in the backlog", b.Issue)
+		case blocker.State == Cancelled:
+			return "", fmt.Sprintf("blocked by #%d, which was cancelled", b.Issue)
+		case blocker.State != Done:
+			waiting = append(waiting, fmt.Sprintf("#%d", b.Issue))
+		}
+	}
+	if len(waiting) > 0 {
+		return "waiting for " + strings.Join(waiting, ", ") + " to be merged", ""
+	}
+	return "", ""
+}
+
+// blockerCycle is a path of unfinished blockers from it back to it, as
+// issue numbers ("#3 -> #4 -> #3"), or "" when there's none.
+func blockerCycle(q *Backlog, it *Item) string {
+	issueOf := func(id int) int { // the item's own issue number, from whoever names it
+		for _, x := range q.Items {
+			for _, b := range x.BlockedBy {
+				if b.ID == id {
+					return b.Issue
+				}
+			}
+		}
+		return 0
+	}
+	seen := map[int]bool{}
+	var path []int
+	var walk func(id int) bool
+	walk = func(id int) bool {
+		x := q.Item(id)
+		if x == nil || x.State == Done || x.State == Cancelled {
+			return false
+		}
+		for _, b := range x.BlockedBy {
+			if b.ID == 0 {
+				continue
+			}
+			path = append(path, b.ID)
+			if b.ID == it.ID {
+				return true
+			}
+			if !seen[b.ID] {
+				seen[b.ID] = true
+				if walk(b.ID) {
+					return true
+				}
+			}
+			path = path[:len(path)-1]
+		}
+		return false
+	}
+	if !walk(it.ID) {
+		return ""
+	}
+	refs := []string{fmt.Sprintf("#%d", issueOf(it.ID))}
+	for _, id := range path {
+		refs = append(refs, fmt.Sprintf("#%d", issueOf(id)))
+	}
+	return strings.Join(refs, " -> ")
 }
 
 // followRun ends r when its box says it's over, or that it never will be.

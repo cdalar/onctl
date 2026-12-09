@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/cdalar/onctl/pkg/forge"
@@ -153,4 +154,176 @@ func TestLedgerNeedsProjectYAML(t *testing.T) {
 	delete(f.files, "acme/shop:project.yaml")
 	_, err := l.Load(context.Background())
 	assert.ErrorContains(t, err, "project.yaml")
+}
+
+// blockedQ is a backlog of n queued items on o/r, as a ledger has them:
+// item i's issue is #i.
+func blockedQ(n int) *Backlog {
+	q := &Backlog{Limits: Limits{Global: 10, PerRepo: 10}}
+	for i := 0; i < n; i++ {
+		q.Add("o/r", fmt.Sprintf("goal %d", i+1), "", 0, t0)
+	}
+	return q
+}
+
+func blockOn(it *Item, bs ...Blocker) { it.BlockedBy = bs }
+
+func launched(acts []Action) []int {
+	var ids []int
+	for _, a := range acts {
+		if a.Kind == Launch {
+			ids = append(ids, a.Item)
+		}
+	}
+	return ids
+}
+
+// A task waits until every task it's blocked by has had its pull
+// request merged: being worked on, or having a pull request open, isn't
+// enough -- its run would start from code that isn't on the base yet.
+func TestBlockedItemWaitsForMerge(t *testing.T) {
+	q := blockedQ(2)
+	api, web := q.Items[0], q.Items[1]
+	blockOn(web, Blocker{Issue: 1, ID: api.ID})
+
+	acts := Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})
+	assert.Equal(t, []int{api.ID}, launched(acts), "only the blocker starts")
+	assert.Equal(t, Queued, web.State)
+	assert.Equal(t, "waiting for #1 to be merged", web.Note)
+
+	api.PR, api.State = 5, Active
+	api.Runs[0].Ended = &t0
+	assert.NotContains(t, launched(Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})), web.ID, "an open pull request isn't merged")
+
+	api.State = Done
+	assert.Contains(t, launched(Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})), web.ID)
+}
+
+// A blocker that will never be merged must not leave the task queued
+// forever without a word: it needs you, saying why.
+func TestBlockerThatWillNeverBeDone(t *testing.T) {
+	for name, c := range map[string]struct {
+		blocker Blocker
+		setup   func(q *Backlog)
+		want    string
+	}{
+		"cancelled in the backlog": {Blocker{Issue: 1, ID: 1}, func(q *Backlog) { q.Items[0].State = Cancelled }, "#1, which was cancelled"},
+		"cancelled, gone from it":  {Blocker{Issue: 7, Gone: "#7 was cancelled"}, nil, "blocked by #7 was cancelled"},
+		"no such issue":            {Blocker{Issue: 99, Gone: "#99 isn't an issue of acme/shop"}, nil, "#99 isn't an issue"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := blockedQ(2)
+			if c.setup != nil {
+				c.setup(q)
+			}
+			blockOn(q.Items[1], c.blocker)
+			acts := Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})
+			assert.NotContains(t, launched(acts), q.Items[1].ID)
+			assert.Equal(t, NeedsYou, q.Items[1].State)
+			assert.Contains(t, q.Items[1].Note, c.want)
+		})
+	}
+	// Finished and gone from the list (its issue closed): no wait.
+	q := blockedQ(1)
+	blockOn(q.Items[0], Blocker{Issue: 4, Gone: "done"})
+	assert.Equal(t, []int{1}, launched(Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})))
+}
+
+// Tasks blocked by each other would each wait for the other forever:
+// both need you, with the cycle named so it can be broken.
+func TestBlockerCycle(t *testing.T) {
+	q := blockedQ(3)
+	blockOn(q.Items[0], Blocker{Issue: 2, ID: 2})
+	blockOn(q.Items[1], Blocker{Issue: 3, ID: 3})
+	blockOn(q.Items[2], Blocker{Issue: 1, ID: 1})
+	acts := Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})
+	assert.Empty(t, launched(acts))
+	for _, it := range q.Items {
+		assert.Equal(t, NeedsYou, it.State)
+		assert.Contains(t, it.Note, "blocked-by cycle: ")
+	}
+	assert.Equal(t, "blocked-by cycle: #1 -> #2 -> #3 -> #1", q.Items[0].Note)
+}
+
+// The blocker check is for a task's first run: a follow-up on its own
+// pull request (CI fix, changes asked for) isn't held back.
+func TestBlockersDontHoldFollowUps(t *testing.T) {
+	q := blockedQ(2)
+	it := q.Items[1]
+	blockOn(it, Blocker{Issue: 1, ID: 1})
+	it.State, it.PR, it.Change, it.Asked = Active, 9, "rename it", t0
+	acts := Decide(q, Obs{Now: t0, Boxes: map[string]Box{}, PRs: map[int]*PR{it.ID: {State: "OPEN", Checks: "success", Mergeable: "MERGEABLE"}}})
+	assert.Contains(t, launched(acts), it.ID)
+}
+
+// stateTasks is fileTasks that also says what became of an issue no
+// longer listed, as GitHub does.
+type stateTasks struct {
+	*fileTasks
+	states map[int][2]string // n -> state, comma-separated labels
+	asked  []int
+}
+
+func (f *stateTasks) IssueState(_ context.Context, _ string, n int) (string, []string, error) {
+	f.asked = append(f.asked, n)
+	st, ok := f.states[n]
+	if !ok {
+		return "", nil, fmt.Errorf("#%d: %w", n, fs.ErrNotExist)
+	}
+	var labels []string
+	if st[1] != "" {
+		labels = strings.Split(st[1], ",")
+	}
+	return st[0], labels, nil
+}
+
+// The issue's body is the one place a person says what a task waits
+// for: "blocked-by: #a, #b" there is read into the item on every load,
+// each blocker matched to the backlog's item when it's an open task, and
+// otherwise looked up once to see whether it was finished.
+func TestLedgerReadsBlockedByFromTheBody(t *testing.T) {
+	ctx := context.Background()
+	l, f := ledgerLocal(t)
+	st := &stateTasks{fileTasks: f, states: map[int][2]string{
+		10: {"closed", "onctl:done,repo:api"},
+		11: {"open", "onctl:cancelled"},
+		12: {"closed", ""},
+		13: {"open", "bug"},
+	}}
+	l.Tasks = func(context.Context) (forge.Tasks, error) { return st, nil }
+	for i := 0; i < 9; i++ { // #1..#9: other things in the ledger, not tasks
+		f.addIssue("acme/shop", forge.Issue{Title: "not a task"})
+	}
+	f.issues["acme/shop"] = f.issues["acme/shop"][:9]
+	f.addIssue("acme/shop", forge.Issue{Title: "placeholder 10"}) // #10, closed upstream: removed below
+	f.addIssue("acme/shop", forge.Issue{Title: "placeholder 11"})
+	f.addIssue("acme/shop", forge.Issue{Title: "placeholder 12"})
+	f.addIssue("acme/shop", forge.Issue{Title: "placeholder 13"})
+	f.addIssue("acme/shop", forge.Issue{Title: "the API field", Labels: []string{Label, "repo:api"}}) // #14
+	f.addIssue("acme/shop", forge.Issue{Title: "the web side", Labels: []string{Label, "repo:web"},   // #15
+		Body: "Use the new field.\n\nblocked-by: #14, #10\nBlocked-By: #11 #12 #13 #99 #14"})
+
+	q, err := l.Load(ctx)
+	require.NoError(t, err)
+	var web, api *Item
+	for _, it := range q.Items {
+		switch it.Repo {
+		case "acme/web":
+			web = it
+		case "acme/api":
+			api = it
+		}
+	}
+	require.NotNil(t, web)
+	require.NotNil(t, api)
+	assert.Equal(t, []Blocker{
+		{Issue: 14, ID: api.ID},
+		{Issue: 10, Gone: "done"},
+		{Issue: 11, Gone: "#11 was cancelled"},
+		{Issue: 12, Gone: "#12 was closed without being done"},
+		{Issue: 13, Gone: "#13 isn't a backlog task (no onctl label)"},
+		{Issue: 99, Gone: "#99 isn't an issue of acme/shop"},
+	}, web.BlockedBy)
+	assert.Equal(t, []int{10, 11, 12, 13, 99}, st.asked, "only blockers that aren't open tasks are looked up, once each")
+	assert.Empty(t, api.BlockedBy)
 }

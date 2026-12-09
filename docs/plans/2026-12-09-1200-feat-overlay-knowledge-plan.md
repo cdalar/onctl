@@ -1,6 +1,6 @@
 # Overlay knowledge repos and the task ledger: Plan
 
-Status: decisions 1 and 2 taken (2026-12-09, below); steps 1 (`pkg/overlay`), 2 (`--overlay`) and 3 (ledger, without `blocked-by` and `module:`) built. Maps the design brief "OnCTL Agent
+Status: decisions 1 and 2 taken (2026-12-09, below); steps 1 (`pkg/overlay`), 2 (`--overlay`) and 3 (ledger, with `blocked-by`; `module:` labels not yet) built. Maps the design brief "OnCTL Agent
 Harness: Overlay Knowledge Repos & Task Ledger" onto what onctl already
 has, names where the brief conflicts with existing code, and proposes
 an order. Open decisions are marked **Decision**.
@@ -112,9 +112,15 @@ Module notes: `repos/<repo>/modules/<module>/AGENTS.md`, front matter
    the notes cloned beside them, as `--overlay` does. An item's pull
    request is only ever one of its own repository's (`prNumber` checks
    the URL's repository), so the backlog never merges a notes PR.
-   Left for the next PR: `blocked-by` (an engine change: a queued item
-   waits for its blockers) and `module:` labels (nothing reads them
-   yet).
+   `blocked-by` (decided 2026-12-09: a line in the issue body, not
+   GitHub's own issue dependencies; ledger only; a blocker counts once
+   its pull request is merged): a task's first run waits until every
+   blocker is done. A blocker that never will be -- cancelled, closed
+   without being done, not a backlog task, no such issue, or a cycle --
+   makes the task need you, saying which. Blockers gone from the list
+   are looked up on GitHub once per load. Follow-ups on a task's own
+   pull request aren't held. Not built: `module:` labels (nothing reads
+   them yet).
 4. **Bootstrap** — a canned discovery task run through step 2 against
    an empty overlay. The model writes the first notes; code does the
    cloning and PR plumbing.

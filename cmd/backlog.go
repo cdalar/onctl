@@ -586,6 +586,10 @@ run gets the project's notes cloned beside the code, and what it learns
 comes back as a pull request of its own there, which only a person
 merges: the backlog merges the code's pull request only.
 
+A line "blocked-by: #12, #15" in an issue's body holds its first run
+until those tasks' pull requests are merged. A blocker that never will
+be (cancelled, closed undone, not a task, a cycle) makes it need you.
+
 Nothing already in the backlog moves: items in backlog.json, or in other
 repositories' issues, stay where they are.
 

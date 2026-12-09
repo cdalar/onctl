@@ -94,3 +94,22 @@ func TestChanged(t *testing.T) {
 	_, err = g.Changed(t.Context(), "acme/api", "unknown", "def")
 	assert.ErrorContains(t, err, "Not Found")
 }
+
+// A blocker no longer in the backlog's list is either finished (closed,
+// onctl:done), called off, or never was an issue: IssueState has to tell
+// the three apart, a pull request's number included.
+func TestIssueState(t *testing.T) {
+	g := routes(t, map[string]string{
+		"/repos/acme/shop/issues/12": `{"state":"closed","labels":[{"name":"onctl:done"},{"name":"repo:web"}]}`,
+		"/repos/acme/shop/issues/13": `{"state":"open","labels":[],"pull_request":{}}`,
+	})
+	state, labels, err := g.IssueState(t.Context(), "acme/shop", 12)
+	require.NoError(t, err)
+	assert.Equal(t, "closed", state)
+	assert.Equal(t, []string{"onctl:done", "repo:web"}, labels)
+
+	_, _, err = g.IssueState(t.Context(), "acme/shop", 13)
+	assert.ErrorIs(t, err, fs.ErrNotExist, "a pull request isn't an issue to wait for")
+	_, _, err = g.IssueState(t.Context(), "acme/shop", 99)
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+}

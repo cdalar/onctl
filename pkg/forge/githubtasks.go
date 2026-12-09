@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"time"
@@ -178,4 +179,39 @@ func (g *GitHub) Me(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("reading who GitHub says you are: %v", err)
 	}
 	return u.Login, nil
+}
+
+// IssueState is issue n of repo's state (open or closed) and labels, for
+// an issue Issues no longer lists: an error wrapping fs.ErrNotExist when
+// there's no such issue, or n is a pull request's.
+func (g *GitHub) IssueState(ctx context.Context, repo string, n int) (state string, labels []string, err error) {
+	owner, name, err := splitRepo(repo)
+	if err != nil {
+		return "", nil, err
+	}
+	out, err := g.do(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s/%s/issues/%d", g.API, owner, name, n), nil)
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && (apiErr.Status == http.StatusNotFound || apiErr.Status == http.StatusGone) {
+		return "", nil, fmt.Errorf("%s#%d: %w", repo, n, fs.ErrNotExist)
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	var is struct {
+		State  string `json:"state"`
+		Labels []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+		PullRequest json.RawMessage `json:"pull_request"`
+	}
+	if err := json.Unmarshal(out, &is); err != nil {
+		return "", nil, fmt.Errorf("%s#%d: %w", repo, n, err)
+	}
+	if is.PullRequest != nil {
+		return "", nil, fmt.Errorf("%s#%d is a pull request: %w", repo, n, fs.ErrNotExist)
+	}
+	for _, l := range is.Labels {
+		labels = append(labels, l.Name)
+	}
+	return is.State, labels, nil
 }
