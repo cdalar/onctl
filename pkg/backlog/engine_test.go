@@ -167,7 +167,7 @@ func TestReportingBoxBeatsLaunch(t *testing.T) {
 		q := newQ(1)
 		Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})
 		it := q.Items[0]
-		boxes := map[string]Box{"q1-code-1": {State: "running", Status: "done", PRURL: "https://github.com/o/r/pull/1330", Branch: "boxctl/x-1"}}
+		boxes := map[string]Box{"q1-code-1": {State: "running", Status: "done", PRURL: "https://github.com/o/ra/pull/1330", Branch: "boxctl/x-1"}}
 		acts := Decide(q, Obs{Now: t0.Add(5 * time.Minute), Boxes: boxes, Launching: map[string]bool{"q1-code-1": launching}})
 		for _, k := range kinds(acts) {
 			if strings.HasPrefix(k, "remove_box") || strings.HasPrefix(k, "launch") {

@@ -372,7 +372,20 @@ func backlogRun(ctx context.Context, a backlog.Action, env, apiKey, token string
 		return base, boxrun.Task{}, err
 	}
 	a.Model = ""
-	o, task := backlog.StartOptions(a, base)
+	// A project's ledger is also its notes: a code run gets them.
+	ledger, err := backlogLocal().Ledger()
+	if err != nil {
+		return base, boxrun.Task{}, err
+	}
+	o, task := backlog.StartOptions(a, base, ledger)
+	if len(o.Repos) > 1 {
+		dirs, _ := boxrun.RepoDirs(o.Repos)
+		more, err := overlayPrompt(ctx, overlayGitHub(token), o.Repos[1], dirs[1], o.Repos[:1], dirs[:1])
+		if err != nil {
+			return base, boxrun.Task{}, err
+		}
+		task.Prompt += more
+	}
 	return o, task, nil
 }
 
@@ -560,6 +573,54 @@ open ones of these repositories to issues.
 	},
 }
 
+var backlogLedgerCmd = &cobra.Command{
+	Use:   "ledger [owner/name|none]",
+	Short: "Keep the backlog in a project's repository, as its ledger",
+	Long: `Names the project repository whose issues are the backlog: the
+private repository that also holds the project's notes for agents and
+its project.yaml (onctl claude --overlay). An item's issue opens there,
+whichever of the project's repositories the task is on, with a
+repo:<name> label naming that repository as project.yaml does; label an
+issue there onctl and repo:<name> by hand and it's a task too. Each code
+run gets the project's notes cloned beside the code, and what it learns
+comes back as a pull request of its own there, which only a person
+merges: the backlog merges the code's pull request only.
+
+Nothing already in the backlog moves: items in backlog.json, or in other
+repositories' issues, stay where they are.
+
+  onctl backlog ledger acme/shop    # the project's repository
+  onctl backlog ledger              # which one it is
+  onctl backlog ledger none         # back to backlog.json`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		l := backlogLocal()
+		if len(args) == 1 {
+			repo := ""
+			if args[0] != "none" {
+				r, err := boxrun.ParseRepo(args[0])
+				if err != nil {
+					return err
+				}
+				repo = r
+			}
+			if err := l.SetLedger(repo); err != nil {
+				return err
+			}
+		}
+		ledger, err := l.Ledger()
+		if err != nil {
+			return err
+		}
+		if ledger == "" {
+			fmt.Println("The backlog isn't a project's ledger.")
+			return nil
+		}
+		fmt.Println("The backlog is the ledger in " + ledger + "'s issues.")
+		return nil
+	},
+}
+
 var backlogImportCmd = &cobra.Command{
 	Use:   "import",
 	Short: "Move backlog.json's open items of the backlog's repositories to issues",
@@ -623,7 +684,7 @@ func init() {
 	backlogLimitCmd.Flags().IntVar(&backlogGlobal, "global", 0, "runs at once in all")
 	backlogLimitCmd.Flags().IntVar(&backlogPerRepo, "per-repo", 0, "runs at once on one repository")
 	backlogCmd.AddCommand(backlogLsCmd, backlogAddCmd, backlogDispatchCmd, backlogMergeCmd, backlogCancelCmd,
-		backlogChangeCmd, backlogRetryCmd, backlogLimitCmd, backlogReposCmd, backlogImportCmd)
+		backlogChangeCmd, backlogRetryCmd, backlogLimitCmd, backlogReposCmd, backlogLedgerCmd, backlogImportCmd)
 	rootCmd.AddCommand(backlogCmd)
 }
 

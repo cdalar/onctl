@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/forge"
+	"github.com/cdalar/onctl/pkg/overlay"
 )
 
 // The labels an issue in the backlog carries: Label puts it there, a
@@ -23,6 +24,10 @@ const (
 	labelPrefix   = "onctl:"
 	priorityLabel = "onctl:p"
 )
+
+// RepoLabel, followed by a repository's name in the project's
+// project.yaml, says which repository a ledger's issue is a task on.
+const RepoLabel = "repo:"
 
 var stateLabels = map[State]string{
 	Queued:    "onctl:queued",
@@ -51,6 +56,20 @@ type Issues struct {
 	// request may be merged at, say -- decides what the backlog does.
 	Me  string
 	Now func() time.Time
+	// Project, when set, makes the issues a project's ledger: Repos is
+	// the one repository they're kept in -- the project's own, which
+	// also holds its notes (pkg/overlay) -- and each issue's repo:<name>
+	// label names the repository of Project its task is on.
+	Project *overlay.Project
+}
+
+// home is the repository an item's issue is in: the ledger's, else the
+// item's own.
+func (s *Issues) home(it *Item) string {
+	if s.Project != nil {
+		return s.Repos[0]
+	}
+	return it.Repo
 }
 
 // itemFields is what an item marker holds: everything of an item that
@@ -90,6 +109,7 @@ func (f itemFields) apply(it *Item) {
 // its fields there yet.
 type read struct {
 	item   *Item
+	repo   string // the repository the issue is in
 	issue  forge.Issue
 	marked bool
 }
@@ -170,11 +190,11 @@ func (s *Issues) update(ctx context.Context, fn func(q *Backlog) error, write bo
 				if err != nil {
 					return err
 				}
-				index[it.Repo+"#"+strconv.Itoa(n)] = it.ID
+				index[s.home(it)+"#"+strconv.Itoa(n)] = it.ID
 				continue
 			}
 			if err := s.write(ctx, r, before[it.ID], it); err != nil {
-				return fmt.Errorf("%s#%d: %w", it.Repo, r.issue.Number, err)
+				return fmt.Errorf("%s#%d: %w", r.repo, r.issue.Number, err)
 			}
 		}
 		if write {
@@ -188,9 +208,27 @@ func (s *Issues) update(ctx context.Context, fn func(q *Backlog) error, write bo
 }
 
 // fold is the item issue is: its labels, then the store's own comments
-// in order -- the newest fields, and each run as last written.
+// in order -- the newest fields, and each run as last written. A ledger's
+// issue is a task on the repository its repo:<name> label names; with
+// none, or a name the project doesn't have, or two, its Repo is "" and
+// it waits for you to label it (Decide).
 func (s *Issues) fold(id int, repo string, is forge.Issue) read {
-	it := &Item{ID: id, Repo: repo, State: Queued, Goal: strings.TrimSpace(is.Title + "\n\n" + is.Body), Updated: s.now()}
+	target := repo
+	if s.Project != nil {
+		target = ""
+		var named []string
+		for _, l := range is.Labels {
+			if name, ok := strings.CutPrefix(l, RepoLabel); ok {
+				named = append(named, name)
+			}
+		}
+		if len(named) == 1 {
+			if r := s.Project.Repo(named[0]); r != nil {
+				target = overlay.GitHubRepo(r.URL)
+			}
+		}
+	}
+	it := &Item{ID: id, Repo: target, State: Queued, Goal: strings.TrimSpace(is.Title + "\n\n" + is.Body), Updated: s.now()}
 	for _, l := range is.Labels {
 		for st, name := range stateLabels {
 			if l == name {
@@ -201,7 +239,7 @@ func (s *Issues) fold(id int, repo string, is forge.Issue) read {
 			it.Priority = p
 		}
 	}
-	r := read{item: it, issue: is}
+	r := read{item: it, repo: repo, issue: is}
 	for _, c := range is.Comments {
 		if c.Author != s.Me {
 			continue
@@ -231,16 +269,24 @@ func (s *Issues) open(ctx context.Context, it *Item) (int, error) {
 	if len(title) > 120 {
 		title = title[:117] + "..."
 	}
-	is, err := s.Tasks.NewIssue(ctx, it.Repo, title, it.Goal, wantLabels(it, true))
-	if err != nil {
-		return 0, fmt.Errorf("opening %s's issue: %w", it.Repo, err)
+	home, labels := s.home(it), wantLabels(it, true)
+	if s.Project != nil {
+		r := s.Project.RepoFor(it.Repo)
+		if r == nil {
+			return 0, fmt.Errorf("%s isn't a repository of the project %s (its %s)", it.Repo, s.Project.Name, overlay.ProjectFile)
+		}
+		labels = append(labels, RepoLabel+r.Name)
 	}
-	if err := s.Tasks.Comment(ctx, it.Repo, is.Number, comment("onctl: "+string(it.State), marker{Item: ptr(fieldsOf(it))})); err != nil {
-		return 0, fmt.Errorf("%s#%d: %w", it.Repo, is.Number, err)
+	is, err := s.Tasks.NewIssue(ctx, home, title, it.Goal, labels)
+	if err != nil {
+		return 0, fmt.Errorf("opening %s's issue: %w", home, err)
+	}
+	if err := s.Tasks.Comment(ctx, home, is.Number, comment("onctl: "+string(it.State), marker{Item: ptr(fieldsOf(it))})); err != nil {
+		return 0, fmt.Errorf("%s#%d: %w", home, is.Number, err)
 	}
 	for _, run := range it.Runs { // an imported item's
-		if err := s.Tasks.Comment(ctx, it.Repo, is.Number, comment(runLine(run), marker{Run: ptr(run)})); err != nil {
-			return 0, fmt.Errorf("%s#%d: %w", it.Repo, is.Number, err)
+		if err := s.Tasks.Comment(ctx, home, is.Number, comment(runLine(run), marker{Run: ptr(run)})); err != nil {
+			return 0, fmt.Errorf("%s#%d: %w", home, is.Number, err)
 		}
 	}
 	return is.Number, nil
@@ -299,7 +345,7 @@ func (s *Issues) Import(ctx context.Context) ([]string, error) {
 
 // write writes what fn changed of an item back to its issue.
 func (s *Issues) write(ctx context.Context, r read, was, now *Item) error {
-	repo, n := now.Repo, r.issue.Number
+	repo, n := r.repo, r.issue.Number
 	// A finished item stays in the backlog until a pass has seen it so:
 	// that's the pass that deletes its boxes. Then a done one's issue is
 	// closed and a cancelled one's loses Label.

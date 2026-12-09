@@ -153,7 +153,7 @@ func Kill(it *Item, box string, seen Box, now time.Time) error {
 	if seen.Branch != "" {
 		it.Branch = seen.Branch
 	}
-	if n := prNumber(seen.PRURL); n > 0 && it.PR == 0 {
+	if n := prNumber(seen.PRURL, it.Repo); n > 0 && it.PR == 0 {
 		it.PR = n
 	}
 	r.Ended, r.Outcome = &now, OutcomeKilled

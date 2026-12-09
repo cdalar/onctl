@@ -1,6 +1,6 @@
 # Overlay knowledge repos and the task ledger: Plan
 
-Status: decisions 1 and 2 taken (2026-12-09, below); steps 1 (`pkg/overlay`) and 2 (`--overlay`) built. Maps the design brief "OnCTL Agent
+Status: decisions 1 and 2 taken (2026-12-09, below); steps 1 (`pkg/overlay`), 2 (`--overlay`) and 3 (ledger, without `blocked-by` and `module:`) built. Maps the design brief "OnCTL Agent
 Harness: Overlay Knowledge Repos & Task Ledger" onto what onctl already
 has, names where the brief conflicts with existing code, and proposes
 an order. Open decisions are marked **Decision**.
@@ -103,6 +103,18 @@ Module notes: `repos/<repo>/modules/<module>/AGENTS.md`, front matter
    squash merge.
 3. **Ledger repo for the backlog** (Decision 2), `module:` and `repo:`
    labels, `blocked-by` as a line in the `onctl:` block.
+   Built: `onctl backlog ledger owner/name`. The ledger's issues are the
+   backlog; an issue's `repo:<name>` label (a repository of
+   project.yaml) is the repository its task runs on, and an issue
+   without one waits, saying so. The fenced `onctl:` block proposed
+   above doesn't exist in the code (fields live in marker comments), so
+   the label is used instead: a person can set it by hand. Code runs get
+   the notes cloned beside them, as `--overlay` does. An item's pull
+   request is only ever one of its own repository's (`prNumber` checks
+   the URL's repository), so the backlog never merges a notes PR.
+   Left for the next PR: `blocked-by` (an engine change: a queued item
+   waits for its blockers) and `module:` labels (nothing reads them
+   yet).
 4. **Bootstrap** — a canned discovery task run through step 2 against
    an empty overlay. The model writes the first notes; code does the
    cloning and PR plumbing.

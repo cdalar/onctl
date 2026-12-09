@@ -144,6 +144,11 @@ func Decide(q *Backlog, o Obs) []Action {
 	for _, w := range wants {
 		it := w.it
 		switch {
+		case it.Repo == "":
+			// A ledger issue says which repository with a repo:<name>
+			// label (Issues.fold): without one there is nothing to run on.
+			setNote(it, "waiting for its repository: label the issue "+RepoLabel+"<name>, a repository of the project", now)
+			continue
 		case o.Boxes == nil:
 			continue // the box names can't be checked
 		case now.Before(q.Backoff):
@@ -212,7 +217,7 @@ func followRun(it *Item, r *Run, o Obs) []Action {
 	if b.Branch != "" {
 		it.Branch = b.Branch
 	}
-	if n := prNumber(b.PRURL); n > 0 && it.PR == 0 {
+	if n := prNumber(b.PRURL, it.Repo); n > 0 && it.PR == 0 {
 		it.PR = n
 	}
 	switch b.Status {
@@ -360,10 +365,16 @@ func boxName(items []*Item, it *Item, kind Kind, boxes map[string]Box) string {
 	}
 }
 
-var prURL = regexp.MustCompile(`/pull/(\d+)`)
-
-func prNumber(url string) int {
-	if m := prURL.FindStringSubmatch(url); m != nil {
+// prNumber is the number of the pull request at url when it is one of
+// repo's, else 0. A run can open pull requests in other repositories --
+// its project's notes, cloned beside -- and the item's is only ever its
+// own repository's: the backlog merges it.
+func prNumber(url, repo string) int {
+	re, err := regexp.Compile(`(?i)/` + regexp.QuoteMeta(repo) + `/pull/(\d+)(?:$|[/?#])`)
+	if err != nil || repo == "" {
+		return 0
+	}
+	if m := re.FindStringSubmatch(url); m != nil {
 		n, _ := strconv.Atoi(m[1])
 		return n
 	}

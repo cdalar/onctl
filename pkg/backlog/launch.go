@@ -19,12 +19,21 @@ const PauseWhenDone = "10m"
 // for a code run, on the pull request's own for a follow-up. Its labels
 // tell the boxes server and the runs lists what runs there, for which
 // item.
-func StartOptions(a Action, o run.Options) (run.Options, run.Task) {
+//
+// overlay, unless "", is the project's notes repository (pkg/overlay),
+// cloned beside a.Repo on a code run's new branch, so its pull request
+// opens like the code's; the caller adds what the task is told about
+// it. A follow-up on a pull request's branch gets none: it pushes to
+// that one branch.
+func StartOptions(a Action, o run.Options, overlay string) (run.Options, run.Task) {
 	branch, follow := run.RepoBranch(), a.Run != Code && a.PR != 0
 	if follow {
 		branch = a.Branch
 	}
 	repos := []string{a.Repo}
+	if overlay != "" && !follow {
+		repos = append(repos, overlay)
+	}
 	o.Repos, o.DirSet, o.Box, o.Create = repos, true, a.Box, true
 	o.Branch, o.BranchExists = branch, follow
 	o.GitHub, o.Ephemeral, o.Detach = run.GitHubStore, false, true

@@ -326,15 +326,15 @@ func ReadDir(dir string) func(rel string) ([]byte, error) {
 // GitHub ignores it; https and ssh urls, with or without .git, match.
 func (p *Project) RepoFor(repo string) *Repo {
 	for i := range p.Repos {
-		if strings.EqualFold(githubRepo(p.Repos[i].URL), repo) {
+		if strings.EqualFold(GitHubRepo(p.Repos[i].URL), repo) {
 			return &p.Repos[i]
 		}
 	}
 	return nil
 }
 
-// githubRepo is owner/name of a github.com url, "" for any other.
-func githubRepo(u string) string {
+// GitHubRepo is owner/name of a github.com url, "" for any other.
+func GitHubRepo(u string) string {
 	u = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(u), "/"), ".git")
 	for _, prefix := range []string{"https://github.com/", "http://github.com/", "ssh://git@github.com/", "git@github.com:"} {
 		if rest, ok := strings.CutPrefix(u, prefix); ok && strings.Count(rest, "/") == 1 {
