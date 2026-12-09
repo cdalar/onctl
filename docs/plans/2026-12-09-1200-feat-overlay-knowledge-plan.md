@@ -47,9 +47,8 @@ an order. Open decisions are marked **Decision**.
    `harness=`.
    **Decision 2 — taken:** the ledger is per *project*, not per git
    repo. Its issues live in the project's private repo, which can span
-   many target repos. Assumed: that private repo is the overlay repo
-   itself (one private repo per project for notes and ledger); confirm
-   before step 3.
+   many target repos. Confirmed: that private repo is the overlay repo
+   itself (one private repo per project for notes and ledger).
 
 3. **`last synced commit` in `project.yaml` would be a write hotspot.**
    Every task's notes PR would bump it, so parallel notes PRs conflict
@@ -62,7 +61,9 @@ an order. Open decisions are marked **Decision**.
 4. **The backlog merges PRs** (`gh pr merge --match-head-commit` path).
    Overlay PRs must never be auto-merged (memory poisoning, brief §7).
    The dispatcher has to tell the notes PR from the code PR and leave
-   the former for review.
+   the former for review. **Decided:** notes PRs are merged by a human
+   only; a reviewer agent may be added later in front of that, never
+   instead of it.
 
 ## Proposed `project.yaml` (v1)
 
@@ -105,10 +106,18 @@ Module notes: `repos/<repo>/modules/<module>/AGENTS.md`, front matter
 6. Later, unchanged from the brief: manager agent, escalation, reviewer
    agent for notes PRs, CI boundary checks.
 
+## Decided 2026-12-09
+
+- Ledger and notes share one private repo per project.
+- Stale notes are flagged in the task prompt; the task is not blocked
+  and no separate re-validation run is started. The agent checks the
+  flagged modules' notes against the code first and puts the corrected
+  notes, with a new `verified:` commit, in its notes PR.
+- Notes PRs: human merge only.
+- Next PR: step 2 (`--overlay`).
+
 ## Open, not decided here
 
-- Stale policy: flag in the prompt (proposed for step 2), block, or a
-  separate re-validation run.
 - How much the manager automates vs. human gates.
 - Cost budget per task as parallelism grows (the backlog's per-kind run
   budget is the existing lever).
