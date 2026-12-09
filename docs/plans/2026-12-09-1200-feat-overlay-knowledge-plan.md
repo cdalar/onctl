@@ -122,6 +122,8 @@ Module notes: `repos/<repo>/modules/<module>/AGENTS.md`, front matter
   notes, with a new `verified:` commit, in its notes PR.
 - Notes PRs: human merge only.
 - Next PR: step 2 (`--overlay`).
+- Step 3 migrates no data: existing issues in target repos stay where
+  they are. Only new backlog items go to the project's ledger repo.
 
 ## Open, not decided here
 
