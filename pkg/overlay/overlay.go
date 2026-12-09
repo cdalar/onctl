@@ -18,7 +18,8 @@
 //	---
 //
 // A module is stale when files under its paths changed since then
-// (Repo.Stale). The package runs nothing itself: git is passed in.
+// (Repo.Stale). The package runs nothing itself: how files and changes
+// are read is passed in.
 // See docs/plans/2026-12-09-1200-feat-overlay-knowledge-plan.md.
 package overlay
 
@@ -26,6 +27,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -265,18 +267,22 @@ type Stale struct {
 	Reason string
 }
 
-// Stale lists the repository's modules whose notes, in the overlay at
-// dir, can't be trusted as they are: there are none, they name no
+// Stale lists the repository's modules whose notes can't be trusted as
+// they are: there are none, their front matter can't be read or names no
 // verified commit, or files under the module's paths changed since it.
-// changedSince(sha) is the repository's files changed between sha and
-// its HEAD (git diff --name-only <sha> HEAD); its error stops the check,
-// since an unknown commit can't be told apart from a stale one here.
-func (r *Repo) Stale(dir string, changedSince func(sha string) ([]string, error)) ([]Stale, error) {
+// read(rel) is a file of the overlay, by its slash-separated path, with
+// an error wrapping fs.ErrNotExist when there is none; its other errors
+// stop the check. changedSince(sha) is the repository's files changed
+// between sha and the commit the task starts from. When it fails (a
+// commit force-pushed away, too many changes to list) the module is
+// listed as stale, with why: the task goes on and the agent checks the
+// notes, rather than the run being refused or the notes trusted.
+func (r *Repo) Stale(read func(rel string) ([]byte, error), changedSince func(sha string) ([]string, error)) ([]Stale, error) {
 	var out []Stale
 	for i := range r.Modules {
 		m := &r.Modules[i]
-		notes, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(NotesPath(r.Name, m.Name))))
-		if errors.Is(err, os.ErrNotExist) {
+		notes, err := read(NotesPath(r.Name, m.Name))
+		if errors.Is(err, fs.ErrNotExist) {
 			out = append(out, Stale{m.Name, "no notes"})
 			continue
 		}
@@ -285,7 +291,8 @@ func (r *Repo) Stale(dir string, changedSince func(sha string) ([]string, error)
 		}
 		sha, err := Verified(notes)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", NotesPath(r.Name, m.Name), err)
+			out = append(out, Stale{m.Name, err.Error()})
+			continue
 		}
 		if sha == "" {
 			out = append(out, Stale{m.Name, "never verified"})
@@ -293,7 +300,8 @@ func (r *Repo) Stale(dir string, changedSince func(sha string) ([]string, error)
 		}
 		files, err := changedSince(sha)
 		if err != nil {
-			return nil, fmt.Errorf("module %s: changes since %s: %w", m.Name, sha, err)
+			out = append(out, Stale{m.Name, fmt.Sprintf("couldn't compare with %s: %v", sha, err)})
+			continue
 		}
 		n := 0
 		for _, f := range files {
@@ -306,4 +314,32 @@ func (r *Repo) Stale(dir string, changedSince func(sha string) ([]string, error)
 		}
 	}
 	return out, nil
+}
+
+// ReadDir is Stale's read for an overlay checked out at dir.
+func ReadDir(dir string) func(rel string) ([]byte, error) {
+	return func(rel string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel))) }
+}
+
+// RepoFor returns the project's repository whose url is GitHub's repo
+// (owner/name), nil if project.yaml doesn't list it. Case is ignored, as
+// GitHub ignores it; https and ssh urls, with or without .git, match.
+func (p *Project) RepoFor(repo string) *Repo {
+	for i := range p.Repos {
+		if strings.EqualFold(githubRepo(p.Repos[i].URL), repo) {
+			return &p.Repos[i]
+		}
+	}
+	return nil
+}
+
+// githubRepo is owner/name of a github.com url, "" for any other.
+func githubRepo(u string) string {
+	u = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(u), "/"), ".git")
+	for _, prefix := range []string{"https://github.com/", "http://github.com/", "ssh://git@github.com/", "git@github.com:"} {
+		if rest, ok := strings.CutPrefix(u, prefix); ok && strings.Count(rest, "/") == 1 {
+			return rest
+		}
+	}
+	return ""
 }

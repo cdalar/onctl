@@ -103,6 +103,24 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	case claudePR != 0 && claudeTask == "":
 		slugText = fmt.Sprintf("pr %d", claudePR)
 	}
+	// cloned is every repository on the box: repos, then the overlay.
+	cloned := repos
+	if claudeOverlay != "" {
+		if task == "" || claudePR != 0 {
+			return none, nil, errors.New("--overlay works with --task or --issue: a run on a new branch that ends in pull requests")
+		}
+		ov, err := boxrun.ParseRepo(claudeOverlay)
+		if err != nil {
+			return none, nil, fmt.Errorf("--overlay: %w", err)
+		}
+		// Checked like --repo: it is cloned beside them.
+		if cloned, err = parseRepos(append(append([]string{}, repos...), ov)); err != nil {
+			return none, nil, err
+		}
+		if len(cloned) == len(repos) {
+			return none, nil, fmt.Errorf("--overlay %s is also a --repo", ov)
+		}
+	}
 	env, apiKey, err := claudeEnv(claudeAuth)
 	if err != nil {
 		return none, nil, err
@@ -152,7 +170,7 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	// Asked for here, not when the box is prepared, so a run with no
 	// token fails before a box is made for it.
-	token, err := githubToken(name, strings.Join(repos, ", "))
+	token, err := githubToken(name, strings.Join(cloned, ", "))
 	if err != nil {
 		return none, nil, err
 	}
@@ -172,16 +190,25 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	o.Branch, o.BranchExists = branch, claudePR != 0
 	o.GitHub, o.GitHubSet = boxrun.GitHubStore, true
 	o.GitHubToken = func(string, string) (string, error) { return token, nil }
-	o.Spec.Labels = runLabels(kind, repos, branch, claudeIssue, claudePR)
+	o.Repos = cloned
+	o.Spec.Labels = runLabels(kind, cloned, branch, claudeIssue, claudePR)
 	if task == "" {
 		o.AttachHint = repoAttachHint(repos, name)
 		return o, nil, nil
 	}
 	o.Detach = true
-	dirs, _ := boxrun.RepoDirs(repos)
-	prompt := boxrun.TaskPrompt(task, repos, dirs, branch, boxrun.TaskDir(gen.id))
+	dirs, _ := boxrun.RepoDirs(cloned)
+	prompt := boxrun.TaskPrompt(task, cloned, dirs, branch, boxrun.TaskDir(gen.id))
 	if claudePR != 0 {
 		prompt = boxrun.FollowUpPrompt(task, repos[0], claudePR, branch)
+	}
+	if len(cloned) > len(repos) {
+		n := len(repos)
+		more, err := overlayPrompt(cmd.Context(), overlayGitHub(token), cloned[n], dirs[n], repos, dirs[:n])
+		if err != nil {
+			return none, nil, err
+		}
+		prompt += more
 	}
 	return o, &boxrun.Task{ID: gen.id, Prompt: prompt, Env: env, Args: o.Args}, nil
 }

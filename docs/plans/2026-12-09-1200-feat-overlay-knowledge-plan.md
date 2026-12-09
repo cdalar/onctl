@@ -1,6 +1,6 @@
 # Overlay knowledge repos and the task ledger: Plan
 
-Status: decisions 1 and 2 taken (2026-12-09, below); step 1 (`pkg/overlay`) built. Maps the design brief "OnCTL Agent
+Status: decisions 1 and 2 taken (2026-12-09, below); steps 1 (`pkg/overlay`) and 2 (`--overlay`) built. Maps the design brief "OnCTL Agent
 Harness: Overlay Knowledge Repos & Task Ledger" onto what onctl already
 has, names where the brief conflicts with existing code, and proposes
 an order. Open decisions are marked **Decision**.
@@ -94,6 +94,13 @@ Module notes: `repos/<repo>/modules/<module>/AGENTS.md`, front matter
    beside the target(s) on the task's branch, append the preamble
    (notes to read, stale modules to re-validate first, record learnings
    in the overlay, one PR per repo). Reuses the multi-repo runner.
+   Built: stale notes are found before the box exists, from GitHub
+   (contents and compare APIs), since the targets aren't cloned yet. A
+   comparison that fails (commit force-pushed away, 300+ files changed)
+   flags the module rather than refusing the run. The commit to record
+   as `verified` is the target's default-branch tip the clone starts
+   from, given in the prompt: the agent's own commits don't survive a
+   squash merge.
 3. **Ledger repo for the backlog** (Decision 2), `module:` and `repo:`
    labels, `blocked-by` as a line in the `onctl:` block.
 4. **Bootstrap** — a canned discovery task run through step 2 against

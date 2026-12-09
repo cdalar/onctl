@@ -115,7 +115,8 @@ func TestVerified(t *testing.T) {
 // Notes are only trusted as far as the code they describe hasn't moved
 // since they were checked: a change elsewhere in the repo must not make
 // a module stale, a change under its paths must, and a module with no
-// checked commit is never trusted.
+// checked commit is never trusted. Stale notes flag, they don't block:
+// a commit that can't be compared flags the module instead of failing.
 func TestStale(t *testing.T) {
 	dir := t.TempDir()
 	p, err := Parse([]byte(`version: 1
@@ -128,26 +129,52 @@ repos:
       - {name: moved, paths: [pkg/moved/**]}
       - {name: unchecked, paths: [pkg/unchecked/**]}
       - {name: missing, paths: [pkg/missing/**]}
+      - {name: gone, paths: [pkg/gone/**]}
+      - {name: broken, paths: [pkg/broken/**]}
 `))
 	require.NoError(t, err)
 	writeFile(t, dir, NotesPath("cli", "fresh"), "---\nverified: aaa\n---\n")
 	writeFile(t, dir, NotesPath("cli", "moved"), "---\nverified: bbb\n---\n")
 	writeFile(t, dir, NotesPath("cli", "unchecked"), "# notes without front matter\n")
+	writeFile(t, dir, NotesPath("cli", "gone"), "---\nverified: force-pushed\n---\n")
+	writeFile(t, dir, NotesPath("cli", "broken"), "---\nverified: [\n---\n")
 
 	changed := map[string][]string{
 		"aaa": {"pkg/moved/x.go", "README.md"}, // nothing under fresh's paths
 		"bbb": {"pkg/moved/x.go", "pkg/moved/y/z.go", "pkg/fresh/a.go"},
 	}
-	got, err := p.Repo("cli").Stale(dir, func(sha string) ([]string, error) { return changed[sha], nil })
+	got, err := p.Repo("cli").Stale(ReadDir(dir), func(sha string) ([]string, error) {
+		if sha == "force-pushed" {
+			return nil, errors.New("Not Found")
+		}
+		return changed[sha], nil
+	})
 	require.NoError(t, err)
-	assert.Equal(t, []Stale{
-		{"moved", "2 file(s) changed since bbb"},
-		{"unchecked", "never verified"},
-		{"missing", "no notes"},
-	}, got)
+	require.Len(t, got, 5)
+	assert.Equal(t, Stale{"moved", "2 file(s) changed since bbb"}, got[0])
+	assert.Equal(t, Stale{"unchecked", "never verified"}, got[1])
+	assert.Equal(t, Stale{"missing", "no notes"}, got[2])
+	assert.Equal(t, Stale{"gone", "couldn't compare with force-pushed: Not Found"}, got[3])
+	assert.Equal(t, "broken", got[4].Module)
+	assert.Contains(t, got[4].Reason, "front matter")
 
-	// A commit git doesn't know (a force-push upstream, a shallow clone)
-	// can't be told from a stale one: the check fails instead.
-	_, err = p.Repo("cli").Stale(dir, func(string) ([]string, error) { return nil, errors.New("bad revision") })
-	assert.ErrorContains(t, err, "bad revision")
+	// Not being able to read the overlay at all is a failure, not a
+	// stale note: there is nothing to tell the agent.
+	_, err = p.Repo("cli").Stale(func(string) ([]byte, error) { return nil, errors.New("rate limited") }, nil)
+	assert.ErrorContains(t, err, "rate limited")
+}
+
+// A task names repositories as GitHub's owner/name; project.yaml as
+// urls. However the url is written, the same repository must be found,
+// or its notes would silently not be given to the agent.
+func TestRepoFor(t *testing.T) {
+	p := &Project{Repos: []Repo{
+		{Name: "cli", URL: "https://github.com/cdalar/onctl.git"},
+		{Name: "web", URL: "git@github.com:acme/Dashboard"},
+		{Name: "gl", URL: "https://gitlab.com/acme/api"},
+	}}
+	assert.Equal(t, "cli", p.RepoFor("cdalar/onctl").Name)
+	assert.Equal(t, "web", p.RepoFor("acme/dashboard").Name, "GitHub ignores case")
+	assert.Nil(t, p.RepoFor("acme/api"), "another host's repository isn't GitHub's")
+	assert.Nil(t, p.RepoFor("cdalar/onctl-docs"))
 }
