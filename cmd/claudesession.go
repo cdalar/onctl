@@ -34,6 +34,31 @@ const (
 // sourceable file, plus the API key it was given (for pre-approving it),
 // or nothing for login mode.
 func claudeEnv(mode string) (env, apiKey string, err error) {
+	name, value, err := claudeCredential(mode)
+	if err != nil {
+		return "", "", err
+	}
+	if name == "" {
+		if mode == claudeAuthAuto {
+			fmt.Fprintln(os.Stderr, "No saved Claude token, so log in on the box with /login. Run onctl claude login once to skip that on every box.")
+		}
+		return "", "", nil
+	}
+	env = "export " + name + "=" + shellQuote(value) + "\n"
+	if name == claudeAPIKeyVar {
+		return env, value, nil
+	}
+	return env, "", nil
+}
+
+const (
+	claudeTokenVar  = "CLAUDE_CODE_OAUTH_TOKEN"
+	claudeAPIKeyVar = "ANTHROPIC_API_KEY"
+)
+
+// claudeCredential is the variable Claude logs in with (claudeTokenVar or
+// claudeAPIKeyVar) and its value, by --claude-auth; "" for /login.
+func claudeCredential(mode string) (name, value string, err error) {
 	switch mode {
 	case claudeAuthAuto, claudeAuthToken:
 		token, err := boxrun.LoadClaudeToken()
@@ -44,16 +69,15 @@ func claudeEnv(mode string) (env, apiKey string, err error) {
 			if mode == claudeAuthToken {
 				return "", "", errors.New("no saved Claude token -- run onctl claude login first")
 			}
-			fmt.Fprintln(os.Stderr, "No saved Claude token, so log in on the box with /login. Run onctl claude login once to skip that on every box.")
 			return "", "", nil
 		}
-		return "export CLAUDE_CODE_OAUTH_TOKEN=" + shellQuote(token) + "\n", "", nil
+		return claudeTokenVar, token, nil
 	case claudeAuthAPIKey:
-		key := strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY"))
+		key := strings.TrimSpace(os.Getenv(claudeAPIKeyVar))
 		if key == "" {
 			return "", "", errors.New("--claude-auth api-key needs ANTHROPIC_API_KEY set here")
 		}
-		return "export ANTHROPIC_API_KEY=" + shellQuote(key) + "\n", key, nil
+		return claudeAPIKeyVar, key, nil
 	case claudeAuthLogin:
 		return "", "", nil
 	}

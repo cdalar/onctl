@@ -103,7 +103,10 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	case claudePR != 0 && claudeTask == "":
 		slugText = fmt.Sprintf("pr %d", claudePR)
 	}
-	env, apiKey, err := claudeEnv(claudeAuth)
+	if claudeEgress != "" && (task != "" || claudePR != 0) {
+		return none, nil, errors.New("--egress proxy is for attended runs for now: --task, --issue and --pr keep a GitHub token on the box")
+	}
+	env, apiKey, err := claudeRunEnv()
 	if err != nil {
 		return none, nil, err
 	}
@@ -120,7 +123,7 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	if task == "" && claudePR == 0 {
 		o.Branch, o.AttachHint = boxrun.RepoBranch(), repoAttachHint(repos, claudeBox)
-		return o, nil, nil
+		return o, nil, applyEgress(&o, repos)
 	}
 
 	// The run pushes with nobody attached to lend a token (or, for --pr,

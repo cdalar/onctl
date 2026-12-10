@@ -211,3 +211,56 @@ func TestProviderFC_Restart_EgressProxyReappliesFirewall(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, net.restricted, fcTapName("test-vm"))
 }
+
+// A VM's own rules follow the configured ones, and a secret they name
+// reaches the proxy as a host file -- never the VM's metadata, which
+// onctl ls and the state dir show.
+func TestProviderFC_Deploy_EgressSecrets(t *testing.T) {
+	p, _, _, _ := newTestEgressFCProvider(t)
+	_, err := p.Deploy(Vm{Name: "test-vm", EgressProxy: true,
+		EgressAllow: []map[string]any{
+			{"host": "api.github.com", "github_repos": []any{"o/r"},
+				"inject": map[string]any{"header": "Authorization", "prefix": "Bearer ", "from_secret": "github"}},
+		},
+		EgressSecrets: map[string]string{"github": "ghp_secret"},
+	})
+	require.NoError(t, err)
+
+	yamlPath, _ := sandboxPaths(p, "test-vm")
+	b, err := os.ReadFile(yamlPath)
+	require.NoError(t, err)
+	var sb sandboxFile
+	require.NoError(t, yaml.Unmarshal(b, &sb))
+	require.Len(t, sb.Allow, 2)
+	assert.Equal(t, "api.anthropic.com", sb.Allow[0]["host"], "configured rules first")
+	inject := sb.Allow[1]["inject"].(map[string]any)
+	assert.NotContains(t, inject, "from_secret", "the proxy doesn't know from_secret")
+	secretPath := inject["from_file"].(string)
+	got, err := os.ReadFile(secretPath)
+	require.NoError(t, err)
+	assert.Equal(t, "ghp_secret", string(got))
+	info, err := os.Stat(secretPath)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	meta, err := os.ReadFile(p.metadataPath("test-vm"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(meta), "ghp_secret")
+	listed, err := p.GetByName("test-vm")
+	require.NoError(t, err)
+	assert.Nil(t, listed.EgressSecrets)
+
+	require.NoError(t, p.Destroy(Vm{Name: "test-vm"}))
+	assert.NoFileExists(t, secretPath, "a destroyed VM's secrets must not stay on the host")
+}
+
+func TestProviderFC_Deploy_EgressUnknownSecretFails(t *testing.T) {
+	p, proc, _, _ := newTestEgressFCProvider(t)
+	_, err := p.Deploy(Vm{Name: "test-vm", EgressProxy: true,
+		EgressAllow: []map[string]any{{"host": "api.github.com", "inject": map[string]any{"header": "Authorization", "from_secret": "github"}}},
+	})
+	require.ErrorContains(t, err, `"github"`)
+	assert.Equal(t, 0, proc.startCalls)
+	_, statErr := os.Stat(filepath.Join(p.Config.EgressProxy.sandboxesDir(), "test-vm.token"))
+	assert.True(t, os.IsNotExist(statErr))
+}

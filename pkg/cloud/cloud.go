@@ -45,6 +45,13 @@ type Vm struct {
 	// it can reach only the proxy, which applies its policy and adds the
 	// credentials it never holds (see FCEgressProxy).
 	EgressProxy bool `json:",omitempty" yaml:"egressProxy,omitempty"`
+	// EgressAllow are rules for this VM's sandbox, after the configured
+	// ones; an inject in one may name an EgressSecrets key as from_secret.
+	// EgressSecrets are the values, written on the host for the proxy and
+	// never given to the VM. Both are read on Deploy only, and never
+	// listed.
+	EgressAllow   []map[string]any  `json:"-" yaml:"-"`
+	EgressSecrets map[string]string `json:"-" yaml:"-"`
 	// Status is the status of the instance
 	Status string
 	// SSHReady reports whether it's actually safe to open a terminal to

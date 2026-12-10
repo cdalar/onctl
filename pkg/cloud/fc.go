@@ -831,7 +831,7 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 	}
 
 	if server.EgressProxy {
-		if err := p.setUpEgress(server.Name, rootfsPath, tapDevice, ip, gateway); err != nil {
+		if err := p.setUpEgress(server, rootfsPath, tapDevice, ip, gateway); err != nil {
 			_ = p.Net.DeleteTap(tapDevice)
 			_ = os.RemoveAll(dir)
 			return Vm{}, err

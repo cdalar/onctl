@@ -163,7 +163,17 @@ you paste on the box -- make it a fine-grained one for this repository.
 --github off gives it nothing. Your git user.name and user.email are set
 on the box either way. Forwarding needs the box image's helpers, so on
 a VM without them (any image but claude-agent) it's off; store works
-there once gh is installed on it.`,
+there once gh is installed on it.
+
+--egress proxy (onctl -p fc claude, attended runs) makes a new microVM
+that reaches only sandbox-proxy on this host (fc.egressProxy in
+onctl.yaml): Claude's login and the GitHub token stay here, the VM gets
+placeholders, and the proxy adds the real ones -- the GitHub token for the
+project's (or --repo's) repositories only. It needs a saved Claude token
+(onctl claude login) or --claude-auth api-key, and takes the GitHub token
+as --github store does (ONCTL_GITHUB_TOKEN, or asked for). gh commands
+that use GitHub's GraphQL API, such as gh pr create, are refused by the
+proxy; gh api with REST paths works.`,
 	RunE: runClaude,
 }
 
@@ -223,7 +233,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	if err := resolveWorkspace(); err != nil {
 		return err
 	}
-	env, apiKey, err := claudeEnv(claudeAuth)
+	env, apiKey, err := claudeRunEnv()
 	if err != nil {
 		return err
 	}
@@ -258,6 +268,9 @@ func runClaude(cmd *cobra.Command, args []string) error {
 			name = boxrun.BoxName(dir)
 		}
 		o.Branch = "onctl/" + strings.TrimPrefix(name, "claude-")
+	}
+	if err := applyEgress(&o, egressRepos(dir)); err != nil {
+		return err
 	}
 	s, err := openSession(ctx, o)
 	if err != nil {
