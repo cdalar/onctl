@@ -16,8 +16,9 @@ import (
 // done to them; what Boxes doesn't call panics (the nil interface).
 type fakeVMProvider struct {
 	cloud.CloudProviderInterface
-	vms   []cloud.Vm
-	calls []string
+	vms      []cloud.Vm
+	calls    []string
+	deployed cloud.Vm
 }
 
 func (f *fakeVMProvider) List() (cloud.VmList, error)       { return cloud.VmList{List: f.vms}, nil }
@@ -28,6 +29,7 @@ func (f *fakeVMProvider) CreateSSHKey(string) (string, error) {
 }
 func (f *fakeVMProvider) Deploy(v cloud.Vm) (cloud.Vm, error) {
 	f.calls = append(f.calls, "deploy "+v.Name)
+	f.deployed = v
 	return v, nil
 }
 func (f *fakeVMProvider) Resume(v cloud.Vm) (cloud.Vm, error) {
@@ -113,4 +115,33 @@ func TestBoxesImageOnGCPIsUnsupported(t *testing.T) {
 	assert.ErrorIs(t, err, box.ErrUnsupported)
 	assert.ErrorContains(t, err, "ubuntu-24.04")
 	assert.NotContains(t, fake.calls, "deploy claude-onctl")
+}
+
+// The egress proxy policy reaches the provider with the VM it's for.
+func TestBoxesCreatesWithEgressProxy(t *testing.T) {
+	v, fake := vmBoxes("fc")
+	spec := run.BoxSpec{EgressProxy: true,
+		EgressAllow:   []map[string]any{{"host": "api.anthropic.com"}},
+		EgressSecrets: map[string]string{"anthropic": "sk"}}
+	_, created, err := v.ensure("claude-onctl", spec, true)
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.True(t, fake.deployed.EgressProxy)
+	assert.Equal(t, spec.EgressAllow, fake.deployed.EgressAllow)
+	assert.Equal(t, spec.EgressSecrets, fake.deployed.EgressSecrets)
+}
+
+// A run that asks for the proxy must not land on a VM made without it,
+// running or paused: Claude would have open egress.
+func TestBoxesRefusesUnconfinedVMForEgressProxy(t *testing.T) {
+	for _, status := range []string{"running", "paused"} {
+		v, fake := vmBoxes("openshell", cloud.Vm{Name: "claude-onctl", Status: status, IP: "10.0.0.9", Provider: "openshell"})
+		_, _, err := v.ensure("claude-onctl", run.BoxSpec{EgressProxy: true}, true)
+		require.ErrorContains(t, err, "without the egress proxy", status)
+		assert.NotContains(t, fake.calls, "resume claude-onctl key=key-1", status)
+
+		v, _ = vmBoxes("openshell", cloud.Vm{Name: "claude-onctl", Status: status, IP: "10.0.0.9", Provider: "openshell", EgressProxy: true})
+		_, _, err = v.ensure("claude-onctl", run.BoxSpec{EgressProxy: true}, true)
+		require.NoError(t, err, status)
+	}
 }

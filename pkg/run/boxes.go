@@ -40,6 +40,13 @@ type BoxSpec struct {
 	// Labels go on a boxes box when it's created (RunLabels): how the
 	// server, and Runs, tell what runs there. VMs have none.
 	Labels map[string]string
+	// EgressProxy makes a new VM reach only the host's sandbox-proxy, with
+	// EgressAllow and EgressSecrets for its policy (cloud.Vm's fields of
+	// the same names); only fc has it. A VM that's there keeps the policy
+	// it was made with, and one made without the proxy isn't used.
+	EgressProxy   bool
+	EgressAllow   []map[string]any
+	EgressSecrets map[string]string
 }
 
 // BoxInfo is a box as Boxes.List reports it.

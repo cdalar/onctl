@@ -114,6 +114,9 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 		// --task, if given, is guidance for the canned discovery task.
 		task, slugText = strings.TrimSpace(overlay.BootstrapTask+"\n\n"+claudeTask), "bootstrap notes"
 	}
+	if claudeEgress != "" && (task != "" || claudePR != 0) {
+		return none, nil, errors.New("--egress proxy is for attended runs for now: --task, --issue and --pr keep a GitHub token on the box")
+	}
 	// cloned is every repository on the box: repos, then the overlay.
 	cloned := repos
 	if claudeOverlay != "" {
@@ -132,7 +135,7 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 			return none, nil, fmt.Errorf("--overlay %s is also a --repo", ov)
 		}
 	}
-	env, apiKey, err := claudeEnv(claudeAuth)
+	env, apiKey, err := claudeRunEnv()
 	if err != nil {
 		return none, nil, err
 	}
@@ -149,7 +152,7 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	if task == "" && claudePR == 0 {
 		o.Branch, o.AttachHint = boxrun.RepoBranch(), repoAttachHint(repos, claudeBox)
-		return o, nil, nil
+		return o, nil, applyEgress(&o, repos)
 	}
 
 	// The run pushes with nobody attached to lend a token (or, for --pr,

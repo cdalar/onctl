@@ -118,7 +118,7 @@ func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm,
 		// A dead record (a local VMM process that died out of band) is
 		// replaced: Create makes a new one in its place, as onctl create does.
 		if vm.Name == name && !v.Client.IsDead(vm) {
-			return vm, false, nil
+			return vm, false, unconfined(vm, spec)
 		}
 	}
 	keyID, err := v.Client.AddSSHKey(v.PublicKey)
@@ -127,6 +127,9 @@ func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm,
 	}
 	for _, vm := range paused.List {
 		if vm.Name == name {
+			if err := unconfined(vm, spec); err != nil {
+				return cloud.Vm{}, false, err
+			}
 			say(v.Progress, "Resuming %s...", name)
 			vm, err := v.Client.Resume(name, keyID)
 			if err != nil {
@@ -144,12 +147,22 @@ func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm,
 	if err != nil {
 		return cloud.Vm{}, false, err
 	}
+	want.EgressProxy, want.EgressAllow, want.EgressSecrets = spec.EgressProxy, spec.EgressAllow, spec.EgressSecrets
 	say(v.Progress, "Creating %s %s...", name, v.Where)
 	vm, err = v.Client.Create(want)
 	if err != nil {
 		return cloud.Vm{}, false, fmt.Errorf("creating %s: %w", name, err)
 	}
 	return vm, true, nil
+}
+
+// unconfined refuses a VM that's there for a run that asks for the egress
+// proxy when the VM was made without it: the run would get open egress.
+func unconfined(vm cloud.Vm, spec run.BoxSpec) error {
+	if spec.EgressProxy && !vm.EgressProxy {
+		return fmt.Errorf("%s was made without the egress proxy -- destroy it, or use another box", vm.Name)
+	}
+	return nil
 }
 
 // waitSSH tries ssh to the VM until it answers or ReadyTimeout passes: a

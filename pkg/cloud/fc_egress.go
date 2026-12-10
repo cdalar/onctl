@@ -5,8 +5,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -87,7 +90,8 @@ func (p ProviderFC) egressSupport() (EgressFirewall, EgressConfigurer, []byte, e
 // settings in its (not yet booted) rootfs, its sandbox file for the proxy,
 // and the firewall rules on its TAP device. On error, nothing it did is
 // left behind.
-func (p ProviderFC) setUpEgress(name, rootfsPath, tap, ip, gateway string) error {
+func (p ProviderFC) setUpEgress(server Vm, rootfsPath, tap, ip, gateway string) error {
+	name := server.Name
 	fw, cfg, ca, err := p.egressSupport()
 	if err != nil {
 		return err
@@ -100,7 +104,7 @@ func (p ProviderFC) setUpEgress(name, rootfsPath, tap, ip, gateway string) error
 	if err := cfg.ConfigureEgress(rootfsPath, ca, url); err != nil {
 		return fmt.Errorf("egress proxy: configure guest: %w", err)
 	}
-	if err := p.writeSandbox(name, ip, token); err != nil {
+	if err := p.writeSandbox(server, ip, token); err != nil {
 		return err
 	}
 	if err := fw.RestrictEgress(tap, fcMAC(name), ip, gateway, p.Config.EgressProxy.port()); err != nil {
@@ -150,9 +154,11 @@ type sandboxFile struct {
 
 // writeSandbox registers the VM with the proxy: identified by its IP and a
 // token (the password in the guest's proxy URL), with the configured allow
-// list. The token file is written first and the sandbox file renamed into
-// place, so the proxy never reads a half-written sandbox.
-func (p ProviderFC) writeSandbox(name, ip, token string) error {
+// list and the VM's own rules. The token and secret files are written
+// first and the sandbox file renamed into place, so the proxy never reads
+// a half-written sandbox.
+func (p ProviderFC) writeSandbox(server Vm, ip, token string) error {
+	name := server.Name
 	dir := p.Config.EgressProxy.sandboxesDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("egress proxy: %w", err)
@@ -161,10 +167,15 @@ func (p ProviderFC) writeSandbox(name, ip, token string) error {
 	if err := os.WriteFile(tokenPath, []byte(token+"\n"), 0o600); err != nil {
 		return fmt.Errorf("egress proxy: %w", err)
 	}
+	own, err := p.writeSecrets(name, server.EgressAllow, server.EgressSecrets)
+	if err != nil {
+		p.removeSandbox(name)
+		return err
+	}
 	b, err := yaml.Marshal(sandboxFile{
 		ID: name, SourceIP: ip,
 		Token: map[string]any{"from_file": tokenPath},
-		Allow: p.Config.EgressProxy.Allow,
+		Allow: append(slices.Clone(p.Config.EgressProxy.Allow), own...),
 	})
 	if err != nil {
 		p.removeSandbox(name)
@@ -185,11 +196,56 @@ func (p ProviderFC) writeSandbox(name, ip, token string) error {
 
 func (p ProviderFC) removeSandbox(name string) {
 	dir := p.Config.EgressProxy.sandboxesDir()
-	for _, f := range []string{name + ".yaml", name + ".token"} {
-		if err := os.Remove(filepath.Join(dir, f)); err != nil && !os.IsNotExist(err) {
+	for _, f := range []string{name + ".yaml", name + ".token", name + ".secrets"} {
+		if err := os.RemoveAll(filepath.Join(dir, f)); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: egress proxy: %v\n", err)
 		}
 	}
+}
+
+// writeSecrets writes the VM's secrets to <sandboxesDir>/<name>.secrets
+// and returns its rules with each inject's from_secret replaced by
+// from_file naming that secret's file. A from_secret naming no secret is
+// an error: the proxy would otherwise send the request without it.
+func (p ProviderFC) writeSecrets(name string, rules []map[string]any, secrets map[string]string) ([]map[string]any, error) {
+	dir := filepath.Join(p.Config.EgressProxy.sandboxesDir(), name+".secrets")
+	if len(secrets) > 0 {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("egress proxy: %w", err)
+		}
+	}
+	for key, value := range secrets {
+		if key == "" || strings.ContainsAny(key, `/\`) || key[0] == '.' {
+			return nil, fmt.Errorf("egress proxy: bad secret name %q", key)
+		}
+		if err := os.WriteFile(filepath.Join(dir, key), []byte(value), 0o600); err != nil {
+			return nil, fmt.Errorf("egress proxy: %w", err)
+		}
+	}
+	out := make([]map[string]any, 0, len(rules))
+	for _, rule := range rules {
+		inject, ok := rule["inject"].(map[string]any)
+		if !ok {
+			out = append(out, rule)
+			continue
+		}
+		key, ok := inject["from_secret"]
+		if !ok {
+			out = append(out, rule)
+			continue
+		}
+		k, _ := key.(string)
+		if _, ok := secrets[k]; !ok {
+			return nil, fmt.Errorf("egress proxy: rule for %v names secret %q, which isn't given", rule["host"], key)
+		}
+		inject = maps.Clone(inject)
+		delete(inject, "from_secret")
+		inject["from_file"] = filepath.Join(dir, k)
+		rule = maps.Clone(rule)
+		rule["inject"] = inject
+		out = append(out, rule)
+	}
+	return out, nil
 }
 
 func (p ProviderFC) cidr() string {
