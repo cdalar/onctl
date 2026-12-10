@@ -30,6 +30,10 @@ var BuildTime = ""
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Print the version number of onctl",
+	Long: `Print the version number of onctl.
+
+Example:
+  onctl version`,
 	Run: func(cmd *cobra.Command, args []string) {
 		fmt.Println("Version: " + Version)
 		if line := builtLine(BuildTime, time.Now()); line != "" {
