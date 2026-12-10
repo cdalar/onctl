@@ -23,6 +23,12 @@ func TestPrompt(t *testing.T) {
 		"- cdalar/onctl (/root/workspace/onctl): /root/workspace/overlay-onctl/repos/cli/AGENTS.md",
 		"module backlog, pkg/backlog/**: /root/workspace/overlay-onctl/repos/cli/modules/backlog/AGENTS.md",
 		"- cdalar/onctl, module backlog: 3 file(s) changed since abc",
+		// A flagged module's check is required, not optional: an end-to-end
+		// run (2026-12-10) skipped it under "learned nothing, leave the notes
+		// alone", leaving touched notes stale with no notes PR.
+		"that check is part of the task",
+		"even if nothing else does",
+		"If you checked no flagged notes,",
 		"For cdalar/onctl that commit is 73217ae.",
 		"acme/other has no entry in /root/workspace/overlay-onctl/project.yaml",
 		"a person reviews before it is merged",

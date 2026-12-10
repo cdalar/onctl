@@ -54,7 +54,7 @@ Before you start, read %s, then for each repository you work in its notes and th
 		}
 	}
 	if len(stale) > 0 {
-		b.WriteString("\nThese notes may be out of date. Before you rely on one, check it against the code, and correct what is wrong:\n")
+		b.WriteString("\nThese notes may be out of date. Before you start on a module listed here that the task touches, check its notes against the code and correct what is wrong: that check is part of the task, and its notes, with the new verified commit, go in the notes pull request even if nothing else does. Modules the task doesn't touch, leave alone:\n")
 		b.WriteString(strings.Join(stale, "\n"))
 		b.WriteString("\n")
 	}
@@ -76,6 +76,6 @@ verified: <commit>
 			fmt.Fprintf(&b, "For %s that commit is %s.\n", t.Repo, t.Base)
 		}
 	}
-	b.WriteString("If you learned nothing worth keeping and corrected nothing, leave the notes repository alone.\n")
+	b.WriteString("If you checked no flagged notes, learned nothing worth keeping and corrected nothing, leave the notes repository alone.\n")
 	return b.String()
 }
