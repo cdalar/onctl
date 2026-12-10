@@ -17,7 +17,10 @@ type Target struct {
 	Base string
 	// Project is project.yaml's entry for it; nil when it isn't listed.
 	Project *Repo
-	Stale   []Stale
+	// NoRepoNotes: the overlay has no repos/<name>/AGENTS.md for it yet,
+	// so the prompt doesn't send the agent to read a file that isn't there.
+	NoRepoNotes bool
+	Stale       []Stale
 }
 
 // Prompt is what a task with an overlay is told about it, after the
@@ -38,7 +41,12 @@ Before you start, read %s, then for each repository you work in its notes and th
 			unlisted = append(unlisted, t.Repo)
 			continue
 		}
-		fmt.Fprintf(&b, "- %s (%s): %s\n", t.Repo, t.Dir, path.Join(dir, "repos", t.Project.Name, NotesFile))
+		notes := path.Join(dir, "repos", t.Project.Name, NotesFile)
+		if t.NoRepoNotes {
+			fmt.Fprintf(&b, "- %s (%s): no repository notes yet (they would go in %s)\n", t.Repo, t.Dir, notes)
+		} else {
+			fmt.Fprintf(&b, "- %s (%s): %s\n", t.Repo, t.Dir, notes)
+		}
 		for _, m := range t.Project.Modules {
 			fmt.Fprintf(&b, "  - module %s, %s: %s\n", m.Name, strings.Join(m.Paths, ", "), path.Join(dir, NotesPath(t.Project.Name, m.Name)))
 		}

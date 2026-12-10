@@ -96,6 +96,18 @@ func TestTaskWithOverlay(t *testing.T) {
 	assert.Contains(t, p, "acme/web, module auth: 1 file(s) changed since old")
 	assert.NotContains(t, p, "module ui: ", "notes whose code didn't move aren't flagged")
 	assert.Contains(t, p, "For acme/web that commit is head1.")
+	// The overlay has no repos/web/AGENTS.md: the agent isn't sent to read
+	// a file that isn't there (an e2e run read one that wasn't).
+	assert.Contains(t, p, "acme/web (/root/workspace/web): no repository notes yet")
+}
+
+// With repos/web/AGENTS.md in the overlay, the prompt names it to read.
+func TestTaskWithOverlayRepoNotes(t *testing.T) {
+	started, f := withOverlay(t)
+	f.files["acme/overlay-web:repos/web/AGENTS.md"] = "# web\n"
+	claudeRepos, claudeTask, claudeOverlay = []string{"acme/web"}, "fix the login bug", "acme/overlay-web"
+	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
+	assert.Contains(t, started.t.Prompt, "acme/web (/root/workspace/web): /root/workspace/overlay-web/repos/web/AGENTS.md\n")
 }
 
 // --overlay is refused before a box exists when it can't work: no

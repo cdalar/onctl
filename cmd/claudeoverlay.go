@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 
 	"github.com/cdalar/onctl/pkg/forge"
 	"github.com/cdalar/onctl/pkg/overlay"
@@ -58,6 +59,11 @@ func overlayPrompt(ctx context.Context, src overlaySource, repo, dir string, tar
 		if t.Project == nil {
 			fmt.Fprintf(os.Stderr, "warning: %s isn't in %s's %s: the task gets no notes for it\n", target, repo, overlay.ProjectFile)
 		} else {
+			_, err := read(path.Join("repos", t.Project.Name, overlay.NotesFile))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return "", fmt.Errorf("--overlay %s: %w", repo, err)
+			}
+			t.NoRepoNotes = err != nil
 			changed := func(sha string) ([]string, error) { return src.Changed(ctx, target, sha, base) }
 			if t.Stale, err = t.Project.Stale(read, changed); err != nil {
 				return "", fmt.Errorf("--overlay %s: %w", repo, err)

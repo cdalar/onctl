@@ -47,3 +47,10 @@ func TestPromptWithoutStale(t *testing.T) {
 	got := Prompt("a/o", "/w/o", []Target{{Repo: "a/b", Dir: "/w/b", Base: "1", Project: &Repo{Name: "b"}}})
 	assert.NotContains(t, got, "out of date")
 }
+
+// A repository with no notes yet is named without a file to read, and
+// where its notes would go.
+func TestPromptNoRepoNotes(t *testing.T) {
+	got := Prompt("a/o", "/w/o", []Target{{Repo: "a/b", Dir: "/w/b", Base: "1", Project: &Repo{Name: "b"}, NoRepoNotes: true}})
+	assert.Contains(t, got, "- a/b (/w/b): no repository notes yet (they would go in /w/o/repos/b/AGENTS.md)")
+}
