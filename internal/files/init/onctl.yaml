@@ -105,6 +105,15 @@ fc:
   vm:
     username: root                 # ssh user configured in the rootfs image
   # stateDir: /opt/fc              # default: /opt/fc
+  # Egress through sandbox-proxy (github.com/cdalar/sandbox-proxy), for VMs
+  # deployed with egressProxy: the VM reaches only the proxy (nftables on its
+  # TAP device) and trusts its CA; the proxy injects credentials the VM never sees.
+  # egressProxy:
+  #   port: 3128                                   # proxy port on the bridge address
+  #   caCert: /etc/sandbox-proxy/ca.crt            # proxy CA certificate (public part)
+  #   sandboxesDir: /run/sandbox-proxy/sandboxes.d # the proxy's sandboxes_dir
+  #   allow:                                       # sandbox-proxy rules for every egress VM
+  #     - host: api.anthropic.com
 
 # ---- Cloud Hypervisor (ch) ----
 # Same idea as fc above (local VMM microVMs, no cloud account), but no
