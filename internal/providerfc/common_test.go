@@ -346,19 +346,13 @@ func TestProcessManager_StartStopIsRunning(t *testing.T) {
 	assert.Greater(t, pid, 0)
 	assert.True(t, pm.IsRunning(pid))
 
-	// pm.Start releases the child process, so the test process must reap it
-	// itself once it exits, otherwise it lingers as a zombie and IsRunning
-	// (which uses kill -0) keeps reporting it as running.
-	reaped := make(chan struct{})
-	go func() {
-		if proc, err := os.FindProcess(pid); err == nil {
-			_, _ = proc.Wait()
-		}
-		close(reaped)
-	}()
-
+	// The test process stands in for a long-running parent such as onctl
+	// host-agent: pm.Start must reap the child itself. If it didn't, the
+	// stopped child would linger as a zombie, which kill -0 still sees, so
+	// Stop would wait its full 5s and IsRunning would keep saying true.
+	start := time.Now()
 	require.NoError(t, pm.Stop(pid))
-	<-reaped
+	assert.Less(t, time.Since(start), 3*time.Second, "Stop waited for a zombie")
 	assert.False(t, pm.IsRunning(pid))
 }
 

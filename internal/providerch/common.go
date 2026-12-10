@@ -317,10 +317,11 @@ func (m ProcessManager) spawn(socketPath, logFile string) (int, error) {
 		return 0, fmt.Errorf("failed to start %s: %w", m.BinPath, err)
 	}
 	pid := cmd.Process.Pid
-	// Detach: the microVM process must outlive this onctl invocation.
-	if err := cmd.Process.Release(); err != nil {
-		return 0, err
-	}
+	// The microVM process outlives this onctl invocation (Setsid). Reap it
+	// when it exits rather than releasing it: in a long-running parent such
+	// as onctl host-agent, a released child stays a zombie, which IsRunning
+	// still reports as running.
+	go func() { _ = cmd.Wait() }()
 
 	if err := waitForSocket(socketPath, 5*time.Second); err != nil {
 		_ = m.Stop(pid)
