@@ -461,7 +461,13 @@ func (s *Issues) write(ctx context.Context, r read, was, now *Item) error {
 		if i >= 0 && reflect.DeepEqual(was.Runs[i], run) {
 			continue
 		}
-		if err := s.Tasks.Comment(ctx, repo, n, comment(runLine(run), marker{Run: ptr(run)})); err != nil {
+		line := runLine(run)
+		if i >= 0 && run.Ended == nil {
+			// A run already recorded as started changed (its launch
+			// returned): not a second start.
+			line = fmt.Sprintf("onctl: the %s run on %s is going", run.Kind, run.Box)
+		}
+		if err := s.Tasks.Comment(ctx, repo, n, comment(line, marker{Run: ptr(run)})); err != nil {
 			return err
 		}
 	}
