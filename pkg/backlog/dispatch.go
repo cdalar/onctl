@@ -228,7 +228,7 @@ func BoxesOf(vms []boxesapi.VM) map[string]Box {
 	for _, vm := range vms {
 		b := Box{State: vm.State}
 		if st, err := run.ParseReportedStatus(vm.RunStatus); err == nil && st != nil {
-			b.Status, b.PRURL, b.Branch, b.Error = st.Status, st.PRURL, st.Branch, st.Error
+			b.Status, b.PRURL, b.PRURLs, b.Branch, b.Error = st.Status, st.PRURL, st.PRURLs, st.Branch, st.Error
 		}
 		if b.Branch == "" {
 			b.Branch = vm.Labels[run.LabelBranch]

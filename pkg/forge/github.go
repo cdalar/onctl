@@ -3,11 +3,14 @@ package forge
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -273,4 +276,102 @@ func splitRepo(repo string) (owner, name string, err error) {
 		return "", "", fmt.Errorf("%q isn't a repository (owner/name)", repo)
 	}
 	return owner, name, nil
+}
+
+// File is path's content in repo on its default branch: an error
+// wrapping fs.ErrNotExist when there is no such file.
+func (g *GitHub) File(ctx context.Context, repo, path string) ([]byte, error) {
+	owner, name, err := splitRepo(repo)
+	if err != nil {
+		return nil, err
+	}
+	var segs []string
+	for _, s := range strings.Split(path, "/") {
+		segs = append(segs, url.PathEscape(s))
+	}
+	out, err := g.do(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s/%s/contents/%s", g.API, owner, name, strings.Join(segs, "/")), nil)
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+		return nil, fmt.Errorf("%s in %s: %w", path, repo, fs.ErrNotExist)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var f struct {
+		Type, Encoding, Content string
+	}
+	if err := json.Unmarshal(out, &f); err != nil {
+		return nil, fmt.Errorf("%s in %s: %w", path, repo, err)
+	}
+	if f.Type != "file" || f.Encoding != "base64" {
+		return nil, fmt.Errorf("%s in %s isn't a file GitHub returns the content of (type %q, encoding %q)", path, repo, f.Type, f.Encoding)
+	}
+	return base64.StdEncoding.DecodeString(strings.ReplaceAll(f.Content, "\n", ""))
+}
+
+// Head is repo's default branch and the commit at its tip.
+func (g *GitHub) Head(ctx context.Context, repo string) (branch, sha string, err error) {
+	owner, name, err := splitRepo(repo)
+	if err != nil {
+		return "", "", err
+	}
+	out, err := g.do(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s/%s", g.API, owner, name), nil)
+	if err != nil {
+		return "", "", err
+	}
+	var r struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err := json.Unmarshal(out, &r); err != nil || r.DefaultBranch == "" {
+		return "", "", fmt.Errorf("%s: no default branch in GitHub's answer", repo)
+	}
+	out, err = g.do(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s/%s/commits/%s", g.API, owner, name, url.PathEscape(r.DefaultBranch)), nil)
+	if err != nil {
+		return "", "", err
+	}
+	var c struct {
+		SHA string `json:"sha"`
+	}
+	if err := json.Unmarshal(out, &c); err != nil || c.SHA == "" {
+		return "", "", fmt.Errorf("%s: no commit for %s in GitHub's answer", repo, r.DefaultBranch)
+	}
+	return r.DefaultBranch, c.SHA, nil
+}
+
+// compareFileLimit is the most files GitHub's compare lists; at that many
+// the list may be cut short.
+const compareFileLimit = 300
+
+// Changed is the files changed in repo between the commits base and
+// head. A list GitHub may have cut short is an error, not a short list.
+func (g *GitHub) Changed(ctx context.Context, repo, base, head string) ([]string, error) {
+	owner, name, err := splitRepo(repo)
+	if err != nil {
+		return nil, err
+	}
+	out, err := g.do(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s/%s/compare/%s...%s", g.API, owner, name, url.PathEscape(base), url.PathEscape(head)), nil)
+	if err != nil {
+		return nil, err
+	}
+	var c struct {
+		Files []struct {
+			Filename         string `json:"filename"`
+			PreviousFilename string `json:"previous_filename"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(out, &c); err != nil {
+		return nil, fmt.Errorf("comparing %s...%s in %s: %w", base, head, repo, err)
+	}
+	if len(c.Files) >= compareFileLimit {
+		return nil, fmt.Errorf("comparing %s...%s in %s: %d or more files changed, more than GitHub lists", base, head, repo, compareFileLimit)
+	}
+	var files []string
+	for _, f := range c.Files {
+		files = append(files, f.Filename)
+		// A file renamed out of a module changes the module too.
+		if f.PreviousFilename != "" {
+			files = append(files, f.PreviousFilename)
+		}
+	}
+	return files, nil
 }

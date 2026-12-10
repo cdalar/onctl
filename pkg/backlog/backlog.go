@@ -109,6 +109,22 @@ type Item struct {
 	Asked   time.Time `json:"asked,omitempty"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
+	// BlockedBy are the tasks whose pull requests must be merged before
+	// its first run starts: a ledger issue's "blocked-by: #12, #15" line,
+	// read afresh from the issue on every load (Issues.fold), so never
+	// kept in backlog.json.
+	BlockedBy []Blocker `json:"-"`
+}
+
+// Blocker is one task an item waits for, by its ledger issue's number.
+type Blocker struct {
+	Issue int
+	// ID is its item when it's in the backlog; 0 when it isn't, and Gone
+	// then says what became of it: "done" when it was finished, else why
+	// it can't be waited for (called off, no such issue, not a task).
+	// Notes name it "issue #n": an item's own number (#ID) is another.
+	ID   int
+	Gone string
 }
 
 // Current is the item's run that hasn't ended, nil when there's none.
@@ -153,7 +169,7 @@ func Kill(it *Item, box string, seen Box, now time.Time) error {
 	if seen.Branch != "" {
 		it.Branch = seen.Branch
 	}
-	if n := prNumber(seen.PRURL); n > 0 && it.PR == 0 {
+	if n := ownPR(seen, it.Repo); n > 0 && it.PR == 0 {
 		it.PR = n
 	}
 	r.Ended, r.Outcome = &now, OutcomeKilled

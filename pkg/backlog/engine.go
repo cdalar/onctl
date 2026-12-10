@@ -15,6 +15,9 @@ type Box struct {
 	State  string
 	Status string
 	PRURL  string
+	// PRURLs are all the pull requests it opened, one per repository:
+	// the item's own and, with a ledger, the notes'.
+	PRURLs []string
 	Branch string
 	Error  string
 }
@@ -144,6 +147,21 @@ func Decide(q *Backlog, o Obs) []Action {
 	for _, w := range wants {
 		it := w.it
 		switch {
+		case it.Repo == "":
+			// A ledger issue says which repository with a repo:<name>
+			// label (Issues.fold): without one there is nothing to run on.
+			setNote(it, "waiting for its repository: label the issue "+RepoLabel+"<name>, a repository of the project", now)
+			continue
+		case w.kind == Code && it.PR == 0 && len(it.BlockedBy) > 0:
+			// Its first run waits for its blockers' pull requests to be
+			// merged; one that never will be is yours to decide.
+			if wait, stuck := blocked(q, it); stuck != "" {
+				setState(it, NeedsYou, stuck, now)
+				continue
+			} else if wait != "" {
+				setNote(it, wait, now)
+				continue
+			}
 		case o.Boxes == nil:
 			continue // the box names can't be checked
 		case now.Before(q.Backoff):
@@ -175,6 +193,85 @@ func Decide(q *Backlog, o Obs) []Action {
 		acts = append(acts, Action{Kind: Launch, Item: it.ID, Repo: it.Repo, Box: box, Run: w.kind, PR: it.PR, Branch: it.Branch, Goal: goal, Model: it.Model, Harness: it.Harness})
 	}
 	return acts
+}
+
+// blocked says why it can't start yet: wait names the blockers still
+// being worked on; stuck, when set, is a blocker that will never be done
+// -- called off, not a task, or waiting on it in turn -- so it needs you.
+func blocked(q *Backlog, it *Item) (wait, stuck string) {
+	if cycle := blockerCycle(q, it); cycle != "" {
+		return "", "blocked-by cycle: " + cycle
+	}
+	var waiting []string
+	for _, b := range it.BlockedBy {
+		if b.ID == 0 {
+			if b.Gone != "done" {
+				return "", fmt.Sprintf("blocked by issue #%d, which %s", b.Issue, b.Gone)
+			}
+			continue
+		}
+		switch blocker := q.Item(b.ID); {
+		case blocker == nil:
+			return "", fmt.Sprintf("blocked by issue #%d, which isn't in the backlog", b.Issue)
+		case blocker.State == Cancelled:
+			return "", fmt.Sprintf("blocked by issue #%d, which was cancelled", b.Issue)
+		case blocker.State != Done:
+			waiting = append(waiting, fmt.Sprintf("issue #%d", b.Issue))
+		}
+	}
+	if len(waiting) > 0 {
+		return "waiting for " + strings.Join(waiting, ", ") + " to be merged", ""
+	}
+	return "", ""
+}
+
+// blockerCycle is a path of unfinished blockers from it back to it, as
+// issue numbers ("#3 -> #4 -> #3"), or "" when there's none.
+func blockerCycle(q *Backlog, it *Item) string {
+	issueOf := func(id int) int { // the item's own issue number, from whoever names it
+		for _, x := range q.Items {
+			for _, b := range x.BlockedBy {
+				if b.ID == id {
+					return b.Issue
+				}
+			}
+		}
+		return 0
+	}
+	seen := map[int]bool{}
+	var path []int
+	var walk func(id int) bool
+	walk = func(id int) bool {
+		x := q.Item(id)
+		if x == nil || x.State == Done || x.State == Cancelled {
+			return false
+		}
+		for _, b := range x.BlockedBy {
+			if b.ID == 0 {
+				continue
+			}
+			path = append(path, b.ID)
+			if b.ID == it.ID {
+				return true
+			}
+			if !seen[b.ID] {
+				seen[b.ID] = true
+				if walk(b.ID) {
+					return true
+				}
+			}
+			path = path[:len(path)-1]
+		}
+		return false
+	}
+	if !walk(it.ID) {
+		return ""
+	}
+	refs := []string{fmt.Sprintf("issue #%d", issueOf(it.ID))}
+	for _, id := range path {
+		refs = append(refs, fmt.Sprintf("#%d", issueOf(id)))
+	}
+	return strings.Join(refs, " -> ")
 }
 
 // followRun ends r when its box says it's over, or that it never will be.
@@ -212,13 +309,18 @@ func followRun(it *Item, r *Run, o Obs) []Action {
 	if b.Branch != "" {
 		it.Branch = b.Branch
 	}
-	if n := prNumber(b.PRURL); n > 0 && it.PR == 0 {
+	if n := ownPR(b, it.Repo); n > 0 && it.PR == 0 {
 		it.PR = n
 	}
 	switch b.Status {
 	case "done":
 		end(OutcomeDone, "")
 		setNote(it, "", now)
+		if it.PR == 0 && r.Kind == Code && len(b.urls()) > 0 {
+			// Only the notes changed: another run of the same task would
+			// most likely do the same, so ask rather than spend one.
+			setState(it, NeedsYou, "the run changed no code in "+it.Repo+", only opened "+strings.Join(b.urls(), ", ")+": look at it, then onctl backlog retry or cancel", now)
+		}
 	case "failed":
 		end(OutcomeFailed, b.Error)
 		setNote(it, "run failed: "+b.Error, now)
@@ -360,10 +462,38 @@ func boxName(items []*Item, it *Item, kind Kind, boxes map[string]Box) string {
 	}
 }
 
-var prURL = regexp.MustCompile(`/pull/(\d+)`)
+// urls are the pull requests the box reported, each once.
+func (b Box) urls() []string {
+	var out []string
+	for _, u := range append([]string{b.PRURL}, b.PRURLs...) {
+		if u != "" && !slices.Contains(out, u) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
 
-func prNumber(url string) int {
-	if m := prURL.FindStringSubmatch(url); m != nil {
+// ownPR is the number of repo's pull request among those the box
+// reported, 0 if it opened none there.
+func ownPR(b Box, repo string) int {
+	for _, u := range b.urls() {
+		if n := prNumber(u, repo); n > 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+// prNumber is the number of the pull request at url when it is one of
+// repo's, else 0. A run can open pull requests in other repositories --
+// its project's notes, cloned beside -- and the item's is only ever its
+// own repository's: the backlog merges it.
+func prNumber(url, repo string) int {
+	re, err := regexp.Compile(`(?i)/` + regexp.QuoteMeta(repo) + `/pull/(\d+)(?:$|[/?#])`)
+	if err != nil || repo == "" {
+		return 0
+	}
+	if m := re.FindStringSubmatch(url); m != nil {
 		n, _ := strconv.Atoi(m[1])
 		return n
 	}

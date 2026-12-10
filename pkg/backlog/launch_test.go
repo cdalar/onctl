@@ -15,7 +15,7 @@ import (
 func TestStartOptions(t *testing.T) {
 	cli := run.Options{Env: "export T=1\n", Args: []string{"--verbose"}, Spec: run.BoxSpec{Image: "claude-agent-go", Size: "m"}, Command: "onctl claude"}
 
-	o, task := StartOptions(Action{Kind: Launch, Item: 3, Repo: "o/r", Box: "q3-code-1", Run: Code, Goal: "fix the bug", Model: "opus"}, cli)
+	o, task := StartOptions(Action{Kind: Launch, Item: 3, Repo: "o/r", Box: "q3-code-1", Run: Code, Goal: "fix the bug", Model: "opus"}, cli, "")
 	assert.Equal(t, []string{"o/r"}, o.Repos)
 	assert.Equal(t, "q3-code-1", o.Box)
 	assert.True(t, o.Create)
@@ -35,7 +35,7 @@ func TestStartOptions(t *testing.T) {
 	assert.Contains(t, task.Prompt, run.TaskDir("q3-code-1")+"/pr.md")
 	assert.Contains(t, task.Prompt, "git push -u origin "+o.Branch)
 
-	o, task = StartOptions(Action{Kind: Launch, Item: 3, Repo: "o/r", Box: "q3-ci-2", Run: CIFix, PR: 7, Branch: "onctl/ab12", Goal: "make CI pass"}, cli)
+	o, task = StartOptions(Action{Kind: Launch, Item: 3, Repo: "o/r", Box: "q3-ci-2", Run: CIFix, PR: 7, Branch: "onctl/ab12", Goal: "make CI pass"}, cli, "")
 	assert.Equal(t, "onctl/ab12", o.Branch)
 	assert.True(t, o.BranchExists, "a follow-up clones the pull request's branch as it is")
 	assert.Equal(t, "7", o.Spec.Labels["boxctl.pr"])
@@ -43,4 +43,19 @@ func TestStartOptions(t *testing.T) {
 	assert.Equal(t, []string{"--verbose"}, task.Args)
 	assert.Contains(t, task.Prompt, "#7")
 	assert.Contains(t, task.Prompt, "don't open a new pull request")
+}
+
+// On a project's ledger a code run gets the project's notes cloned beside
+// the code on the same branch, with a pull request file of their own; a
+// follow-up on the code's pull request branch doesn't, since it pushes to
+// that one branch only.
+func TestStartOptionsWithNotes(t *testing.T) {
+	o, task := StartOptions(Action{Kind: Launch, Item: 3, Repo: "acme/web", Box: "q3-code-1", Run: Code, Goal: "fix the bug"}, run.Options{}, "acme/shop")
+	assert.Equal(t, []string{"acme/web", "acme/shop"}, o.Repos)
+	assert.Equal(t, "acme/web,acme/shop", o.Spec.Labels["boxctl.repo"])
+	assert.Contains(t, task.Prompt, "/pr-web.md")
+	assert.Contains(t, task.Prompt, "/pr-shop.md")
+
+	o, _ = StartOptions(Action{Kind: Launch, Item: 3, Repo: "acme/web", Box: "q3-ci-2", Run: CIFix, PR: 7, Branch: "onctl/ab12", Goal: "make CI pass"}, run.Options{}, "acme/shop")
+	assert.Equal(t, []string{"acme/web"}, o.Repos)
 }

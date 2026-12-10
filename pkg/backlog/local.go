@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/forge"
+	"github.com/cdalar/onctl/pkg/overlay"
 )
 
 // Local is a CLI's backlog: kept in its file until Repos names a
@@ -67,18 +68,63 @@ func (l *Local) SetRepos(repos []string) error {
 	return os.WriteFile(l.reposPath(), []byte(data), 0o600)
 }
 
-// Store is where the backlog is: the file, or the issues of Repos.
+func (l *Local) ledgerPath() string { return l.Path + ".ledger" }
+
+// Ledger is the project repository whose issues are the backlog, as a
+// project's ledger (Issues.Project); "" when it isn't one.
+func (l *Local) Ledger() (string, error) {
+	data, err := os.ReadFile(l.ledgerPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return strings.TrimSpace(string(data)), err
+}
+
+// SetLedger makes repo's issues the backlog, as its project's ledger; ""
+// stops that. Items already elsewhere stay where they are: nothing is
+// moved.
+func (l *Local) SetLedger(repo string) error {
+	if repo == "" {
+		err := os.Remove(l.ledgerPath())
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(l.ledgerPath()), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(l.ledgerPath(), []byte(repo+"\n"), 0o600)
+}
+
+// fileReader is a forge that can read a repository's files: what a
+// ledger needs to read its project.yaml.
+type fileReader interface {
+	File(ctx context.Context, repo, path string) ([]byte, error)
+}
+
+// Store is where the backlog is: the file, the issues of Repos, or a
+// project's ledger (Ledger).
 func (l *Local) Store(ctx context.Context) (Store, error) {
 	repos, err := l.Repos()
 	if err != nil {
 		return nil, err
 	}
-	if len(repos) == 0 {
+	ledger, err := l.Ledger()
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case ledger != "" && len(repos) > 0:
+		return nil, fmt.Errorf("the backlog is set to both a ledger (%s) and repositories' issues (%s): %s backlog ledger none, or %s backlog repos rm", ledger, strings.Join(repos, ", "), l.Command, l.Command)
+	case ledger != "":
+		repos = []string{ledger}
+	case len(repos) == 0:
 		return File(l.Path), nil
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	key := strings.Join(repos, ",")
+	key := ledger + "|" + strings.Join(repos, ",")
 	if l.issues != nil && l.key == key {
 		return l.issues, nil
 	}
@@ -94,7 +140,23 @@ func (l *Local) Store(ctx context.Context) (Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("asking the forge who you are: %w", err)
 	}
-	l.issues, l.key = &Issues{Tasks: tasks, Repos: repos, Path: l.Path, Me: me}, key
+	is := &Issues{Tasks: tasks, Repos: repos, Path: l.Path, Me: me}
+	if ledger != "" {
+		// Read once: a project.yaml changed while this runs is read by
+		// the next process.
+		files, ok := tasks.(fileReader)
+		if !ok {
+			return nil, errors.New("a ledger needs a forge that reads its project.yaml: GitHub")
+		}
+		data, err := files.File(ctx, ledger, overlay.ProjectFile)
+		if err != nil {
+			return nil, fmt.Errorf("the ledger %s's %s: %w", ledger, overlay.ProjectFile, err)
+		}
+		if is.Project, err = overlay.Parse(data); err != nil {
+			return nil, fmt.Errorf("the ledger %s: %w", ledger, err)
+		}
+	}
+	l.issues, l.key = is, key
 	return l.issues, nil
 }
 
@@ -165,11 +227,19 @@ func (l *Local) ImportFrom(ctx context.Context, path string) ([]*Item, error) {
 }
 
 // Add queues a task on repo. A repository whose issues aren't the
-// backlog is refused: its issue would be opened and then never read.
+// backlog is refused: its issue would be opened and then never read. On
+// a ledger, a repository its project doesn't list is refused when its
+// issue is opened (Issues.open).
 func (l *Local) Add(ctx context.Context, repo, goal, model, harness string, priority int) (*Item, error) {
 	repos, err := l.Repos()
 	if err != nil {
 		return nil, err
+	}
+	if ledger, err := l.Ledger(); err != nil || ledger != "" {
+		repos = nil // checked against project.yaml instead
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(repos) > 0 && !slices.Contains(repos, repo) {
 		return nil, fmt.Errorf("the backlog is the issues of %s, not %s: %s backlog repos add %s first", strings.Join(repos, ", "), repo, l.Command, repo)

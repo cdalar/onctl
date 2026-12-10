@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/cdalar/onctl/pkg/forge"
+	"github.com/cdalar/onctl/pkg/overlay"
 )
 
 // The labels an issue in the backlog carries: Label puts it there, a
@@ -23,6 +26,10 @@ const (
 	labelPrefix   = "onctl:"
 	priorityLabel = "onctl:p"
 )
+
+// RepoLabel, followed by a repository's name in the project's
+// project.yaml, says which repository a ledger's issue is a task on.
+const RepoLabel = "repo:"
 
 var stateLabels = map[State]string{
 	Queued:    "onctl:queued",
@@ -51,6 +58,20 @@ type Issues struct {
 	// request may be merged at, say -- decides what the backlog does.
 	Me  string
 	Now func() time.Time
+	// Project, when set, makes the issues a project's ledger: Repos is
+	// the one repository they're kept in -- the project's own, which
+	// also holds its notes (pkg/overlay) -- and each issue's repo:<name>
+	// label names the repository of Project its task is on.
+	Project *overlay.Project
+}
+
+// home is the repository an item's issue is in: the ledger's, else the
+// item's own.
+func (s *Issues) home(it *Item) string {
+	if s.Project != nil {
+		return s.Repos[0]
+	}
+	return it.Repo
 }
 
 // itemFields is what an item marker holds: everything of an item that
@@ -90,6 +111,7 @@ func (f itemFields) apply(it *Item) {
 // its fields there yet.
 type read struct {
 	item   *Item
+	repo   string // the repository the issue is in
 	issue  forge.Issue
 	marked bool
 }
@@ -133,6 +155,27 @@ func (s *Issues) update(ctx context.Context, fn func(q *Backlog) error, write bo
 			}{repo, is})
 		}
 	}
+	// A ledger issue's blockers that aren't open issues of the backlog
+	// are asked about now, before the file is locked.
+	gone := map[int]string{}
+	if s.Project != nil {
+		listed := map[int]bool{}
+		for _, x := range issues {
+			listed[x.is.Number] = true
+		}
+		for _, x := range issues {
+			for _, n := range blockerRefs(x.is.Body) {
+				if _, asked := gone[n]; listed[n] || asked {
+					continue
+				}
+				why, err := s.gone(ctx, n)
+				if err != nil {
+					return err
+				}
+				gone[n] = why
+			}
+		}
+	}
 	return Update(s.Path, func(local *Backlog) error {
 		index, err := loadIndex(s.Path + ".index")
 		if err != nil {
@@ -153,6 +196,17 @@ func (s *Issues) update(ctx context.Context, fn func(q *Backlog) error, write bo
 			reads[id] = r
 			q.Items = append(q.Items, r.item)
 		}
+		// Every issue has its ID now: a blocker in the backlog is one.
+		for _, it := range q.Items {
+			for i := range it.BlockedBy {
+				b := &it.BlockedBy[i]
+				if why, ok := gone[b.Issue]; ok {
+					b.Gone = why
+				} else {
+					b.ID = index[s.Repos[0]+"#"+strconv.Itoa(b.Issue)]
+				}
+			}
+		}
 		before := map[int]*Item{}
 		for _, it := range q.Items {
 			before[it.ID] = cloneItem(it)
@@ -170,11 +224,11 @@ func (s *Issues) update(ctx context.Context, fn func(q *Backlog) error, write bo
 				if err != nil {
 					return err
 				}
-				index[it.Repo+"#"+strconv.Itoa(n)] = it.ID
+				index[s.home(it)+"#"+strconv.Itoa(n)] = it.ID
 				continue
 			}
 			if err := s.write(ctx, r, before[it.ID], it); err != nil {
-				return fmt.Errorf("%s#%d: %w", it.Repo, r.issue.Number, err)
+				return fmt.Errorf("%s#%d: %w", r.repo, r.issue.Number, err)
 			}
 		}
 		if write {
@@ -188,9 +242,32 @@ func (s *Issues) update(ctx context.Context, fn func(q *Backlog) error, write bo
 }
 
 // fold is the item issue is: its labels, then the store's own comments
-// in order -- the newest fields, and each run as last written.
+// in order -- the newest fields, and each run as last written. A ledger's
+// issue is a task on the repository its repo:<name> label names; with
+// none, or a name the project doesn't have, or two, its Repo is "" and
+// it waits for you to label it (Decide).
 func (s *Issues) fold(id int, repo string, is forge.Issue) read {
-	it := &Item{ID: id, Repo: repo, State: Queued, Goal: strings.TrimSpace(is.Title + "\n\n" + is.Body), Updated: s.now()}
+	target := repo
+	if s.Project != nil {
+		target = ""
+		var named []string
+		for _, l := range is.Labels {
+			if name, ok := strings.CutPrefix(l, RepoLabel); ok {
+				named = append(named, name)
+			}
+		}
+		if len(named) == 1 {
+			if r := s.Project.Repo(named[0]); r != nil {
+				target = overlay.GitHubRepo(r.URL)
+			}
+		}
+	}
+	it := &Item{ID: id, Repo: target, State: Queued, Goal: strings.TrimSpace(is.Title + "\n\n" + is.Body), Updated: s.now()}
+	if s.Project != nil {
+		for _, n := range blockerRefs(is.Body) {
+			it.BlockedBy = append(it.BlockedBy, Blocker{Issue: n})
+		}
+	}
 	for _, l := range is.Labels {
 		for st, name := range stateLabels {
 			if l == name {
@@ -201,7 +278,7 @@ func (s *Issues) fold(id int, repo string, is forge.Issue) read {
 			it.Priority = p
 		}
 	}
-	r := read{item: it, issue: is}
+	r := read{item: it, repo: repo, issue: is}
 	for _, c := range is.Comments {
 		if c.Author != s.Me {
 			continue
@@ -225,22 +302,80 @@ func (s *Issues) fold(id int, repo string, is forge.Issue) read {
 	return r
 }
 
+// blockerLine is a ledger issue's "blocked-by: #12, #15" line.
+var blockerLine = regexp.MustCompile(`(?im)^[ \t]*blocked-by:(.*)$`)
+var issueRef = regexp.MustCompile(`#(\d+)`)
+
+// blockerRefs is the issue numbers body's blocked-by lines name, each
+// once, in order.
+func blockerRefs(body string) []int {
+	var refs []int
+	for _, line := range blockerLine.FindAllStringSubmatch(body, -1) {
+		for _, m := range issueRef.FindAllStringSubmatch(line[1], -1) {
+			if n, err := strconv.Atoi(m[1]); err == nil && !slices.Contains(refs, n) {
+				refs = append(refs, n)
+			}
+		}
+	}
+	return refs
+}
+
+// issueStater is a forge that can say what became of an issue its list
+// no longer has: GitHub, which a ledger is on.
+type issueStater interface {
+	IssueState(ctx context.Context, repo string, n int) (state string, labels []string, err error)
+}
+
+// gone says what became of ledger issue n, which isn't an open issue of
+// the backlog: "done" when its task was finished, else why it can't be
+// waited for, to follow "which" ("was cancelled").
+func (s *Issues) gone(ctx context.Context, n int) (string, error) {
+	ledger := s.Repos[0]
+	st, ok := s.Tasks.(issueStater)
+	if !ok {
+		return "", errors.New("blocked-by needs a forge that can look up an issue: GitHub")
+	}
+	state, labels, err := st.IssueState(ctx, ledger, n)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "doesn't exist in " + ledger, nil
+	case err != nil:
+		return "", fmt.Errorf("blocker %s#%d: %w", ledger, n, err)
+	case slices.Contains(labels, stateLabels[Done]):
+		return "done", nil
+	case slices.Contains(labels, stateLabels[Cancelled]):
+		return "was cancelled", nil
+	case state == "closed":
+		return "was closed without being done", nil
+	default:
+		return fmt.Sprintf("isn't a backlog task (no %s label)", Label), nil
+	}
+}
+
 // open opens the issue for an item fn added, returning its number.
 func (s *Issues) open(ctx context.Context, it *Item) (int, error) {
 	title, _, _ := strings.Cut(it.Goal, "\n")
 	if len(title) > 120 {
 		title = title[:117] + "..."
 	}
-	is, err := s.Tasks.NewIssue(ctx, it.Repo, title, it.Goal, wantLabels(it, true))
-	if err != nil {
-		return 0, fmt.Errorf("opening %s's issue: %w", it.Repo, err)
+	home, labels := s.home(it), wantLabels(it, true)
+	if s.Project != nil {
+		r := s.Project.RepoFor(it.Repo)
+		if r == nil {
+			return 0, fmt.Errorf("%s isn't a repository of the project %s (its %s)", it.Repo, s.Project.Name, overlay.ProjectFile)
+		}
+		labels = append(labels, RepoLabel+r.Name)
 	}
-	if err := s.Tasks.Comment(ctx, it.Repo, is.Number, comment("onctl: "+string(it.State), marker{Item: ptr(fieldsOf(it))})); err != nil {
-		return 0, fmt.Errorf("%s#%d: %w", it.Repo, is.Number, err)
+	is, err := s.Tasks.NewIssue(ctx, home, title, it.Goal, labels)
+	if err != nil {
+		return 0, fmt.Errorf("opening %s's issue: %w", home, err)
+	}
+	if err := s.Tasks.Comment(ctx, home, is.Number, comment("onctl: "+string(it.State), marker{Item: ptr(fieldsOf(it))})); err != nil {
+		return 0, fmt.Errorf("%s#%d: %w", home, is.Number, err)
 	}
 	for _, run := range it.Runs { // an imported item's
-		if err := s.Tasks.Comment(ctx, it.Repo, is.Number, comment(runLine(run), marker{Run: ptr(run)})); err != nil {
-			return 0, fmt.Errorf("%s#%d: %w", it.Repo, is.Number, err)
+		if err := s.Tasks.Comment(ctx, home, is.Number, comment(runLine(run), marker{Run: ptr(run)})); err != nil {
+			return 0, fmt.Errorf("%s#%d: %w", home, is.Number, err)
 		}
 	}
 	return is.Number, nil
@@ -299,7 +434,7 @@ func (s *Issues) Import(ctx context.Context) ([]string, error) {
 
 // write writes what fn changed of an item back to its issue.
 func (s *Issues) write(ctx context.Context, r read, was, now *Item) error {
-	repo, n := now.Repo, r.issue.Number
+	repo, n := r.repo, r.issue.Number
 	// A finished item stays in the backlog until a pass has seen it so:
 	// that's the pass that deletes its boxes. Then a done one's issue is
 	// closed and a cancelled one's loses Label.
@@ -326,7 +461,13 @@ func (s *Issues) write(ctx context.Context, r read, was, now *Item) error {
 		if i >= 0 && reflect.DeepEqual(was.Runs[i], run) {
 			continue
 		}
-		if err := s.Tasks.Comment(ctx, repo, n, comment(runLine(run), marker{Run: ptr(run)})); err != nil {
+		line := runLine(run)
+		if i >= 0 && run.Ended == nil {
+			// A run already recorded as started changed (its launch
+			// returned): not a second start.
+			line = fmt.Sprintf("onctl: the %s run on %s is going", run.Kind, run.Box)
+		}
+		if err := s.Tasks.Comment(ctx, repo, n, comment(line, marker{Run: ptr(run)})); err != nil {
 			return err
 		}
 	}
@@ -399,6 +540,7 @@ func cloneItem(it *Item) *Item {
 	c.Runs = slices.Clone(it.Runs)
 	c.Reruns = slices.Clone(it.Reruns)
 	c.Updates = slices.Clone(it.Updates)
+	c.BlockedBy = slices.Clone(it.BlockedBy)
 	return &c
 }
 
