@@ -149,6 +149,29 @@ func TestOnlyWhatChangedIsWritten(t *testing.T) {
 	assert.Equal(t, []string{"relabel acme/api#1 +onctl:needs-you -onctl:queued", "comment acme/api#1 onctl: needs_you: out of attempts"}, f.calls)
 }
 
+// A run is said to start once: its launch returning (Launched) is still
+// recorded, since the issue is the run's only record, but in words that
+// don't read as a second start (an e2e run's issue had two).
+func TestARunStartsOnce(t *testing.T) {
+	f := newMemForge()
+	s := issueStore(t, f, "acme/api")
+	now := s.now()
+	require.NoError(t, s.Update(t.Context(), func(q *Backlog) error { q.Add("acme/api", "g", "", 0, now); return nil }))
+	require.NoError(t, s.Update(t.Context(), func(q *Backlog) error {
+		q.Items[0].Runs = append(q.Items[0].Runs, Run{Kind: Code, Box: "q1-code-1", Started: now})
+		return nil
+	}))
+	f.calls = nil
+	require.NoError(t, s.Update(t.Context(), func(q *Backlog) error {
+		q.Items[0].Runs[0].Launched = true
+		return nil
+	}))
+	assert.Equal(t, []string{"comment acme/api#1 onctl: the code run on q1-code-1 is going"}, f.calls)
+	q, err := s.Load(t.Context())
+	require.NoError(t, err)
+	assert.True(t, q.Items[0].Runs[0].Launched, "still recorded")
+}
+
 // The fields that decide what happens -- the head a merge goes in at
 // above all -- are read only from the store's own comments: anyone who
 // can comment on the issue could write a marker.
