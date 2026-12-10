@@ -26,14 +26,35 @@ func TestPRNumberIsTheItemsRepositorysOnly(t *testing.T) {
 }
 
 // A run whose box reports only its notes pull request leaves the item
-// without one: the item's pull request is never the notes'.
+// without one: the item's pull request is never the notes'. Nor is the
+// task run again, which would likely change only notes again (an e2e
+// run did): it needs you, naming the notes pull request.
 func TestNotesPRIsNotTheItems(t *testing.T) {
 	q := newQ(1)
 	Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})
 	it := q.Items[0]
-	boxes := map[string]Box{"q1-code-1": {State: "running", Status: "done", PRURL: "https://github.com/o/overlay/pull/9"}}
-	Decide(q, Obs{Now: t0.Add(5 * 60e9), Boxes: boxes})
+	boxes := map[string]Box{"q1-code-1": {State: "running", Status: "done", PRURL: "https://github.com/o/overlay/pull/9",
+		PRURLs: []string{"https://github.com/o/overlay/pull/9"}}}
+	acts := Decide(q, Obs{Now: t0.Add(5 * 60e9), Boxes: boxes})
 	assert.Zero(t, it.PR)
+	assert.Equal(t, NeedsYou, it.State)
+	assert.Contains(t, it.Note, "https://github.com/o/overlay/pull/9")
+	for _, k := range kinds(acts) {
+		assert.False(t, strings.HasPrefix(k, "launch"), "no second run: %s", k)
+	}
+}
+
+// The item's pull request is found among all the box reported, wherever
+// it is in the list: the first one isn't always the code's.
+func TestItemsPRAmongSeveral(t *testing.T) {
+	q := newQ(1)
+	Decide(q, Obs{Now: t0, Boxes: map[string]Box{}})
+	it := q.Items[0]
+	boxes := map[string]Box{"q1-code-1": {State: "running", Status: "done", PRURL: "https://github.com/o/overlay/pull/9",
+		PRURLs: []string{"https://github.com/o/overlay/pull/9", "https://github.com/o/ra/pull/42"}}}
+	Decide(q, Obs{Now: t0.Add(5 * 60e9), Boxes: boxes})
+	assert.Equal(t, 42, it.PR)
+	assert.Equal(t, Active, it.State)
 }
 
 // A ledger issue with no repository to run on is never launched: it

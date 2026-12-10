@@ -15,6 +15,9 @@ type Box struct {
 	State  string
 	Status string
 	PRURL  string
+	// PRURLs are all the pull requests it opened, one per repository:
+	// the item's own and, with a ledger, the notes'.
+	PRURLs []string
 	Branch string
 	Error  string
 }
@@ -306,13 +309,18 @@ func followRun(it *Item, r *Run, o Obs) []Action {
 	if b.Branch != "" {
 		it.Branch = b.Branch
 	}
-	if n := prNumber(b.PRURL, it.Repo); n > 0 && it.PR == 0 {
+	if n := ownPR(b, it.Repo); n > 0 && it.PR == 0 {
 		it.PR = n
 	}
 	switch b.Status {
 	case "done":
 		end(OutcomeDone, "")
 		setNote(it, "", now)
+		if it.PR == 0 && r.Kind == Code && len(b.urls()) > 0 {
+			// Only the notes changed: another run of the same task would
+			// most likely do the same, so ask rather than spend one.
+			setState(it, NeedsYou, "the run changed no code in "+it.Repo+", only opened "+strings.Join(b.urls(), ", ")+": look at it, then onctl backlog retry or cancel", now)
+		}
 	case "failed":
 		end(OutcomeFailed, b.Error)
 		setNote(it, "run failed: "+b.Error, now)
@@ -452,6 +460,28 @@ func boxName(items []*Item, it *Item, kind Kind, boxes map[string]Box) string {
 		}
 		name = base + string(rune('a'+i%26))
 	}
+}
+
+// urls are the pull requests the box reported, each once.
+func (b Box) urls() []string {
+	var out []string
+	for _, u := range append([]string{b.PRURL}, b.PRURLs...) {
+		if u != "" && !slices.Contains(out, u) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// ownPR is the number of repo's pull request among those the box
+// reported, 0 if it opened none there.
+func ownPR(b Box, repo string) int {
+	for _, u := range b.urls() {
+		if n := prNumber(u, repo); n > 0 {
+			return n
+		}
+	}
+	return 0
 }
 
 // prNumber is the number of the pull request at url when it is one of
