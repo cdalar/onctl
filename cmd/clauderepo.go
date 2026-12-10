@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/cdalar/onctl/pkg/overlay"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/spf13/cobra"
@@ -102,6 +103,16 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 		task, slugText = issueTask(repos[0], claudeIssue, claudeTask), fmt.Sprintf("issue %d", claudeIssue)
 	case claudePR != 0 && claudeTask == "":
 		slugText = fmt.Sprintf("pr %d", claudePR)
+	}
+	if claudeBootstrap {
+		switch {
+		case claudeOverlay == "":
+			return none, nil, errors.New("--bootstrap writes an --overlay repository's first notes: name it with --overlay owner/name")
+		case claudeIssue != 0 || claudePR != 0:
+			return none, nil, errors.New("--bootstrap is a run of its own: not with --issue or --pr")
+		}
+		// --task, if given, is guidance for the canned discovery task.
+		task, slugText = strings.TrimSpace(overlay.BootstrapTask+"\n\n"+claudeTask), "bootstrap notes"
 	}
 	if claudeEgress != "" && (task != "" || claudePR != 0) {
 		return none, nil, errors.New("--egress proxy is for attended runs for now: --task, --issue and --pr keep a GitHub token on the box")
@@ -207,7 +218,11 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	if len(cloned) > len(repos) {
 		n := len(repos)
-		more, err := overlayPrompt(cmd.Context(), overlayGitHub(token), cloned[n], dirs[n], repos, dirs[:n])
+		add := overlayPrompt
+		if claudeBootstrap {
+			add = overlayBootstrapPrompt
+		}
+		more, err := add(cmd.Context(), overlayGitHub(token), cloned[n], dirs[n], repos, dirs[:n])
 		if err != nil {
 			return none, nil, err
 		}
