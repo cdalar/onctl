@@ -91,7 +91,7 @@ func applyEgress(o *boxrun.Options, repos []string) error {
 		if len(repos) > 0 {
 			where = "GitHub for " + strings.Join(repos, ", ") + " only"
 		}
-		fmt.Fprintf(o.Progress, "Egress proxy: the VM reaches only sandbox-proxy, which adds Claude's login and reaches %s; the credentials stay on this host.\n", where)
+		_, _ = fmt.Fprintf(o.Progress, "Egress proxy: the VM reaches only sandbox-proxy, which adds Claude's login and reaches %s; the credentials stay on this host.\n", where)
 	}
 	return nil
 }
