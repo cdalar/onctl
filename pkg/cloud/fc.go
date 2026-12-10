@@ -83,6 +83,9 @@ type FCConfig struct {
 	// CacheSizeMib formats CacheImage at this size (MiB) the first time
 	// it's used. Ignored once CacheImage already exists.
 	CacheSizeMib int64
+	// EgressProxy configures sandbox-proxy for VMs deployed with
+	// Vm.EgressProxy (see fc_egress.go).
+	EgressProxy FCEgressProxy
 	// PrivateKey is the SSH private key path used to flush the guest's
 	// filesystem buffers before merging cache-disk changes back into
 	// CacheImage at Destroy time. Only read when CacheImage is set.
@@ -319,11 +322,14 @@ type ProviderFC struct {
 
 // fcVM is the on-disk metadata persisted for each managed microVM.
 type fcVM struct {
-	Name        string `json:"name"`
-	PID         int    `json:"pid"`
-	SocketPath  string `json:"socketPath"`
-	TapDevice   string `json:"tapDevice"`
-	IPAddress   string `json:"ipAddress"`
+	Name       string `json:"name"`
+	PID        int    `json:"pid"`
+	SocketPath string `json:"socketPath"`
+	TapDevice  string `json:"tapDevice"`
+	IPAddress  string `json:"ipAddress"`
+	// EgressProxy records that the VM is confined to sandbox-proxy, so
+	// Resume/Restart re-apply its firewall rules and Destroy removes them.
+	EgressProxy bool   `json:"egressProxy,omitempty"`
 	MacAddress  string `json:"macAddress"`
 	VCPUCount   int64  `json:"vcpuCount"`
 	MemSizeMib  int64  `json:"memSizeMib"`
@@ -445,15 +451,16 @@ func (p ProviderFC) loadAndReconcile(path string) (fcVM, error) {
 
 func mapFCVM(vm fcVM) Vm {
 	return Vm{
-		Provider:  "fc",
-		ID:        vm.Name,
-		Name:      vm.Name,
-		IP:        vm.IPAddress,
-		Type:      fmt.Sprintf("%dvcpu-%dmb", vm.VCPUCount, vm.MemSizeMib),
-		Image:     vm.RootfsPath,
-		BaseImage: vm.BaseImagePath,
-		Status:    vm.Status,
-		SSHPort:   vm.SSHPort,
+		Provider:    "fc",
+		ID:          vm.Name,
+		Name:        vm.Name,
+		IP:          vm.IPAddress,
+		Type:        fmt.Sprintf("%dvcpu-%dmb", vm.VCPUCount, vm.MemSizeMib),
+		Image:       vm.RootfsPath,
+		BaseImage:   vm.BaseImagePath,
+		EgressProxy: vm.EgressProxy,
+		Status:      vm.Status,
+		SSHPort:     vm.SSHPort,
 		// Unlike ch (see ProviderCH.reconcileSSHReady), fc does not
 		// TCP-probe to compute this: a Firecracker microVM boots in
 		// milliseconds (the whole point of the technology -- see the
@@ -675,6 +682,9 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 			return mapFCVM(existing), nil
 		}
 		log.Println("[DEBUG] microVM " + server.Name + " has a stale record (firecracker process is no longer running); recreating")
+		if existing.EgressProxy {
+			p.tearDownEgress(server.Name, existing.TapDevice, true)
+		}
 		if existing.TapDevice != "" {
 			if err := p.Net.DeleteTap(existing.TapDevice); err != nil {
 				log.Println("[DEBUG] failed to delete stale tap device " + existing.TapDevice + ": " + err.Error())
@@ -695,6 +705,12 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 	}
 	if kernelImage == "" || rootfsImage == "" {
 		return Vm{}, errors.New("fc.kernelImage and fc.rootfsImage must be configured (see onctl init)")
+	}
+	if server.EgressProxy {
+		// Fail before any work if the host isn't set up for it.
+		if _, _, _, err := p.egressSupport(); err != nil {
+			return Vm{}, err
+		}
 	}
 	if ref, ok := strings.CutPrefix(rootfsImage, OCIImagePrefix); ok {
 		resolver, ok := p.Rootfs.(OCIImageResolver)
@@ -814,6 +830,14 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 		log.Println("[DEBUG] failed to drop stale neighbour entry for " + ip + " on " + bridge + ": " + err.Error())
 	}
 
+	if server.EgressProxy {
+		if err := p.setUpEgress(server.Name, rootfsPath, tapDevice, ip, gateway); err != nil {
+			_ = p.Net.DeleteTap(tapDevice)
+			_ = os.RemoveAll(dir)
+			return Vm{}, err
+		}
+	}
+
 	kernelArgs := p.kernelArgs(ip, gateway, mask)
 
 	mac := fcMAC(server.Name)
@@ -834,6 +858,9 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 		VsockPath:   vsockPath,
 	}, logFile)
 	if err != nil {
+		if server.EgressProxy {
+			p.tearDownEgress(server.Name, tapDevice, true)
+		}
 		_ = p.Net.DeleteTap(tapDevice)
 		_ = os.RemoveAll(dir)
 		return Vm{}, fmt.Errorf("failed to start microVM: %w", err)
@@ -849,6 +876,7 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 		SocketPath:         socketPath,
 		TapDevice:          tapDevice,
 		IPAddress:          ip,
+		EgressProxy:        server.EgressProxy,
 		MacAddress:         mac,
 		VCPUCount:          vcpu,
 		MemSizeMib:         mem,
@@ -915,6 +943,9 @@ func (p ProviderFC) Destroy(server Vm) error {
 		} else if err := p.Process.Stop(vm.PID); err != nil {
 			return fmt.Errorf("failed to stop microVM: %w", withRootHint(server.Name, err))
 		}
+	}
+	if vm.EgressProxy {
+		p.tearDownEgress(server.Name, vm.TapDevice, true)
 	}
 	if vm.TapDevice != "" {
 		if err := p.Net.DeleteTap(vm.TapDevice); err != nil {
@@ -1011,6 +1042,10 @@ func (p ProviderFC) Pause(server Vm, hot bool) error {
 	}
 	if err := p.Process.Stop(vm.PID); err != nil {
 		return fmt.Errorf("microVM %q snapshotted but failed to stop its process (snapshot files at %s are still usable): %w", server.Name, p.vmDir(server.Name), withRootHint(server.Name, err))
+	}
+	if vm.EgressProxy {
+		// The sandbox stays registered: the VM keeps its IP and token.
+		p.tearDownEgress(server.Name, vm.TapDevice, false)
 	}
 	if vm.TapDevice != "" {
 		if err := p.Net.DeleteTap(vm.TapDevice); err != nil {
@@ -1119,6 +1154,12 @@ func (p ProviderFC) Resume(server Vm) (Vm, error) {
 	}
 	if err := p.Net.CreateTap(tapDevice, bridge); err != nil {
 		return Vm{}, fmt.Errorf("failed to create tap device: %w", err)
+	}
+	if vm.EgressProxy {
+		if err := p.restrictEgress(server.Name, tapDevice, vm.IPAddress); err != nil {
+			_ = p.Net.DeleteTap(tapDevice)
+			return Vm{}, err
+		}
 	}
 
 	logFile := filepath.Join(dir, "fc.log")
@@ -1286,6 +1327,12 @@ func (p ProviderFC) Restart(server Vm, opts RestartOptions) (Vm, error) {
 	}
 	if err := p.Net.CreateTap(tapDevice, bridge); err != nil {
 		return Vm{}, fmt.Errorf("failed to create tap device: %w", err)
+	}
+	if vm.EgressProxy {
+		if err := p.restrictEgress(server.Name, tapDevice, vm.IPAddress); err != nil {
+			_ = p.Net.DeleteTap(tapDevice)
+			return Vm{}, err
+		}
 	}
 	mac := vm.MacAddress
 	if mac == "" {

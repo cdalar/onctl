@@ -118,8 +118,30 @@ func GetConfig() cloud.FCConfig {
 		// Shared with every other provider's SSH usage (onctl.yaml's
 		// top-level ssh.privateKey), not fc-specific — reused here only to
 		// flush a job VM's cache-disk writes before Destroy merges them back.
-		PrivateKey: expandHome(viper.GetString("ssh.privateKey")),
+		PrivateKey:  expandHome(viper.GetString("ssh.privateKey")),
+		EgressProxy: egressProxyConfig(),
 	}
+}
+
+// egressProxyConfig reads fc.egressProxy. Its allow list is passed to
+// sandbox-proxy as is, so it is decoded generically rather than into a
+// struct that would have to track sandbox-proxy's rule format.
+func egressProxyConfig() cloud.FCEgressProxy {
+	c := cloud.FCEgressProxy{
+		Port:         viper.GetInt("fc.egressProxy.port"),
+		CACert:       expandHome(viper.GetString("fc.egressProxy.caCert")),
+		SandboxesDir: viper.GetString("fc.egressProxy.sandboxesDir"),
+	}
+	rules, _ := viper.Get("fc.egressProxy.allow").([]any) // unset: none
+	for i, r := range rules {
+		m, ok := r.(map[string]any)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "warning: fc.egressProxy.allow[%d] is not a rule (a map), ignoring it\n", i)
+			continue
+		}
+		c.Allow = append(c.Allow, m)
+	}
+	return c
 }
 
 // unixHTTPClient returns an HTTP client that talks to the Firecracker API

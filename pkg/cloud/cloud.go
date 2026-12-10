@@ -41,6 +41,10 @@ type Vm struct {
 	// boxctl-vms map back to a named image. Empty for a VM deployed
 	// before it was recorded, and for every remote-cloud provider.
 	BaseImage string
+	// EgressProxy, for fc, confines the VM to sandbox-proxy on the host:
+	// it can reach only the proxy, which applies its policy and adds the
+	// credentials it never holds (see FCEgressProxy).
+	EgressProxy bool `json:",omitempty" yaml:"egressProxy,omitempty"`
 	// Status is the status of the instance
 	Status string
 	// SSHReady reports whether it's actually safe to open a terminal to
