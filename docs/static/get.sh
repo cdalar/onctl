@@ -8,6 +8,7 @@
 #   curl -fsSL https://onctl.sh/get.sh | bash                        # latest release
 #   curl -fsSL https://onctl.sh/get.sh | ONCTL_VERSION=v0.1.34 bash  # a specific tag
 #   curl -fsSL https://onctl.sh/get.sh | ONCTL_VERSION=edge bash     # tip of main (get-edge.sh)
+#   curl -fsSL https://onctl.sh/get.sh | ONCTL_INSTALL_DIR=$HOME/bin bash  # install into $HOME/bin
 #
 # Modelled on claude.ai/install.sh: no sudo, everything under $HOME, a
 # checksum-verified download, and PATH fixed up in the shell's rc file.
