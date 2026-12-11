@@ -27,6 +27,17 @@ const (
 	egressGHPlaceholder     = "proxy-injected"
 )
 
+// egressGitHubNote is appended to Claude's system prompt on a VM that
+// reaches GitHub: sandbox-proxy refuses GitHub's GraphQL API (a request
+// there names its repository in the body, where the proxy can't check
+// it), so gh pr and gh issue fail, and Claude is pointed at the REST API,
+// which the proxy scopes to the run's repositories.
+const egressGitHubNote = "GitHub is reached here through a proxy that refuses GitHub's GraphQL API, so gh commands that use it (gh pr, gh issue, gh repo view and others) fail with a 403. " +
+	"Use the REST API through gh api instead, also where you are told to run one of those commands: " +
+	"gh api repos/OWNER/REPO/pulls/N to read a pull request, " +
+	"gh api repos/OWNER/REPO/issues/N/comments -f body='...' to comment on a pull request or an issue, " +
+	"gh api repos/OWNER/REPO/pulls -f title='...' -f head=BRANCH -f base=BASE -F body=@FILE to open a pull request."
+
 func init() {
 	claudeCmd.Flags().StringVar(&claudeEgress, "egress", "", "proxy: on -p fc, the VM reaches only the host's sandbox-proxy, which adds Claude's and GitHub's credentials -- they never reach the VM")
 }
@@ -34,8 +45,9 @@ func init() {
 // applyEgress makes o's run --egress proxy's: a new fc VM confined to the
 // proxy, with rules that give Claude its login and the repositories in
 // repos (owner/name) the GitHub token, and placeholders for both in the
-// VM's environment. Without --egress it does nothing.
-func applyEgress(o *boxrun.Options, repos []string) error {
+// VM's environment. token is the GitHub token, asked for if "". Without
+// --egress it does nothing.
+func applyEgress(o *boxrun.Options, repos []string, token string) error {
 	if claudeEgress == "" {
 		return nil
 	}
@@ -72,9 +84,10 @@ func applyEgress(o *boxrun.Options, repos []string) error {
 		if box == "" {
 			box = "The box"
 		}
-		token, err := githubToken(box, strings.Join(repos, ", "))
-		if err != nil {
-			return err
+		if token == "" {
+			if token, err = githubToken(box, strings.Join(repos, ", ")); err != nil {
+				return err
+			}
 		}
 		secrets["github"] = token
 		rules = append(rules,
@@ -83,6 +96,7 @@ func applyEgress(o *boxrun.Options, repos []string) error {
 			map[string]any{"host": "github.com", "github_repos": repos,
 				"inject": map[string]any{"basic_user": "x-access-token", "from_secret": "github"}})
 		o.Env += "export GH_TOKEN=" + egressGHPlaceholder + "\n"
+		o.Args = append(o.Args, "--append-system-prompt", egressGitHubNote)
 	}
 	o.GitHub = boxrun.GitHubOff
 	o.Spec.EgressProxy, o.Spec.EgressAllow, o.Spec.EgressSecrets = true, rules, secrets

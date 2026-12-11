@@ -85,6 +85,10 @@ type TaskRunner struct {
 	EnvFile     string   // secrets to source and delete first
 	Args        []string // extra arguments for claude
 	GH          string   // gh to ask about the pull request; "" for the box's
+	// REST finds and opens the pull request with gh api (GitHub's REST
+	// API) rather than gh pr, which uses GraphQL: an --egress proxy box
+	// reaches GitHub through sandbox-proxy, which refuses GraphQL.
+	REST bool
 }
 
 // Script is the shell script the session runs: pick up the credentials,
@@ -102,9 +106,40 @@ func (g TaskRunner) Script() string {
 	if len(repoDirs) == 0 {
 		repoDirs = []string{g.Dir}
 	}
-	var prFor []string
+	var calls []string
 	for i, f := range PRFiles(g.TaskDir, repoDirs) {
-		prFor = append(prFor, "pr_for "+ShellQuote(repoDirs[i])+" "+ShellQuote(f))
+		calls = append(calls, "pr_for "+ShellQuote(repoDirs[i])+" "+ShellQuote(f))
+	}
+	prFor := `pr_for() {
+  u=$(cd "$1" 2>/dev/null && "$gh" pr list --head ` + ShellQuote(g.Branch) + ` --state all --json url --jq '.[0].url' 2>/dev/null)
+  if [ -z "$u" ] && [ "$rc" -eq 0 ] && git -C "$1" ls-remote --exit-code --heads origin ` + ShellQuote(g.Branch) + ` >/dev/null 2>&1; then
+    if [ -s "$2" ]; then
+      tail -n +3 "$2" >"$2.body"
+      u=$(cd "$1" && "$gh" pr create --head ` + ShellQuote(g.Branch) + ` --title "$(head -n 1 "$2")" --body-file "$2.body" 2>>"$d/pr.log" | tail -n 1)
+    else
+      u=$(cd "$1" && "$gh" pr create --head ` + ShellQuote(g.Branch) + ` --fill 2>>"$d/pr.log" | tail -n 1)
+    fi
+  fi
+  if [ -n "$u" ]; then [ -n "$first" ] || first=$u; urls="$urls${urls:+,}\"$u\""; fi
+}`
+	if g.REST {
+		// The same over REST: owner/name from origin's URL, the base is
+		// the repository's default branch, and with no file the title and
+		// body come from the last commit (gh pr create --fill's, for one).
+		prFor = `pr_for() {
+  r=$(git -C "$1" config --get remote.origin.url | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
+  u=$("$gh" api "repos/$r/pulls?state=all&head=${r%%/*}:"` + ShellQuote(g.Branch) + ` --jq '.[0].html_url // empty' 2>/dev/null)
+  if [ -z "$u" ] && [ "$rc" -eq 0 ] && git -C "$1" ls-remote --exit-code --heads origin ` + ShellQuote(g.Branch) + ` >/dev/null 2>&1; then
+    if [ -s "$2" ]; then
+      title=$(head -n 1 "$2"); tail -n +3 "$2" >"$2.body"
+    else
+      title=$(git -C "$1" log -1 --format=%s); git -C "$1" log -1 --format=%b >"$2.body"
+    fi
+    base=$("$gh" api "repos/$r" --jq .default_branch 2>>"$d/pr.log") &&
+      u=$("$gh" api "repos/$r/pulls" -f head=` + ShellQuote(g.Branch) + ` -f base="$base" -f title="$title" -F body=@"$2.body" --jq .html_url 2>>"$d/pr.log")
+  fi
+  if [ -n "$u" ]; then [ -n "$first" ] || first=$u; urls="$urls${urls:+,}\"$u\""; fi
+}`
 	}
 	var extra []string
 	for _, a := range g.Args {
@@ -134,19 +169,8 @@ rc=$?
 # pr_for dir file: the pull request on the branch in dir, opened from file
 # (or from the commits, with no file) when the run went well, the branch
 # is pushed and it has none yet. A follow-up's is there already.
-pr_for() {
-  u=$(cd "$1" 2>/dev/null && "$gh" pr list --head ` + ShellQuote(g.Branch) + ` --state all --json url --jq '.[0].url' 2>/dev/null)
-  if [ -z "$u" ] && [ "$rc" -eq 0 ] && git -C "$1" ls-remote --exit-code --heads origin ` + ShellQuote(g.Branch) + ` >/dev/null 2>&1; then
-    if [ -s "$2" ]; then
-      tail -n +3 "$2" >"$2.body"
-      u=$(cd "$1" && "$gh" pr create --head ` + ShellQuote(g.Branch) + ` --title "$(head -n 1 "$2")" --body-file "$2.body" 2>>"$d/pr.log" | tail -n 1)
-    else
-      u=$(cd "$1" && "$gh" pr create --head ` + ShellQuote(g.Branch) + ` --fill 2>>"$d/pr.log" | tail -n 1)
-    fi
-  fi
-  if [ -n "$u" ]; then [ -n "$first" ] || first=$u; urls="$urls${urls:+,}\"$u\""; fi
-}
-` + strings.Join(prFor, "\n") + `
+` + prFor + `
+` + strings.Join(calls, "\n") + `
 if [ "$rc" -ne 0 ]; then status failed "claude exited with status $rc"
 elif [ -z "$first" ]; then status failed "claude finished without a pull request: it pushed nothing, or opening one failed ($d/pr.log)"
 else status done ""
@@ -178,7 +202,7 @@ type Task struct {
 func (s *Session) StartTask(ctx context.Context, t Task) error {
 	w := NewWorkspace(s.Dir, "")
 	w.Session = s.o.agent().Name + "-goal-" + t.ID
-	g := TaskRunner{Dir: s.Dir, RepoDirs: s.RepoDirs, Branch: s.o.Branch, TaskDir: TaskDir(t.ID), EnvFile: w.EnvFile(), Args: t.Args}
+	g := TaskRunner{Dir: s.Dir, RepoDirs: s.RepoDirs, Branch: s.o.Branch, TaskDir: TaskDir(t.ID), EnvFile: w.EnvFile(), Args: t.Args, REST: s.o.Spec.EgressProxy}
 	if err := StageEnv(ctx, s.Box, w, t.Env); err != nil {
 		return fmt.Errorf("passing %s its credentials: %w", s.o.agent().Title, err)
 	}

@@ -165,7 +165,7 @@ on the box either way. Forwarding needs the box image's helpers, so on
 a VM without them (any image but claude-agent) it's off; store works
 there once gh is installed on it.
 
---egress proxy (onctl -p fc claude, attended runs) makes a new microVM
+--egress proxy (onctl -p fc claude) makes a new microVM
 that reaches only sandbox-proxy on this host (fc.egressProxy in
 onctl.yaml): Claude's login and the GitHub token stay here, the VM gets
 placeholders, and the proxy adds the real ones -- the GitHub token for the
@@ -173,7 +173,8 @@ project's (or --repo's) repositories only. It needs a saved Claude token
 (onctl claude login) or --claude-auth api-key, and takes the GitHub token
 as --github store does (ONCTL_GITHUB_TOKEN, or asked for). gh commands
 that use GitHub's GraphQL API, such as gh pr create, are refused by the
-proxy; gh api with REST paths works.`,
+proxy; gh api with REST paths works, and Claude is told to use it. With
+--task, --issue or --pr the run opens its pull request over REST too.`,
 	RunE: runClaude,
 }
 
@@ -269,7 +270,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		}
 		o.Branch = "onctl/" + strings.TrimPrefix(name, "claude-")
 	}
-	if err := applyEgress(&o, egressRepos(dir)); err != nil {
+	if err := applyEgress(&o, egressRepos(dir), ""); err != nil {
 		return err
 	}
 	s, err := openSession(ctx, o)
