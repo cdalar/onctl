@@ -1,0 +1,214 @@
+# On-prem (air-gapped) discovery
+
+*2026-12-11. Wave 0 of the on-prem pilot plan: what the code does today,
+and what an air-gapped install with an internal forge and a local model
+still needs.*
+
+The target setup has no internet access and a local LLM served by vLLM
+(Anthropic Messages API). Git is hosted on Azure DevOps Server, and boxes
+run on a KVM host. Nothing in this document names a customer system.
+
+## Which repositories this covers
+
+The handoff named three repositories. The code has moved since it was
+written:
+
+| Handoff name | Where the code is now |
+| :-- | :-- |
+| `onctl` | `cdalar/onctl` (this repo, open source) |
+| `boxctl` | `boxctl-io/boxctl-cli`: archived 2026-12-04; onctl is the only CLI |
+| `boxctl-vms` | Holds no code any more. The control plane is `boxctl-io/boxctl` (private): server, dashboard, host services and the `deploy/onprem` install kit. Some of boxctl-vms' `docs/plans` still matter. |
+| *(not named)* | `boxctl-io/boxctl-images`: box images and the tool that builds them |
+| *(not named)* | `cdalar/onctl-templates`: host setup scripts, including an air-gapped RHEL 9 fc host script |
+
+Several on-prem goals are already decided in
+[plans/control-plane.md](plans/control-plane.md):
+
+- decision 3: internet-free installs
+- decision 5: Azure DevOps Server, current release and 2022 Update 2
+- decision 7: an internal CA bundle trusted everywhere
+
+Parts of them are built. This document starts from what exists.
+
+## 1. Git and the forge: what is GitHub-specific
+
+### What exists
+
+- **`pkg/forge`**:
+  - `Code` covers reading a PR, re-running failed CI, updating the branch and merging (`forge.go:12`). It does not open pull requests.
+  - It has two implementations: GitHub/GHES (`github.go`) and **Azure DevOps Server and Services** (`azuredevops.go`, #1446).
+  - The Azure DevOps implementation uses REST with a PAT from `AZURE_DEVOPS_EXT_PAT` (`azuredevops.go:50`). Its API version is fixed at the newest that Server 2022 speaks. Repos are named `project/repository` under a collection URL.
+- **Token modes** (`pkg/run/session.go:17`, `cmd/claudegithub.go`), chosen with `--github`:
+  - `forward` (default): while you are attached, a host-side server answers the box's token requests with `gh auth token` over a socket that ssh forwards. Nothing is stored on the box.
+  - `store`: the token is logged in to `gh` on the box, so it sits on the box's disk until the box is destroyed.
+  - `off`: no token.
+- **`--egress proxy`** (#1518): the box gets placeholder credentials, and the host-side proxy replaces them with the real GitHub token, for the run's repositories only.
+- **Clone without the token on disk:** `cmd/repollm.go:45` passes the token as an `http.extraheader` through `GIT_CONFIG_*` environment variables, never in the URL or the repo's config.
+- **Secrets on the box** go to `/run/boxctl`, a tmpfs (`pkg/run/mux.go:48`).
+
+### What is GitHub-only
+
+- **Clone URL:** always rebuilt as `https://github.com/<owner/name>.git` (`pkg/run/copy.go:456`, `pkg/run/session.go:452`, `pkg/run/runs.go:103`). A repo with another origin is copied from this machine instead of cloned.
+- **Opening the PR:** the agent is told to run `gh pr create` (`pkg/run/runs.go:28`, `PRInstruction`). On unattended boxes, the box-side runner opens it with `gh`. No `forge.Code` method opens a PR.
+- **Wiring:** nothing in `cmd` or `pkg/backlog` constructs `forge.NewAzureDevOps`. The backlog and overlay always use `forge.NewGitHub("github.com", …)` (`pkg/backlog/dispatch.go:333`, `pkg/backlog/local.go:163`, `cmd/claudeoverlay.go:34`).
+- **`forge.Tasks`** (issues as backlog) is implemented for GitHub only.
+- **Token helpers:** the box's credential helper and `gh` wrapper (`git-credential-boxctl`, claude-agent image) only know GitHub.
+- **Internal CAs:** neither forge's HTTP client takes a CA bundle. Git on the box trusts an extra CA only under `--egress proxy`.
+- **Flags:** there is no `--git-provider` or `--git-url`. The forge is not chosen anywhere; it is always GitHub.
+
+## 2. The agent: where it is installed and launched, and how Claude-specific it is
+
+### What exists
+
+- **Agent definition:** `pkg/run/agent.go:9` defines `Agent` (name, binary, install command, launch). There is one value: `run.Claude`.
+  - It installs with `curl -fsSL https://claude.ai/install.sh | bash` if the image lacks `claude` (`agent.go:32`).
+  - The claude-agent image already has it.
+- **Unattended runs:** `claude -p … --dangerously-skip-permissions --output-format stream-json` (`pkg/run/task.go:132`). The agent writes `pr.md` for the PR (`task.go:67`).
+- **Attended runs:** Claude in herdr or tmux (`pkg/run/mux.go`).
+- **Login:** the Claude OAuth token (`CLAUDE_CODE_OAUTH_TOKEN`, `pkg/run/claudeauth.go`) goes over ssh stdin into `/run/boxctl`.
+- **`--harness`:** rules for Claude (CLAUDE.md, managed-settings.json, skills). It does not choose the agent.
+- **Local model, prototype:** `cmd/repollm.go` points Claude Code at a llama-server.
+  - It sets `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN=local`, every model alias, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`.
+  - Limits: it only runs in the browser build. The server is fixed to the box's gateway on port 8080, and the code assumes llama-server's `/props` endpoint.
+- **OpenCode image:** boxctl-images has `opencode-local`, with OpenCode v2.4.4 pinned. It is configured for llama-server on the host and has `autoupdate:false`.
+  - Unconfirmed risk: its provider config names the npm package `@ai-sdk/openai-compatible`, so OpenCode may fetch it from npm on first use.
+  - onctl itself has no OpenCode `Agent`.
+
+### What is missing
+
+- `--agent`
+- `--llm-base-url` and `--llm-model` on `onctl claude`
+- A run that needs no Claude OAuth token: today one is required unless the browser LLM path is used.
+- `DISABLE_AUTOUPDATER`: no code sets it, so Claude Code tries to update itself.
+- A pinned Claude Code version in the image.
+
+## 3. Everything a box (or its host) pulls from the internet
+
+### (a) Installing onctl and setting up the host
+
+- **onctl install:** `docs/static/get.sh` asks the GitHub API for the latest release and downloads it from GitHub releases. onctl has no self-update.
+- **Host setup scripts** (onctl-templates, fetched by name from `templates.onctl.com`):
+  - packages from apt
+  - Firecracker and Cloud Hypervisor (plus `CLOUDHV.fd`) from GitHub
+  - a kernel and rootfs from AWS S3 (Firecracker CI)
+  - onctl via `get.sh`
+  - An air-gapped RHEL 9 variant exists (`firecracker-host-setup-rhel9-airgapped.sh`, with a `BUNDLE_DIR` and an internal dnf repository). There is no Debian/Ubuntu equivalent.
+- **The control plane's on-prem kit** downloads, on the host:
+  - packages from apt
+  - Firecracker from GitHub
+  - onctl edge from onctl.sh, unpinned; the host auto-updater fetches it again every time it upgrades
+  - It ships the server and dashboard container images, the kernel and the box images as release tarballs.
+- **Hard-coded URLs in onctl:**
+  - templates: `templates.onctl.com` (`pkg/box/files.go:18`); the index can be a local file
+  - image catalog listing: `images.boxctl.io` (`internal/providerfc/catalog.go:19`)
+  - harnesses: `api.github.com` and `codeload.github.com` (`pkg/harness/remote.go`); the repository name can be changed, the host cannot
+  - `onctl action` binaries: GitHub releases (`cmd/action.go:77`)
+
+### (b) Building images (boxctl-images)
+
+- **Base images:** from Docker Hub, pinned by digest.
+- **Packages:** apt/apk from the default mirrors.
+- **herdr:** from GitHub, sha-pinned, in every image.
+- **claude-agent:**
+  - Claude Code via `claude.ai/install.sh`, not pinned
+  - Playwright and Chromium (npm plus Playwright's CDN)
+  - agg from GitHub
+- **claude-agent-go:** Go from go.dev, golangci-lint from GitHub, govulncheck from the Go module proxy.
+- **opencode-local:** OpenCode from GitHub, sha-pinned.
+- **Kernel:** from kernel.org, plus Firecracker's guest config from GitHub.
+- **What can run offline:**
+  - Only the second half of a build: `build -from-tar` needs no network, while `-tar-only` does.
+  - A built `.ext4` plus kernel boots offline with `onctl create -p fc --rootfs-image … --kernel-image …`.
+  - `oci://` boots an image already in the host's podman store and never pulls.
+- **Missing:** mirror settings for apt, npm or Go, and a CA bundle at build time.
+
+### (c) When a box is set up
+
+- **Only if the image lacks them:** apt (tmux, git, curl, jq), Claude Code (`claude.ai/install.sh`) and herdr (`herdr.dev/install.sh`). The claude-agent image has all of them.
+- **Clone:** from github.com (see section 1).
+- **DNS:** images hard-code `nameserver 8.8.8.8` and `1.1.1.1`.
+
+### (d) While the agent runs
+
+- Claude Code calls `api.anthropic.com` and its own update checks.
+- `gh` and git go to github.com.
+
+## 4. How egress is controlled today
+
+- **Network:** fc/ch boxes sit on a host bridge (`fcbr0`/`chbr0`), with one TAP device per box.
+- **NAT:** onctl sets up none, so a box reaches only the host unless the operator adds NAT. The control plane's on-prem kit **does** add NAT, with FORWARD ACCEPT, which gives boxes everything the host can reach.
+- **`--egress proxy`** (fc only, attended `onctl claude` runs; `cmd/claudeegress.go`, `internal/providerfc/egress.go`, `pkg/cloud/fc_egress.go`):
+  - **Firewall:** a per-box nftables bridge table lets the box reach only the proxy on the host. DNS, other boxes, IPv6 and spoofed addresses are dropped.
+  - **Guest settings:** the proxy's CA is trusted on the box, and `HTTP(S)_PROXY` is set.
+  - **Allowlist:** a per-box sandbox file for the proxy. It holds the global `fc.egressProxy.allow` rules plus `api.anthropic.com` and the run's GitHub repositories, with the real credentials injected by the proxy.
+  - **The proxy:** a separate program. onctl neither installs nor runs it.
+- **Gaps:**
+  - nothing for ch
+  - nothing for unattended runs: `--task`, `--issue` and `--pr` are refused (`cmd/clauderepo.go:118`)
+  - nothing for plain `onctl create`
+  - no default-deny without `--egress`
+  - no DNS server setting
+  - no way to allow an internal host such as a vLLM endpoint or TFS together with its own credential: the per-run rules know only Anthropic and GitHub
+
+This is close to the allowlist the pilot needs. The per-box firewall and the credential injection already exist; what's missing is a configurable destination list and support for unattended runs.
+
+## 5. The control plane: what an on-prem `onctl Server` needs
+
+The control plane is closed source. Its detailed inventory and gap list
+are kept in that private repository, not here. In short:
+
+- It already has an on-prem install kit: a single control-plane machine plus a KVM box host, with images in an S3-compatible store.
+- Box lifecycle, terminals and relays, backups and tokens carry over to on-prem.
+- Google sign-in, billing and usage tiers, public URLs and analytics are hosted-only.
+- Before it runs air-gapped, its host install and host updates must stop downloading Firecracker and onctl, and some defaults must change.
+- The enterprise features in the handoff (audit log, roles and SSO, egress control) are not built yet.
+
+## 6. Conflicts with the handoff
+
+1. **Repositories:** see the table at the top. The control plane is `boxctl-io/boxctl`, not `boxctl-vms`.
+2. **Wave 1 is partly done.** `pkg/forge` already has the Azure DevOps Server REST client, PAT auth and `httptest` tests. What's left is opening PRs, cloning, wiring and a CA bundle, not a new interface.
+3. **PAT variable:** the code reads `AZURE_DEVOPS_EXT_PAT`, the `az devops` CLI's name. The handoff suggests `ONCTL_ADO_PAT`.
+4. **The handoff's "never write tokens to disk" rule:** `--github store`, which unattended runs use, logs the token in to `gh` on the box's disk. Azure DevOps must not copy that. It should use the `forward`/`--egress` style or `/run` tmpfs with `http.extraHeader`.
+5. **Agent-agnostic:** the `Agent` type is the seam. Claude-specific paths (OAuth token, `--harness`, `claude -p` stream-json parsing for status and logs) run through `pkg/run`, so OpenCode is more than a new install line.
+6. **Egress allowlist and audit log:** the handoff lists them as Enterprise (closed) features. The per-box egress firewall and allowlist already ship in open-source onctl (`--egress proxy`), but the proxy itself is a separate program. See the open questions below.
+
+## 7. Proposed plan for waves 1–5 (needs approval)
+
+Smallest pilot path: **onctl CLI plus fc on one KVM host, with no
+control plane**. One developer runs `onctl claude --task …` (or
+OpenCode) against a box on the host. The server kit comes after the
+pilot, unless the customer needs the dashboard for the demo.
+
+**Wave 1: forge (Azure DevOps Server)**
+
+- `forge.Code` gets `CreatePR(repo, head, base, title, body)`, implemented for GitHub and Azure DevOps (`httptest`).
+- The forge is chosen from the origin URL (`github.com` / GHES host / `…/_git/…`). `--forge github|azuredevops` is an override. `--git-url` replaces the GitHub-only clone URL.
+- Clone and push on the box use `http.extraHeader` from `/run/boxctl` (tmpfs). The PAT is never in a URL, git config or on disk.
+- PRs for Azure DevOps are opened **host-side** by onctl from the `pr.md` the agent already writes, not with `gh` on the box. The box then never needs the PR API, which also keeps the egress allowlist smaller.
+- A CA bundle option (`--ca-bundle` / `ONCTL_CA_BUNDLE`) for the forge HTTP clients and git on the box.
+- The PAT env var: `AZURE_DEVOPS_EXT_PAT` as today, plus `ONCTL_ADO_PAT` as an alias.
+
+**Wave 2: agent and LLM**
+
+- `--agent claude-code|opencode`, with `run.OpenCode` next to `run.Claude`.
+- `--llm-base-url` and `--llm-model`, generalised from `cmd/repollm.go`. Claude Code also gets `DISABLE_AUTOUPDATER=1` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`; OpenCode gets `opencode.json`.
+- No OAuth token when `--llm-base-url` is set.
+- Confirm OpenCode starts with no npm access.
+
+**Wave 3: air gap and egress**
+
+- **Egress:** `--egress proxy` takes configured destinations, such as the vLLM URL and the forge host with its PAT injected. It also works for unattended runs, now possible because the token stays host-side. Plus a box DNS setting.
+- **Offline bundle:** `onctl offline-bundle build` collects onctl, Firecracker, the egress proxy, the kernel and images with pinned agents into one tarball. `install` sets up a Debian/Ubuntu host from it, following the RHEL 9 air-gapped script.
+- **URL overrides:** templates and catalog.
+- **Audit:** a JSON-lines audit log in onctl for runs, recording who, repo/branch, box, commands and PR.
+
+**Wave 4: demo; Wave 5: onctl.sh page.** As in the handoff.
+
+## 8. Open questions
+
+1. **Pilot shape:** CLI plus one host (recommended), or the control-plane kit with the dashboard?
+2. **Open vs closed:**
+   - Egress allowlist: `--egress` is already in open-source onctl, but the proxy is a separate program. Is on-prem egress an Enterprise feature?
+   - Audit log: a local run log in onctl (open), or server-side only (closed)?
+3. **PAT variable:** keep `AZURE_DEVOPS_EXT_PAT` and add `ONCTL_ADO_PAT` as an alias?
+4. **PR opening:** host-side PR creation for Azure DevOps. Should GitHub runs move host-side too, or keep `gh pr create` on the box?
