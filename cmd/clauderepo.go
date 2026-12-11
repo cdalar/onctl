@@ -114,9 +114,6 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 		// --task, if given, is guidance for the canned discovery task.
 		task, slugText = strings.TrimSpace(overlay.BootstrapTask+"\n\n"+claudeTask), "bootstrap notes"
 	}
-	if claudeEgress != "" && (task != "" || claudePR != 0) {
-		return none, nil, errors.New("--egress proxy is for attended runs for now: --task, --issue and --pr keep a GitHub token on the box")
-	}
 	// cloned is every repository on the box: repos, then the overlay.
 	cloned := repos
 	if claudeOverlay != "" {
@@ -152,16 +149,17 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	if task == "" && claudePR == 0 {
 		o.Branch, o.AttachHint = boxrun.RepoBranch(), repoAttachHint(repos, claudeBox)
-		return o, nil, applyEgress(&o, repos)
+		return o, nil, applyEgress(&o, repos, "")
 	}
 
 	// The run pushes with nobody attached to lend a token (or, for --pr,
-	// clones a branch before anyone is), so the box keeps one.
-	if cmd.Flags().Changed("github") && claudeGitHub != githubStore {
+	// clones a branch before anyone is), so the box keeps one -- or, with
+	// --egress, the proxy does.
+	if claudeEgress == "" && cmd.Flags().Changed("github") && claudeGitHub != githubStore {
 		return none, nil, fmt.Errorf("--task, --issue and --pr keep a GitHub token on the box to push the branch and open the pull request, so they can't run with --github %s: leave --github out, and the box gets ONCTL_GITHUB_TOKEN, or the token you're asked for", claudeGitHub)
 	}
 	if task != "" {
-		if env == "" {
+		if env == "" && claudeEgress == "" {
 			return none, nil, errors.New("a task runs without you, so Claude can't log in on the box with /login: run onctl claude login once, or use --claude-auth api-key")
 		}
 		if claudePrompt != "" {
@@ -202,8 +200,16 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	// DirSet: the repositories are the project, whatever --box holds.
 	o.Box, o.DirSet = name, true
 	o.Branch, o.BranchExists = branch, claudePR != 0
-	o.GitHub, o.GitHubSet = boxrun.GitHubStore, true
-	o.GitHubToken = func(string, string) (string, error) { return token, nil }
+	if claudeEgress != "" {
+		// The token stays here, for the proxy; the box gets a placeholder
+		// and opens its pull requests over REST (TaskRunner.REST).
+		if err := applyEgress(&o, cloned, token); err != nil {
+			return none, nil, err
+		}
+	} else {
+		o.GitHub, o.GitHubSet = boxrun.GitHubStore, true
+		o.GitHubToken = func(string, string) (string, error) { return token, nil }
+	}
 	o.Repos = cloned
 	o.Spec.Labels = runLabels(kind, cloned, branch, claudeIssue, claudePR)
 	if task == "" {
@@ -227,6 +233,9 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 			return none, nil, err
 		}
 		prompt += more
+	}
+	if claudeEgress != "" {
+		env = o.Env // the placeholders applyEgress put there
 	}
 	return o, &boxrun.Task{ID: gen.id, Prompt: prompt, Env: env, Args: o.Args}, nil
 }

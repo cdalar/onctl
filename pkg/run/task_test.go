@@ -303,3 +303,50 @@ func TestStartUnattended(t *testing.T) {
 	o.Box = ""
 	assert.Error(t, StartUnattended(t.Context(), &taskBoxes{}, o, task), "a box of its own, named")
 }
+
+// Behind an egress proxy gh pr fails (sandbox-proxy refuses GraphQL), so
+// a REST runner finds and opens the pull request with gh api instead:
+// the repository from origin's URL, onto its default branch, with the
+// title and body the agent wrote down -- and opens none when there's one.
+func TestTaskRunnerOpensThePROverREST(t *testing.T) {
+	const branch = "boxctl/x-ab12cd"
+	writePR := `printf 'Fix the bug\n\n## Summary\nfixed\n' >"$GOAL/pr.md"`
+	// gh api: no pull request on the branch (or one, if there), main is
+	// the default branch, and an opened one is recorded with its body.
+	gh := func(existing string) string {
+		return `rec=$(dirname "$0")/created
+case "$2" in
+  "repos/o/n/pulls?state=all&head=o:` + branch + `") echo "` + existing + `";;
+  repos/o/n) echo main;;
+  repos/o/n/pulls) echo "$*" >>"$rec"; for a; do case "$a" in body=@*) cat "${a#body=@}" >>"$rec";; esac; done
+    echo https://github.com/o/n/pull/9;;
+  *) exit 1;;
+esac`
+	}
+	runner := func(root string) TaskRunner {
+		dir := pushedClone(t, root, "n", branch, true)
+		// origin is GitHub's, as on a box, and git reaches it here.
+		runIn(t, dir, "git", "remote", "set-url", "origin", "https://github.com/o/n.git")
+		runIn(t, dir, "git", "config", "url."+filepath.Join(root, "n.git")+".insteadOf", "https://github.com/o/n.git")
+		return TaskRunner{Dir: dir, Branch: branch, TaskDir: filepath.Join(root, "goal"), EnvFile: filepath.Join(root, "none"), GH: filepath.Join(root, "gh"), REST: true}
+	}
+
+	root := t.TempDir()
+	g := runner(root)
+	status, created := taskRunner(t, root, "", g, "GOAL="+g.TaskDir+"; "+writePR, gh(""))
+	assert.Contains(t, status, `"status":"done"`)
+	assert.Contains(t, status, `"pr_url":"https://github.com/o/n/pull/9"`)
+	assert.Equal(t, "api repos/o/n/pulls -f head="+branch+" -f base=main -f title=Fix the bug -F body=@"+g.TaskDir+"/pr.md.body --jq .html_url\n## Summary\nfixed\n", created)
+
+	// No file: the title comes from the last commit.
+	root = t.TempDir()
+	_, created = taskRunner(t, root, "", runner(root), "true", gh(""))
+	assert.Contains(t, created, "-f title=the change ")
+
+	// A follow-up's pull request is there already: found, not opened.
+	root = t.TempDir()
+	g = runner(root)
+	status, created = taskRunner(t, root, "", g, "GOAL="+g.TaskDir+"; "+writePR, gh("https://github.com/o/n/pull/4"))
+	assert.Empty(t, created)
+	assert.Contains(t, status, `"pr_url":"https://github.com/o/n/pull/4"`)
+}
