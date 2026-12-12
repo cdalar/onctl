@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -18,20 +20,65 @@ const RepoWorkspace = "/root/workspace"
 
 var repoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
-// ParseRepo checks owner/name, accepting a trailing .git, and returns it
-// without.
+// ParseRepo checks a repository: owner/name on GitHub, accepting a
+// trailing .git and returning it without, or an Azure DevOps repository's
+// https://host/collection/project/_git/repo URL, returned without user
+// name, query or trailing slash (see IsAzureDevOps).
 func ParseRepo(s string) (string, error) {
-	s = strings.TrimSuffix(strings.TrimSpace(s), ".git")
+	s = strings.TrimSpace(s)
+	if strings.Contains(s, "/_git/") {
+		return parseAzureDevOps(s)
+	}
+	s = strings.TrimSuffix(s, ".git")
 	if !repoPattern.MatchString(s) {
-		return "", fmt.Errorf("--repo %q: use owner/name", s)
+		return "", fmt.Errorf("--repo %q: use owner/name, or an Azure DevOps repository's https://host/collection/project/_git/repo", s)
 	}
 	return s, nil
 }
 
+func parseAzureDevOps(s string) (string, error) {
+	u, err := url.Parse(s)
+	bad := fmt.Errorf("--repo %q: an Azure DevOps repository is https://host/collection/project/_git/repo", s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Opaque != "" {
+		return "", bad
+	}
+	seg := strings.Split(strings.Trim(u.Path, "/"), "/")
+	// collection (one segment or more), project, _git, repo
+	if len(seg) < 4 || seg[len(seg)-2] != "_git" || slices.Contains(seg, "") {
+		return "", bad
+	}
+	return (&url.URL{Scheme: "https", Host: u.Host, Path: "/" + strings.Join(seg, "/")}).String(), nil
+}
+
+// IsAzureDevOps reports whether repo, as ParseRepo returns it, is on Azure
+// DevOps rather than GitHub.
+func IsAzureDevOps(repo string) bool { return strings.HasPrefix(repo, "https://") }
+
+// RepoName is repo's name: what its clone's directory is called.
+func RepoName(repo string) string { return path.Base(repo) }
+
+// RepoCloneURL is where the box clones repo from.
+func RepoCloneURL(repo string) string {
+	if IsAzureDevOps(repo) {
+		return repo
+	}
+	return "https://github.com/" + repo + ".git"
+}
+
+// AzureDevOpsRule splits an Azure DevOps repository's URL into its host
+// and the collection/project/repo path sandbox-proxy's azure_devops_repos
+// names it by.
+func AzureDevOpsRule(repo string) (host, repoPath string) {
+	u, err := url.Parse(repo)
+	if err != nil {
+		return "", ""
+	}
+	return u.Hostname(), strings.Replace(strings.Trim(u.Path, "/"), "/_git/", "/", 1)
+}
+
 // RepoDir is where repo is cloned on the box.
 func RepoDir(repo string) string {
-	_, name, _ := strings.Cut(repo, "/")
-	return path.Join(repoCloneRoot, name)
+	return path.Join(repoCloneRoot, RepoName(repo))
 }
 
 // RepoDirs is where repos are cloned on the box -- one at RepoDir,
@@ -42,8 +89,7 @@ func RepoDirs(repos []string) (dirs []string, work string) {
 		return []string{RepoDir(repos[0])}, RepoDir(repos[0])
 	}
 	for _, r := range repos {
-		_, name, _ := strings.Cut(r, "/")
-		dirs = append(dirs, path.Join(RepoWorkspace, name))
+		dirs = append(dirs, path.Join(RepoWorkspace, RepoName(r)))
 	}
 	return dirs, RepoWorkspace
 }

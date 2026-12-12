@@ -169,8 +169,8 @@ are kept in that private repository, not here. In short:
 ## 6. Conflicts with the handoff
 
 1. **Repositories:** see the table at the top. The control plane is `boxctl-io/boxctl`, not `boxctl-vms`.
-2. **Wave 1 is partly done.** `pkg/forge` already has the Azure DevOps Server REST client, PAT auth and `httptest` tests. What's left is opening PRs, cloning, wiring and a CA bundle, not a new interface.
-3. **PAT variable:** the code reads `AZURE_DEVOPS_EXT_PAT`, the `az devops` CLI's name. The handoff suggests `ONCTL_ADO_PAT`.
+2. **Wave 1 is done for unattended `--egress proxy` runs** (see wave 1). The existing `pkg/forge` Azure DevOps client wasn't needed: the PR is opened on the box, over REST.
+3. **PAT variable:** both are read: `ONCTL_ADO_PAT` first, then `AZURE_DEVOPS_EXT_PAT` (the `az devops` CLI's name).
 4. **The handoff's "never write tokens to disk" rule:** `--github store`, which unattended runs use without `--egress`, logs the token in to `gh` on the box's disk. Under `--egress proxy` the token stays on the host. Azure DevOps must not copy `store`. It uses the `--egress` style (option D, see wave 1).
 5. **Agent-agnostic:** the `Agent` type is the seam. Claude-specific paths (OAuth token, `--harness`, `claude -p` stream-json parsing for status and logs) run through `pkg/run`, so OpenCode is more than a new install line.
 6. **Egress allowlist and audit log:** the handoff lists them as Enterprise (closed) features. The per-box egress firewall and allowlist already ship in open-source onctl (`--egress proxy`), but the proxy itself is a separate program. See the open questions below.
@@ -182,14 +182,16 @@ control plane**. One developer runs `onctl claude --task …` (or
 OpenCode) against a box on the host. The server kit comes after the
 pilot, unless the customer needs the dashboard for the demo.
 
-**Wave 1: forge (Azure DevOps Server)**
+**Wave 1: forge (Azure DevOps Server), done for `--egress proxy` runs**
 
-- The forge is chosen from the origin URL (`github.com` / GHES host / `…/_git/…`). `--forge github|azuredevops` is an override. `--git-url` replaces the GitHub-only clone URL.
-- **Credentials: decided, the same way as Claude Code's cloud environments (option D).** The PAT never reaches the box. Under `--egress proxy` the box gets a placeholder, and the host-side proxy injects the real PAT, for the run's repositories only. That covers clone, push and the REST API.
-- **PRs: decided, opened from the box over the forge's REST API (option D),** as GitHub runs under `--egress proxy` already do. The box-side runner opens the PR from the `pr.md` the agent writes, with the Azure DevOps pull request API (`POST …/_apis/git/repositories/{repo}/pullrequests`), and the agent is told to use the same API for comments. The proxy allows only the run's repositories, as `github_repos` does for GitHub.
-- The proxy needs Azure DevOps rules next to `github_repos`: the collection URL's repository paths, git smart-HTTP, and the same branch-only push limits.
-- A CA bundle option (`--ca-bundle` / `ONCTL_CA_BUNDLE`) for the forge HTTP clients and git on the box.
-- The PAT env var: `AZURE_DEVOPS_EXT_PAT` as today, plus `ONCTL_ADO_PAT` as an alias.
+Tested end to end on 2026-12-12 against a local Azure DevOps Server 20.0 (onctl-templates `azure-devops-server`). `onctl -p fc claude --egress proxy --repo https://<host>/<collection>/<project>/_git/<repo> --task "..."` cloned through the proxy, Claude pushed its branch, and the runner opened the pull request over REST. No credential reached the box.
+
+- **The forge comes from the repository.** `--repo` takes `owner/name` for GitHub, or an Azure DevOps repository's `https://host/collection/project/_git/repo` URL. Without `--repo`, a task uses the origin of the project here, on either forge. The clone uses that URL as given. `--forge` and `--git-url` turned out to be unnecessary.
+- **Credentials: decided, the same way as Claude Code's cloud environments (option D).** The PAT never reaches the box. It comes from `ONCTL_ADO_PAT` or `AZURE_DEVOPS_EXT_PAT`, or is asked for. Under `--egress proxy` the host-side proxy injects it for the run's repositories only (`azure_devops_repos`). That covers clone, push and the REST API. An Azure DevOps repository without `--egress proxy` is refused.
+- **PRs: decided, opened from the box over REST (option D).** The runner opens the pull request from the agent's `pr.md` with `curl` and `jq`, through Azure DevOps' pull request API, targeting the default branch. A note in the system prompt points Claude at the same API, by the repository's name, for reading pull requests and commenting.
+- **Proxy:** sandbox-proxy's `azure_devops_repos` rules allow git smart-HTTP and the REST repository paths, by name, with branch-only pushes (sandbox-proxy #9).
+- **CA:** the box trusts only the proxy's CA. The forge's own CA (a self-signed or internal one) is the proxy's `upstream_ca`, configured on the host, so onctl needs no `--ca-bundle`.
+- **Not yet on Azure DevOps:** `--issue`, `--pr` (follow-ups on an open pull request), `--overlay`, and the TUI's repository list. These are still GitHub-only.
 
 **Wave 2: agent and LLM**
 

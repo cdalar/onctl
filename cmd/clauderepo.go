@@ -35,23 +35,52 @@ var claudeRepos []string
 // cloning.
 func parseRepos(specs []string) ([]string, error) {
 	var repos []string
-	owners := map[string]string{} // name -> owner
+	names := map[string]string{} // name -> repo
 	for _, spec := range specs {
 		repo, err := boxrun.ParseRepo(spec)
 		if err != nil {
 			return nil, err
 		}
-		owner, name, _ := strings.Cut(repo, "/")
-		if prev, ok := owners[name]; ok {
-			if prev == owner {
+		name := boxrun.RepoName(repo)
+		if prev, ok := names[name]; ok {
+			if prev == repo {
 				continue
 			}
-			return nil, fmt.Errorf("--repo: %s/%s and %s/%s would both be cloned to a directory called %s", prev, name, owner, name, name)
+			return nil, fmt.Errorf("--repo: %s and %s would both be cloned to a directory called %s", prev, repo, name)
 		}
-		owners[name] = owner
+		names[name] = repo
 		repos = append(repos, repo)
 	}
 	return repos, nil
+}
+
+// githubRepos is the repositories of repos on GitHub, not Azure DevOps.
+func githubRepos(repos []string) []string {
+	var gh []string
+	for _, r := range repos {
+		if !boxrun.IsAzureDevOps(r) {
+			gh = append(gh, r)
+		}
+	}
+	return gh
+}
+
+// checkAzureDevOps refuses what an Azure DevOps repository can't do yet.
+// Its PAT never reaches the box (sandbox-proxy adds it), so it needs
+// --egress proxy; --issue, --pr and --overlay talk to GitHub's API.
+func checkAzureDevOps(repos []string) error {
+	if len(githubRepos(repos)) == len(repos) {
+		return nil
+	}
+	switch {
+	case claudeEgress == "":
+		return errors.New("an Azure DevOps repository needs --egress proxy (onctl -p fc): its PAT stays on this host, and sandbox-proxy adds it to the box's requests")
+	case claudeIssue != 0 || claudePR != 0:
+		return errors.New("--issue and --pr work with GitHub repositories only, for now")
+	case claudeOverlay != "":
+		return errors.New("--overlay works with GitHub repositories only, for now")
+	}
+	return nil
 }
 
 // repoConflicts names the claude flags that make no sense with --repo,
@@ -86,6 +115,9 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	repos, err := reposToUse()
 	if err != nil {
+		return none, nil, err
+	}
+	if err := checkAzureDevOps(repos); err != nil {
 		return none, nil, err
 	}
 	if err := checkPRFlags(claudePR, repos, claudeIssue); err != nil {
@@ -170,7 +202,7 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	// several) and the task; --box names the box, not the branch.
 	prefix := "workspace"
 	if len(repos) == 1 {
-		_, prefix, _ = strings.Cut(repos[0], "/")
+		prefix = boxrun.RepoName(repos[0])
 	}
 	gen, err := newBoxName(cmd.Context(), prefix, slugText)
 	if err != nil {
@@ -181,10 +213,13 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 		name = claudeBox
 	}
 	// Asked for here, not when the box is prepared, so a run with no
-	// token fails before a box is made for it.
-	token, err := githubToken(name, strings.Join(cloned, ", "))
-	if err != nil {
-		return none, nil, err
+	// token fails before a box is made for it. Azure DevOps' PAT is
+	// applyEgress's.
+	var token string
+	if gh := githubRepos(cloned); len(gh) > 0 {
+		if token, err = githubToken(name, strings.Join(gh, ", ")); err != nil {
+			return none, nil, err
+		}
 	}
 	branch := gen.branch()
 	if claudePR != 0 {
@@ -279,5 +314,5 @@ func repoAttachHint(repos []string, box string) string {
 }
 
 func init() {
-	claudeCmd.Flags().StringSliceVarP(&claudeRepos, "repo", "R", nil, "GitHub repository (owner/name) to clone on a box of its own (claude-<name>), on a new onctl/... branch, instead of copying a project from here; repeat or comma-separate for several, cloned side by side (with --task, --issue or --pr the default is this directory's origin)")
+	claudeCmd.Flags().StringSliceVarP(&claudeRepos, "repo", "R", nil, "GitHub repository (owner/name), or Azure DevOps one (https://host/collection/project/_git/repo, with --egress proxy), to clone on a box of its own (claude-<name>), on a new onctl/... branch, instead of copying a project from here; repeat or comma-separate for several, cloned side by side (with --task, --issue or --pr the default is this directory's origin)")
 }

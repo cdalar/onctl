@@ -446,10 +446,11 @@ func (s *Session) putProject(ctx context.Context) error {
 	return nil
 }
 
-// cloneRepo clones repo from GitHub to dir on the box, on Branch.
+// cloneRepo clones repo (from GitHub, or its Azure DevOps URL) to dir on
+// the box, on Branch.
 func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
 	say(s.o.Progress, "Cloning %s on %s...", repo, s.Name)
-	url := "https://github.com/" + repo + ".git"
+	url := RepoCloneURL(repo)
 	script := CloneScript(url, dir, s.o.Branch)
 	if s.o.BranchExists {
 		script = CloneBranchScript(url, dir, s.o.Branch)

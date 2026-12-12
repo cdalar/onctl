@@ -2,12 +2,18 @@ package run
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -349,4 +355,76 @@ esac`
 	status, created = taskRunner(t, root, "", g, "GOAL="+g.TaskDir+"; "+writePR, gh("https://github.com/o/n/pull/4"))
 	assert.Empty(t, created)
 	assert.Contains(t, status, `"pr_url":"https://github.com/o/n/pull/4"`)
+}
+
+// With an Azure DevOps origin, the REST runner finds and opens the pull
+// request with curl against Azure DevOps' API (the proxy adds the PAT on a
+// box): the default branch as the target, the file's title and body.
+func TestTaskRunnerOpensAzureDevOpsPR(t *testing.T) {
+	jq, err := exec.LookPath("jq")
+	if err != nil {
+		t.Skip("jq not installed")
+	}
+	const branch = "boxctl/x-ab12cd"
+	writePR := `printf 'Fix the bug\n\n## Summary\nfixed\n' >"$GOAL/pr.md"`
+	var mu sync.Mutex
+	var created []string
+	existing := 0
+	const api = "/Coll/proj/_apis/git/repositories/n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == "GET" && r.URL.Path == api+"/pullrequests":
+			assert.Equal(t, "refs/heads/"+branch, r.URL.Query().Get("searchCriteria.sourceRefName"))
+			if existing > 0 {
+				_, _ = fmt.Fprintf(w, `{"value":[{"pullRequestId":%d}]}`, existing)
+				return
+			}
+			_, _ = io.WriteString(w, `{"value":[]}`)
+		case r.Method == "GET" && r.URL.Path == api:
+			_, _ = io.WriteString(w, `{"name":"n","defaultBranch":"refs/heads/main"}`)
+		case r.Method == "POST" && r.URL.Path == api+"/pullrequests":
+			b, _ := io.ReadAll(r.Body)
+			created = append(created, string(b))
+			_, _ = io.WriteString(w, `{"pullRequestId":7}`)
+		default:
+			http.Error(w, "unexpected "+r.Method+" "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	origin := srv.URL + "/Coll/proj/_git/n"
+	run := func() (string, []string) {
+		root := t.TempDir()
+		dir := pushedClone(t, root, "n", branch, true)
+		runIn(t, dir, "git", "remote", "set-url", "origin", origin)
+		runIn(t, dir, "git", "config", "url."+filepath.Join(root, "n.git")+".insteadOf", origin)
+		bin := filepath.Join(root, "bin")
+		require.NoError(t, os.MkdirAll(bin, 0o755))
+		require.NoError(t, os.Symlink(jq, filepath.Join(bin, "jq")))
+		g := TaskRunner{Dir: dir, Branch: branch, TaskDir: filepath.Join(root, "goal"), EnvFile: filepath.Join(root, "none"), GH: filepath.Join(root, "gh"), REST: true}
+		status, _ := taskRunner(t, root, bin, g, "GOAL="+g.TaskDir+"; "+writePR, "exit 1")
+		mu.Lock()
+		defer mu.Unlock()
+		got := created
+		created = nil
+		return status, got
+	}
+
+	status, posted := run()
+	assert.Contains(t, status, `"status":"done"`)
+	assert.Contains(t, status, `"pr_url":"`+origin+`/pullrequest/7"`)
+	require.Len(t, posted, 1)
+	var pr map[string]string
+	require.NoError(t, json.Unmarshal([]byte(posted[0]), &pr))
+	assert.Equal(t, map[string]string{"sourceRefName": "refs/heads/" + branch, "targetRefName": "refs/heads/main",
+		"title": "Fix the bug", "description": "## Summary\nfixed\n"}, pr)
+
+	// One there already (a follow-up's): found, not opened.
+	mu.Lock()
+	existing = 4
+	mu.Unlock()
+	status, posted = run()
+	assert.Empty(t, posted)
+	assert.Contains(t, status, `"pr_url":"`+origin+`/pullrequest/4"`)
 }

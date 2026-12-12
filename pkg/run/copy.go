@@ -478,6 +478,23 @@ git -C ` + d + ` config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*
 git -C ` + d + ` checkout -q -b ` + ShellQuote(branch)
 }
 
+// ProjectRepo is the project's repository as ParseRepo returns it, from
+// its origin: GitHubRepo's owner/name, or an Azure DevOps repository's
+// URL -- or "" for neither.
+func ProjectRepo(dir string) string {
+	if repo := GitHubRepo(dir); repo != "" {
+		return repo
+	}
+	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
+	if err != nil {
+		return ""
+	}
+	if repo, err := parseAzureDevOps(strings.TrimSpace(string(out))); err == nil {
+		return repo
+	}
+	return ""
+}
+
 // GitHubRepo is the project's GitHub repository as owner/name, from its
 // origin, or "" -- only for telling the user what to scope a token to.
 func GitHubRepo(dir string) string {
