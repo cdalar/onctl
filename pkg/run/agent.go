@@ -2,8 +2,8 @@ package run
 
 import "strings"
 
-// Agent is a coding agent run on a box -- Claude Code today -- or rather
-// the little that is its own: what it's called, and how it's installed
+// Agent is a coding agent run on a box -- Claude Code or OpenCode -- or
+// rather the little that is its own: what it's called, and how it's installed
 // and started. The box, the project, the multiplexer, workspaces, GitHub
 // and the wip refs don't depend on it.
 type Agent struct {
@@ -22,6 +22,10 @@ type Agent struct {
 	// Continue is its flag that picks the last conversation back up; ""
 	// when it has none.
 	Continue string
+	// Task is its command for an unattended run (TaskRunner): the prompt in
+	// "$d/prompt.txt" carried out to the end with nothing asked, one JSON
+	// event a line on stdout. args are the run's extra ones, quoted.
+	Task func(args string) string
 }
 
 // Claude is Claude Code. Its installer is Anthropic's, which installs to
@@ -31,6 +35,9 @@ var Claude = &Agent{
 	Name: "claude", Title: "Claude", Product: "Claude Code",
 	Bin: "claude", BinDir: ".local/bin", Install: "curl -fsSL https://claude.ai/install.sh | bash",
 	Mux: "herdr", Continue: "--continue",
+	Task: func(args string) string {
+		return `claude -p "$(cat "$d/prompt.txt")" --dangerously-skip-permissions --output-format stream-json --verbose ` + args
+	},
 }
 
 // path is shell that puts the agent's directory on PATH.

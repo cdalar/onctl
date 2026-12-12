@@ -19,6 +19,9 @@ import (
 // Tool calls that run together all come before any of their results, so
 // a result is labelled with its call's tool (tools, by tool_use id). The
 // final result line repeats Claude's last text; lastText drops that.
+//
+// OpenCode's events (opencode run --format json) have their own shape, told
+// apart by sessionID: see formatOpenCode.
 type logFormatter struct {
 	w        io.Writer
 	buf      []byte
@@ -97,6 +100,10 @@ func (f *logFormatter) formatLine(line string) string {
 	if json.Unmarshal([]byte(line), &ev) != nil || ev.Type == "" {
 		return raw
 	}
+	var oc openCodeEvent
+	if json.Unmarshal([]byte(line), &oc) == nil && oc.SessionID != "" {
+		return f.formatOpenCode(oc)
+	}
 	switch ev.Type {
 	case "system":
 		if ev.Subtype == "init" {
@@ -149,6 +156,76 @@ func (f *logFormatter) formatLine(line string) string {
 		return "" // one of Claude's events, just not one worth showing
 	}
 	return raw
+}
+
+// openCodeEvent is a line of opencode run --format json: a finished tool
+// call with its result, a piece of text, or an error. There is none at the
+// end of the run.
+type openCodeEvent struct {
+	Type      string `json:"type"`
+	SessionID string `json:"sessionID"`
+	Part      struct {
+		Text  string `json:"text"`
+		Tool  string `json:"tool"`
+		State struct {
+			Status string                 `json:"status"`
+			Input  map[string]interface{} `json:"input"`
+			Output string                 `json:"output"`
+			Error  json.RawMessage        `json:"error"`
+			// Metadata has a shell command's exit status: one that failed is
+			// "completed" all the same.
+			Metadata struct {
+				Metadata struct {
+					Exit int `json:"exit"`
+				} `json:"metadata"`
+			} `json:"metadata"`
+		} `json:"state"`
+	} `json:"part"`
+	Error struct {
+		Type    string `json:"type"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// formatOpenCode renders one of OpenCode's events like Claude's.
+func (f *logFormatter) formatOpenCode(ev openCodeEvent) string {
+	switch ev.Type {
+	case "text":
+		if t := strings.TrimSpace(plain(ev.Part.Text)); t != "" {
+			return t + "\n"
+		}
+	case "tool_use":
+		st := ev.Part.State
+		mark, result := f.paint("32", "✔"), st.Output
+		if st.Status == "error" {
+			result = resultError(st.Error)
+		}
+		if st.Status == "error" || st.Metadata.Metadata.Exit != 0 {
+			mark = f.paint("31", "✘")
+		}
+		name := f.paint("1", plain(ev.Part.Tool))
+		return fmt.Sprintf("%s %s %s\n  %s %s: %s\n", f.paint("36", "▶"), name, f.paint("2", toolSummary(st.Input)),
+			mark, name, f.paint("2", truncateLine(result, 200)))
+	case "error":
+		return f.paint("1;31", "── ✘ "+truncateLine(ev.Error.Type+": "+ev.Error.Message, 400)) + "\n"
+	}
+	return "" // a step's start or end, or something newer
+}
+
+// resultError is a failed tool call's error: a string, or an object with a
+// message.
+func resultError(c json.RawMessage) string {
+	var s string
+	if json.Unmarshal(c, &s) == nil {
+		return s
+	}
+	var e struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(c, &e) == nil && e.Message != "" {
+		return e.Message
+	}
+	return string(c)
 }
 
 // toolSummary is a tool call's input on one line: the argument people

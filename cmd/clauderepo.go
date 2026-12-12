@@ -176,7 +176,7 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	if err != nil {
 		return none, nil, err
 	}
-	if err := useModel(&o, h, claudeModelFlags(), task != ""); err != nil {
+	if err := useRunModel(&o, h, task != ""); err != nil {
 		return none, nil, err
 	}
 	if task == "" && claudePR == 0 {

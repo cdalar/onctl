@@ -92,7 +92,7 @@ func runLabels(kind string, repos []string, branch string, issue, pr int) map[st
 	if kind == "" {
 		kind = boxrun.RunRepo
 	}
-	labels := boxrun.RunLabels(kind, boxrun.Claude.Name, "", repos, branch)
+	labels := boxrun.RunLabels(kind, claudeAgent.Name, "", repos, branch)
 	if kind != boxrun.RunRepo {
 		labels[boxrun.LabelPauseWhenDone] = backlog.PauseWhenDone
 	}

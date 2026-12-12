@@ -62,24 +62,40 @@ func applyEgress(o *boxrun.Options, repos []string, token string) error {
 	if o.GitHubSet && o.GitHub != boxrun.GitHubOff {
 		return fmt.Errorf("--egress proxy keeps the GitHub token here, for the proxy: leave out --github %s", o.GitHub)
 	}
-	name, value, err := claudeCredential(claudeAuth)
-	if err != nil {
-		return err
-	}
 	rules, secrets := []map[string]any{}, map[string]string{}
-	switch name {
-	case claudeTokenVar:
+	var name, value string
+	var err error
+	if claudeLLM == nil {
+		if name, value, err = claudeCredential(claudeAuth); err != nil {
+			return err
+		}
+	} else {
+		rule, err := claudeLLM.egressRule()
+		if err != nil {
+			return err
+		}
+		rules = append(rules, rule)
+		if claudeLLM.Key != "" {
+			secrets["llm"] = claudeLLM.Key
+		}
+		o.Env, o.APIKey = claudeLLM.env(""), ""
+	}
+	switch {
+	case claudeLLM != nil:
+	case name == claudeTokenVar:
 		rules = append(rules, map[string]any{"host": "api.anthropic.com",
 			"inject": map[string]any{"header": "Authorization", "prefix": "Bearer ", "from_secret": "anthropic"}})
 		o.Env, o.APIKey = "export "+claudeTokenVar+"="+egressTokenPlaceholder+"\n", ""
-	case claudeAPIKeyVar:
+	case name == claudeAPIKeyVar:
 		rules = append(rules, map[string]any{"host": "api.anthropic.com",
 			"inject": map[string]any{"header": "x-api-key", "from_secret": "anthropic"}})
 		o.Env, o.APIKey = "export "+claudeAPIKeyVar+"="+egressAPIKeyPlaceholder+"\n", egressAPIKeyPlaceholder
 	default:
 		return errors.New("--egress proxy needs Claude's login here, not /login on the box: run onctl claude login once, or use --claude-auth api-key")
 	}
-	secrets["anthropic"] = value
+	if claudeLLM == nil {
+		secrets["anthropic"] = value
+	}
 
 	box := o.Box
 	if box == "" {
@@ -98,7 +114,7 @@ func applyEgress(o *boxrun.Options, repos []string, token string) error {
 			map[string]any{"host": "github.com", "github_repos": gh,
 				"inject": map[string]any{"basic_user": "x-access-token", "from_secret": "github"}})
 		o.Env += "export GH_TOKEN=" + egressGHPlaceholder + "\n"
-		o.Args = append(o.Args, "--append-system-prompt", egressGitHubNote)
+		instruct(o, egressGitHubNote)
 	}
 	if ado := azureDevOpsRepos(repos); len(ado) > 0 {
 		pat, err := azureDevOpsPAT(box, strings.Join(ado, ", "))
@@ -120,7 +136,16 @@ func applyEgress(o *boxrun.Options, repos []string, token string) error {
 			rules = append(rules, map[string]any{"host": h, "azure_devops_repos": byHost[h],
 				"inject": map[string]any{"basic_user": "pat", "from_secret": "azuredevops"}})
 		}
-		o.Args = append(o.Args, "--append-system-prompt", azureDevOpsNote(ado))
+		instruct(o, azureDevOpsNote(ado))
+	}
+	// sandbox-proxy keeps one rule per host: a second would replace the
+	// first, credentials and all.
+	for i, r := range rules {
+		for _, other := range rules[:i] {
+			if strings.EqualFold(fmt.Sprint(r["host"]), fmt.Sprint(other["host"])) {
+				return fmt.Errorf("--egress proxy can't tell the LLM server and the repositories apart when both are on %s: give one of them another host name", r["host"])
+			}
+		}
 	}
 	o.GitHub = boxrun.GitHubOff
 	o.Spec.EgressProxy, o.Spec.EgressAllow, o.Spec.EgressSecrets = true, rules, secrets
@@ -129,7 +154,11 @@ func applyEgress(o *boxrun.Options, repos []string, token string) error {
 		if len(repos) > 0 {
 			where = strings.Join(repos, ", ") + " only"
 		}
-		_, _ = fmt.Fprintf(o.Progress, "Egress proxy: the VM reaches only sandbox-proxy, which adds Claude's login and reaches %s; the credentials stay on this host.\n", where)
+		llm := "adds Claude's login"
+		if claudeLLM != nil {
+			llm = "reaches the LLM at " + claudeLLM.Base
+		}
+		_, _ = fmt.Fprintf(o.Progress, "Egress proxy: the VM reaches only sandbox-proxy, which %s and reaches %s; the credentials stay on this host.\n", llm, where)
 	}
 	return nil
 }
@@ -146,6 +175,9 @@ func egressRepos(dir string) []string {
 // claudeRunEnv is claudeEnv for the run, or nothing with --egress, whose
 // Claude gets a placeholder instead (applyEgress).
 func claudeRunEnv() (env, apiKey string, err error) {
+	if claudeLLM != nil {
+		return claudeLLM.env(claudeLLM.boxKey()), "", nil
+	}
 	if claudeEgress != "" {
 		return "", "", nil
 	}

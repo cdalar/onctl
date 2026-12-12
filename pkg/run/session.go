@@ -85,6 +85,9 @@ type Options struct {
 	// Env is the agent's environment, a sourceable file (its credentials),
 	// and APIKey an API key in it, to pre-approve.
 	Env, APIKey string
+	// Provide, unless nil, puts the agent's binary on the box from here,
+	// before the box would install it itself: one that can't download it.
+	Provide func(ctx context.Context, box *SSH) error
 	// Configure, unless nil, puts the CLI's own agent configuration on
 	// the box (boxctl's harness), on top of yours: it runs once
 	// CopyClaudeConfig is done, so it wins where they overlap. Its error
@@ -299,6 +302,11 @@ func (s *Session) Prepare(ctx context.Context) error {
 	s.resolveGitHub(ctx)
 	_, vm := s.boxes.(interface{ Provider() string })
 	setup := func() error {
+		if s.o.Provide != nil {
+			if err := s.o.Provide(ctx, s.Box); err != nil {
+				return fmt.Errorf("putting %s on %s: %w", a.Product, s.Name, err)
+			}
+		}
 		if err := s.Box.Run(ctx, a.SetupScript(s.Mux), nil); err != nil {
 			return fmt.Errorf("installing %s on %s: %w", a.Product, s.Name, err)
 		}

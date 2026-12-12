@@ -38,7 +38,7 @@ step per line (--raw for Claude's JSON lines).
 
 func init() {
 	claudeLogsCmd.Flags().BoolVarP(&claudeLogsFollow, "follow", "f", false, "keep following the log until the run ends")
-	claudeLogsCmd.Flags().BoolVar(&claudeLogsRaw, "raw", false, "print the log as Claude's JSON lines")
+	claudeLogsCmd.Flags().BoolVar(&claudeLogsRaw, "raw", false, "print the log as the agent's JSON lines")
 	claudeCmd.AddCommand(claudeLogsCmd)
 }
 
