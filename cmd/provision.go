@@ -47,18 +47,6 @@ func printProgress(s *ui.Spinner, setup *box.Setup) {
 	var started time.Time
 	setup.Progress = func(st box.Step) {
 		switch st.Kind {
-		case box.StepDomain:
-			if !st.Done {
-				s.Suffix = " Requesting Domain..."
-				s.Restart()
-				return
-			}
-			s.Stop()
-			if st.Err != nil {
-				fmt.Println("\033[31m✘\033[0m Error on Domain: " + st.Err.Error())
-			} else {
-				fmt.Println("\033[32m✔\033[0m Domain is ready: " + st.Item)
-			}
 		case box.StepReady:
 			if !st.Done {
 				s.Suffix = " Waiting for VM to be ready..."

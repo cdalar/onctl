@@ -23,7 +23,6 @@ vm:
   name: "test-vm"
   sshPort: 2222
   cloudInitFile: "cloud-init.yaml"
-domain: "example.com"
 `
 	tmpFile, err := os.CreateTemp("", "config-*.yaml")
 	assert.NoError(t, err)
@@ -53,7 +52,6 @@ domain: "example.com"
 	assert.Equal(t, "test-vm", config.Vm.Name)
 	assert.Equal(t, 2222, config.Vm.SSHPort)
 	assert.Equal(t, "cloud-init.yaml", config.Vm.CloudInitFile)
-	assert.Equal(t, "example.com", config.Domain)
 }
 
 func TestParseConfigFile_NonExistentFile(t *testing.T) {
@@ -117,7 +115,6 @@ func TestCreateCmd_HasFlags(t *testing.T) {
 		{"ssh-port", "P", "ssh port"},
 		{"cloud-init", "i", "cloud-init file"},
 		{"dot-env", "", "dot-env (.env) file"},
-		{"domain", "", "request a domain name for the VM"},
 		{"vars", "e", "Environment variables passed to the script"},
 		{"file", "f", "Path to configuration YAML file"},
 	}
@@ -128,14 +125,6 @@ func TestCreateCmd_HasFlags(t *testing.T) {
 		assert.Equal(t, flag.shorthand, f.Shorthand, "%s flag should have '%s' shorthand", flag.name, flag.shorthand)
 		assert.Contains(t, f.Usage, flag.usage, "%s flag should have correct usage", flag.name)
 	}
-}
-
-func TestCreateCmd_HasUsageTemplate(t *testing.T) {
-	// Test that create command has usage template with environment variables
-	usage := createCmd.UsageTemplate()
-	assert.Contains(t, usage, "Environment Variables")
-	assert.Contains(t, usage, "CLOUDFLARE_API_TOKEN")
-	assert.Contains(t, usage, "CLOUDFLARE_ZONE_ID")
 }
 
 func TestSSHCmd_ValidArgsFunction(t *testing.T) {
@@ -158,7 +147,6 @@ func TestCmdCreateOptions_StructBasics(t *testing.T) {
 		ApplyFiles:    []string{"script1.sh", "script2.sh"},
 		DotEnvFile:    ".env",
 		Variables:     []string{"VAR1=value1", "VAR2=value2"},
-		Domain:        "example.com",
 		DownloadFiles: []string{"file1.txt"},
 		UploadFiles:   []string{"file2.txt"},
 		ConfigFile:    "config.yaml",
@@ -170,7 +158,6 @@ func TestCmdCreateOptions_StructBasics(t *testing.T) {
 	assert.Equal(t, []string{"script1.sh", "script2.sh"}, opts.ApplyFiles)
 	assert.Equal(t, ".env", opts.DotEnvFile)
 	assert.Equal(t, []string{"VAR1=value1", "VAR2=value2"}, opts.Variables)
-	assert.Equal(t, "example.com", opts.Domain)
 	assert.Equal(t, []string{"file1.txt"}, opts.DownloadFiles)
 	assert.Equal(t, []string{"file2.txt"}, opts.UploadFiles)
 	assert.Equal(t, "config.yaml", opts.ConfigFile)
@@ -186,7 +173,6 @@ func TestCmdCreateOptions_ZeroValues(t *testing.T) {
 	assert.Nil(t, opts.ApplyFiles)
 	assert.Equal(t, "", opts.DotEnvFile)
 	assert.Nil(t, opts.Variables)
-	assert.Equal(t, "", opts.Domain)
 	assert.Nil(t, opts.DownloadFiles)
 	assert.Nil(t, opts.UploadFiles)
 	assert.Equal(t, "", opts.ConfigFile)

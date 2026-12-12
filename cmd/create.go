@@ -26,7 +26,6 @@ type cmdCreateOptions struct {
 	DotEnvFile    string   `yaml:"dotEnvFile"`
 	Variables     []string `yaml:"variables"`
 	Vm            cloud.Vm `yaml:"vm"`
-	Domain        string   `yaml:"domain"`
 	DownloadFiles []string `yaml:"downloadFiles"`
 	UploadFiles   []string `yaml:"uploadFiles"`
 	ConfigFile    string   `yaml:"configFile"`
@@ -101,7 +100,6 @@ func init() {
 	createCmd.Flags().IntVarP(&opt.Vm.SSHPort, "ssh-port", "P", 22, "ssh port")
 	createCmd.Flags().StringVarP(&opt.Vm.CloudInitFile, "cloud-init", "i", "", "cloud-init file")
 	createCmd.Flags().StringVar(&opt.DotEnvFile, "dot-env", "", "dot-env (.env) file")
-	createCmd.Flags().StringVar(&opt.Domain, "domain", "", "request a domain name for the VM")
 	createCmd.Flags().StringSliceVarP(&opt.Variables, "vars", "e", []string{}, "Environment variables passed to the script")
 	createCmd.Flags().StringVarP(&opt.ConfigFile, "file", "f", "", "Path to configuration YAML file")
 	createCmd.Flags().StringVar(&opt.Vm.Image, "image", "", "OS image to use (e.g. ubuntu-22.04, fedora-42)")
@@ -205,11 +203,6 @@ func init() {
 
 	// Register create command at root level for convenience
 	rootCmd.AddCommand(createCmd)
-	createCmd.SetUsageTemplate(createCmd.UsageTemplate() + `
-Environment Variables:
-  CLOUDFLARE_API_TOKEN  Cloudflare API Token (required for --domain)
-  CLOUDFLARE_ZONE_ID    Cloudflare Zone ID (required for --domain)
-`)
 }
 
 var createCmd = &cobra.Command{
@@ -244,7 +237,6 @@ var createCmd = &cobra.Command{
 		}
 		c := boxClient()
 		setup := box.Setup{
-			Domain:     opt.Domain,
 			Uploads:    parseUploads(opt.UploadFiles),
 			ApplyFiles: opt.ApplyFiles,
 			Downloads:  parseDownloads(opt.DownloadFiles),
@@ -256,7 +248,7 @@ var createCmd = &cobra.Command{
 		s.Suffix = " Checking vm..."
 		s.Start()
 		// box.Client.Create checks this again; checking here first fails
-		// before the key and domain steps, as it always has.
+		// before the key step, as it always has.
 		exists, err := c.Exists(opt.Vm.Name)
 		if err != nil {
 			s.Stop()

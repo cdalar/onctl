@@ -28,8 +28,8 @@ func TestLocalVMMCheck(t *testing.T) {
 	}
 }
 
-// An OpenShell sandbox has no root and no file transfer, and no public IP
-// for a domain: CheckSetup refuses those before the sandbox is made.
+// An OpenShell sandbox has no root and no file transfer: CheckSetup
+// refuses those before the sandbox is made.
 func TestCheckSetup_OpenShell(t *testing.T) {
 	c := Wrap("openshell", &cloud.ProviderOpenShell{})
 	assert.NoError(t, c.CheckSetup(cloud.Vm{}, Setup{}))
@@ -41,7 +41,6 @@ func TestCheckSetup_OpenShell(t *testing.T) {
 		assert.True(t, errors.Is(c.CheckSetup(cloud.Vm{}, s), cloud.ErrOpenShellApplyFiles), name)
 	}
 	assert.ErrorIs(t, c.CheckSetup(cloud.Vm{CloudInitFile: "ci.yaml"}, Setup{}), cloud.ErrOpenShellApplyFiles)
-	assert.Error(t, c.CheckSetup(cloud.Vm{}, Setup{Domain: "box"}), "a sandbox has no public IP to point a domain at")
 }
 
 // An image can only be chosen where the provider's Create takes one.

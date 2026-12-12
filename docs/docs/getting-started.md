@@ -143,7 +143,6 @@ Vm started.
 | `-e`, `--vars` / `--dot-env` | environment variables for the scripts |
 | `-k`, `--publicKey` | the public key to install (default `~/.ssh/id_rsa.pub`) |
 | `-P`, `--ssh-port` / `--username` | how to reach it afterwards |
-| `--domain` | a DNS name for it, through Cloudflare (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_ID`) |
 | `-f`, `--file` | all of the above from a YAML file |
 
 Firecracker and Cloud Hypervisor VMs take their resources on the command line
