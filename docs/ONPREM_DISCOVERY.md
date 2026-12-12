@@ -2,7 +2,8 @@
 
 *2026-12-11. Wave 0 of the on-prem pilot plan: what the code does today,
 and what an air-gapped install with an internal forge and a local model
-still needs.*
+still needs. Updated 2026-12-12: unattended runs work with `--egress proxy`
+(#1527), and runs under the proxy open pull requests over REST.*
 
 The target setup has no internet access and a local LLM served by vLLM
 (Anthropic Messages API). Git is hosted on Azure DevOps Server, and boxes
@@ -42,7 +43,7 @@ Parts of them are built. This document starts from what exists.
   - `forward` (default): while you are attached, a host-side server answers the box's token requests with `gh auth token` over a socket that ssh forwards. Nothing is stored on the box.
   - `store`: the token is logged in to `gh` on the box, so it sits on the box's disk until the box is destroyed.
   - `off`: no token.
-- **`--egress proxy`** (#1518): the box gets placeholder credentials, and the host-side proxy replaces them with the real GitHub token, for the run's repositories only.
+- **`--egress proxy`** (#1518, #1527): the box gets placeholder credentials, and the host-side proxy replaces them with the real GitHub token, for the run's repositories only. This works for attended and unattended runs.
 - **Clone without the token on disk:** `cmd/repollm.go:45` passes the token as an `http.extraheader` through `GIT_CONFIG_*` environment variables, never in the URL or the repo's config.
 - **Secrets on the box** go to `/run/boxctl`, a tmpfs (`pkg/run/mux.go:48`).
 
@@ -50,6 +51,7 @@ Parts of them are built. This document starts from what exists.
 
 - **Clone URL:** always rebuilt as `https://github.com/<owner/name>.git` (`pkg/run/copy.go:456`, `pkg/run/session.go:452`, `pkg/run/runs.go:103`). A repo with another origin is copied from this machine instead of cloned.
 - **Opening the PR:** the agent is told to run `gh pr create` (`pkg/run/runs.go:28`, `PRInstruction`). On unattended boxes, the box-side runner opens it with `gh`. No `forge.Code` method opens a PR.
+  - Under `--egress proxy`, `gh pr create` can't work: it uses GraphQL, and the proxy refuses GraphQL because the repository is in the request body. The runner then opens the PR with `gh api repos/{owner}/{repo}/pulls` (REST), and Claude is told to use `gh api` for pull requests and comments (`cmd/claudeegress.go`, `pkg/run/task.go`). Tried on a real fc host on 2026-12-12.
 - **Wiring:** nothing in `cmd` or `pkg/backlog` constructs `forge.NewAzureDevOps`. The backlog and overlay always use `forge.NewGitHub("github.com", …)` (`pkg/backlog/dispatch.go:333`, `pkg/backlog/local.go:163`, `cmd/claudeoverlay.go:34`).
 - **`forge.Tasks`** (issues as backlog) is implemented for GitHub only.
 - **Token helpers:** the box's credential helper and `gh` wrapper (`git-credential-boxctl`, claude-agent image) only know GitHub.
@@ -79,7 +81,7 @@ Parts of them are built. This document starts from what exists.
 - `--agent`
 - `--llm-base-url` and `--llm-model` on `onctl claude`
 - A run that needs no Claude OAuth token: today one is required unless the browser LLM path is used.
-- `DISABLE_AUTOUPDATER`: no code sets it, so Claude Code tries to update itself.
+- `DISABLE_AUTOUPDATER`: no code sets it, so Claude Code tries to update itself. Under `--egress proxy` the update check (`downloads.claude.ai`) and its telemetry (`http-intake.logs.us5.datadoghq.com`) show up as denied requests in the proxy's audit log; Claude works without them.
 - A pinned Claude Code version in the image.
 
 ## 3. Everything a box (or its host) pulls from the internet
@@ -137,20 +139,21 @@ Parts of them are built. This document starts from what exists.
 
 - **Network:** fc/ch boxes sit on a host bridge (`fcbr0`/`chbr0`), with one TAP device per box.
 - **NAT:** onctl sets up none, so a box reaches only the host unless the operator adds NAT. The control plane's on-prem kit **does** add NAT, with FORWARD ACCEPT, which gives boxes everything the host can reach.
-- **`--egress proxy`** (fc only, attended `onctl claude` runs; `cmd/claudeegress.go`, `internal/providerfc/egress.go`, `pkg/cloud/fc_egress.go`):
+- **`--egress proxy`** (fc only; attended and unattended `onctl claude` runs; `cmd/claudeegress.go`, `internal/providerfc/egress.go`, `pkg/cloud/fc_egress.go`):
   - **Firewall:** a per-box nftables bridge table lets the box reach only the proxy on the host. DNS, other boxes, IPv6 and spoofed addresses are dropped.
   - **Guest settings:** the proxy's CA is trusted on the box, and `HTTP(S)_PROXY` is set.
   - **Allowlist:** a per-box sandbox file for the proxy. It holds the global `fc.egressProxy.allow` rules plus `api.anthropic.com` and the run's GitHub repositories, with the real credentials injected by the proxy.
   - **The proxy:** a separate program. onctl neither installs nor runs it.
+    - For GitHub it allows only paths of the run's repositories and refuses GraphQL. A refused request inside the tunnel gets a JSON `{"message": ...}` body, so `gh` shows the reason.
+    - Pushes may only create or update branches: deleting a ref or pushing a tag is refused, over git and over the REST `git/refs` endpoint.
 - **Gaps:**
   - nothing for ch
-  - nothing for unattended runs: `--task`, `--issue` and `--pr` are refused (`cmd/clauderepo.go:118`)
   - nothing for plain `onctl create`
   - no default-deny without `--egress`
   - no DNS server setting
   - no way to allow an internal host such as a vLLM endpoint or TFS together with its own credential: the per-run rules know only Anthropic and GitHub
 
-This is close to the allowlist the pilot needs. The per-box firewall and the credential injection already exist; what's missing is a configurable destination list and support for unattended runs.
+This is close to the allowlist the pilot needs. The per-box firewall and the credential injection already exist; what's missing is a configurable destination list.
 
 ## 5. The control plane: what an on-prem `onctl Server` needs
 
@@ -168,7 +171,7 @@ are kept in that private repository, not here. In short:
 1. **Repositories:** see the table at the top. The control plane is `boxctl-io/boxctl`, not `boxctl-vms`.
 2. **Wave 1 is partly done.** `pkg/forge` already has the Azure DevOps Server REST client, PAT auth and `httptest` tests. What's left is opening PRs, cloning, wiring and a CA bundle, not a new interface.
 3. **PAT variable:** the code reads `AZURE_DEVOPS_EXT_PAT`, the `az devops` CLI's name. The handoff suggests `ONCTL_ADO_PAT`.
-4. **The handoff's "never write tokens to disk" rule:** `--github store`, which unattended runs use, logs the token in to `gh` on the box's disk. Azure DevOps must not copy that. It should use the `forward`/`--egress` style or `/run` tmpfs with `http.extraHeader`.
+4. **The handoff's "never write tokens to disk" rule:** `--github store`, which unattended runs use without `--egress`, logs the token in to `gh` on the box's disk. Under `--egress proxy` the token stays on the host. Azure DevOps must not copy `store`. It should use the `--egress` style or `/run` tmpfs with `http.extraHeader`.
 5. **Agent-agnostic:** the `Agent` type is the seam. Claude-specific paths (OAuth token, `--harness`, `claude -p` stream-json parsing for status and logs) run through `pkg/run`, so OpenCode is more than a new install line.
 6. **Egress allowlist and audit log:** the handoff lists them as Enterprise (closed) features. The per-box egress firewall and allowlist already ship in open-source onctl (`--egress proxy`), but the proxy itself is a separate program. See the open questions below.
 
@@ -197,7 +200,7 @@ pilot, unless the customer needs the dashboard for the demo.
 
 **Wave 3: air gap and egress**
 
-- **Egress:** `--egress proxy` takes configured destinations, such as the vLLM URL and the forge host with its PAT injected. It also works for unattended runs, now possible because the token stays host-side. Plus a box DNS setting.
+- **Egress:** `--egress proxy` takes configured destinations, such as the vLLM URL and the forge host with its PAT injected. (Unattended runs already work under it, #1527.) Plus a box DNS setting.
 - **Offline bundle:** `onctl offline-bundle build` collects onctl, Firecracker, the egress proxy, the kernel and images with pinned agents into one tarball. `install` sets up a Debian/Ubuntu host from it, following the RHEL 9 air-gapped script.
 - **URL overrides:** templates and catalog.
 - **Audit:** a JSON-lines audit log in onctl for runs, recording who, repo/branch, box, commands and PR.
@@ -211,4 +214,4 @@ pilot, unless the customer needs the dashboard for the demo.
    - Egress allowlist: `--egress` is already in open-source onctl, but the proxy is a separate program. Is on-prem egress an Enterprise feature?
    - Audit log: a local run log in onctl (open), or server-side only (closed)?
 3. **PAT variable:** keep `AZURE_DEVOPS_EXT_PAT` and add `ONCTL_ADO_PAT` as an alias?
-4. **PR opening:** host-side PR creation for Azure DevOps. Should GitHub runs move host-side too, or keep `gh pr create` on the box?
+4. **PR opening:** host-side PR creation for Azure DevOps, as wave 1 proposes? GitHub runs under `--egress proxy` went the other way: the box opens the PR over REST, and the token stays on the host because the proxy injects it. Azure DevOps could do the same, with the proxy injecting the PAT, so both forges work alike.
