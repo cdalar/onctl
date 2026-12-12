@@ -58,7 +58,7 @@ func issueTask(repo string, number int, extra string) string {
 }
 
 // reposToUse is the --repo values, or without any this directory's
-// GitHub repository.
+// repository on GitHub or Azure DevOps.
 func reposToUse() ([]string, error) {
 	if len(claudeRepos) > 0 {
 		return parseRepos(claudeRepos)
@@ -67,10 +67,10 @@ func reposToUse() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if repo := boxrun.GitHubRepo(dir); repo != "" {
+	if repo := boxrun.ProjectRepo(dir); repo != "" {
 		return []string{repo}, nil
 	}
-	return nil, fmt.Errorf("--task, --issue and --pr need a repository: pass --repo owner/name, or run it in a git repository whose origin is on GitHub (%s isn't)", dir)
+	return nil, fmt.Errorf("--task, --issue and --pr need a repository: pass --repo owner/name, or run it in a git repository whose origin is on GitHub or Azure DevOps (%s isn't)", dir)
 }
 
 // unattendedRunKind is the kind of the unattended run this command

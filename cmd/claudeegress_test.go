@@ -130,3 +130,65 @@ func TestTaskWithEgressKeepsTheTokenHere(t *testing.T) {
 	assert.Equal(t, []string{"--append-system-prompt", egressGitHubNote}, task.Args)
 	assert.Contains(t, task.Prompt, "pr.md", "the runner opens the pull request from the agent's file")
 }
+
+// An Azure DevOps repository gets a rule of its own: its host, the
+// collection/project/repo path sandbox-proxy's azure_devops_repos names it
+// by, and the PAT -- kept here, from ONCTL_ADO_PAT -- as basic auth. No
+// GitHub token is asked for, and Claude is pointed at Azure DevOps' REST
+// API by the repository's name.
+func TestApplyEgressAzureDevOps(t *testing.T) {
+	withEgress(t, egressProxy, claudeAuthAuto)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-real")
+	t.Setenv("ONCTL_GITHUB_TOKEN", "")
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
+	const repo = "https://ado.internal/DefaultCollection/proj/_git/web"
+	var o boxrun.Options
+
+	require.NoError(t, applyEgress(&o, []string{repo}, ""))
+
+	assert.Equal(t, map[string]string{"anthropic": "sk-ant-oat01-real", "azuredevops": "ado-pat-real"}, o.Spec.EgressSecrets)
+	assert.NotContains(t, o.Env, "GH_TOKEN", "no GitHub repository, no gh")
+	require.Len(t, o.Spec.EgressAllow, 2)
+	assert.Equal(t, map[string]any{"host": "ado.internal", "azure_devops_repos": []string{"DefaultCollection/proj/web"},
+		"inject": map[string]any{"basic_user": "pat", "from_secret": "azuredevops"}}, o.Spec.EgressAllow[1])
+	require.Len(t, o.Args, 2)
+	assert.Contains(t, o.Args[1], "https://ado.internal/DefaultCollection/proj/_apis/git/repositories/web")
+
+	// AZURE_DEVOPS_EXT_PAT, az devops' own, does too.
+	t.Setenv("ONCTL_ADO_PAT", "")
+	t.Setenv("AZURE_DEVOPS_EXT_PAT", "az-pat")
+	o = boxrun.Options{}
+	require.NoError(t, applyEgress(&o, []string{repo}, ""))
+	assert.Equal(t, "az-pat", o.Spec.EgressSecrets["azuredevops"])
+}
+
+// An unattended run on an Azure DevOps repository: no GitHub token asked
+// for, the PAT for the proxy, and --egress required, since the PAT must
+// not reach the box.
+func TestTaskOnAzureDevOps(t *testing.T) {
+	withTaskRun(t)
+	withEgress(t, egressProxy, claudeAuthAuto)
+	t.Setenv("ONCTL_GITHUB_TOKEN", "")
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
+	const repo = "https://ado.internal/DefaultCollection/proj/_git/web"
+	claudeRepos, claudeTask = []string{repo}, "fix the login bug"
+
+	o, task, err := repoRun(claudeCmd, nil)
+	require.NoError(t, err)
+	require.NotNil(t, task)
+	assert.Equal(t, []string{repo}, o.Repos)
+	assert.Contains(t, o.Box, "web")
+	assert.Equal(t, "ado-pat-real", o.Spec.EgressSecrets["azuredevops"])
+	assert.NotContains(t, o.Spec.EgressSecrets, "github")
+	assert.NotContains(t, task.Env, "ado-pat-real")
+	assert.Contains(t, task.Prompt, "a clone of "+repo)
+
+	claudeEgress = ""
+	_, _, err = repoRun(claudeCmd, nil)
+	assert.ErrorContains(t, err, "--egress proxy")
+
+	claudeEgress, claudeIssue = egressProxy, 3
+	t.Cleanup(func() { claudeIssue = 0 })
+	_, _, err = repoRun(claudeCmd, nil)
+	assert.ErrorContains(t, err, "GitHub repositories only")
+}

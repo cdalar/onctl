@@ -25,6 +25,47 @@ func TestParseRepo(t *testing.T) {
 	}
 }
 
+// --repo also takes an Azure DevOps repository's URL, normalized: no user
+// name (an origin often has one), no trailing slash, spaces escaped. Its
+// clone URL is itself, and sandbox-proxy's rule names it by host and
+// collection/project/repo.
+func TestParseRepoAzureDevOps(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://ado.internal/DefaultCollection/proj/_git/repo":     "https://ado.internal/DefaultCollection/proj/_git/repo",
+		"https://org@dev.azure.com/org/proj/_git/repo/":             "https://dev.azure.com/org/proj/_git/repo",
+		"https://tfs.internal:8443/tfs/Coll/My%20Project/_git/repo": "https://tfs.internal:8443/tfs/Coll/My%20Project/_git/repo",
+	} {
+		got, err := ParseRepo(in)
+		if err != nil || got != want {
+			t.Errorf("ParseRepo(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{
+		"http://ado.internal/Coll/proj/_git/repo",    // the proxy injects the PAT over HTTPS only
+		"https://ado.internal/proj/_git/repo",        // no collection
+		"https://ado.internal/Coll/proj/_git/repo/x", // not the repository
+		"https://ado.internal/Coll//proj/_git/repo",  // empty segment
+		"git@ssh.dev.azure.com:v3/org/proj/repo",     // ssh can't go through the proxy
+	} {
+		if got, err := ParseRepo(in); err == nil {
+			t.Errorf("ParseRepo(%q) = %q, want an error", in, got)
+		}
+	}
+	const repo = "https://tfs.internal:8443/tfs/Coll/My%20Project/_git/repo"
+	if !IsAzureDevOps(repo) || IsAzureDevOps("o/n") {
+		t.Error("IsAzureDevOps")
+	}
+	if RepoName(repo) != "repo" || RepoDir(repo) != "/root/repo" || RepoCloneURL(repo) != repo {
+		t.Errorf("name %q, dir %q, clone URL %q", RepoName(repo), RepoDir(repo), RepoCloneURL(repo))
+	}
+	if host, p := AzureDevOpsRule(repo); host != "tfs.internal" || p != "tfs/Coll/My Project/repo" {
+		t.Errorf("rule host %q, path %q", host, p)
+	}
+	if dirs, _ := RepoDirs([]string{"o/a", repo}); dirs[1] != "/root/workspace/repo" {
+		t.Errorf("dirs %v", dirs)
+	}
+}
+
 // The clone lands at /root/<name> and the box is named for it the way
 // every Claude box is, so `onctl claude --repo a/x` and `b/x` share one.
 func TestRepoDirAndBox(t *testing.T) {

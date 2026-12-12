@@ -126,19 +126,47 @@ func (g TaskRunner) Script() string {
 		// The same over REST: owner/name from origin's URL, the base is
 		// the repository's default branch, and with no file the title and
 		// body come from the last commit (gh pr create --fill's, for one).
+		//
+		// An Azure DevOps origin (.../_git/repo) goes to its REST API with
+		// curl instead; the proxy adds the PAT. A pull request's description
+		// is at most 4000 characters there.
 		prFor = `pr_for() {
+  case "$(git -C "$1" config --get remote.origin.url)" in
+  */_git/*) ado_pr_for "$1" "$2" ;;
+  *) gh_pr_for "$1" "$2" ;;
+  esac
+  if [ -n "$u" ]; then [ -n "$first" ] || first=$u; urls="$urls${urls:+,}\"$u\""; fi
+}
+pr_text() { # dir file: the title, and the body in file.body
+  if [ -s "$2" ]; then
+    title=$(head -n 1 "$2"); tail -n +3 "$2" >"$2.body"
+  else
+    title=$(git -C "$1" log -1 --format=%s); git -C "$1" log -1 --format=%b >"$2.body"
+  fi
+}
+ado_pr_for() {
+  o=$(git -C "$1" config --get remote.origin.url)
+  api="${o%%/_git/*}/_apis/git/repositories/${o##*/_git/}"
+  src=refs/heads/` + ShellQuote(g.Branch) + `
+  n=$(curl -fsS "$api/pullrequests?api-version=7.0&searchCriteria.status=all&searchCriteria.sourceRefName=$src" 2>/dev/null | jq -r '.value[0].pullRequestId // empty')
+  u=""; [ -z "$n" ] || u="$o/pullrequest/$n"
+  if [ -z "$u" ] && [ "$rc" -eq 0 ] && git -C "$1" ls-remote --exit-code --heads origin ` + ShellQuote(g.Branch) + ` >/dev/null 2>&1; then
+    pr_text "$1" "$2"
+    base=$(curl -fsS "$api?api-version=7.0" 2>>"$d/pr.log" | jq -r '.defaultBranch // empty') && [ -n "$base" ] &&
+      n=$(jq -n --arg s "$src" --arg t "$base" --arg title "$title" --rawfile body "$2.body" \
+          '{sourceRefName: $s, targetRefName: $t, title: $title, description: $body[0:4000]}' |
+        curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$api/pullrequests?api-version=7.0" 2>>"$d/pr.log" |
+        jq -r '.pullRequestId // empty') && [ -n "$n" ] && u="$o/pullrequest/$n"
+  fi
+}
+gh_pr_for() {
   r=$(git -C "$1" config --get remote.origin.url | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
   u=$("$gh" api "repos/$r/pulls?state=all&head=${r%%/*}:"` + ShellQuote(g.Branch) + ` --jq '.[0].html_url // empty' 2>/dev/null)
   if [ -z "$u" ] && [ "$rc" -eq 0 ] && git -C "$1" ls-remote --exit-code --heads origin ` + ShellQuote(g.Branch) + ` >/dev/null 2>&1; then
-    if [ -s "$2" ]; then
-      title=$(head -n 1 "$2"); tail -n +3 "$2" >"$2.body"
-    else
-      title=$(git -C "$1" log -1 --format=%s); git -C "$1" log -1 --format=%b >"$2.body"
-    fi
+    pr_text "$1" "$2"
     base=$("$gh" api "repos/$r" --jq .default_branch 2>>"$d/pr.log") &&
       u=$("$gh" api "repos/$r/pulls" -f head=` + ShellQuote(g.Branch) + ` -f base="$base" -f title="$title" -F body=@"$2.body" --jq .html_url 2>>"$d/pr.log")
   fi
-  if [ -n "$u" ]; then [ -n "$first" ] || first=$u; urls="$urls${urls:+,}\"$u\""; fi
 }`
 	}
 	var extra []string

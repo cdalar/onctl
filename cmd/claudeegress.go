@@ -3,10 +3,12 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/cdalar/onctl/pkg/cloud"
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	"golang.org/x/term"
 )
 
 // --egress proxy: Claude on an fc microVM that reaches only sandbox-proxy
@@ -79,41 +81,63 @@ func applyEgress(o *boxrun.Options, repos []string, token string) error {
 	}
 	secrets["anthropic"] = value
 
-	if len(repos) > 0 {
-		box := o.Box
-		if box == "" {
-			box = "The box"
-		}
+	box := o.Box
+	if box == "" {
+		box = "The box"
+	}
+	if gh := githubRepos(repos); len(gh) > 0 {
 		if token == "" {
-			if token, err = githubToken(box, strings.Join(repos, ", ")); err != nil {
+			if token, err = githubToken(box, strings.Join(gh, ", ")); err != nil {
 				return err
 			}
 		}
 		secrets["github"] = token
 		rules = append(rules,
-			map[string]any{"host": "api.github.com", "github_repos": repos,
+			map[string]any{"host": "api.github.com", "github_repos": gh,
 				"inject": map[string]any{"header": "Authorization", "prefix": "Bearer ", "from_secret": "github"}},
-			map[string]any{"host": "github.com", "github_repos": repos,
+			map[string]any{"host": "github.com", "github_repos": gh,
 				"inject": map[string]any{"basic_user": "x-access-token", "from_secret": "github"}})
 		o.Env += "export GH_TOKEN=" + egressGHPlaceholder + "\n"
 		o.Args = append(o.Args, "--append-system-prompt", egressGitHubNote)
 	}
+	if ado := azureDevOpsRepos(repos); len(ado) > 0 {
+		pat, err := azureDevOpsPAT(box, strings.Join(ado, ", "))
+		if err != nil {
+			return err
+		}
+		secrets["azuredevops"] = pat
+		// One rule per host, naming its repositories.
+		var hosts []string
+		byHost := map[string][]string{}
+		for _, r := range ado {
+			host, p := boxrun.AzureDevOpsRule(r)
+			if _, ok := byHost[host]; !ok {
+				hosts = append(hosts, host)
+			}
+			byHost[host] = append(byHost[host], p)
+		}
+		for _, h := range hosts {
+			rules = append(rules, map[string]any{"host": h, "azure_devops_repos": byHost[h],
+				"inject": map[string]any{"basic_user": "pat", "from_secret": "azuredevops"}})
+		}
+		o.Args = append(o.Args, "--append-system-prompt", azureDevOpsNote(ado))
+	}
 	o.GitHub = boxrun.GitHubOff
 	o.Spec.EgressProxy, o.Spec.EgressAllow, o.Spec.EgressSecrets = true, rules, secrets
 	if o.Progress != nil {
-		where := "no GitHub repository"
+		where := "no repository"
 		if len(repos) > 0 {
-			where = "GitHub for " + strings.Join(repos, ", ") + " only"
+			where = strings.Join(repos, ", ") + " only"
 		}
 		_, _ = fmt.Fprintf(o.Progress, "Egress proxy: the VM reaches only sandbox-proxy, which adds Claude's login and reaches %s; the credentials stay on this host.\n", where)
 	}
 	return nil
 }
 
-// egressRepos is the repository a project run's VM may reach GitHub for:
-// the project's origin on GitHub, if it has one.
+// egressRepos is the repository a project run's VM may reach: the
+// project's origin on GitHub or Azure DevOps, if it has one.
 func egressRepos(dir string) []string {
-	if repo := boxrun.GitHubRepo(dir); repo != "" {
+	if repo := boxrun.ProjectRepo(dir); repo != "" {
 		return []string{repo}
 	}
 	return nil
@@ -126,4 +150,68 @@ func claudeRunEnv() (env, apiKey string, err error) {
 		return "", "", nil
 	}
 	return claudeEnv(claudeAuth)
+}
+
+// azureDevOpsRepos is the repositories of repos on Azure DevOps.
+func azureDevOpsRepos(repos []string) []string {
+	var ado []string
+	for _, r := range repos {
+		if boxrun.IsAzureDevOps(r) {
+			ado = append(ado, r)
+		}
+	}
+	return ado
+}
+
+// azureDevOpsPAT is the personal access token sandbox-proxy adds to the
+// box's Azure DevOps requests: ONCTL_ADO_PAT, AZURE_DEVOPS_EXT_PAT (the az
+// devops CLI's), or asked for. It stays on this host.
+func azureDevOpsPAT(box, repos string) (string, error) {
+	for _, v := range []string{"ONCTL_ADO_PAT", "AZURE_DEVOPS_EXT_PAT"} {
+		if pat := strings.TrimSpace(os.Getenv(v)); pat != "" {
+			return pat, nil
+		}
+	}
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return "", fmt.Errorf("%s needs an Azure DevOps personal access token: set ONCTL_ADO_PAT", box)
+	}
+	fmt.Fprintf(os.Stderr, "%s needs an Azure DevOps personal access token for %s. It stays on this host:\n", box, repos)
+	fmt.Fprintf(os.Stderr, "sandbox-proxy adds it to the box's requests. Give it the Code (read & write) scope and an expiry.\nPAT: ")
+	raw, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", err
+	}
+	pat := strings.TrimSpace(string(raw))
+	if pat == "" {
+		return "", errors.New("no PAT given")
+	}
+	return pat, nil
+}
+
+// azureDevOpsNote is appended to Claude's system prompt on a VM that
+// reaches Azure DevOps repositories: gh is GitHub's, so Claude is pointed
+// at Azure DevOps' REST API, with curl, through the proxy that adds the
+// PAT -- and only for the repository by name, which is all the proxy
+// allows.
+func azureDevOpsNote(repos []string) string {
+	var apis []string
+	for _, r := range repos {
+		apis = append(apis, r+" (API: "+azureDevOpsAPI(r)+")")
+	}
+	return "These repositories are on Azure DevOps, not GitHub: " + strings.Join(apis, ", ") + ". " +
+		"gh doesn't work for them. Use Azure DevOps' REST API with curl; a proxy adds the credentials, so send none. " +
+		"Always name the repository by name as in the API URL above, never by its ID: the proxy allows only those paths. " +
+		"With API standing for the repository's API URL: " +
+		"curl -s 'API/pullrequests?api-version=7.0&searchCriteria.sourceRefName=refs/heads/BRANCH' finds a pull request; " +
+		"curl -s 'API/pullRequests/N?api-version=7.0' reads one and 'API/pullRequests/N/threads?api-version=7.0' its comments; " +
+		"curl -s -X POST -H 'Content-Type: application/json' -d '{\"comments\":[{\"content\":\"...\"}]}' 'API/pullRequests/N/threads?api-version=7.0' comments on one; " +
+		"curl -s -X POST -H 'Content-Type: application/json' -d '{\"sourceRefName\":\"refs/heads/BRANCH\",\"targetRefName\":\"refs/heads/BASE\",\"title\":\"...\",\"description\":\"...\"}' 'API/pullrequests?api-version=7.0' opens one."
+}
+
+// azureDevOpsAPI is the REST API URL of an Azure DevOps repository's URL:
+// https://host/collection/project/_apis/git/repositories/repo.
+func azureDevOpsAPI(repo string) string {
+	base, name, _ := strings.Cut(repo, "/_git/")
+	return base + "/_apis/git/repositories/" + name
 }
