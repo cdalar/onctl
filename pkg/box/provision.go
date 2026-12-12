@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cdalar/onctl/internal/domain"
 	"github.com/cdalar/onctl/pkg/cloud"
 )
 
@@ -18,12 +17,8 @@ type Transfer struct {
 }
 
 // Setup is what Provision does to a VM once Create has it, in this order:
-// point Domain at it, wait until it's ready, Uploads, ApplyFiles, then
-// Downloads.
+// wait until it's ready, Uploads, ApplyFiles, then Downloads.
 type Setup struct {
-	// Domain, when set, is a Cloudflare DNS name (CLOUDFLARE_API_TOKEN,
-	// CLOUDFLARE_ZONE_ID) pointed at the VM's IP.
-	Domain string
 	// ReadyTimeout is how long to wait for the VM: for cloud-init to
 	// finish where the provider runs it, else for ssh. 0 skips the wait.
 	ReadyTimeout time.Duration
@@ -45,7 +40,6 @@ type Setup struct {
 type StepKind string
 
 const (
-	StepDomain   StepKind = "domain"
 	StepReady    StepKind = "ready"
 	StepUpload   StepKind = "upload"
 	StepApply    StepKind = "apply"
@@ -55,7 +49,7 @@ const (
 // Step is one part of Provision starting or ending.
 type Step struct {
 	Kind StepKind
-	// Item is the domain, the apply file or the transfer's local path.
+	// Item is the VM's name, the apply file or the transfer's local path.
 	Item     string
 	Transfer Transfer
 	Done     bool
@@ -69,9 +63,8 @@ var cloudInitProviders = map[string]bool{"aws": true, "azure": true, "gcp": true
 
 // CheckSetup is what Create and Provision would refuse for vm and s on
 // this provider, before anything is made: an image where it can't be
-// chosen, an fc/ch microVM on a host without KVM, a domain for a VM with
-// no public IP, files for an OpenShell sandbox, a domain without
-// Cloudflare's settings.
+// chosen, an fc/ch microVM on a host without KVM, files for an OpenShell
+// sandbox.
 func (c *Client) CheckSetup(vm cloud.Vm, s Setup) error {
 	if vm.Image != "" {
 		// An id with no declared row gets the zero row: the image on the Vm,
@@ -85,14 +78,6 @@ func (c *Client) CheckSetup(vm cloud.Vm, s Setup) error {
 	}
 	if c.id == "openshell" && (len(s.ApplyFiles) > 0 || len(s.Uploads) > 0 || len(s.Downloads) > 0 || vm.CloudInitFile != "") {
 		return cloud.ErrOpenShellApplyFiles
-	}
-	if s.Domain != "" {
-		if c.Tunneled() {
-			return fmt.Errorf("a domain points a DNS record at the VM's public IP, and a %s VM has none", c.id)
-		}
-		if err := domain.NewCloudFlareService().CheckEnv(); err != nil {
-			return fmt.Errorf("domain: %w", err)
-		}
 	}
 	return nil
 }
@@ -121,12 +106,6 @@ func (c *Client) Provision(conn *Conn, s Setup) error {
 	}
 
 	vm := conn.VM()
-	if s.Domain != "" {
-		step(Step{Kind: StepDomain, Item: s.Domain}, func() error {
-			_, err := domain.NewCloudFlareService().SetRecord(&domain.SetRecordRequest{Subdomain: s.Domain, Ipaddress: vm.IP})
-			return err
-		})
-	}
 	if s.ReadyTimeout > 0 {
 		ready := Step{Kind: StepReady, Item: vm.Name}
 		report(ready)

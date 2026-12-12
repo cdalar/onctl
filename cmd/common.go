@@ -208,9 +208,6 @@ func MergeConfig(opt *cmdCreateOptions, config *cmdCreateOptions) {
 	if opt.Vm.CloudInitFile == "" && config.Vm.CloudInitFile != "" {
 		opt.Vm.CloudInitFile = config.Vm.CloudInitFile
 	}
-	if opt.Domain == "" && config.Domain != "" {
-		opt.Domain = config.Domain
-	}
 	if len(opt.DownloadFiles) == 0 && len(config.DownloadFiles) > 0 {
 		opt.DownloadFiles = append(opt.DownloadFiles, config.DownloadFiles...)
 	}
