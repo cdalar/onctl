@@ -376,7 +376,6 @@ func TestMergeConfig(t *testing.T) {
 		ApplyFiles:    []string{},
 		DotEnvFile:    "",
 		Variables:     []string{},
-		Domain:        "",
 		DownloadFiles: []string{},
 		UploadFiles:   []string{},
 	}
@@ -389,7 +388,6 @@ func TestMergeConfig(t *testing.T) {
 		ApplyFiles:    []string{"config-script.sh"},
 		DotEnvFile:    "config.env",
 		Variables:     []string{"CONFIG_VAR=value"},
-		Domain:        "config.example.com",
 		DownloadFiles: []string{"config-download.txt"},
 		UploadFiles:   []string{"config-upload.txt"},
 	}
@@ -408,7 +406,6 @@ func TestMergeConfig(t *testing.T) {
 	assert.Equal(t, "config-vm", opt.Vm.Name)
 	assert.Equal(t, 2222, opt.Vm.SSHPort)
 	assert.Equal(t, "config-cloud-init.yaml", opt.Vm.CloudInitFile)
-	assert.Equal(t, "config.example.com", opt.Domain)
 	assert.Equal(t, []string{"config-download.txt"}, opt.DownloadFiles)
 	assert.Equal(t, []string{"config-upload.txt"}, opt.UploadFiles)
 }
@@ -420,7 +417,6 @@ func TestMergeConfig_PreferCmdLineOptions(t *testing.T) {
 		ApplyFiles:    []string{"cmd-script.sh"},
 		DotEnvFile:    "cmd.env",
 		Variables:     []string{"CMD_VAR=value"},
-		Domain:        "cmd.example.com",
 		DownloadFiles: []string{"cmd-download.txt"},
 		UploadFiles:   []string{"cmd-upload.txt"},
 	}
@@ -433,7 +429,6 @@ func TestMergeConfig_PreferCmdLineOptions(t *testing.T) {
 		ApplyFiles:    []string{"config-script.sh"},
 		DotEnvFile:    "config.env",
 		Variables:     []string{"CONFIG_VAR=value"},
-		Domain:        "config.example.com",
 		DownloadFiles: []string{"config-download.txt"},
 		UploadFiles:   []string{"config-upload.txt"},
 	}
@@ -452,7 +447,6 @@ func TestMergeConfig_PreferCmdLineOptions(t *testing.T) {
 	assert.Equal(t, "cmd-vm", opt.Vm.Name)
 	assert.Equal(t, 443, opt.Vm.SSHPort)
 	assert.Equal(t, "cmd-cloud-init.yaml", opt.Vm.CloudInitFile)
-	assert.Equal(t, "cmd.example.com", opt.Domain)
 	assert.Equal(t, []string{"cmd-download.txt"}, opt.DownloadFiles)
 	assert.Equal(t, []string{"cmd-upload.txt"}, opt.UploadFiles)
 }
