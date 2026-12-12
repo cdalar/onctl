@@ -171,7 +171,7 @@ are kept in that private repository, not here. In short:
 1. **Repositories:** see the table at the top. The control plane is `boxctl-io/boxctl`, not `boxctl-vms`.
 2. **Wave 1 is partly done.** `pkg/forge` already has the Azure DevOps Server REST client, PAT auth and `httptest` tests. What's left is opening PRs, cloning, wiring and a CA bundle, not a new interface.
 3. **PAT variable:** the code reads `AZURE_DEVOPS_EXT_PAT`, the `az devops` CLI's name. The handoff suggests `ONCTL_ADO_PAT`.
-4. **The handoff's "never write tokens to disk" rule:** `--github store`, which unattended runs use without `--egress`, logs the token in to `gh` on the box's disk. Under `--egress proxy` the token stays on the host. Azure DevOps must not copy `store`. It should use the `--egress` style or `/run` tmpfs with `http.extraHeader`.
+4. **The handoff's "never write tokens to disk" rule:** `--github store`, which unattended runs use without `--egress`, logs the token in to `gh` on the box's disk. Under `--egress proxy` the token stays on the host. Azure DevOps must not copy `store`. It uses the `--egress` style (option D, see wave 1).
 5. **Agent-agnostic:** the `Agent` type is the seam. Claude-specific paths (OAuth token, `--harness`, `claude -p` stream-json parsing for status and logs) run through `pkg/run`, so OpenCode is more than a new install line.
 6. **Egress allowlist and audit log:** the handoff lists them as Enterprise (closed) features. The per-box egress firewall and allowlist already ship in open-source onctl (`--egress proxy`), but the proxy itself is a separate program. See the open questions below.
 
@@ -184,10 +184,10 @@ pilot, unless the customer needs the dashboard for the demo.
 
 **Wave 1: forge (Azure DevOps Server)**
 
-- `forge.Code` gets `CreatePR(repo, head, base, title, body)`, implemented for GitHub and Azure DevOps (`httptest`).
 - The forge is chosen from the origin URL (`github.com` / GHES host / `…/_git/…`). `--forge github|azuredevops` is an override. `--git-url` replaces the GitHub-only clone URL.
-- Clone and push on the box use `http.extraHeader` from `/run/boxctl` (tmpfs). The PAT is never in a URL, git config or on disk.
-- PRs for Azure DevOps are opened **host-side** by onctl from the `pr.md` the agent already writes, not with `gh` on the box. The box then never needs the PR API, which also keeps the egress allowlist smaller.
+- **Credentials: decided, the same way as Claude Code's cloud environments (option D).** The PAT never reaches the box. Under `--egress proxy` the box gets a placeholder, and the host-side proxy injects the real PAT, for the run's repositories only. That covers clone, push and the REST API.
+- **PRs: decided, opened from the box over the forge's REST API (option D),** as GitHub runs under `--egress proxy` already do. The box-side runner opens the PR from the `pr.md` the agent writes, with the Azure DevOps pull request API (`POST …/_apis/git/repositories/{repo}/pullrequests`), and the agent is told to use the same API for comments. The proxy allows only the run's repositories, as `github_repos` does for GitHub.
+- The proxy needs Azure DevOps rules next to `github_repos`: the collection URL's repository paths, git smart-HTTP, and the same branch-only push limits.
 - A CA bundle option (`--ca-bundle` / `ONCTL_CA_BUNDLE`) for the forge HTTP clients and git on the box.
 - The PAT env var: `AZURE_DEVOPS_EXT_PAT` as today, plus `ONCTL_ADO_PAT` as an alias.
 
@@ -214,4 +214,4 @@ pilot, unless the customer needs the dashboard for the demo.
    - Egress allowlist: `--egress` is already in open-source onctl, but the proxy is a separate program. Is on-prem egress an Enterprise feature?
    - Audit log: a local run log in onctl (open), or server-side only (closed)?
 3. **PAT variable:** keep `AZURE_DEVOPS_EXT_PAT` and add `ONCTL_ADO_PAT` as an alias?
-4. **PR opening:** host-side PR creation for Azure DevOps, as wave 1 proposes? GitHub runs under `--egress proxy` went the other way: the box opens the PR over REST, and the token stays on the host because the proxy injects it. Azure DevOps could do the same, with the proxy injecting the PAT, so both forges work alike.
+4. **PR opening: decided (option D).** For every forge, the box opens the PR over the forge's REST API, and the token stays on the host because the proxy injects it. This is how Claude Code's cloud environments work. No host-side PR creation.
