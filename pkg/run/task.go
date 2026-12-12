@@ -83,7 +83,8 @@ type TaskRunner struct {
 	RepoDirs    []string // the clones to look for pull requests in; Dir itself if empty
 	TaskDir     string   // where its prompt, log and status live
 	EnvFile     string   // secrets to source and delete first
-	Args        []string // extra arguments for claude
+	Agent       *Agent   // what runs; nil for Claude
+	Args        []string // extra arguments for it
 	GH          string   // gh to ask about the pull request; "" for the box's
 	// REST finds and opens the pull request with gh api (GitHub's REST
 	// API) rather than gh pr, which uses GraphQL: an --egress proxy box
@@ -92,7 +93,7 @@ type TaskRunner struct {
 }
 
 // Script is the shell script the session runs: pick up the credentials,
-// run claude -p to the end, then find the pull request on the branch in
+// run the agent to the end (Agent.Task), then find the pull request on the branch in
 // each repository -- opening it from the file the agent wrote (PRFiles)
 // if it pushed the branch and there's none yet -- and write down how it
 // went. status.json's pr_url is the first pull request, pr_urls all of
@@ -173,10 +174,14 @@ gh_pr_for() {
 	for _, a := range g.Args {
 		extra = append(extra, ShellQuote(a))
 	}
+	a := g.Agent
+	if a == nil {
+		a = Claude
+	}
 	return `#!/bin/sh
 f=` + ShellQuote(g.EnvFile) + `
 if [ -f "$f" ]; then . "$f"; rm -f "$f"; fi
-PATH="$HOME/.local/bin:$PATH"; export PATH
+` + a.path() + `; export PATH
 # Claude refuses --dangerously-skip-permissions as root unless it's told it's in a sandbox -- which a box is.
 IS_SANDBOX=1; export IS_SANDBOX
 d=` + ShellQuote(g.TaskDir) + `
@@ -192,15 +197,16 @@ status() { # status error
 }
 cd ` + ShellQuote(g.Dir) + ` || { status failed "no project directory"; exit 1; }
 status running ""
-claude -p "$(cat "$d/prompt.txt")" --dangerously-skip-permissions --output-format stream-json --verbose ` + strings.Join(extra, " ") + ` >>"$d/claude.log" 2>&1
+# The log is claude.log whichever agent runs: onctl claude logs reads it.
+` + a.Task(strings.Join(extra, " ")) + ` >>"$d/claude.log" 2>&1
 rc=$?
 # pr_for dir file: the pull request on the branch in dir, opened from file
 # (or from the commits, with no file) when the run went well, the branch
 # is pushed and it has none yet. A follow-up's is there already.
 ` + prFor + `
 ` + strings.Join(calls, "\n") + `
-if [ "$rc" -ne 0 ]; then status failed "claude exited with status $rc"
-elif [ -z "$first" ]; then status failed "claude finished without a pull request: it pushed nothing, or opening one failed ($d/pr.log)"
+if [ "$rc" -ne 0 ]; then status failed "` + a.Bin + ` exited with status $rc"
+elif [ -z "$first" ]; then status failed "` + a.Bin + ` finished without a pull request: it pushed nothing, or opening one failed ($d/pr.log)"
 else status done ""
 fi
 # Let the reports finish before the session ends: the multiplexer hangs up on the
@@ -220,7 +226,7 @@ type Task struct {
 	// Env is the agent's credentials, staged for the runner to pick up
 	// and delete (StageEnv).
 	Env string
-	// Args are extra arguments for claude.
+	// Args are extra arguments for the agent.
 	Args []string
 }
 
@@ -230,7 +236,7 @@ type Task struct {
 func (s *Session) StartTask(ctx context.Context, t Task) error {
 	w := NewWorkspace(s.Dir, "")
 	w.Session = s.o.agent().Name + "-goal-" + t.ID
-	g := TaskRunner{Dir: s.Dir, RepoDirs: s.RepoDirs, Branch: s.o.Branch, TaskDir: TaskDir(t.ID), EnvFile: w.EnvFile(), Args: t.Args, REST: s.o.Spec.EgressProxy}
+	g := TaskRunner{Dir: s.Dir, RepoDirs: s.RepoDirs, Branch: s.o.Branch, Agent: s.o.agent(), TaskDir: TaskDir(t.ID), EnvFile: w.EnvFile(), Args: t.Args, REST: s.o.Spec.EgressProxy}
 	if err := StageEnv(ctx, s.Box, w, t.Env); err != nil {
 		return fmt.Errorf("passing %s its credentials: %w", s.o.agent().Title, err)
 	}

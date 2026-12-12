@@ -64,20 +64,11 @@ window=$(curl -fsS -m 10 "$llm/props" | jq -r '(.default_generation_settings.n_c
 case $window in ''|*[!0-9]*|0) window=32768 ;; esac
 `, llmPort)
 
-// llmClaudeSetup points Claude Code at llmDetect's model -- every model
-// alias, so /model can't send it to Anthropic's API -- tells it the
-// window to compact within (it assumes 1M tokens for a model it doesn't
-// know, and llama-server would refuse the request long before), and
-// answers its first-run questions and trusts dir, so the session opens
+// llmClaudeSetup points Claude Code at llmDetect's model
+// (llmClaudeSettings), and answers its first-run questions and trusts dir, so the session opens
 // straight at the prompt. ~/.claude.json keeps what the image put there.
 func llmClaudeSetup(dir string) string {
-	return `mkdir -p ~/.claude
-jq -n --arg u "$llm" --arg m "$model" --arg w "$window" '{env: {
-  ANTHROPIC_BASE_URL: $u, ANTHROPIC_AUTH_TOKEN: "local", ANTHROPIC_MODEL: $m,
-  ANTHROPIC_DEFAULT_OPUS_MODEL: $m, ANTHROPIC_DEFAULT_SONNET_MODEL: $m,
-  ANTHROPIC_DEFAULT_HAIKU_MODEL: $m, ANTHROPIC_SMALL_FAST_MODEL: $m,
-  CLAUDE_CODE_MAX_CONTEXT_TOKENS: $w, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"}}' > ~/.claude/settings.json
-f=~/.claude.json
+	return llmClaudeSettings(llmNoKey) + `f=~/.claude.json
 [ -s "$f" ] || echo '{}' > "$f"
 jq --arg d ` + boxrun.ShellQuote(dir) + ` '.hasCompletedOnboarding = true | .projects[$d].hasTrustDialogAccepted = true' "$f" > "$f.new"
 mv "$f.new" "$f"

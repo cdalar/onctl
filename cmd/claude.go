@@ -174,7 +174,24 @@ project's (or --repo's) repositories only. It needs a saved Claude token
 as --github store does (ONCTL_GITHUB_TOKEN, or asked for). gh commands
 that use GitHub's GraphQL API, such as gh pr create, are refused by the
 proxy; gh api with REST paths works, and Claude is told to use it. With
---task, --issue or --pr the run opens its pull request over REST too.`,
+--task, --issue or --pr the run opens its pull request over REST too.
+
+--llm-base-url http://host:port uses an LLM server of your own (vLLM,
+llama-server, ...) instead of Anthropic's API: no Claude login is needed
+or read, and Claude Code's self-update and telemetry are off. The URL is
+the server's as the box reaches it. --llm-model names the model when it
+serves several, and ONCTL_LLM_API_KEY is its key if it wants one. With
+--egress proxy the box reaches that port of the server and nothing else
+beside its repositories, and the proxy adds the key (over https).
+
+--agent opencode runs OpenCode (opencode.ai) instead of Claude Code, with
+--llm-base-url, attached or with --task. It reads your CLAUDE.md and the
+harness's as instructions, but doesn't enforce a harness's
+managed-settings.json. --agent-bin puts an agent binary from this machine
+on the box, for a host without internet access.
+
+  onctl -p fc claude --egress proxy --agent opencode --llm-base-url http://172.16.0.1:8080 \
+    --repo https://ado.internal/DefaultCollection/proj/_git/web --task "..."`,
 	RunE: runClaude,
 }
 
@@ -205,6 +222,9 @@ func init() {
 func runClaude(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
 	if err := resolveMux(cmd); err != nil {
+		return err
+	}
+	if err := resolveAgent(cmd); err != nil {
 		return err
 	}
 	switch claudeGitHub {
@@ -252,7 +272,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := useModel(&o, h, claudeModelFlags(), false); err != nil {
+	if err := useRunModel(&o, h, false); err != nil {
 		return err
 	}
 	if o.Ephemeral {
@@ -306,6 +326,7 @@ func claudeOptions(cmd *cobra.Command, env, apiKey string, args []string) boxrun
 	if claudeAuth == claudeAuthAuto {
 		o.LoginHint = "Log Claude in on the box with /login -- or run onctl claude login once, and every box's Claude is logged in."
 	}
+	useAgent(&o)
 	return o
 }
 

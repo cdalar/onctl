@@ -89,3 +89,33 @@ func TestLogFormatterDropsControlCharacters(t *testing.T) {
 		t.Errorf("a text block keeps its lines:\n%q", got)
 	}
 }
+
+// Shapes from a real `opencode run --format json` run (2.5.1), and the
+// error it ends with when the model can't be used.
+func TestLogFormatterOpenCode(t *testing.T) {
+	in := `{"type":"step_start","timestamp":1,"sessionID":"ses_1","part":{"id":"p1","type":"step-start"}}
+{"type":"tool_use","timestamp":2,"sessionID":"ses_1","part":{"type":"tool","tool":"write","state":{"status":"completed","input":{"content":"x","path":"hello.sh"},"output":"Created file successfully: hello.sh"}}}
+{"type":"tool_use","timestamp":3,"sessionID":"ses_1","part":{"type":"tool","tool":"read","state":{"status":"error","input":{"path":"nope"},"error":{"type":"x","message":"not found"}}}}
+{"type":"tool_use","timestamp":3,"sessionID":"ses_1","part":{"type":"tool","tool":"shell","state":{"status":"completed","input":{"command":"git commit"},"output":"who are you","metadata":{"metadata":{"status":"completed","exit":128}}}}}
+{"type":"step_finish","timestamp":4,"sessionID":"ses_1","part":{"type":"step-finish","cost":0}}
+{"type":"text","timestamp":5,"sessionID":"ses_1","part":{"type":"text","text":"Done.\u001b[2J"}}
+{"type":"error","timestamp":6,"sessionID":"ses_1","error":{"type":"provider.auth","message":"port 8081 not allowed"}}
+`
+	var out bytes.Buffer
+	f := &logFormatter{w: &out}
+	if _, err := f.Write([]byte(in)); err != nil {
+		t.Fatal(err)
+	}
+	want := `▶ write hello.sh
+  ✔ write: Created file successfully: hello.sh
+▶ read nope
+  ✘ read: not found
+▶ shell git commit
+  ✘ shell: who are you
+Done.[2J
+── ✘ provider.auth: port 8081 not allowed
+`
+	if got := out.String(); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

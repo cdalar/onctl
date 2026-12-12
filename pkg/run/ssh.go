@@ -177,7 +177,13 @@ func (b *SSH) Args() []string { return slices.Clone(b.args) }
 // Output runs a command on the box and returns its stdout; stderr goes to
 // Stderr.
 func (b *SSH) Output(ctx context.Context, command string) ([]byte, error) {
+	return b.OutputWith(ctx, command, nil)
+}
+
+// OutputWith is Output with stdin from in.
+func (b *SSH) OutputWith(ctx context.Context, command string, in io.Reader) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "ssh", append(append([]string{"-o", "BatchMode=yes"}, b.args...), command)...)
+	cmd.Stdin = in
 	cmd.Stderr = b.stderr()
 	return cmd.Output()
 }

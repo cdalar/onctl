@@ -3,7 +3,8 @@
 *2026-12-11. Wave 0 of the on-prem pilot plan: what the code does today,
 and what an air-gapped install with an internal forge and a local model
 still needs. Updated 2026-12-12: unattended runs work with `--egress proxy`
-(#1527), and runs under the proxy open pull requests over REST.*
+(#1527), runs under the proxy open pull requests over REST, and agents run
+on a local LLM (wave 2).*
 
 The target setup has no internet access and a local LLM served by vLLM
 (Anthropic Messages API). Git is hosted on Azure DevOps Server, and boxes
@@ -74,14 +75,13 @@ Parts of them are built. This document starts from what exists.
   - Limits: it only runs in the browser build. The server is fixed to the box's gateway on port 8080, and the code assumes llama-server's `/props` endpoint.
 - **OpenCode image:** boxctl-images has `opencode-local`, with OpenCode v2.4.4 pinned. It is configured for llama-server on the host and has `autoupdate:false`.
   - Unconfirmed risk: its provider config names the npm package `@ai-sdk/openai-compatible`, so OpenCode may fetch it from npm on first use.
-  - onctl itself has no OpenCode `Agent`.
+  - onctl doesn't use this image: `--agent opencode` puts its own pinned OpenCode on the box (see wave 2).
+- **`--agent`, `--llm-base-url`, `--llm-model`** (`cmd/claudellm.go`): Claude Code or OpenCode on an LLM server of your own, with no Claude login. See wave 2.
 
 ### What is missing
 
-- `--agent`
-- `--llm-base-url` and `--llm-model` on `onctl claude`
-- A run that needs no Claude OAuth token: today one is required unless the browser LLM path is used.
-- `DISABLE_AUTOUPDATER`: no code sets it, so Claude Code tries to update itself. Under `--egress proxy` the update check (`downloads.claude.ai`) and its telemetry (`http-intake.logs.us5.datadoghq.com`) show up as denied requests in the proxy's audit log; Claude works without them.
+- The LLM flags on `onctl backlog`, whose runs still use Claude's login.
+- `DISABLE_AUTOUPDATER` without `--llm-base-url`: Claude Code then tries to update itself. Under `--egress proxy` the update check (`downloads.claude.ai`) and its telemetry (`http-intake.logs.us5.datadoghq.com`) show up as denied requests in the proxy's audit log; Claude works without them.
 - A pinned Claude Code version in the image.
 
 ## 3. Everything a box (or its host) pulls from the internet
@@ -172,7 +172,7 @@ are kept in that private repository, not here. In short:
 2. **Wave 1 is done for unattended `--egress proxy` runs** (see wave 1). The existing `pkg/forge` Azure DevOps client wasn't needed: the PR is opened on the box, over REST.
 3. **PAT variable:** both are read: `ONCTL_ADO_PAT` first, then `AZURE_DEVOPS_EXT_PAT` (the `az devops` CLI's name).
 4. **The handoff's "never write tokens to disk" rule:** `--github store`, which unattended runs use without `--egress`, logs the token in to `gh` on the box's disk. Under `--egress proxy` the token stays on the host. Azure DevOps must not copy `store`. It uses the `--egress` style (option D, see wave 1).
-5. **Agent-agnostic:** the `Agent` type is the seam. Claude-specific paths (OAuth token, `--harness`, `claude -p` stream-json parsing for status and logs) run through `pkg/run`, so OpenCode is more than a new install line.
+5. **Agent-agnostic:** the `Agent` type is the seam. Claude-specific paths (OAuth token, `--harness`, `claude -p` stream-json parsing for status and logs) run through `pkg/run`, so OpenCode was more than a new install line. An `Agent` now has its own unattended command, and the logs read both agents' events. A harness's CLAUDE.md reaches OpenCode as instructions, but its managed-settings.json is not enforced there.
 6. **Egress allowlist and audit log:** the handoff lists them as Enterprise (closed) features. The per-box egress firewall and allowlist already ship in open-source onctl (`--egress proxy`), but the proxy itself is a separate program. See the open questions below.
 
 ## 7. Proposed plan for waves 1–5 (needs approval)
@@ -193,16 +193,22 @@ Tested end to end on 2026-12-12 against a local Azure DevOps Server 20.0 (onctl-
 - **CA:** the box trusts only the proxy's CA. The forge's own CA (a self-signed or internal one) is the proxy's `upstream_ca`, configured on the host, so onctl needs no `--ca-bundle`.
 - **Not yet on Azure DevOps:** `--issue`, `--pr` (follow-ups on an open pull request), `--overlay`, and the TUI's repository list. These are still GitHub-only.
 
-**Wave 2: agent and LLM**
+**Wave 2: agent and LLM, done**
 
-- `--agent claude-code|opencode`, with `run.OpenCode` next to `run.Claude`.
-- `--llm-base-url` and `--llm-model`, generalised from `cmd/repollm.go`. Claude Code also gets `DISABLE_AUTOUPDATER=1` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`; OpenCode gets `opencode.json`.
-- No OAuth token when `--llm-base-url` is set.
-- Confirm OpenCode starts with no npm access.
+Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) and the local Azure DevOps Server. `onctl -p fc claude --egress proxy --agent opencode --llm-base-url http://<host>:8080 --repo <azure devops url> --task "..."` ended in a pull request, and so did the same run with Claude Code. vLLM itself has not been tried.
+
+- **Agents:** `--agent claude-code|opencode`. OpenCode is pinned to 2.5.1 and needs `--llm-base-url`.
+- **LLM:** `--llm-base-url` takes the server's URL as the box reaches it. `--llm-model` is needed only when the server has several models. The context window comes from vLLM's `max_model_len` or llama-server's `/props`, and is 32768 when neither says.
+- **No Claude login** is read with `--llm-base-url`. Claude Code's self-update and telemetry are off, and OpenCode's self-update and sharing.
+- **API key:** `ONCTL_LLM_API_KEY`. Under `--egress proxy` it stays on the host and the proxy adds it, over https only.
+- **Egress:** the box reaches the LLM's port and no other port of that host (sandbox-proxy `ports`, #10: an older proxy doesn't have it).
+- **npm: confirmed not needed.** OpenCode 2 has the OpenAI-compatible provider built in. Its only other request is for the model catalogue (`models.opencode.ai`), which the proxy denies without harm.
+- **Getting OpenCode onto the box:** under `--egress proxy` onctl downloads it on the host once, checks its SHA-512, and copies it over. A host without internet gives the binary with `--agent-bin`.
+- **Harness gap:** OpenCode doesn't enforce a harness's managed-settings.json, so `pr-only` is advice to it, not a block. On Azure DevOps, branch policies should enforce "never merge".
 
 **Wave 3: air gap and egress**
 
-- **Egress:** `--egress proxy` takes configured destinations, such as the vLLM URL and the forge host with its PAT injected. (Unattended runs already work under it, #1527.) Plus a box DNS setting.
+- **Egress:** `--egress proxy` already reaches the LLM and the forge of a run (waves 1 and 2). Left: a box DNS setting.
 - **Offline bundle:** `onctl offline-bundle build` collects onctl, Firecracker, the egress proxy, the kernel and images with pinned agents into one tarball. `install` sets up a Debian/Ubuntu host from it, following the RHEL 9 air-gapped script.
 - **URL overrides:** templates and catalog.
 - **Audit:** a JSON-lines audit log in onctl for runs, recording who, repo/branch, box, commands and PR.
