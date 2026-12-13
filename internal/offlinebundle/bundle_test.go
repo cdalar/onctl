@@ -71,11 +71,13 @@ func testSources(t *testing.T, override map[string][]byte) Sources {
 	t.Helper()
 	fc := tgz(t, "release-"+firecrackerVersion+"-x86_64/firecracker-"+firecrackerVersion+"-x86_64", []byte("fc"))
 	onctl := tgz(t, "onctl", []byte("released onctl"))
+	proxy := tgz(t, "sandbox-proxy", []byte("released proxy"))
 	manifest := func(name, kind, key string, b []byte) []byte {
 		return fmt.Appendf(nil, `{"name":%q,"kind":%q,"status":"available","current":{"sha256":%q,"size_bytes":%d,"key":%q}}`, name, kind, sum(b), len(b), key)
 	}
 	files := map[string][]byte{
 		"/fc.tgz":                          fc,
+		"/proxy.tgz":                       proxy,
 		"/rel/v1/onctl-linux-amd64.tar.gz": onctl,
 		"/rel/v1/checksums.txt":            []byte(sum(onctl) + "  onctl-linux-amd64.tar.gz\n"),
 		"/catalog/boxctl-kernel.json":      manifest("boxctl-kernel", "kernel", "k.zst", []byte("kernel")),
@@ -100,14 +102,14 @@ func testSources(t *testing.T, override map[string][]byte) Sources {
 		_, _ = w.Write(b)
 	}))
 	t.Cleanup(srv.Close)
-	return Sources{Catalog: srv.URL, Firecracker: srv.URL + "/fc.tgz", FirecrackerSHA256: sum(fc), Releases: srv.URL + "/rel"}
+	return Sources{Catalog: srv.URL, Firecracker: srv.URL + "/fc.tgz", FirecrackerSHA256: sum(fc), SandboxProxy: srv.URL + "/proxy.tgz", SandboxProxySHA256: sum(proxy), Releases: srv.URL + "/rel"}
 }
 
 func buildOptions(t *testing.T, override map[string][]byte) BuildOptions {
 	src := testSources(t, override)
 	return BuildOptions{
 		Out: filepath.Join(t.TempDir(), "b.tar"), Sources: src, Harnesses: harness.Store{API: src.Catalog, Download: src.Catalog}, Images: []string{"claude-agent", "alpine"},
-		OnctlRelease: "v1", OnctlVersion: "v1-abc", SandboxProxy: elfFile(t, elf.EM_X86_64, "proxy"),
+		OnctlRelease: "v1", OnctlVersion: "v1-abc",
 		Agent: elfFile(t, elf.EM_X86_64, "agent"), AgentName: "opencode-9-x86_64", Progress: io.Discard,
 	}
 }
@@ -160,6 +162,7 @@ func TestBuildThenInstall(t *testing.T) {
 	dir, _, err := offline.Resolve(context.Background(), "pr-only")
 	require.NoError(t, err)
 	assert.Equal(t, "open a PR", read(t, dir+"/CLAUDE.md"))
+	assert.Equal(t, "released proxy", read(t, i.Root+"/usr/local/bin/sandbox-proxy"))
 	info, err := os.Stat(i.Root + "/usr/local/bin/sandbox-proxy")
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
@@ -246,6 +249,7 @@ func TestBuildRefusesBadParts(t *testing.T) {
 	}{
 		"tampered image":       {map[string][]byte{"/c.zst": zst(t, []byte("evil"))}, nil, "wrong checksum"},
 		"tampered firecracker": {nil, func(_ *testing.T, o *BuildOptions) { o.Sources.FirecrackerSHA256 = sum(nil) }, "wrong checksum"},
+		"tampered proxy":       {nil, func(_ *testing.T, o *BuildOptions) { o.Sources.SandboxProxySHA256 = sum(nil) }, "wrong checksum"},
 		"tampered onctl":       {map[string][]byte{"/rel/v1/checksums.txt": []byte(sum(nil) + "  onctl-linux-amd64.tar.gz\n")}, nil, "wrong checksum"},
 		"unknown image":        {nil, func(_ *testing.T, o *BuildOptions) { o.Images = []string{"nope"} }, "onctl images -p fc"},
 		"kernel as image":      {nil, func(_ *testing.T, o *BuildOptions) { o.Images = []string{"boxctl-kernel"} }, "not a rootfs"},
