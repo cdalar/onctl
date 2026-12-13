@@ -7,9 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cdalar/onctl/pkg/forge"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
 // onctl claude --repo owner/name --pr N [--task "..."]: a run on the
@@ -67,9 +72,36 @@ var lookupPR = func(ctx context.Context, repo string, n int, token string) (*pul
 	return &pr, nil
 }
 
+// azurePRBranch is prBranch for an Azure DevOps repository. It is asked
+// from this host, not through sandbox-proxy, so the host itself has to
+// trust the server's certificate.
+func azurePRBranch(ctx context.Context, repo string, n int, pat string) (string, error) {
+	u, err := url.Parse(repo)
+	if err != nil {
+		return "", err
+	}
+	base, name, _ := strings.Cut(u.Path, "/_git/")
+	collection := url.URL{Scheme: u.Scheme, Host: u.Host, Path: path.Dir(base)}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	branch, status, fork, err := forge.NewAzureDevOps(collection.String(), pat).PRBranch(ctx, path.Base(base)+"/"+name, n)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("asking Azure DevOps for pull request #%d of %s: %w", n, repo, err)
+	case status != "active":
+		return "", fmt.Errorf("pull request #%d of %s is %s: --pr works on an open pull request", n, repo, status)
+	case fork || branch == "":
+		return "", fmt.Errorf("the branch of pull request #%d is in a fork: --pr can only push to a branch of %s itself", n, repo)
+	}
+	return branch, nil
+}
+
 // prBranch is the branch a --pr run works on: pull request n's, checked
 // to be open and in repo itself.
 func prBranch(ctx context.Context, repo string, n int, token string) (string, error) {
+	if boxrun.IsAzureDevOps(repo) {
+		return azurePRBranch(ctx, repo, n, token)
+	}
 	pr, err := lookupPR(ctx, repo, n, token)
 	if err != nil {
 		return "", err

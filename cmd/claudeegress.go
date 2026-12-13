@@ -47,8 +47,9 @@ func init() {
 // applyEgress makes o's run --egress proxy's: a new fc VM confined to the
 // proxy, with rules that give Claude its login and the repositories in
 // repos (owner/name) the GitHub token, and placeholders for both in the
-// VM's environment. token is the GitHub token, asked for if "". Without
-// --egress it does nothing.
+// VM's environment. token is the GitHub token -- or the Azure DevOps one,
+// when repos has none on GitHub -- asked for if "". Without --egress it
+// does nothing.
 func applyEgress(o *boxrun.Options, repos []string, token string) error {
 	if claudeEgress == "" {
 		return nil
@@ -117,9 +118,11 @@ func applyEgress(o *boxrun.Options, repos []string, token string) error {
 		instruct(o, egressGitHubNote)
 	}
 	if ado := azureDevOpsRepos(repos); len(ado) > 0 {
-		pat, err := azureDevOpsPAT(box, strings.Join(ado, ", "))
-		if err != nil {
-			return err
+		pat := token
+		if pat == "" || len(ado) < len(repos) {
+			if pat, err = azureDevOpsPAT(box, strings.Join(ado, ", ")); err != nil {
+				return err
+			}
 		}
 		secrets["azuredevops"] = pat
 		// One rule per host, naming its repositories.
@@ -229,7 +232,7 @@ func azureDevOpsPAT(box, repos string) (string, error) {
 func azureDevOpsNote(repos []string) string {
 	var apis []string
 	for _, r := range repos {
-		apis = append(apis, r+" (API: "+azureDevOpsAPI(r)+")")
+		apis = append(apis, r+" (API: "+boxrun.AzureDevOpsAPI(r)+")")
 	}
 	return "These repositories are on Azure DevOps, not GitHub: " + strings.Join(apis, ", ") + ". " +
 		"gh doesn't work for them. Use Azure DevOps' REST API with curl; a proxy adds the credentials, so send none. " +
@@ -239,11 +242,4 @@ func azureDevOpsNote(repos []string) string {
 		"curl -s 'API/pullRequests/N?api-version=7.0' reads one and 'API/pullRequests/N/threads?api-version=7.0' its comments; " +
 		"curl -s -X POST -H 'Content-Type: application/json' -d '{\"comments\":[{\"content\":\"...\"}]}' 'API/pullRequests/N/threads?api-version=7.0' comments on one; " +
 		"curl -s -X POST -H 'Content-Type: application/json' -d '{\"sourceRefName\":\"refs/heads/BRANCH\",\"targetRefName\":\"refs/heads/BASE\",\"title\":\"...\",\"description\":\"...\"}' 'API/pullrequests?api-version=7.0' opens one."
-}
-
-// azureDevOpsAPI is the REST API URL of an Azure DevOps repository's URL:
-// https://host/collection/project/_apis/git/repositories/repo.
-func azureDevOpsAPI(repo string) string {
-	base, name, _ := strings.Cut(repo, "/_git/")
-	return base + "/_apis/git/repositories/" + name
 }

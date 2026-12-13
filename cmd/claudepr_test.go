@@ -135,3 +135,65 @@ func TestPRBranchIgnoresTheRepositorysCase(t *testing.T) {
 		t.Errorf("%q, %v", b, err)
 	}
 }
+
+// withAzurePullRequests stands in for an Azure DevOps server: pull
+// requests 7 (open), 8 (completed) and 9 (from a fork) of the repository
+// whose URL it returns, in a project with a space in its name.
+func withAzurePullRequests(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pat, _ := r.BasicAuth(); pat != "ado-pat-real" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/Coll/Web Shop/_apis/git/repositories/web/pullrequests/7":
+			_, _ = w.Write([]byte(`{"status":"active","sourceRefName":"refs/heads/fix/x"}`))
+		case "/Coll/Web Shop/_apis/git/repositories/web/pullrequests/8":
+			_, _ = w.Write([]byte(`{"status":"completed","sourceRefName":"refs/heads/y"}`))
+		case "/Coll/Web Shop/_apis/git/repositories/web/pullrequests/9":
+			_, _ = w.Write([]byte(`{"status":"active","sourceRefName":"refs/heads/main","forkSource":{"name":"refs/heads/main"}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	old := http.DefaultTransport
+	http.DefaultTransport = srv.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	return srv.URL + "/Coll/Web%20Shop/_git/web"
+}
+
+// The same rules as on GitHub: only an open pull request, whose branch is
+// in the repository the proxy lets the box push to.
+func TestAzurePRBranch(t *testing.T) {
+	repo := withAzurePullRequests(t)
+	ctx := context.Background()
+	b, err := prBranch(ctx, repo, 7, "ado-pat-real")
+	require.NoError(t, err)
+	assert.Equal(t, "fix/x", b)
+	for n, want := range map[int]string{8: "is completed", 9: "fork", 10: "#10"} {
+		_, err := prBranch(ctx, repo, n, "ado-pat-real")
+		assert.ErrorContains(t, err, want)
+	}
+}
+
+// A follow-up on Azure DevOps: the pull request's own branch, the PAT for
+// the proxy only, and no gh in what the agent is told to run.
+func TestPRTaskOnAzureDevOps(t *testing.T) {
+	withTaskRun(t)
+	withEgress(t, egressProxy, claudeAuthAuto)
+	t.Setenv("ONCTL_GITHUB_TOKEN", "")
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
+	repo := withAzurePullRequests(t)
+	claudeRepos, claudePR, claudeTask = []string{repo}, 7, "address the review"
+
+	o, task, err := repoRun(claudeCmd, nil)
+	require.NoError(t, err)
+	require.NotNil(t, task)
+	assert.Equal(t, "fix/x", o.Branch)
+	assert.True(t, o.BranchExists, "the branch is the pull request's, not one to create")
+	assert.Equal(t, "ado-pat-real", o.Spec.EgressSecrets["azuredevops"])
+	assert.NotContains(t, task.Env+task.Prompt, "ado-pat-real")
+	assert.NotContains(t, task.Prompt, "gh pr")
+}

@@ -63,6 +63,7 @@ type azurePR struct {
 	LastMergeSourceCommit struct {
 		CommitID string `json:"commitId"`
 	} `json:"lastMergeSourceCommit"`
+	ForkSource *struct{} `json:"forkSource"` // set when the branch is in a fork
 	Repository struct {
 		Project struct {
 			ID string `json:"id"`
@@ -101,6 +102,16 @@ func (a *AzureDevOps) PR(ctx context.Context, repo string, n int, head string) (
 		}
 	}
 	return pr, nil
+}
+
+// PRBranch is pull request n's branch, its status (active, completed or
+// abandoned), and whether the branch is in a fork of repo.
+func (a *AzureDevOps) PRBranch(ctx context.Context, repo string, n int) (branch, status string, fork bool, err error) {
+	p, err := a.pr(ctx, repo, n)
+	if err != nil {
+		return "", "", false, err
+	}
+	return strings.TrimPrefix(p.SourceRefName, "refs/heads/"), p.Status, p.ForkSource != nil, nil
 }
 
 func (a *AzureDevOps) pr(ctx context.Context, repo string, n int) (*azurePR, error) {

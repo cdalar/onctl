@@ -67,7 +67,7 @@ func githubRepos(repos []string) []string {
 
 // checkAzureDevOps refuses what an Azure DevOps repository can't do yet.
 // Its PAT never reaches the box (sandbox-proxy adds it), so it needs
-// --egress proxy; --issue, --pr and --overlay talk to GitHub's API.
+// --egress proxy; --issue and --overlay talk to GitHub's API.
 func checkAzureDevOps(repos []string) error {
 	if len(githubRepos(repos)) == len(repos) {
 		return nil
@@ -75,8 +75,8 @@ func checkAzureDevOps(repos []string) error {
 	switch {
 	case claudeEgress == "":
 		return errors.New("an Azure DevOps repository needs --egress proxy (onctl -p fc): its PAT stays on this host, and sandbox-proxy adds it to the box's requests")
-	case claudeIssue != 0 || claudePR != 0:
-		return errors.New("--issue and --pr work with GitHub repositories only, for now")
+	case claudeIssue != 0:
+		return errors.New("--issue works with GitHub repositories only, for now")
 	case claudeOverlay != "":
 		return errors.New("--overlay works with GitHub repositories only, for now")
 	}
@@ -214,7 +214,7 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	// Asked for here, not when the box is prepared, so a run with no
 	// token fails before a box is made for it. Azure DevOps' PAT is
-	// applyEgress's.
+	// applyEgress's, unless --pr needs it first.
 	var token string
 	if gh := githubRepos(cloned); len(gh) > 0 {
 		if token, err = githubToken(name, strings.Join(gh, ", ")); err != nil {
@@ -224,6 +224,11 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	branch := gen.branch()
 	if claudePR != 0 {
 		// The pull request's branch, not a new one.
+		if token == "" {
+			if token, err = azureDevOpsPAT(name, repos[0]); err != nil {
+				return none, nil, err
+			}
+		}
 		if branch, err = prBranch(cmd.Context(), repos[0], claudePR, token); err != nil {
 			return none, nil, err
 		}

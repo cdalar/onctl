@@ -57,10 +57,17 @@ Nobody can answer questions, so make reasonable decisions and say what you assum
 // branch (number n of repo): the same task, ending in a push to that
 // branch rather than a new pull request.
 func FollowUpPrompt(task, repo string, n int, branch string) string {
+	num := strconv.Itoa(n)
+	see, comment := "gh pr view "+num, "gh pr comment "+num
+	if IsAzureDevOps(repo) { // no gh there
+		pr := AzureDevOpsAPI(repo) + "/pullRequests/" + num
+		see = "curl -s '" + pr + "?api-version=7.0', and its review comments with curl -s '" + pr + "/threads?api-version=7.0'"
+		comment = `curl -s -X POST -H 'Content-Type: application/json' -d '{"comments":[{"content":"..."}]}' '` + pr + `/threads?api-version=7.0'`
+	}
 	return task + `
 
 ---
-You're running unattended on a box, in a clone of ` + repo + ` on the branch ` + branch + ` of its open pull request #` + strconv.Itoa(n) + ` (see it with gh pr view ` + strconv.Itoa(n) + `; every other branch is fetched too, as origin/<name>). Nobody can answer questions, so make reasonable decisions and say what you assumed. Work on this branch: commit, then push it with a plain git push -- never force-push, never rebase what's already pushed, and don't open a new pull request. If you merge another branch in to resolve a conflict, merge (git merge origin/<branch>), don't rebase. When you're done, add a comment to the pull request (gh pr comment ` + strconv.Itoa(n) + `) saying what you changed and anything you assumed. If you can't get anywhere, push nothing: say why in your final answer.`
+You're running unattended on a box, in a clone of ` + repo + ` on the branch ` + branch + ` of its open pull request #` + num + ` (see it with ` + see + `; every other branch is fetched too, as origin/<name>). Nobody can answer questions, so make reasonable decisions and say what you assumed. Work on this branch: commit, then push it with a plain git push -- never force-push, never rebase what's already pushed, and don't open a new pull request. If you merge another branch in to resolve a conflict, merge (git merge origin/<branch>), don't rebase. When you're done, add a comment to the pull request (` + comment + `) saying what you changed and anything you assumed. If you can't get anywhere, push nothing: say why in your final answer.`
 }
 
 // PRFiles is where the agent writes the pull request for each of dirs:

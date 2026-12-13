@@ -76,6 +76,13 @@ func AzureDevOpsRule(repo string) (host, repoPath string) {
 	return u.Hostname(), strings.Replace(strings.Trim(u.Path, "/"), "/_git/", "/", 1)
 }
 
+// AzureDevOpsAPI is the REST API URL of an Azure DevOps repository's URL:
+// https://host/collection/project/_apis/git/repositories/repo.
+func AzureDevOpsAPI(repo string) string {
+	base, name, _ := strings.Cut(repo, "/_git/")
+	return base + "/_apis/git/repositories/" + name
+}
+
 // RepoDir is where repo is cloned on the box.
 func RepoDir(repo string) string {
 	return path.Join(repoCloneRoot, RepoName(repo))
