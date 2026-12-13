@@ -194,7 +194,11 @@ a container doesn't:
 - The image's own command (`ENTRYPOINT`, `CMD`, with its `ENV`, `USER` and
   `WORKDIR`) as the service `onctl-container`: `journalctl -u onctl-container`
   shows its output.
-- The host's DNS servers, so names resolve on a closed network too.
+- The host's IPv4 DNS servers, so names resolve on a closed network too.
+
+A microVM reaches only its host until the host routes for it (IP forwarding
+and NAT, which onctl doesn't set up). Until then `apt install` in a VM fails:
+put what it needs in the image.
 
 Short names such as `node:22` come from Docker Hub unless the host's podman has
 registries of its own configured. `onctl images -p fc` lists what you built. A
