@@ -398,8 +398,8 @@ var repoInPage func(m tuiModel, repo string) (tea.Model, tea.Cmd)
 // repoBoxPrefix is the first part of a box name for repo: its name,
 // as a name part.
 func repoBoxPrefix(repo string) string {
-	_, name, _ := strings.Cut(repo, "/")
-	return nameSlug(name)
+	// owner/name, or an Azure DevOps repository's URL, ending in /_git/name.
+	return nameSlug(repo[strings.LastIndex(repo, "/")+1:])
 }
 
 // repoBoxName is a name for a new box for repo, none of the VMs the

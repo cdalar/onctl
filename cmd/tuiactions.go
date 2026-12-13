@@ -848,7 +848,7 @@ func (m tuiModel) claude(name string) (tea.Model, tea.Cmd) {
 
 // claudeArgs is the `onctl claude` command line for the box named name.
 func claudeArgs(name string) []string {
-	return tuiChildArgs("claude", "--box", name)
+	return append(tuiChildArgs("claude", "--box", name), tuiAgentArgs()...)
 }
 
 // switchProvider is `:provider name`: the tui quits, and tuiCmd starts
