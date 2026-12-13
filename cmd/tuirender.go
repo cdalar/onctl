@@ -235,11 +235,15 @@ func (m tuiModel) infoBlock() []string {
 }
 
 // hotkeys is v's own hotkeys on this provider: the vms view's have
-// restart after resume where the provider can (cloud.Restarter).
+// restart after resume where the provider can (cloud.Restarter), and the
+// images view's build only where images can be built.
 func (m tuiModel) hotkeys(v *tableView) []hotkey {
 	var keys []hotkey
 	restarts := m.c.CanRestart()
 	for _, k := range v.hotkeys {
+		if v == imagesView && k.key == "b" && !buildsImages() {
+			continue
+		}
 		keys = append(keys, k)
 		if v == vmsView && k.label == "resume" && restarts {
 			keys = append(keys, hotkey{"t", "restart"})
@@ -319,6 +323,9 @@ func (m tuiModel) boxView() string {
 	case m.create != nil:
 		title = "Create a VM"
 		lines = m.create.lines(w)
+	case m.build != nil:
+		title = "Build an image"
+		lines = m.build.lines(w)
 	case m.atTop:
 		title, lines = m.topView(w, inner)
 	case m.top().kind == pageText:
@@ -624,6 +631,9 @@ func (m tuiModel) crumbsView() string {
 	}
 	if m.create != nil {
 		chips = append(chips, k9s.crumbActive.Render(" <create> "))
+	}
+	if m.build != nil {
+		chips = append(chips, k9s.crumbActive.Render(" <build> "))
 	}
 	left := strings.Join(chips, " ")
 	// An error popup already says it; the flash below would repeat it.

@@ -37,6 +37,8 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleDialogKey(msg)
 	case m.create != nil:
 		return m.handleCreateKey(msg)
+	case m.build != nil:
+		return m.handleBuildKey(msg)
 	}
 	// Keys typed quickly (or held) can arrive as one message with
 	// several runes; each is a keypress of its own here.
@@ -369,6 +371,10 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m.openCreate("", "")
+	case "b":
+		if t.view == imagesView {
+			return m.openBuild()
+		}
 	case "enter":
 		if r := m.currentRow(); r != nil {
 			switch t.view {

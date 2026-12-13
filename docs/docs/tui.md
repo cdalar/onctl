@@ -79,7 +79,9 @@ Destroy asks first:
 agents' home.
 
 - `:images` lists the provider's OS images, the ones `--image` takes. `c` on
-  a row creates a VM from it.
+  a row creates a VM from it. On `fc`, `b` builds one from a Dockerfile or a
+  container image: a form asks where it comes from and its name, then runs
+  [`onctl images build`](./getting-started#build-a-firecracker-image).
 - `:sizes` lists the sizes `--type` takes, with vCPUs, memory, disk and,
   where the provider publishes them, prices. `c` on a row creates a VM of
   that size.
@@ -146,6 +148,8 @@ in :backlog  n new task, enter details, m merge, c ask for changes, x cancel,
              r retry, o open the PR, l what dispatch did, t the GitHub token
              (the tui runs dispatch's passes while it's open on boxes)
 c            create a VM (name, image and type are asked; runs onctl create)
+b            in :images, build one from a Dockerfile or a container image (fc only;
+             runs onctl images build)
 p / r        pause (asks first) / resume
 t            restart the VM from its disk (fc only; asks first)
 ctrl-d       destroy the VM (asks first)

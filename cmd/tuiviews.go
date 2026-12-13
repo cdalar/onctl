@@ -127,7 +127,7 @@ var imagesView = &tableView{
 	columns:  []column{{"NAME", 'N'}, {"TYPE", 'T'}, {"OS FLAVOR", 'F'}, {"OS VERSION", 'V'}, {"DESCRIPTION", 'D'}},
 	stateCol: -1,
 	empty:    "No images available.",
-	hotkeys:  []hotkey{{"c", "create VM from image"}},
+	hotkeys:  []hotkey{{"c", "create VM from image"}, {"b", "build image"}},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
 		for _, img := range m.images {

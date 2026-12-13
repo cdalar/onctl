@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 
 	"github.com/cdalar/onctl/pkg/box"
@@ -28,8 +29,11 @@ var imagesCmd = &cobra.Command{
 			fmt.Println("The current cloud provider does not support listing images.")
 			return
 		}
-		if err != nil {
+		if err != nil && len(images) == 0 {
 			log.Fatalln(err)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "warning:", err)
 		}
 		TabWriter(images, imagesTemplate(images))
 	},

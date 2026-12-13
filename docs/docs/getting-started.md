@@ -175,6 +175,32 @@ FROM registry.access.redhat.com/ubi9/ubi-init
 RUN dnf install -y openssh-server iproute && systemctl enable sshd && ssh-keygen -A
 ```
 
+### Build a Firecracker image
+
+`onctl images build` makes that image for you, from a Dockerfile, a directory
+with one, or any container image (in the [terminal UI](./tui), `b` on `:images`):
+
+```bash
+onctl -p fc images build ./Dockerfile -n web
+onctl -p fc images build nginx:1.29
+onctl -p fc create -n web1 --image oci://localhost/onctl/web
+```
+
+Run it on the fc host, as root; it needs `podman`. It adds what a VM needs and
+a container doesn't:
+
+- systemd and an ssh server, when the image has none. That takes a Debian,
+  Ubuntu or RHEL-like image; Alpine and distroless ones are refused.
+- The image's own command (`ENTRYPOINT`, `CMD`, with its `ENV`, `USER` and
+  `WORKDIR`) as the service `onctl-container`: `journalctl -u onctl-container`
+  shows its output.
+- The host's DNS servers, so names resolve on a closed network too.
+
+Short names such as `node:22` come from Docker Hub unless the host's podman has
+registries of its own configured. `onctl images -p fc` lists what you built. A
+VM's disk is the image plus some 250 MB; `--rootfs-size` (or
+`fc.rootfsSizeMib`) gives it more.
+
 ## Connect
 
 ```
