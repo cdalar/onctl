@@ -345,7 +345,7 @@ func (s *Session) Prepare(ctx context.Context) error {
 		func() {
 			// With Repo, "": git reads your global identity from wherever
 			// this runs.
-			if err := CopyGitIdentity(ctx, s.Box, s.o.Dir); err != nil {
+			if err := CopyGitIdentity(ctx, s.Box, s.o.Dir, s.o.Progress); err != nil {
 				say(s.o.Progress, "warning: couldn't set your git identity on %s: %v", s.Name, err)
 			}
 		},
