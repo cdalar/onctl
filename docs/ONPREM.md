@@ -4,7 +4,7 @@
 
 **Goal:** coding agents on your own KVM host, with your own Git server and LLM, and no internet.
 
-**Status:** agent runs work end to end. Installing without internet is the main gap. The plan for waves 3–5 still needs approval.
+**Status:** agent runs work end to end. A host without internet is set up from one file. The rest of wave 3 is next; waves 4 and 5 still need approval.
 
 ## How a run works
 
@@ -23,19 +23,39 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  w1["✅ 1. Azure DevOps"] --> w2["✅ 2. Local LLM"] --> w3["⬜ 3. Air gap"] --> w4["⬜ 4. Demo"] --> w5["⬜ 5. Web page"]
+  w1["✅ 1. Azure DevOps"] --> w2["✅ 2. Local LLM"] --> w3["🔨 3. Air gap"] --> w4["⬜ 4. Demo"] --> w5["⬜ 5. Web page"]
   classDef done fill:#1a7f37,color:#fff,stroke:#1a7f37
   class w1,w2 done
 ```
 
 | ✅ Works | ⬜ Missing |
 | :-- | :-- |
-| Task to pull request on Azure DevOps | Offline install bundle |
-| Claude Code or OpenCode on a local LLM | Own URLs for templates and images |
-| Credentials stay on the host | DNS setting for boxes |
-| Box reaches only what the run needs | Audit log of runs |
+| Task to pull request on Azure DevOps | Own URLs for templates and images |
+| Claude Code or OpenCode on a local LLM | DNS setting for boxes |
+| Credentials stay on the host | Audit log of runs |
+| Box reaches only what the run needs | |
+| Offline install bundle (x86_64) | |
 
 **Not tried yet:** vLLM, the pilot's LLM server. Tests used llama-server.
+
+## Install without internet
+
+On a machine with internet, make the bundle (about 900 MB) and copy it over:
+
+```bash
+onctl offline-bundle build --sandbox-proxy <sandbox-proxy binary>
+```
+
+On the host:
+
+```bash
+tar -xf onctl-offline-x86_64.tar onctl
+sudo ./onctl offline-bundle install onctl-offline-x86_64.tar
+```
+
+- **The host needs** x86_64, KVM, systemd, and the packages `iproute2 e2fsprogs nftables openssh-client git` from your own mirror.
+- **Git server or LLM with a certificate from your own CA?** Set `upstream_ca` in `/etc/sandbox-proxy/config.yaml` and restart `sandbox-proxy`.
+- **To upgrade,** install a newer bundle. Your configuration is kept.
 
 ## Try it
 
@@ -47,9 +67,10 @@ onctl -p fc claude --egress proxy --agent opencode \
   --task "Fix the login bug"
 ```
 
-Host without internet? Add `--agent-bin <opencode binary>`.
+Run it as root on the host.
 
 ## To decide
 
-1. Is the pilot the CLI on one host (recommended), or the control plane with its dashboard?
-2. Are egress control and the audit log open source, or Enterprise?
+Are egress control and the audit log open source, or Enterprise?
+
+Decided: the pilot is the CLI on one host.

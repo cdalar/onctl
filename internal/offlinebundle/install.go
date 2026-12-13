@@ -1,0 +1,303 @@
+package offlinebundle
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/cdalar/onctl/pkg/harness"
+	"github.com/klauspost/compress/zstd"
+)
+
+const proxyName = "sandbox-proxy"
+
+// Where things go on the host. The images' are onctl.yaml's defaults
+// (fc.kernelImage, fc.rootfsImage), the proxy's are providerfc's.
+const (
+	binDir      = "/usr/local/bin"
+	imagesDir   = "/opt/fc/images"
+	proxyConfig = "/etc/sandbox-proxy/config.yaml"
+	proxyCA     = "/etc/sandbox-proxy/ca.crt"
+	proxyUnit   = "/etc/systemd/system/sandbox-proxy.service"
+)
+
+// hostTools are the programs the fc provider and onctl claude run, and the
+// Debian package each comes in.
+var hostTools = []struct{ bin, pkg string }{
+	{"ip", "iproute2"},
+	{"mkfs.ext4", "e2fsprogs"},
+	{"debugfs", "e2fsprogs"},
+	{"resize2fs", "e2fsprogs"},
+	{"nft", "nftables"},
+	{"ssh", "openssh-client"},
+	{"git", "git"},
+}
+
+// proxyConfigYAML listens where onctl expects the proxy: the bridge's
+// address and port 3128.
+const proxyConfigYAML = `# Written by onctl offline-bundle install, which doesn't overwrite it.
+listen: 172.16.0.1:3128
+audit_log: /var/log/sandbox-proxy/audit.jsonl
+ca: # created when the proxy first starts; boxes trust ca.crt
+  cert: /etc/sandbox-proxy/ca.crt
+  key: /etc/sandbox-proxy/ca.key
+sandboxes_dir: /run/sandbox-proxy/sandboxes.d # onctl writes one file per box
+# Your own CA, when the Git server or the LLM has a certificate from one:
+# upstream_ca: /etc/sandbox-proxy/internal-ca.pem
+`
+
+// proxyUnitFile makes the bridge, as onctl would for the first box, since
+// the proxy can't listen on its address before it exists. /run/sandbox-proxy
+// is kept over a restart: running boxes' policies are in it.
+const proxyUnitFile = `# Written by onctl offline-bundle install.
+[Unit]
+Description=Egress proxy for onctl's boxes
+After=network.target
+
+[Service]
+ExecStartPre=/bin/sh -c 'ip link show fcbr0 >/dev/null 2>&1 || { ip link add name fcbr0 type bridge && ip addr add 172.16.0.1/24 dev fcbr0 && ip link set fcbr0 up; }'
+ExecStart=/usr/local/bin/sandbox-proxy -config /etc/sandbox-proxy/config.yaml
+Restart=always
+RestartSec=2
+ConfigurationDirectory=sandbox-proxy
+LogsDirectory=sandbox-proxy
+LogsDirectoryMode=0700
+RuntimeDirectory=sandbox-proxy
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target
+`
+
+// Installer installs a bundle on this host.
+type Installer struct {
+	// Root is put before every path; empty but in tests.
+	Root string
+	// AgentDir is where onctl looks for agents' binaries, HarnessDir for
+	// harnesses it fetched.
+	AgentDir, HarnessDir string
+	Progress             io.Writer
+	// LookPath and Run are exec's; variables for tests.
+	LookPath func(string) (string, error)
+	Run      func(ctx context.Context, name string, args ...string) error
+}
+
+// NewInstaller installs for real.
+func NewInstaller(agentDir, harnessDir string, progress io.Writer) Installer {
+	return Installer{AgentDir: agentDir, HarnessDir: harnessDir, Progress: progress, LookPath: exec.LookPath, Run: run}
+}
+
+func run(ctx context.Context, name string, args ...string) error {
+	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (i Installer) say(format string, args ...any) {
+	_, _ = fmt.Fprintf(i.Progress, format+"\n", args...)
+}
+
+// Install sets the host up from the bundle at path. The host and the whole
+// bundle are checked first: a missing package or a damaged copy leaves the
+// host as it was.
+func (i Installer) Install(ctx context.Context, path, machine string) (Manifest, error) {
+	if err := i.checkTools(); err != nil {
+		return Manifest{}, err
+	}
+	i.say("Checking %s...", path)
+	m, err := Verify(path)
+	if err != nil {
+		return m, err
+	}
+	if m.Arch != machine {
+		return m, fmt.Errorf("the bundle is for %s, this host is %s", m.Arch, machine)
+	}
+	withProxy := m.Has(proxyName)
+	if withProxy {
+		if _, err := os.Stat(i.Root + "/run/systemd/system"); err != nil {
+			return m, errors.New("this host doesn't run systemd, which keeps the egress proxy running")
+		}
+	}
+
+	rootfs := false
+	_, err = walk(path, func(f File, r io.Reader) error {
+		switch f.Kind {
+		case KindBinary:
+			return i.put(filepath.Join(i.Root+binDir, f.Name), r, 0o755)
+		case KindAgent:
+			return i.put(filepath.Join(i.AgentDir, f.Name), r, 0o755)
+		case KindHarnesses:
+			if err := harness.ExtractTar(r, i.HarnessDir); err != nil {
+				return err
+			}
+			i.say("Installed the harnesses in %s", i.HarnessDir)
+			return nil
+		case KindKernel, KindImage:
+			name := strings.TrimSuffix(f.Name, ".zst")
+			if err := i.unpack(filepath.Join(i.Root+imagesDir, name), r); err != nil {
+				return err
+			}
+			switch {
+			case f.Kind == KindKernel:
+				return i.link(name, "vmlinux")
+			case !rootfs:
+				rootfs = true
+				return i.link(name, "rootfs.ext4")
+			}
+			return nil
+		}
+		return fmt.Errorf("don't know how to install a %q", f.Kind)
+	})
+	if err != nil {
+		return m, err
+	}
+	if withProxy {
+		return m, i.startProxy(ctx)
+	}
+	return m, nil
+}
+
+func (i Installer) checkTools() error {
+	var missing, pkgs []string
+	for _, t := range hostTools {
+		if _, err := i.LookPath(t.bin); err == nil {
+			continue
+		}
+		missing = append(missing, t.bin)
+		if len(pkgs) == 0 || pkgs[len(pkgs)-1] != t.pkg {
+			pkgs = append(pkgs, t.pkg)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("this host has no %s. Install the packages from your own mirror or the installation media first (Debian/Ubuntu: apt-get install %s)", strings.Join(missing, ", "), strings.Join(pkgs, " "))
+}
+
+// put writes r to path, replacing it whole: a program that is running keeps
+// the file it was started from.
+func (i Installer) put(path string, r io.Reader, mode os.FileMode) error {
+	return i.replace(path, mode, func(f *os.File) error {
+		_, err := io.Copy(f, r)
+		return err
+	})
+}
+
+// unpack writes the zstd stream r to path, unpacked.
+func (i Installer) unpack(path string, r io.Reader) error {
+	zr, err := zstd.NewReader(r)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	return i.replace(path, 0o644, func(f *os.File) error { return copySparse(f, zr) })
+}
+
+func (i Installer) replace(path string, mode os.FileMode, fill func(*os.File) error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close(); _ = os.Remove(f.Name()) }()
+	if err := fill(f); err != nil {
+		return err
+	}
+	if err := f.Chmod(mode); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	i.say("Installed %s", path)
+	return nil
+}
+
+// copySparse copies r to the empty file f, leaving holes for zeros: an
+// image is mostly empty space, gigabytes of it.
+func copySparse(f *os.File, r io.Reader) error {
+	buf, zeros := make([]byte, 64<<10), make([]byte, 64<<10)
+	var size int64
+	for {
+		n, err := io.ReadFull(r, buf)
+		if n > 0 && !bytes.Equal(buf[:n], zeros[:n]) {
+			if _, err := f.WriteAt(buf[:n], size); err != nil {
+				return err
+			}
+		}
+		size += int64(n)
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return f.Truncate(size)
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// link points the default image's name at the one installed. A file that
+// isn't a link is someone's own image, and stays.
+func (i Installer) link(target, name string) error {
+	path := filepath.Join(i.Root+imagesDir, name)
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSymlink == 0 {
+			i.say("Kept your own %s; to use the bundle's, point onctl.yaml at %s", path, filepath.Join(imagesDir, target))
+			return nil
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	return os.Symlink(target, path)
+}
+
+// startProxy runs the egress proxy as a service, and waits for its CA,
+// which boxes have to trust.
+func (i Installer) startProxy(ctx context.Context) error {
+	if _, err := os.Stat(i.Root + proxyConfig); os.IsNotExist(err) {
+		if err := i.put(i.Root+proxyConfig, strings.NewReader(proxyConfigYAML), 0o644); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	} else {
+		i.say("Kept %s", proxyConfig)
+	}
+	if err := i.put(i.Root+proxyUnit, strings.NewReader(proxyUnitFile), 0o644); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", proxyName}, {"restart", proxyName}} {
+		if err := i.Run(ctx, "systemctl", args...); err != nil {
+			return err
+		}
+	}
+	for range 20 {
+		if _, err := os.Stat(i.Root + proxyCA); err == nil {
+			if err := i.Run(ctx, "systemctl", "is-active", "--quiet", proxyName); err == nil {
+				i.say("The egress proxy is running (systemctl status %s)", proxyName)
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("the egress proxy didn't start: see journalctl -u %s", proxyName)
+}

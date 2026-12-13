@@ -110,7 +110,7 @@ fc:
   # TAP device) and trusts its CA; the proxy injects credentials the VM never sees.
   # egressProxy:
   #   port: 3128                                   # proxy port on the bridge address
-  #   caCert: /etc/sandbox-proxy/ca.crt            # proxy CA certificate (public part)
+  #   caCert: /etc/sandbox-proxy/ca.crt            # proxy CA certificate (public part); this is the default
   #   sandboxesDir: /run/sandbox-proxy/sandboxes.d # the proxy's sandboxes_dir
   #   allow:                                       # sandbox-proxy rules for every egress VM
   #     - host: api.anthropic.com

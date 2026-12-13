@@ -97,7 +97,7 @@ Parts of them are built. This document starts from what exists.
   - Firecracker and Cloud Hypervisor (plus `CLOUDHV.fd`) from GitHub
   - a kernel and rootfs from AWS S3 (Firecracker CI)
   - onctl via `get.sh`
-  - An air-gapped RHEL 9 variant exists (`firecracker-host-setup-rhel9-airgapped.sh`, with a `BUNDLE_DIR` and an internal dnf repository). There is no Debian/Ubuntu equivalent.
+  - An air-gapped RHEL 9 variant exists (`firecracker-host-setup-rhel9-airgapped.sh`, with a `BUNDLE_DIR` and an internal dnf repository). For Debian/Ubuntu there is `onctl offline-bundle` (see wave 3).
 - **The control plane's on-prem kit** downloads, on the host:
   - packages from apt
   - Firecracker from GitHub
@@ -106,7 +106,7 @@ Parts of them are built. This document starts from what exists.
 - **Hard-coded URLs in onctl:**
   - templates: `templates.onctl.com` (`pkg/box/files.go:18`); the index can be a local file
   - image catalog listing: `images.boxctl.io` (`internal/providerfc/catalog.go:19`)
-  - harnesses: `api.github.com` and `codeload.github.com` (`pkg/harness/remote.go`); the repository name can be changed, the host cannot
+  - harnesses: `api.github.com` and `codeload.github.com` (`pkg/harness/remote.go`); the repository name can be changed, the host cannot. Without GitHub, the last commit fetched is used; the offline bundle brings one
   - `onctl action` binaries: GitHub releases (`cmd/action.go:77`)
 
 ### (b) Building images (boxctl-images)
@@ -179,7 +179,7 @@ are kept in that private repository, not here. In short:
 5. **Agent-agnostic:** the `Agent` type is the seam. Claude-specific paths (OAuth token, `--harness`, `claude -p` stream-json parsing for status and logs) run through `pkg/run`, so OpenCode was more than a new install line. An `Agent` now has its own unattended command, and the logs read both agents' events. A harness's CLAUDE.md reaches OpenCode as instructions, but its managed-settings.json is not enforced there.
 6. **Egress allowlist and audit log:** the handoff lists them as Enterprise (closed) features. The per-box egress firewall and allowlist already ship in open-source onctl (`--egress proxy`), but the proxy itself is a separate program. See the open questions below.
 
-## 7. Proposed plan for waves 1–5 (needs approval)
+## 7. Plan for waves 1–5 (4 and 5 need approval)
 
 Smallest pilot path: **onctl CLI plus fc on one KVM host, with no
 control plane**. One developer runs `onctl claude --task …` (or
@@ -215,7 +215,12 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 **Wave 3: air gap and egress**
 
 - **Egress:** `--egress proxy` already reaches the LLM and the forge of a run (waves 1 and 2). Left: a box DNS setting.
-- **Offline bundle:** `onctl offline-bundle build` collects onctl, Firecracker, the egress proxy, the kernel and images with pinned agents into one tarball. `install` sets up a Debian/Ubuntu host from it, following the RHEL 9 air-gapped script.
+- **Offline bundle: done** (`onctl offline-bundle build` and `install`, x86_64 only, as the image catalog is). One tarball holds onctl, Firecracker 1.18.0, the egress proxy, the kernel, the images (`claude-agent` unless `--image` says otherwise), OpenCode and the harness repository.
+  - Tested end to end on 2026-12-13: a Debian 13 host without a network was set up from the bundle in 4 seconds and booted a box. Given only the lab's LLM and Azure DevOps Server, it then took an OpenCode `--task` to a pull request.
+  - That test was in a container with systemd and KVM, not on a separate machine. RHEL has not been tried.
+  - `install` checks the host's tools and every checksum before it changes anything. Packages are not in the bundle: they come from the customer's mirror or installation media.
+  - The proxy runs as a systemd service. It has no public download, so `build` takes its binary (`--sandbox-proxy`).
+  - The bundle isn't signed: its checksums catch a damaged copy, not a replaced one.
 - **URL overrides:** templates and catalog.
 - **Audit:** a JSON-lines audit log in onctl for runs, recording who, repo/branch, box, commands and PR.
 
@@ -223,7 +228,7 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 
 ## 8. Open questions
 
-1. **Pilot shape:** CLI plus one host (recommended), or the control-plane kit with the dashboard?
+1. **Pilot shape: decided (2026-12-13).** CLI plus one host, without the control plane.
 2. **Open vs closed:**
    - Egress allowlist: `--egress` is already in open-source onctl, but the proxy is a separate program. Is on-prem egress an Enterprise feature?
    - Audit log: a local run log in onctl (open), or server-side only (closed)?

@@ -51,6 +51,11 @@ func expandHome(path string) string {
 // account ending up with its own, inconsistent view of the same host's VMs.
 const defaultFCStateDir = "/opt/fc"
 
+// defaultEgressCACert is sandbox-proxy's CA certificate when
+// fc.egressProxy.caCert isn't configured: where `onctl offline-bundle
+// install` has the proxy keep it.
+const defaultEgressCACert = "/etc/sandbox-proxy/ca.crt"
+
 // GetConfig reads fc.* settings from viper, applying defaults for
 // anything that isn't set.
 func GetConfig() cloud.FCConfig {
@@ -131,6 +136,9 @@ func egressProxyConfig() cloud.FCEgressProxy {
 		Port:         viper.GetInt("fc.egressProxy.port"),
 		CACert:       expandHome(viper.GetString("fc.egressProxy.caCert")),
 		SandboxesDir: viper.GetString("fc.egressProxy.sandboxesDir"),
+	}
+	if c.CACert == "" {
+		c.CACert = defaultEgressCACert
 	}
 	rules, _ := viper.Get("fc.egressProxy.allow").([]any) // unset: none
 	for i, r := range rules {
