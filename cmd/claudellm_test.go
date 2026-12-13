@@ -178,6 +178,7 @@ func TestLLMSetupOpenCode(t *testing.T) {
 	var cfg struct {
 		Update, Share, Model string
 		Permissions          []map[string]string
+		EnabledProviders     []string `json:"enabled_providers"`
 		Providers            map[string]struct {
 			Env      []string
 			Settings struct{ BaseURL string }
@@ -188,6 +189,7 @@ func TestLLMSetupOpenCode(t *testing.T) {
 	assert.Equal(t, "disable", cfg.Update)
 	assert.Equal(t, "disabled", cfg.Share)
 	assert.Equal(t, "local/org/gemma-x", cfg.Model)
+	assert.Equal(t, []string{"local"}, cfg.EnabledProviders, "none of OpenCode's hosted models, which an attached run picks over Model")
 	assert.Equal(t, []map[string]string{{"action": "*", "resource": "*", "effect": "allow"}}, cfg.Permissions)
 	p := cfg.Providers["local"]
 	assert.Equal(t, []string{envLLMAPIKey}, p.Env)

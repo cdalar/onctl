@@ -424,7 +424,9 @@ case $window in ''|*[!0-9]*|0) window=32768 ;; esac
 `
 
 // llmOpenCodeSetup configures OpenCode on the box for llm's model: every
-// tool allowed (the box is its sandbox), no self-update and no sharing.
+// tool allowed (the box is its sandbox), no self-update and no sharing. llm
+// is the only provider on: an attached OpenCode otherwise starts with one of
+// its own hosted models, and sends the project there.
 // The key stays out of the file. Its AGENTS.md is your CLAUDE.md and the
 // harness's, which it doesn't read otherwise; CLAUDE.md's own @file
 // imports are put in, one level deep.
@@ -432,7 +434,7 @@ const llmOpenCodeSetup = `mkdir -p ` + openCodeConfig + `
 jq -n --arg u "$llm/v1" --arg m "$model" --argjson w "$window" '{
   "$schema": "https://opencode.ai/config.json", update: "disable", share: "disabled",
   permissions: [{action: "*", resource: "*", effect: "allow"}],
-  model: ("local/" + $m),
+  model: ("local/" + $m), enabled_providers: ["local"],
   providers: {local: {name: "Local LLM", env: ["` + envLLMAPIKey + `"],
     package: "@opencode/ai/providers/openai-compatible", settings: {baseURL: $u},
     models: {($m): {name: $m, limit: {context: $w, output: ([8192, ($w / 4 | floor)] | min)}}}}}}' > ` + openCodeConfig + `/opencode.jsonc
