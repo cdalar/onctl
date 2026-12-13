@@ -90,6 +90,9 @@ type TaskRunner struct {
 	// API) rather than gh pr, which uses GraphQL: an --egress proxy box
 	// reaches GitHub through sandbox-proxy, which refuses GraphQL.
 	REST bool
+	// FollowUp is a run on a pull request that's there already, so finding
+	// one says nothing about this run: it has to have pushed to the branch.
+	FollowUp bool
 }
 
 // Script is the shell script the session runs: pick up the credentials,
@@ -170,13 +173,19 @@ gh_pr_for() {
   fi
 }`
 	}
-	var extra []string
-	for _, a := range g.Args {
-		extra = append(extra, ShellQuote(a))
-	}
 	a := g.Agent
 	if a == nil {
 		a = Claude
+	}
+	start, pushedNothing := "", ""
+	if g.FollowUp {
+		start = "start=$(git rev-parse HEAD 2>/dev/null)\n"
+		pushedNothing = `
+elif [ -n "$start" ] && [ "$(git ls-remote origin ` + ShellQuote("refs/heads/"+g.Branch) + ` 2>/dev/null | cut -f1)" = "$start" ]; then status failed "` + a.Bin + ` finished without pushing anything to the pull request: see its answer in the log"`
+	}
+	var extra []string
+	for _, arg := range g.Args {
+		extra = append(extra, ShellQuote(arg))
 	}
 	return `#!/bin/sh
 f=` + ShellQuote(g.EnvFile) + `
@@ -197,7 +206,7 @@ status() { # status error
 }
 cd ` + ShellQuote(g.Dir) + ` || { status failed "no project directory"; exit 1; }
 status running ""
-# The log is claude.log whichever agent runs: onctl claude logs reads it.
+` + start + `# The log is claude.log whichever agent runs: onctl claude logs reads it.
 ` + a.Task(strings.Join(extra, " ")) + ` >>"$d/claude.log" 2>&1
 rc=$?
 # pr_for dir file: the pull request on the branch in dir, opened from file
@@ -206,7 +215,7 @@ rc=$?
 ` + prFor + `
 ` + strings.Join(calls, "\n") + `
 if [ "$rc" -ne 0 ]; then status failed "` + a.Bin + ` exited with status $rc"
-elif [ -z "$first" ]; then status failed "` + a.Bin + ` finished without a pull request: it pushed nothing, or opening one failed ($d/pr.log)"
+elif [ -z "$first" ]; then status failed "` + a.Bin + ` finished without a pull request: it pushed nothing, or opening one failed ($d/pr.log)"` + pushedNothing + `
 else status done ""
 fi
 # Let the reports finish before the session ends: the multiplexer hangs up on the
@@ -236,7 +245,7 @@ type Task struct {
 func (s *Session) StartTask(ctx context.Context, t Task) error {
 	w := NewWorkspace(s.Dir, "")
 	w.Session = s.o.agent().Name + "-goal-" + t.ID
-	g := TaskRunner{Dir: s.Dir, RepoDirs: s.RepoDirs, Branch: s.o.Branch, Agent: s.o.agent(), TaskDir: TaskDir(t.ID), EnvFile: w.EnvFile(), Args: t.Args, REST: s.o.Spec.EgressProxy}
+	g := TaskRunner{Dir: s.Dir, RepoDirs: s.RepoDirs, Branch: s.o.Branch, Agent: s.o.agent(), TaskDir: TaskDir(t.ID), EnvFile: w.EnvFile(), Args: t.Args, REST: s.o.Spec.EgressProxy, FollowUp: s.o.BranchExists}
 	if err := StageEnv(ctx, s.Box, w, t.Env); err != nil {
 		return fmt.Errorf("passing %s its credentials: %w", s.o.agent().Title, err)
 	}

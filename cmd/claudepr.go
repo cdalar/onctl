@@ -18,7 +18,7 @@ import (
 // review. The box clones that branch (and fetches the others, so
 // origin/<default> is there to merge), Claude pushes to it, and no new
 // pull request is opened: the runner's `gh pr list --head <branch>`
-// finds the one that's there, so a task still ends "done" with its URL.
+// finds the one that's there, so a task that pushed ends "done" with its URL.
 //
 // Only a pull request whose branch is in the repository itself: a fork's
 // branch can't be pushed with the token the box has.

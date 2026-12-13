@@ -116,6 +116,30 @@ func TestTaskRunnerFailed(t *testing.T) {
 	assert.Contains(t, status, "without a pull request")
 }
 
+// A follow-up's pull request was there before it, so finding it isn't
+// success: an agent that only says it made the change has failed.
+func TestTaskRunnerFollowUpHasToPush(t *testing.T) {
+	const branch = "fix/x"
+	const gh = `echo https://github.com/o/n/pull/7`
+	runner := func(root string) TaskRunner {
+		return TaskRunner{Dir: pushedClone(t, root, "n", branch, true), Branch: branch, TaskDir: filepath.Join(root, "goal"),
+			EnvFile: filepath.Join(root, "none"), GH: filepath.Join(root, "gh"), FollowUp: true}
+	}
+	commit := `echo b >b.txt; git add .; git -c user.name=t -c user.email=t@t commit -qm more; `
+	for _, c := range []struct{ name, claude, want string }{
+		{"only talks", `echo "I updated the file"`, "without pushing anything"},
+		{"commits, doesn't push", commit, "without pushing anything"},
+		{"pushes", commit + "git push -q origin " + branch, `"status":"done"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			status, _ := taskRunner(t, root, "", runner(root), c.claude, gh)
+			assert.Contains(t, status, c.want)
+			assert.Contains(t, status, `"pr_url":"https://github.com/o/n/pull/7"`, "which pull request it was is still said")
+		})
+	}
+}
+
 // pushedClone is a clone at root/ws/name of a new origin, on branch,
 // which is on origin too if pushed.
 func pushedClone(t *testing.T, root, name, branch string, pushed bool) string {
