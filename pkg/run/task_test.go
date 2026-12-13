@@ -45,6 +45,17 @@ func TestFollowUpPrompt(t *testing.T) {
 	}
 }
 
+// gh is GitHub's: on Azure DevOps the agent is given the REST calls that
+// read the pull request and its review, and comment on it.
+func TestFollowUpPromptOnAzureDevOps(t *testing.T) {
+	p := FollowUpPrompt("address the review", "https://ado.internal/c/proj/_git/web", 7, "fix/x")
+	const pr = "https://ado.internal/c/proj/_apis/git/repositories/web/pullRequests/7"
+	for _, want := range []string{"curl -s '" + pr + "?api", "curl -s '" + pr + "/threads?api", "-X POST", "don't open a new pull request"} {
+		assert.Contains(t, p, want)
+	}
+	assert.NotContains(t, p, "gh pr")
+}
+
 // taskRunner sets up root as a box for g's runner: a claude and a gh
 // that behave as given (gh records what it's asked to open: its
 // arguments, then the body it was given), binDir first on PATH if set.

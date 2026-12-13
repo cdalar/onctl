@@ -192,3 +192,15 @@ func TestTaskOnAzureDevOps(t *testing.T) {
 	_, _, err = repoRun(claudeCmd, nil)
 	assert.ErrorContains(t, err, "GitHub repositories only")
 }
+
+// A repository on each forge: the GitHub token applyEgress is given must
+// not be sent to Azure DevOps as its PAT.
+func TestApplyEgressKeepsTheForgesTokensApart(t *testing.T) {
+	withEgress(t, egressProxy, claudeAuthAuto)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-real")
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
+	var o boxrun.Options
+	require.NoError(t, applyEgress(&o, []string{"o/r", "https://ado.internal/c/proj/_git/web"}, "github_pat_given"))
+	assert.Equal(t, "github_pat_given", o.Spec.EgressSecrets["github"])
+	assert.Equal(t, "ado-pat-real", o.Spec.EgressSecrets["azuredevops"])
+}

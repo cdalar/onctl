@@ -190,8 +190,9 @@ Tested end to end on 2026-12-12 against a local Azure DevOps Server 20.0 (onctl-
 - **Credentials: decided, the same way as Claude Code's cloud environments (option D).** The PAT never reaches the box. It comes from `ONCTL_ADO_PAT` or `AZURE_DEVOPS_EXT_PAT`, or is asked for. Under `--egress proxy` the host-side proxy injects it for the run's repositories only (`azure_devops_repos`). That covers clone, push and the REST API. An Azure DevOps repository without `--egress proxy` is refused.
 - **PRs: decided, opened from the box over REST (option D).** The runner opens the pull request from the agent's `pr.md` with `curl` and `jq`, through Azure DevOps' pull request API, targeting the default branch. A note in the system prompt points Claude at the same API, by the repository's name, for reading pull requests and commenting.
 - **Proxy:** sandbox-proxy's `azure_devops_repos` rules allow git smart-HTTP and the REST repository paths, by name, with branch-only pushes (sandbox-proxy #9).
-- **CA:** the box trusts only the proxy's CA. The forge's own CA (a self-signed or internal one) is the proxy's `upstream_ca`, configured on the host, so onctl needs no `--ca-bundle`.
-- **Not yet on Azure DevOps:** `--issue`, `--pr` (follow-ups on an open pull request), `--overlay`, and the TUI's repository list. These are still GitHub-only.
+- **CA:** the box trusts only the proxy's CA. The forge's own CA (a self-signed or internal one) is the proxy's `upstream_ca`, configured on the host, so onctl needs no `--ca-bundle`. `--pr` also needs the host to trust it (below).
+- **Follow-ups:** `--pr N` works on an open pull request's own branch. onctl looks the pull request up from the host itself, not through the proxy, so the host must trust the forge's CA too (install it, or point `SSL_CERT_FILE` at it).
+- **Not yet on Azure DevOps:** `--issue`, `--overlay`, and the TUI's repository list. These are still GitHub-only.
 
 **Wave 2: agent and LLM, done**
 
