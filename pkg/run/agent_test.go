@@ -21,6 +21,16 @@ func TestAgentCommandPlacesThePrompt(t *testing.T) {
 	assert.Equal(t, `PATH="$HOME/bin:$PATH" exec agent`, other.commandLine("", nil, false))
 }
 
+// OpenCode sends a --prompt to its own hosted model when it hasn't loaded
+// its configuration yet, so that's loaded first -- in the session, whose
+// environment has the LLM's key. Without a prompt there's nothing to send.
+func TestOpenCodeLoadsItsConfigurationBeforeAPrompt(t *testing.T) {
+	const path = `PATH="$HOME/.opencode/bin:$PATH" `
+	assert.Equal(t, path+"opencode models >/dev/null 2>&1; "+path+"exec opencode --prompt 'fix it'",
+		OpenCode.commandLine("fix it", nil, false))
+	assert.Equal(t, path+"exec opencode", OpenCode.commandLine("", nil, false))
+}
+
 // runLine runs a session's command line with a claude that prints its
 // arguments and exits with code, and returns what was printed.
 func runLine(t *testing.T, line, code string) string {

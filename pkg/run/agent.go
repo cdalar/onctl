@@ -16,6 +16,9 @@ type Agent struct {
 	// PromptFlag is the flag a new session's first message goes after; ""
 	// when it's a plain argument.
 	PromptFlag string
+	// Warm is its command that has to finish before it's started with a
+	// first message; "" when it needs none.
+	Warm string
 	// Mux is the multiplexer its sessions run in when the CLI isn't told
 	// otherwise.
 	Mux string
@@ -94,6 +97,9 @@ func (a *Agent) commandLine(prompt string, args []string, shellAfter bool) strin
 			hint = " (" + a.Continue + " resumes the conversation)"
 		}
 		line += "; echo; echo " + ShellQuote(a.Title+" exited. This shell keeps the session; "+a.Bin+" starts it again"+hint+".") + "; exec bash"
+	}
+	if a.Warm != "" && prompt != "" {
+		line = a.path() + " " + a.Warm + " >/dev/null 2>&1; " + line
 	}
 	return line
 }
