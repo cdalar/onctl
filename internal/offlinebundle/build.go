@@ -31,23 +31,33 @@ const (
 	firecrackerSHA256  = "1ac8eec866dd5eea14efecf6323e22b23eea24054545338a5b34bc5bca6623cd"
 )
 
+// sandbox-proxy is pinned too: onctl writes policies in its format.
+const (
+	sandboxProxyVersion = "v0.1.1"
+	sandboxProxySHA256  = "a43d7d1bc8c386fc73190d3949de29db079fb94931b01e4ade02dd751b8febe9"
+)
+
 const kernelImage = "boxctl-kernel"
 
 // Sources are where a bundle's parts are downloaded from.
 type Sources struct {
-	Catalog           string // the image catalog
-	Firecracker       string // the release tarball
-	FirecrackerSHA256 string
-	Releases          string // onctl's releases; <Releases>/<tag>/<asset>
+	Catalog            string // the image catalog
+	Firecracker        string // the release tarball
+	FirecrackerSHA256  string
+	SandboxProxy       string // the release tarball
+	SandboxProxySHA256 string
+	Releases           string // onctl's releases; <Releases>/<tag>/<asset>
 }
 
 // DefaultSources are the public ones.
 func DefaultSources() Sources {
 	return Sources{
-		Catalog:           providerfc.PublicCatalogURL,
-		Firecracker:       "https://github.com/firecracker-microvm/firecracker/releases/download/" + firecrackerVersion + "/firecracker-" + firecrackerVersion + "-" + Arch + ".tgz",
-		FirecrackerSHA256: firecrackerSHA256,
-		Releases:          "https://github.com/cdalar/onctl/releases/download",
+		Catalog:            providerfc.PublicCatalogURL,
+		Firecracker:        "https://github.com/firecracker-microvm/firecracker/releases/download/" + firecrackerVersion + "/firecracker-" + firecrackerVersion + "-" + Arch + ".tgz",
+		FirecrackerSHA256:  firecrackerSHA256,
+		SandboxProxy:       "https://github.com/cdalar/sandbox-proxy/releases/download/" + sandboxProxyVersion + "/sandbox-proxy-linux-amd64.tar.gz",
+		SandboxProxySHA256: sandboxProxySHA256,
+		Releases:           "https://github.com/cdalar/onctl/releases/download",
 	}
 }
 
@@ -62,7 +72,8 @@ type BuildOptions struct {
 	Onctl        string
 	OnctlRelease string // a release tag
 	OnctlVersion string
-	// SandboxProxy is a Linux sandbox-proxy; empty leaves it out.
+	// SandboxProxy is a Linux sandbox-proxy to put in the bundle; empty
+	// downloads the pinned release.
 	SandboxProxy string
 	// Agent is a coding agent's binary and AgentName its name in onctl's
 	// cache; empty leaves it out.
@@ -115,9 +126,19 @@ func Build(ctx context.Context, o BuildOptions) (Manifest, error) {
 	}
 	m.Files = append(m.Files, File{Name: "firecracker", Kind: KindBinary, Version: firecrackerVersion, path: fc})
 
-	if o.SandboxProxy != "" {
-		m.Files = append(m.Files, File{Name: proxyName, Kind: KindBinary, path: o.SandboxProxy})
+	proxy := File{Name: proxyName, Kind: KindBinary, path: o.SandboxProxy}
+	if proxy.path == "" {
+		say("Downloading sandbox-proxy %s...", sandboxProxyVersion)
+		tgz := filepath.Join(work, "sandbox-proxy.tar.gz")
+		if err := download(ctx, o.Sources.SandboxProxy, tgz, o.Sources.SandboxProxySHA256); err != nil {
+			return m, err
+		}
+		proxy.Version, proxy.path = sandboxProxyVersion, filepath.Join(work, proxyName)
+		if err := extract(tgz, proxyName, proxy.path); err != nil {
+			return m, err
+		}
 	}
+	m.Files = append(m.Files, proxy)
 	if o.Agent != "" {
 		m.Files = append(m.Files, File{Name: o.AgentName, Kind: KindAgent, path: o.Agent})
 	}

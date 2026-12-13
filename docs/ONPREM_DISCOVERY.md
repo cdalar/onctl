@@ -177,7 +177,7 @@ are kept in that private repository, not here. In short:
 3. **PAT variable:** both are read: `ONCTL_ADO_PAT` first, then `AZURE_DEVOPS_EXT_PAT` (the `az devops` CLI's name).
 4. **The handoff's "never write tokens to disk" rule:** `--github store`, which unattended runs use without `--egress`, logs the token in to `gh` on the box's disk. Under `--egress proxy` the token stays on the host. Azure DevOps must not copy `store`. It uses the `--egress` style (option D, see wave 1).
 5. **Agent-agnostic:** the `Agent` type is the seam. Claude-specific paths (OAuth token, `--harness`, `claude -p` stream-json parsing for status and logs) run through `pkg/run`, so OpenCode was more than a new install line. An `Agent` now has its own unattended command, and the logs read both agents' events. A harness's CLAUDE.md reaches OpenCode as instructions, but its managed-settings.json is not enforced there.
-6. **Egress allowlist and audit log:** the handoff lists them as Enterprise (closed) features. The per-box egress firewall and allowlist already ship in open-source onctl (`--egress proxy`), but the proxy itself is a separate program. See the open questions below.
+6. **Egress allowlist and audit log:** the handoff lists them as Enterprise (closed) features. The per-box egress firewall and allowlist already ship in open-source onctl (`--egress proxy`), and so is the proxy ([sandbox-proxy](https://github.com/cdalar/sandbox-proxy)) since 2026-12-13.
 
 ## 7. Plan for waves 1–5 (4 and 5 need approval)
 
@@ -219,7 +219,7 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
   - Tested end to end on 2026-12-13: a Debian 13 host without a network was set up from the bundle in 4 seconds and booted a box. Given only the lab's LLM and Azure DevOps Server, it then took an OpenCode `--task` to a pull request.
   - That test was in a container with systemd and KVM, not on a separate machine. RHEL has not been tried.
   - `install` checks the host's tools and every checksum before it changes anything. Packages are not in the bundle: they come from the customer's mirror or installation media.
-  - The proxy runs as a systemd service. It has no public download, so `build` takes its binary (`--sandbox-proxy`).
+  - The proxy runs as a systemd service. `build` downloads its pinned release ([sandbox-proxy](https://github.com/cdalar/sandbox-proxy), public since 2026-12-13).
   - The bundle isn't signed: its checksums catch a damaged copy, not a replaced one.
 - **URL overrides:** templates and catalog.
 - **Audit:** a JSON-lines audit log in onctl for runs, recording who, repo/branch, box, commands and PR.
@@ -230,7 +230,7 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 
 1. **Pilot shape: decided (2026-12-13).** CLI plus one host, without the control plane.
 2. **Open vs closed:**
-   - Egress allowlist: `--egress` is already in open-source onctl, but the proxy is a separate program. Is on-prem egress an Enterprise feature?
+   - Egress allowlist: **decided (2026-12-13), open source.**
    - Audit log: a local run log in onctl (open), or server-side only (closed)?
 3. **PAT variable:** keep `AZURE_DEVOPS_EXT_PAT` and add `ONCTL_ADO_PAT` as an alias?
 4. **PR opening: decided (option D).** For every forge, the box opens the PR over the forge's REST API, and the token stays on the host because the proxy injects it. This is how Claude Code's cloud environments work. No host-side PR creation.

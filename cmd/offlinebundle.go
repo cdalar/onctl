@@ -32,7 +32,7 @@ var offlineBundleCmd = &cobra.Command{
 Make the file on a machine with internet access, copy it to the host, and
 install it there with the onctl inside it:
 
-  onctl offline-bundle build --sandbox-proxy ./sandbox-proxy
+  onctl offline-bundle build
   scp onctl-offline-x86_64.tar host:
 
   tar -xf onctl-offline-x86_64.tar onctl
@@ -43,11 +43,9 @@ var offlineBundleBuildCmd = &cobra.Command{
 	Use:   "build",
 	Short: "Download everything a host needs into one file",
 	Long: `Downloads everything a Firecracker (-p fc) host needs into one file: onctl,
-Firecracker, the guest kernel, the box images, OpenCode and the harnesses.
-Binaries and images are checked against their checksums. Bundles are for x86_64 hosts.
-
-The egress proxy (onctl claude --egress proxy) has no public download: give
-its Linux binary with --sandbox-proxy.`,
+Firecracker, the egress proxy (sandbox-proxy), the guest kernel, the box
+images, OpenCode and the harnesses. Binaries and images are checked against
+their checksums. Bundles are for x86_64 hosts.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx, progress := cmd.Context(), cmd.ErrOrStderr()
@@ -87,9 +85,6 @@ its Linux binary with --sandbox-proxy.`,
 		info, err := os.Stat(offlineOut)
 		if err != nil {
 			return err
-		}
-		if offlineProxy == "" {
-			_, _ = fmt.Fprintln(progress, "warning: no egress proxy in the bundle (--sandbox-proxy): onctl claude --egress proxy won't work on the host, and Azure DevOps repositories need it.")
 		}
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s is ready (%d MiB). Copy it to the host, then there:\n\n  tar -xf %[3]s onctl\n  sudo ./onctl offline-bundle install %[3]s\n", offlineOut, info.Size()>>20, filepath.Base(offlineOut))
 		return nil
@@ -160,7 +155,7 @@ func init() {
 	f := offlineBundleBuildCmd.Flags()
 	f.StringVarP(&offlineOut, "output", "o", "onctl-offline-"+offlinebundle.Arch+".tar", "the file to write")
 	f.StringSliceVar(&offlineImages, "image", []string{"claude-agent"}, "box images to include, the first being the default one (onctl images -p fc lists them)")
-	f.StringVar(&offlineProxy, "sandbox-proxy", "", "Linux binary of the egress proxy to include")
+	f.StringVar(&offlineProxy, "sandbox-proxy", "", "Linux binary of sandbox-proxy to include, instead of the released one")
 	f.StringVar(&offlineOnctl, "onctl", "", "Linux binary of onctl to include (default: this version's)")
 	f.BoolVar(&offlineNoAgent, "no-opencode", false, "leave OpenCode out (Claude Code is in the claude-agent image)")
 	offlineBundleCmd.AddCommand(offlineBundleBuildCmd, offlineBundleInstallCmd)

@@ -43,7 +43,7 @@ flowchart LR
 On a machine with internet, make the bundle (about 900 MB) and copy it over:
 
 ```bash
-onctl offline-bundle build --sandbox-proxy <sandbox-proxy binary>
+onctl offline-bundle build
 ```
 
 On the host:
@@ -71,6 +71,6 @@ Run it as root on the host.
 
 ## To decide
 
-Are egress control and the audit log open source, or Enterprise?
+Is the audit log of runs open source, or Enterprise?
 
-Decided: the pilot is the CLI on one host.
+Decided: the pilot is the CLI on one host, and egress control is open source ([sandbox-proxy](https://github.com/cdalar/sandbox-proxy)).
