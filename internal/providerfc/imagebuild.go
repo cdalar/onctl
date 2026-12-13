@@ -383,6 +383,9 @@ func hostNameservers() []string {
 	return []string{"8.8.8.8", "1.1.1.1"}
 }
 
+// parseNameservers is the servers in a resolv.conf a microVM can use. It
+// has IPv4 only, and libc reads no more than three: with a host's IPv6 ones
+// first, none it can reach would be among them.
 func parseNameservers(conf string) []string {
 	var ns []string
 	for _, line := range strings.Split(conf, "\n") {
@@ -390,11 +393,11 @@ func parseNameservers(conf string) []string {
 		if len(f) < 2 || f[0] != "nameserver" {
 			continue
 		}
-		if a, err := netip.ParseAddr(f[1]); err == nil && !a.IsLoopback() && !a.IsLinkLocalUnicast() && !slices.Contains(ns, f[1]) {
+		if a, err := netip.ParseAddr(f[1]); err == nil && a.Is4() && !a.IsLoopback() && !a.IsLinkLocalUnicast() && !slices.Contains(ns, f[1]) {
 			ns = append(ns, f[1])
 		}
 	}
-	return ns
+	return ns[:min(len(ns), 3)]
 }
 
 // podman runs podman, with its output to out.

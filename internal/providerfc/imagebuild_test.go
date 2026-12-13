@@ -82,12 +82,15 @@ func TestContainerUnit(t *testing.T) {
 	}
 }
 
-// A VM can't reach this host's loopback resolver, and repeated servers
-// only slow a failing lookup down.
+// A VM can't reach this host's loopback resolver, nor any IPv6 one, and
+// libc reads only the first three: a provider's IPv6 servers listed first
+// left a VM with no DNS at all.
 func TestParseNameservers(t *testing.T) {
-	assert.Equal(t, []string{"10.0.0.2", "fd00::1"}, parseNameservers(
+	assert.Equal(t, []string{"10.0.0.2"}, parseNameservers(
 		"# local\nnameserver 127.0.0.53\nnameserver ::1\nnameserver 10.0.0.2\nnameserver 10.0.0.2\nnameserver fe80::1%eth0\nnameserver fd00::1\nsearch corp\n"))
-	assert.Empty(t, parseNameservers("nameserver 127.0.0.53\n"))
+	assert.Equal(t, []string{"192.0.2.1", "192.0.2.2", "10.0.0.1"}, parseNameservers(
+		"nameserver 2001:db8::1\nnameserver 2001:db8::2\nnameserver 2001:db8::3\nnameserver 192.0.2.1\nnameserver 192.0.2.2\nnameserver 10.0.0.1\nnameserver 10.0.0.2\n"))
+	assert.Empty(t, parseNameservers("nameserver 127.0.0.53\nnameserver 2001:db8::1\n"))
 }
 
 // fakePodman answers what BuildImage asks podman, logging each call. Its
