@@ -113,7 +113,9 @@ none.
   before you're attached.
 - `--github off` gives it nothing.
 
-Your git `user.name` and `user.email` are set on the box either way.
+Your git `user.name` and `user.email` are set on the box either way. If this
+machine has none, commits there are by `onctl <onctl@localhost>`, and onctl
+warns you.
 
 ## Detaching and coming back
 

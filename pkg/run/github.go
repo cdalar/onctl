@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -148,20 +149,28 @@ func StoreGitHubToken(ctx context.Context, box *SSH, token string) error {
 }
 
 // CopyGitIdentity gives git on the box your user.name and user.email, so
-// Claude's commits there are yours and git doesn't refuse to commit.
-func CopyGitIdentity(ctx context.Context, box *SSH, dir string) error {
+// Claude's commits there are yours and git doesn't refuse to commit. What
+// this machine doesn't have (a server, say), and the box doesn't either,
+// becomes onctl's own, and progress is told: without one the agent makes
+// an author up.
+func CopyGitIdentity(ctx context.Context, box *SSH, dir string, progress io.Writer) error {
 	var script []string
-	for _, key := range []string{"user.name", "user.email"} {
-		out, err := exec.Command("git", "-C", dir, "config", "--get", key).Output()
-		if err != nil {
+	for _, id := range []struct{ key, fallback string }{
+		{"user.name", CLI.Branch}, {"user.email", CLI.Branch + "@localhost"},
+	} {
+		out, _ := exec.Command("git", "-C", dir, "config", "--get", id.key).Output() // fails when unset
+		if v := strings.TrimSpace(string(out)); v != "" {
+			script = append(script, "git config --global "+id.key+" "+ShellQuote(v))
 			continue
 		}
-		if v := strings.TrimSpace(string(out)); v != "" {
-			script = append(script, "git config --global "+key+" "+ShellQuote(v))
-		}
+		script = append(script, "{ git config --global --get "+id.key+" >/dev/null || { git config --global "+id.key+" "+ShellQuote(id.fallback)+" && echo "+id.key+"; }; }")
 	}
-	if len(script) == 0 {
-		return nil
+	out, err := box.Output(ctx, strings.Join(script, " && "))
+	if err != nil {
+		return err
 	}
-	return box.Run(ctx, strings.Join(script, " && "), nil)
+	if missing := strings.Fields(string(out)); len(missing) > 0 {
+		say(progress, "warning: git has no %s on this machine, so commits on %s get %s's own (%s <%s@localhost>). To make them yours, set it with git config --global.", strings.Join(missing, " or "), box.Name, CLI.Branch, CLI.Branch, CLI.Branch)
+	}
+	return nil
 }
