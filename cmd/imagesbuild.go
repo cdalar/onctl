@@ -32,11 +32,8 @@ onctl-container.`,
   onctl -p fc create -n web1 --image oci://localhost/onctl/web`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if !buildsImages() {
-			return fmt.Errorf("images are built for Firecracker only, not %s: use -p fc on a Firecracker host", cloudProvider)
-		}
-		if runtime.GOOS != "linux" {
-			return errors.New("images are built on the Firecracker host itself (Linux, with podman): run this there")
+		if err := canBuildImages(); err != nil {
+			return err
 		}
 		image, err := providerfc.BuildImage(args[0], imagesBuildName, providerfc.GetConfig().StateDir, os.Stderr)
 		if err != nil {
@@ -47,6 +44,18 @@ onctl-container.`,
 	},
 }
 
-// buildsImages reports whether the current provider's images can be built
-// here.
-func buildsImages() bool { return cloudProvider == "fc" }
+// hostOS is this machine's OS; tests set it.
+var hostOS = runtime.GOOS
+
+// canBuildImages says why images can't be built here for the current
+// provider, or nil when they can: only fc's are, on the Linux host its
+// microVMs run on.
+func canBuildImages() error {
+	if cloudProvider != "fc" {
+		return fmt.Errorf("images are built for Firecracker only, not %s: use the fc provider on a Firecracker host", cloudProvider)
+	}
+	if hostOS != "linux" {
+		return errors.New("images are built on the Firecracker host itself (Linux, with podman): run onctl there")
+	}
+	return nil
+}

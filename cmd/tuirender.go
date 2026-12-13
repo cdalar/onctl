@@ -241,7 +241,7 @@ func (m tuiModel) hotkeys(v *tableView) []hotkey {
 	var keys []hotkey
 	restarts := m.c.CanRestart()
 	for _, k := range v.hotkeys {
-		if v == imagesView && k.key == "b" && !buildsImages() {
+		if v == imagesView && k.key == "b" && canBuildImages() != nil {
 			continue
 		}
 		keys = append(keys, k)
