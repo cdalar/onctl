@@ -68,3 +68,18 @@ func TestFormatMiB(t *testing.T) {
 	assert.Equal(t, "4.0 GiB", formatMiB(4<<30))
 	assert.Equal(t, "512 MiB", formatMiB(512<<20))
 }
+
+// TestCatalogListerImage: an offline bundle is checked against this
+// checksum, and must not be made with an image that was withdrawn.
+func TestCatalogListerImage(t *testing.T) {
+	base := catalogServer(t, map[string]string{
+		"/catalog/alpine.json": `{"name":"alpine","kind":"rootfs","status":"available","current":{"sha256":"abc","key":"images/a.zst"}}`,
+		"/catalog/old.json":    `{"name":"old","kind":"rootfs","status":"retired","current":{"sha256":"def","key":"images/old.zst"}}`,
+	})
+	img, err := CatalogLister{BaseURL: base}.Image(t.Context(), "alpine")
+	require.NoError(t, err)
+	assert.Equal(t, CatalogImage{Kind: "rootfs", URL: base + "/images/a.zst", SHA256: "abc"}, img)
+
+	_, err = CatalogLister{BaseURL: base}.Image(t.Context(), "old")
+	assert.ErrorContains(t, err, "no longer published")
+}

@@ -1,0 +1,284 @@
+package offlinebundle
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"debug/elf"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/cdalar/onctl/pkg/harness"
+	"github.com/klauspost/compress/zstd"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func sum(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+
+func zst(t *testing.T, b []byte) []byte {
+	t.Helper()
+	w, err := zstd.NewWriter(nil)
+	require.NoError(t, err)
+	return w.EncodeAll(b, nil)
+}
+
+func tgz(t *testing.T, name string, b []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	require.NoError(t, tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(b))}))
+	_, err := tw.Write(b)
+	require.NoError(t, err)
+	require.NoError(t, tw.Close())
+	require.NoError(t, zw.Close())
+	return buf.Bytes()
+}
+
+// elfFile is a file with just an ELF header, for machine.
+func elfFile(t *testing.T, machine elf.Machine, tail string) string {
+	t.Helper()
+	h := elf.Header64{Type: uint16(elf.ET_EXEC), Machine: uint16(machine), Version: 1, Ehsize: 64}
+	copy(h.Ident[:], elf.ELFMAG)
+	h.Ident[elf.EI_CLASS], h.Ident[elf.EI_DATA], h.Ident[elf.EI_VERSION] = byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), 1
+	var buf bytes.Buffer
+	require.NoError(t, binary.Write(&buf, binary.LittleEndian, h))
+	buf.WriteString(tail)
+	path := filepath.Join(t.TempDir(), "bin")
+	require.NoError(t, os.WriteFile(path, buf.Bytes(), 0o755))
+	return path
+}
+
+// image is mostly zeros with something after them, as a filesystem is.
+var image = append(make([]byte, 300<<10), []byte("rootfs")...)
+
+var harnessCommit = strings.Repeat("a", 40)
+
+// testSources serves everything a build downloads; override replaces a path's body.
+func testSources(t *testing.T, override map[string][]byte) Sources {
+	t.Helper()
+	fc := tgz(t, "release-"+firecrackerVersion+"-x86_64/firecracker-"+firecrackerVersion+"-x86_64", []byte("fc"))
+	onctl := tgz(t, "onctl", []byte("released onctl"))
+	manifest := func(name, kind, key string, b []byte) []byte {
+		return fmt.Appendf(nil, `{"name":%q,"kind":%q,"status":"available","current":{"sha256":%q,"size_bytes":%d,"key":%q}}`, name, kind, sum(b), len(b), key)
+	}
+	files := map[string][]byte{
+		"/fc.tgz":                          fc,
+		"/rel/v1/onctl-linux-amd64.tar.gz": onctl,
+		"/rel/v1/checksums.txt":            []byte(sum(onctl) + "  onctl-linux-amd64.tar.gz\n"),
+		"/catalog/boxctl-kernel.json":      manifest("boxctl-kernel", "kernel", "k.zst", []byte("kernel")),
+		"/catalog/claude-agent.json":       manifest("claude-agent", "rootfs", "c.zst", image),
+		"/catalog/alpine.json":             manifest("alpine", "rootfs", "a.zst", []byte("alpine")),
+		"/k.zst":                           zst(t, []byte("kernel")),
+		"/c.zst":                           zst(t, image),
+		"/a.zst":                           zst(t, []byte("alpine")),
+		// The harness repository: the API's commit, and its tarball.
+		"/repos/" + harness.DefaultRepo + "/commits/main":      []byte(harnessCommit),
+		"/" + harness.DefaultRepo + "/tar.gz/" + harnessCommit: tgz(t, "repo-sha/pr-only/CLAUDE.md", []byte("open a PR")),
+	}
+	for k, v := range override {
+		files[k] = v
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, ok := files[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(b)
+	}))
+	t.Cleanup(srv.Close)
+	return Sources{Catalog: srv.URL, Firecracker: srv.URL + "/fc.tgz", FirecrackerSHA256: sum(fc), Releases: srv.URL + "/rel"}
+}
+
+func buildOptions(t *testing.T, override map[string][]byte) BuildOptions {
+	src := testSources(t, override)
+	return BuildOptions{
+		Out: filepath.Join(t.TempDir(), "b.tar"), Sources: src, Harnesses: harness.Store{API: src.Catalog, Download: src.Catalog}, Images: []string{"claude-agent", "alpine"},
+		OnctlRelease: "v1", OnctlVersion: "v1-abc", SandboxProxy: elfFile(t, elf.EM_X86_64, "proxy"),
+		Agent: elfFile(t, elf.EM_X86_64, "agent"), AgentName: "opencode-9-x86_64", Progress: io.Discard,
+	}
+}
+
+// host is an empty host whose systemctl starts a proxy that makes its CA.
+func host(t *testing.T) (Installer, *[]string) {
+	t.Helper()
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "run/systemd/system"), 0o755))
+	var ran []string
+	return Installer{
+		Root: root, AgentDir: filepath.Join(root, "root/.onctl/cache"), HarnessDir: filepath.Join(root, "root/.onctl/harness-cache"), Progress: io.Discard,
+		LookPath: func(string) (string, error) { return "/bin/x", nil },
+		Run: func(_ context.Context, name string, args ...string) error {
+			ran = append(ran, name+" "+strings.Join(args, " "))
+			if args[0] == "restart" {
+				return os.WriteFile(root+proxyCA, []byte("ca"), 0o644)
+			}
+			return nil
+		},
+	}, &ran
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return string(b)
+}
+
+// What is built where there is internet has to give a host without any
+// everything onctl looks for, at the paths onctl looks in by default.
+func TestBuildThenInstall(t *testing.T) {
+	o := buildOptions(t, nil)
+	_, err := Build(context.Background(), o)
+	require.NoError(t, err)
+
+	i, ran := host(t)
+	_, err = i.Install(context.Background(), o.Out, "x86_64")
+	require.NoError(t, err)
+
+	assert.Equal(t, "released onctl", read(t, i.Root+"/usr/local/bin/onctl"))
+	assert.Equal(t, "fc", read(t, i.Root+"/usr/local/bin/firecracker"))
+	assert.Equal(t, "kernel", read(t, i.Root+"/opt/fc/images/vmlinux"))
+	assert.Equal(t, string(image), read(t, i.Root+"/opt/fc/images/rootfs.ext4"), "the first image is the default one")
+	assert.Equal(t, "alpine", read(t, i.Root+"/opt/fc/images/alpine.ext4"))
+	assert.FileExists(t, i.AgentDir+"/opencode-9-x86_64")
+	// An unattended run asks GitHub for its harness, which can't answer here.
+	offline := harness.Store{Cache: i.HarnessDir, API: "http://127.0.0.1:1"}
+	dir, _, err := offline.Resolve(context.Background(), "pr-only")
+	require.NoError(t, err)
+	assert.Equal(t, "open a PR", read(t, dir+"/CLAUDE.md"))
+	info, err := os.Stat(i.Root + "/usr/local/bin/sandbox-proxy")
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+	assert.Contains(t, *ran, "systemctl enable sandbox-proxy", "the proxy has to come back after a reboot")
+}
+
+// Installing again is how a host is upgraded: the operator's proxy
+// configuration and own images must survive it, the bundle's be replaced.
+func TestInstallAgainKeepsWhatIsYours(t *testing.T) {
+	o := buildOptions(t, nil)
+	_, err := Build(context.Background(), o)
+	require.NoError(t, err)
+	i, _ := host(t)
+	for path, body := range map[string]string{
+		proxyConfig: "mine", imagesDir + "/rootfs.ext4": "my image", binDir + "/firecracker": "old",
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(i.Root+path), 0o755))
+		require.NoError(t, os.WriteFile(i.Root+path, []byte(body), 0o644))
+	}
+	for range 2 {
+		_, err = i.Install(context.Background(), o.Out, "x86_64")
+		require.NoError(t, err)
+	}
+	assert.Equal(t, "mine", read(t, i.Root+proxyConfig))
+	assert.Equal(t, "my image", read(t, i.Root+imagesDir+"/rootfs.ext4"))
+	assert.Equal(t, "fc", read(t, i.Root+binDir+"/firecracker"))
+	assert.Equal(t, "kernel", read(t, i.Root+imagesDir+"/vmlinux"))
+}
+
+// A host that can't be set up has to be left as it was, not half installed.
+func TestInstallChangesNothingWhenItCannotFinish(t *testing.T) {
+	o := buildOptions(t, nil)
+	_, err := Build(context.Background(), o)
+	require.NoError(t, err)
+	good, err := os.ReadFile(o.Out)
+	require.NoError(t, err)
+	// A byte inside the last file: everything before it is intact.
+	flipped := bytes.Clone(good)
+	flipped[bytes.LastIndex(flipped, zst(t, []byte("alpine")))+5] ^= 0xff
+
+	for name, c := range map[string]struct {
+		bundle  []byte
+		machine string
+		host    func(*Installer)
+		want    string
+	}{
+		"damaged":    {flipped, "x86_64", nil, "wrong checksum"},
+		"cut short":  {good[:len(good)/2], "x86_64", nil, "unexpected EOF"},
+		"other arch": {good, "aarch64", nil, "this host is aarch64"},
+		"not one":    {[]byte("hello"), "x86_64", nil, "not an onctl offline bundle"},
+		"no nft": {good, "x86_64", func(i *Installer) {
+			i.LookPath = func(b string) (string, error) {
+				if b == "nft" {
+					return "", errors.New("no")
+				}
+				return b, nil
+			}
+		}, "apt-get install nftables"},
+		"no systemd": {good, "x86_64", func(i *Installer) { _ = os.RemoveAll(i.Root + "/run") }, "systemd"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "b.tar")
+			require.NoError(t, os.WriteFile(path, c.bundle, 0o644))
+			i, ran := host(t)
+			if c.host != nil {
+				c.host(&i)
+			}
+			_, err := i.Install(context.Background(), path, c.machine)
+			require.ErrorContains(t, err, c.want)
+			assert.NoDirExists(t, i.Root+"/usr")
+			assert.NoDirExists(t, i.Root+"/opt")
+			assert.Empty(t, *ran)
+		})
+	}
+}
+
+// Nobody can look anything up on the air-gapped host, so whatever is wrong
+// with a part has to stop the build, and leave no bundle to copy over.
+func TestBuildRefusesBadParts(t *testing.T) {
+	for name, c := range map[string]struct {
+		override map[string][]byte
+		change   func(*testing.T, *BuildOptions)
+		want     string
+	}{
+		"tampered image":       {map[string][]byte{"/c.zst": zst(t, []byte("evil"))}, nil, "wrong checksum"},
+		"tampered firecracker": {nil, func(_ *testing.T, o *BuildOptions) { o.Sources.FirecrackerSHA256 = sum(nil) }, "wrong checksum"},
+		"tampered onctl":       {map[string][]byte{"/rel/v1/checksums.txt": []byte(sum(nil) + "  onctl-linux-amd64.tar.gz\n")}, nil, "wrong checksum"},
+		"unknown image":        {nil, func(_ *testing.T, o *BuildOptions) { o.Images = []string{"nope"} }, "onctl images -p fc"},
+		"kernel as image":      {nil, func(_ *testing.T, o *BuildOptions) { o.Images = []string{"boxctl-kernel"} }, "not a rootfs"},
+		"not a Linux binary": {nil, func(t *testing.T, o *BuildOptions) {
+			o.SandboxProxy = filepath.Join(t.TempDir(), "mac")
+			require.NoError(t, os.WriteFile(o.SandboxProxy, []byte("\xcf\xfa\xed\xfe macOS, not ELF"), 0o755))
+		}, "not a Linux binary"},
+		"ARM binary": {nil, func(t *testing.T, o *BuildOptions) { o.Onctl = elfFile(t, elf.EM_AARCH64, "") }, "for x86_64"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := buildOptions(t, c.override)
+			if c.change != nil {
+				c.change(t, &o)
+			}
+			_, err := Build(context.Background(), o)
+			require.ErrorContains(t, err, c.want)
+			left, err := os.ReadDir(filepath.Dir(o.Out))
+			require.NoError(t, err)
+			assert.Empty(t, left)
+		})
+	}
+}
+
+// A bundle's names become paths, written as root.
+func TestInstallRefusesPathsInNames(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "x")
+	require.NoError(t, os.WriteFile(src, []byte("x"), 0o644))
+	path := filepath.Join(t.TempDir(), "b.tar")
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, write(f, Manifest{Schema: schema, Arch: Arch, Files: []File{{Name: "../../etc/x", Kind: KindBinary, path: src}}}))
+	require.NoError(t, f.Close())
+	i, _ := host(t)
+	_, err = i.Install(context.Background(), path, "x86_64")
+	require.ErrorContains(t, err, "bad file name")
+}

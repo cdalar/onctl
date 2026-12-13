@@ -197,6 +197,13 @@ func (s *Store) fetchRepo(ctx context.Context, ref string) (*checkout, error) {
 	return co, nil
 }
 
+// Fetch puts the harness repository, at main, in the cache: a machine that
+// is given the cache finds its harnesses without GitHub.
+func (s *Store) Fetch(ctx context.Context) error {
+	_, err := s.fetchRepo(ctx, "")
+	return err
+}
+
 // errNoRepo: GitHub has no such repository, ref or commit.
 var errNoRepo = errors.New("no such repository or ref on GitHub")
 
@@ -285,7 +292,7 @@ func (s *Store) downloadRepo(ctx context.Context, repo, sha, dst string) error {
 	if err != nil {
 		return err
 	}
-	if err := extractTar(gz, tmp); err != nil {
+	if err := ExtractTar(gz, tmp); err != nil {
 		return err
 	}
 	// GitHub's tarball holds one directory, <owner>-<repo>-<sha7>.
@@ -314,10 +321,10 @@ func (s *Store) downloadRepo(ctx context.Context, repo, sha, dst string) error {
 	return nil
 }
 
-// extractTar unpacks the regular files and directories of a tar stream
+// ExtractTar unpacks the regular files and directories of a tar stream
 // into root. An entry whose name would leave root is an error; links and
 // anything else are left out.
-func extractTar(r io.Reader, root string) error {
+func ExtractTar(r io.Reader, root string) error {
 	tr := tar.NewReader(r)
 	for {
 		h, err := tr.Next()

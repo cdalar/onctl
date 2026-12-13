@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -39,6 +40,7 @@ type catalogManifest struct {
 	OS      string `json:"os"`
 	Status  string `json:"status"`
 	Current struct {
+		SHA256    string `json:"sha256"`
 		SizeBytes int64  `json:"size_bytes"`
 		Key       string `json:"key"`
 	} `json:"current"`
@@ -76,6 +78,26 @@ func (l CatalogLister) ListImages() ([]cloud.CloudImage, error) {
 		})
 	}
 	return images, nil
+}
+
+// CatalogImage is one published image, to download.
+type CatalogImage struct {
+	Kind   string // "rootfs" or "kernel"
+	URL    string // zstd-compressed
+	SHA256 string // of the unpacked image
+}
+
+// Image looks up the published image called name.
+func (l CatalogLister) Image(ctx context.Context, name string) (CatalogImage, error) {
+	base := strings.TrimRight(l.BaseURL, "/")
+	var m catalogManifest
+	if err := l.getJSON(ctx, base+"/catalog/"+url.PathEscape(name)+".json", &m); err != nil {
+		return CatalogImage{}, fmt.Errorf("image %q (onctl images -p fc lists them): %w", name, err)
+	}
+	if m.Status == catalogStatusRetired || m.Current.Key == "" {
+		return CatalogImage{}, fmt.Errorf("image %q is no longer published", name)
+	}
+	return CatalogImage{Kind: m.Kind, URL: base + "/" + m.Current.Key, SHA256: m.Current.SHA256}, nil
 }
 
 func (l CatalogLister) getJSON(ctx context.Context, url string, v any) error {

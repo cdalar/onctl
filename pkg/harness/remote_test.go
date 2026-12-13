@@ -212,7 +212,7 @@ func TestExtractTarRefusesEscapes(t *testing.T) {
 	require.NoError(t, tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "../evil", Mode: 0o644, Size: 1}))
 	_, _ = tw.Write([]byte("x"))
 	require.NoError(t, tw.Close())
-	assert.ErrorContains(t, extractTar(&buf, t.TempDir()), "outside the destination")
+	assert.ErrorContains(t, ExtractTar(&buf, t.TempDir()), "outside the destination")
 }
 
 func TestRepoSetting(t *testing.T) {

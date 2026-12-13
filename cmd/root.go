@@ -61,6 +61,11 @@ var (
 			if cmd.Parent().Name() == "completion" {
 				return nil
 			}
+			// onctl offline-bundle makes or installs a file; installing is
+			// what sets the provider up.
+			if cmd.Parent().Name() == offlineBundleName {
+				return nil
+			}
 			// The backlog is a file or a forge's issues: only dispatch, which
 			// starts runs on boxes, needs a provider -- boxes, as onctl
 			// claude's.
