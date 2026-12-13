@@ -217,7 +217,8 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 - **Egress:** `--egress proxy` already reaches the LLM and the forge of a run (waves 1 and 2). Left: a box DNS setting.
 - **Offline bundle: done** (`onctl offline-bundle build` and `install`, x86_64 only, as the image catalog is). One tarball holds onctl, Firecracker 1.18.0, the egress proxy, the kernel, the images (`claude-agent` unless `--image` says otherwise), OpenCode and the harness repository.
   - Tested end to end on 2026-12-13: a Debian 13 host without a network was set up from the bundle in 4 seconds and booted a box. Given only the lab's LLM and Azure DevOps Server, it then took an OpenCode `--task` to a pull request.
-  - That test was in a container with systemd and KVM, not on a separate machine. RHEL has not been tried.
+  - **Published** at `https://images.boxctl.io/offline/latest/onctl-offline-x86_64.tar`. boxctl-images' `offline-bundle.yml` makes it again when an image or the kernel changes, and first installs it on a fresh Ubuntu machine and boots a box from it.
+  - RHEL has not been tried.
   - `install` checks the host's tools and every checksum before it changes anything. Packages are not in the bundle: they come from the customer's mirror or installation media.
   - The proxy runs as a systemd service. `build` downloads its pinned release ([sandbox-proxy](https://github.com/cdalar/sandbox-proxy), public since 2026-12-13).
   - The bundle isn't signed: its checksums catch a damaged copy, not a replaced one.
