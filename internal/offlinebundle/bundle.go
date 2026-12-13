@@ -18,9 +18,14 @@ import (
 )
 
 // schema is the bundle format's version: an install refuses a newer one.
-const schema = 1
+const schema = 2
 
 const manifestName = "manifest.json"
+
+// packed ends the name of a zstd-compressed file; it is installed unpacked,
+// without it. onctl itself isn't packed: it is what does the unpacking, taken
+// out with tar on a host that may have no zstd.
+const packed = ".zst"
 
 // What a file in a bundle is, which decides where it is installed.
 const (

@@ -122,7 +122,7 @@ func (i Installer) Install(ctx context.Context, path, machine string) (Manifest,
 	if m.Arch != machine {
 		return m, fmt.Errorf("the bundle is for %s, this host is %s", m.Arch, machine)
 	}
-	withProxy := m.Has(proxyName)
+	withProxy := m.Has(proxyName + packed)
 	if withProxy {
 		if _, err := os.Stat(i.Root + "/run/systemd/system"); err != nil {
 			return m, errors.New("this host doesn't run systemd, which keeps the egress proxy running")
@@ -143,8 +143,8 @@ func (i Installer) Install(ctx context.Context, path, machine string) (Manifest,
 			i.say("Installed the harnesses in %s", i.HarnessDir)
 			return nil
 		case KindKernel, KindImage:
-			name := strings.TrimSuffix(f.Name, ".zst")
-			if err := i.unpack(filepath.Join(i.Root+imagesDir, name), r); err != nil {
+			name := strings.TrimSuffix(f.Name, packed)
+			if err := i.unpack(filepath.Join(i.Root+imagesDir, name), r, 0o644); err != nil {
 				return err
 			}
 			switch {
@@ -185,8 +185,11 @@ func (i Installer) checkTools() error {
 }
 
 // put writes r to path, replacing it whole: a program that is running keeps
-// the file it was started from.
+// the file it was started from. A packed file is unpacked.
 func (i Installer) put(path string, r io.Reader, mode os.FileMode) error {
+	if strings.HasSuffix(path, packed) {
+		return i.unpack(strings.TrimSuffix(path, packed), r, mode)
+	}
 	return i.replace(path, mode, func(f *os.File) error {
 		_, err := io.Copy(f, r)
 		return err
@@ -194,13 +197,13 @@ func (i Installer) put(path string, r io.Reader, mode os.FileMode) error {
 }
 
 // unpack writes the zstd stream r to path, unpacked.
-func (i Installer) unpack(path string, r io.Reader) error {
+func (i Installer) unpack(path string, r io.Reader, mode os.FileMode) error {
 	zr, err := zstd.NewReader(r)
 	if err != nil {
 		return err
 	}
 	defer zr.Close()
-	return i.replace(path, 0o644, func(f *os.File) error { return copySparse(f, zr) })
+	return i.replace(path, mode, func(f *os.File) error { return copySparse(f, zr) })
 }
 
 func (i Installer) replace(path string, mode os.FileMode, fill func(*os.File) error) error {

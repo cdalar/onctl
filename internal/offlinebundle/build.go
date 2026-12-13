@@ -179,6 +179,17 @@ func Build(ctx context.Context, o BuildOptions) (Manifest, error) {
 		m.Files = append(m.Files, f)
 	}
 
+	say("Compressing...")
+	for i, f := range m.Files {
+		if f.Name == "onctl" || (f.Kind != KindBinary && f.Kind != KindAgent) {
+			continue
+		}
+		m.Files[i].Name, m.Files[i].path = f.Name+packed, filepath.Join(work, f.Name+packed)
+		if err := pack(f.path, m.Files[i].path); err != nil {
+			return m, fmt.Errorf("%s: %w", f.Name, err)
+		}
+	}
+
 	say("Writing %s...", o.Out)
 	out, err := os.Create(filepath.Join(work, "bundle.tar"))
 	if err != nil {
@@ -307,6 +318,32 @@ func extract(tgz, name, path string) error {
 		}
 		return err
 	}
+}
+
+// pack writes the file at src to dst, zstd-compressed.
+func pack(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = out.Close() }()
+	zw, err := zstd.NewWriter(out)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(zw, in); err != nil {
+		_ = zw.Close()
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	return out.Close()
 }
 
 // checkUnpacked checks the SHA-256 of what the zstd file at path unpacks to.
