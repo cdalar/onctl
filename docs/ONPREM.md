@@ -40,7 +40,7 @@ flowchart LR
 
 ## Install without internet
 
-On a machine with internet, download the bundle (about 900 MB) and copy it over:
+On a machine with internet, download the bundle (about 770 MB) and copy it over:
 
 ```bash
 curl -fLO https://images.boxctl.io/offline/latest/onctl-offline-x86_64.tar

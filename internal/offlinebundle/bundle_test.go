@@ -169,6 +169,26 @@ func TestBuildThenInstall(t *testing.T) {
 	assert.Contains(t, *ran, "systemctl enable sandbox-proxy", "the proxy has to come back after a reboot")
 }
 
+// The instructions take onctl out with tar and run it, on a host that may
+// have no zstd; the rest is compressed, because the bundle is big.
+func TestOnlyOnctlIsNotCompressed(t *testing.T) {
+	o := buildOptions(t, nil)
+	_, err := Build(context.Background(), o)
+	require.NoError(t, err)
+	_, err = walk(o.Out, func(f File, r io.Reader) error {
+		b, err := io.ReadAll(r)
+		if err != nil {
+			return err
+		}
+		switch f.Kind {
+		case KindBinary, KindAgent:
+			assert.Equal(t, f.Name != "onctl", bytes.HasPrefix(b, []byte("\x28\xb5\x2f\xfd")), f.Name)
+		}
+		return nil
+	})
+	require.NoError(t, err)
+}
+
 // Installing again is how a host is upgraded: the operator's proxy
 // configuration and own images must survive it, the bundle's be replaced.
 func TestInstallAgainKeepsWhatIsYours(t *testing.T) {
