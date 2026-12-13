@@ -24,10 +24,14 @@ func (c *Client) unsupported(what string) error {
 var fcCatalogURL = providerfc.PublicCatalogURL
 
 // Images is the OS images Create takes (Vm.Image) on this provider. fc's
-// are its public catalog, which needs nothing installed to list.
+// are its public catalog, which needs nothing installed to list, after the
+// ones built on this host; those come with the error when the catalog
+// can't be read (no internet).
 func (c *Client) Images() ([]cloud.CloudImage, error) {
 	if c.id == "fc" {
-		return providerfc.CatalogLister{BaseURL: fcCatalogURL}.ListImages()
+		built, err := providerfc.ListBuiltImages()
+		published, catalogErr := providerfc.CatalogLister{BaseURL: fcCatalogURL}.ListImages()
+		return append(built, published...), errors.Join(err, catalogErr)
 	}
 	if l, ok := c.p.(cloud.ImageLister); ok {
 		return l.ListImages()

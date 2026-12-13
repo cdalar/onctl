@@ -68,6 +68,8 @@ var tuiCmd = &cobra.Command{
                did. The tui runs dispatch's passes while it's open on boxes, unless
                another process does; t gives it the GitHub token its runs need
   c            create a VM (name, image and type are asked; runs onctl create)
+  b            in :images, build one from a Dockerfile or a container image (fc only;
+               runs onctl images build)
   p / r        pause (asks first) / resume
   t            restart the VM from its disk (fc only; asks first)
   space        mark the VM (again: unmark), for ctrl-d
@@ -460,6 +462,7 @@ type tuiModel struct {
 	commanding  bool // typing in the : prompt
 	dialog      *tuiDialog
 	create      *tuiCreateForm
+	build       *tuiBuildForm     // b on :images
 	pending     map[string]string // VM -> verb in flight
 	marked      map[string]bool   // VMs marked with space in :vms, for ctrl-d
 	spin        bspinner.Model
@@ -741,7 +744,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// that comes while a question or a form is open waits for the
 			// next refresh rather than replacing it.
 			text := fmt.Sprintf("listing %s: %v", msg.resource, msg.err)
-			if m.dialog == nil && m.create == nil && m.listErrShown[msg.resource] != text {
+			if m.dialog == nil && m.create == nil && m.build == nil && m.listErrShown[msg.resource] != text {
 				m.listErrShown[msg.resource] = text
 				cmd = m.fail("%s", text)
 			} else {
@@ -749,8 +752,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.listErr[msg.resource] = msg.err
 			// One of List/ListPaused failing still leaves the other's
-			// VMs worth showing; the catalogs are all or nothing.
-			if msg.resource != "vms" || len(msg.vms) == 0 {
+			// VMs worth showing, and fc's catalog failing (no internet) the
+			// images built here; the rest are all or nothing.
+			if len(msg.vms) == 0 && len(msg.images) == 0 {
 				return m, cmd
 			}
 		}
@@ -845,6 +849,14 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.top().selected = msg.name
 			return m, tea.Batch(m.say("created %s", what), list, m.refresh())
 		}
+		if msg.verb == "build" {
+			// The list from before the build would put the cursor, and so c,
+			// on another image.
+			m.images = nil
+			list := m.openView(imagesView)
+			m.top().selected = msg.name
+			return m, tea.Batch(m.say("built %s; c creates a VM from it", msg.name), list)
+		}
 		if msg.verb == "start" {
 			return m, tea.Batch(m.say("Claude is working on %s; you're notified when it waits for you", what), m.refresh(), m.list("runs"))
 		}
@@ -900,6 +912,8 @@ func (m *tuiModel) updateInputs(msg tea.Msg) tea.Cmd {
 		m.task, cmd = m.task.Update(msg)
 	case m.create != nil:
 		cmd = m.create.update(msg)
+	case m.build != nil:
+		cmd = m.build.update(msg)
 	}
 	return cmd
 }

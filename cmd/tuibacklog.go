@@ -194,7 +194,7 @@ func (m *tuiModel) gotDispatch() tea.Cmd {
 // askToken opens the prompt for the GitHub token the passes need: once
 // by itself, again on t (again).
 func (m *tuiModel) askToken(again bool) tea.Cmd {
-	if m.disp == nil || (m.tokenAsked && !again) || m.tasking || m.dialog != nil || m.create != nil {
+	if m.disp == nil || (m.tokenAsked && !again) || m.tasking || m.dialog != nil || m.create != nil || m.build != nil {
 		return nil
 	}
 	m.tokenAsked = true
