@@ -38,7 +38,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          # As build.yml and vuln.yml, not go.mod's: that is the oldest Go
+          # that builds it, without the newest one's security fixes.
+          go-version: stable
           check-latest: true
 
       - name: Build the archives
