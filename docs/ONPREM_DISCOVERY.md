@@ -4,7 +4,10 @@
 and what an air-gapped install with an internal forge and a local model
 still needs. Updated 2026-12-12: unattended runs work with `--egress proxy`
 (#1527), runs under the proxy open pull requests over REST, and agents run
-on a local LLM (wave 2).*
+on a local LLM (wave 2). Updated 2026-12-13: sections 1 to 4 corrected for
+what waves 1 and 2 changed (#1530, #1532, #1533).*
+
+**Short version: [ONPREM.md](ONPREM.md), a one-minute read.**
 
 The target setup has no internet access and a local LLM served by vLLM
 (Anthropic Messages API). Git is hosted on Azure DevOps Server, and boxes
@@ -50,24 +53,24 @@ Parts of them are built. This document starts from what exists.
 
 ### What is GitHub-only
 
-- **Clone URL:** always rebuilt as `https://github.com/<owner/name>.git` (`pkg/run/copy.go:456`, `pkg/run/session.go:452`, `pkg/run/runs.go:103`). A repo with another origin is copied from this machine instead of cloned.
-- **Opening the PR:** the agent is told to run `gh pr create` (`pkg/run/runs.go:28`, `PRInstruction`). On unattended boxes, the box-side runner opens it with `gh`. No `forge.Code` method opens a PR.
+- **Clone URL (no longer GitHub-only):** a GitHub origin is cloned from `https://github.com/<owner/name>.git`, any other origin from its own URL (`CloneURL`, `pkg/run/copy.go:454`). Only a project without an origin is copied from this machine. `--repo` takes GitHub and Azure DevOps repositories (`pkg/run/repo.go`).
+- **Opening the PR:** for GitHub, the agent is told to run `gh pr create` (`pkg/run/runs.go:28`, `PRInstruction`). On unattended boxes, the box-side runner opens it with `gh`; for Azure DevOps it uses `curl` (see wave 1). No `forge.Code` method opens a PR.
   - Under `--egress proxy`, `gh pr create` can't work: it uses GraphQL, and the proxy refuses GraphQL because the repository is in the request body. The runner then opens the PR with `gh api repos/{owner}/{repo}/pulls` (REST), and Claude is told to use `gh api` for pull requests and comments (`cmd/claudeegress.go`, `pkg/run/task.go`). Tried on a real fc host on 2026-12-12.
-- **Wiring:** nothing in `cmd` or `pkg/backlog` constructs `forge.NewAzureDevOps`. The backlog and overlay always use `forge.NewGitHub("github.com", …)` (`pkg/backlog/dispatch.go:333`, `pkg/backlog/local.go:163`, `cmd/claudeoverlay.go:34`).
+- **Wiring:** nothing in `cmd` or `pkg/backlog` constructs `forge.NewAzureDevOps`. The backlog and overlay always use `forge.NewGitHub("github.com", …)` (`pkg/backlog/dispatch.go:338`, `pkg/backlog/local.go:168`, `cmd/claudeoverlay.go:34`).
 - **`forge.Tasks`** (issues as backlog) is implemented for GitHub only.
 - **Token helpers:** the box's credential helper and `gh` wrapper (`git-credential-boxctl`, claude-agent image) only know GitHub.
 - **Internal CAs:** neither forge's HTTP client takes a CA bundle. Git on the box trusts an extra CA only under `--egress proxy`.
-- **Flags:** there is no `--git-provider` or `--git-url`. The forge is not chosen anywhere; it is always GitHub.
+- **Flags:** there is no `--git-provider` or `--git-url`. `onctl claude` tells the forge from the repository's URL. The backlog and `--overlay` always use GitHub.
 
 ## 2. The agent: where it is installed and launched, and how Claude-specific it is
 
 ### What exists
 
-- **Agent definition:** `pkg/run/agent.go:9` defines `Agent` (name, binary, install command, launch). There is one value: `run.Claude`.
-  - It installs with `curl -fsSL https://claude.ai/install.sh | bash` if the image lacks `claude` (`agent.go:32`).
+- **Agent definition:** `pkg/run/agent.go` defines `Agent` (name, binary, install command, launch, unattended command). There are two: `run.Claude` and `run.OpenCode` (`pkg/run/opencode.go`).
+  - Claude Code installs with `curl -fsSL https://claude.ai/install.sh | bash` if the image lacks `claude`.
   - The claude-agent image already has it.
-- **Unattended runs:** `claude -p … --dangerously-skip-permissions --output-format stream-json` (`pkg/run/task.go:132`). The agent writes `pr.md` for the PR (`task.go:67`).
-- **Attended runs:** Claude in herdr or tmux (`pkg/run/mux.go`).
+- **Unattended runs:** each agent's `Task` command. Claude's is `claude -p … --dangerously-skip-permissions --output-format stream-json` (`pkg/run/agent.go:39`). The agent writes `pr.md` for the PR (`pkg/run/task.go`).
+- **Attended runs:** the agent in herdr or tmux (`pkg/run/mux.go`).
 - **Login:** the Claude OAuth token (`CLAUDE_CODE_OAUTH_TOKEN`, `pkg/run/claudeauth.go`) goes over ssh stdin into `/run/boxctl`.
 - **`--harness`:** rules for Claude (CLAUDE.md, managed-settings.json, skills). It does not choose the agent.
 - **Local model, prototype:** `cmd/repollm.go` points Claude Code at a llama-server.
@@ -127,13 +130,14 @@ Parts of them are built. This document starts from what exists.
 ### (c) When a box is set up
 
 - **Only if the image lacks them:** apt (tmux, git, curl, jq), Claude Code (`claude.ai/install.sh`) and herdr (`herdr.dev/install.sh`). The claude-agent image has all of them.
-- **Clone:** from github.com (see section 1).
+- **OpenCode** (`--agent opencode`): from the npm registry, sha-pinned. Under `--egress proxy` the host downloads it; `--agent-bin` avoids the download.
+- **Clone:** from github.com or the Azure DevOps server (see section 1).
 - **DNS:** images hard-code `nameserver 8.8.8.8` and `1.1.1.1`.
 
 ### (d) While the agent runs
 
-- Claude Code calls `api.anthropic.com` and its own update checks.
-- `gh` and git go to github.com.
+- Claude Code calls `api.anthropic.com` and its own update checks. With `--llm-base-url` it calls that LLM server instead, and the update checks are off.
+- `gh` and git go to github.com. For an Azure DevOps repository, git and `curl` go to that server.
 
 ## 4. How egress is controlled today
 
@@ -142,7 +146,7 @@ Parts of them are built. This document starts from what exists.
 - **`--egress proxy`** (fc only; attended and unattended `onctl claude` runs; `cmd/claudeegress.go`, `internal/providerfc/egress.go`, `pkg/cloud/fc_egress.go`):
   - **Firewall:** a per-box nftables bridge table lets the box reach only the proxy on the host. DNS, other boxes, IPv6 and spoofed addresses are dropped.
   - **Guest settings:** the proxy's CA is trusted on the box, and `HTTP(S)_PROXY` is set.
-  - **Allowlist:** a per-box sandbox file for the proxy. It holds the global `fc.egressProxy.allow` rules plus `api.anthropic.com` and the run's GitHub repositories, with the real credentials injected by the proxy.
+  - **Allowlist:** a per-box sandbox file for the proxy. It holds the global `fc.egressProxy.allow` rules plus the run's own: `api.anthropic.com` or the `--llm-base-url` server, and the run's GitHub and Azure DevOps repositories. The proxy injects the real credentials.
   - **The proxy:** a separate program. onctl neither installs nor runs it.
     - For GitHub it allows only paths of the run's repositories and refuses GraphQL. A refused request inside the tunnel gets a JSON `{"message": ...}` body, so `gh` shows the reason.
     - Pushes may only create or update branches: deleting a ref or pushing a tag is refused, over git and over the REST `git/refs` endpoint.
@@ -151,9 +155,9 @@ Parts of them are built. This document starts from what exists.
   - nothing for plain `onctl create`
   - no default-deny without `--egress`
   - no DNS server setting
-  - no way to allow an internal host such as a vLLM endpoint or TFS together with its own credential: the per-run rules know only Anthropic and GitHub
+  - the LLM server and the repositories can't share a host name: the proxy keeps one rule per host, so onctl refuses the run
 
-This is close to the allowlist the pilot needs. The per-box firewall and the credential injection already exist; what's missing is a configurable destination list.
+The internal LLM and Azure DevOps Server are now allowed per run, each with its own credential (waves 1 and 2). Other internal hosts go in `fc.egressProxy.allow`.
 
 ## 5. The control plane: what an on-prem `onctl Server` needs
 
