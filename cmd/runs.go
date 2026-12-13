@@ -290,6 +290,12 @@ var notifyDesktop = func(title, body string) {
 // the GitHub token stored there (a detached Claude has no forwarding to
 // open its PR with), and the task's description as the first message.
 func runStartArgs(repo, box, task string) []string {
-	return tuiChildArgs("claude", "--repo", repo, "--box", box, "--mux", "herdr",
-		"--github", githubStore, "--detach", "--prompt", task+boxrun.PRInstruction)
+	args := tuiChildArgs("claude", "--repo", repo, "--box", box, "--mux", "herdr")
+	// Under --egress proxy the token stays on this host, for the proxy:
+	// --github store would be refused.
+	if os.Getenv(envTUIEgress) == "" {
+		args = append(args, "--github", githubStore)
+	}
+	args = append(args, tuiAgentArgs()...)
+	return append(args, "--detach", "--prompt", task+boxrun.PRInstruction)
 }

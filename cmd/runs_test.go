@@ -653,3 +653,29 @@ func TestRunsDefaultsToBoxes(t *testing.T) {
 		assert.Equal(t, tc.want, cloudProvider, tc.cmd.Name())
 	}
 }
+
+// The tui has no flags for `onctl claude`, so a run's agent, LLM and egress
+// come from its environment -- and --egress proxy refuses the --github store
+// a run otherwise gets, so the two can't both be there.
+func TestRunStartArgsAgentEnv(t *testing.T) {
+	for _, e := range []string{envTUIAgent, envTUILLM, envTUILLMName, envTUIAgBin, envTUIEgress} {
+		t.Setenv(e, "")
+	}
+	plain := strings.Join(runStartArgs("o/r", "b", "x"), " ")
+	assert.Contains(t, plain, "--github store")
+	assert.NotContains(t, plain, "--agent")
+	assert.NotContains(t, plain, "--egress")
+
+	t.Setenv(envTUIAgent, "opencode")
+	t.Setenv(envTUILLM, "http://10.0.0.1:8000")
+	t.Setenv(envTUIEgress, "proxy")
+	args := strings.Join(runStartArgs("o/r", "b", "x"), " ")
+	assert.Contains(t, args, "--agent opencode --llm-base-url http://10.0.0.1:8000 --egress proxy")
+	assert.NotContains(t, args, "--github")
+	assert.Contains(t, strings.Join(claudeArgs("web"), " "), "--agent opencode")
+}
+
+func TestRepoBoxPrefixAzureDevOps(t *testing.T) {
+	assert.Equal(t, "onctl", repoBoxPrefix("cdalar/onctl"))
+	assert.Equal(t, "app", repoBoxPrefix("https://ado.corp/DefaultCollection/Proj/_git/app"))
+}

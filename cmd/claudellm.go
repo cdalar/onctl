@@ -66,6 +66,33 @@ type llmServer struct {
 	Key   string // "" when it wants none
 }
 
+// The tui starts `onctl claude` itself, so it has no flags to give it: the
+// agent, LLM server and egress a tui run uses come from the environment the
+// tui was started in.
+const (
+	envTUIAgent   = "ONCTL_AGENT"
+	envTUILLM     = "ONCTL_LLM_BASE_URL"
+	envTUILLMName = "ONCTL_LLM_MODEL"
+	envTUIAgBin   = "ONCTL_AGENT_BIN"
+	envTUIEgress  = "ONCTL_EGRESS"
+)
+
+// tuiAgentArgs is the --agent, --llm-base-url, --llm-model, --agent-bin and
+// --egress flags the tui's runs get, from the environment: none when it
+// sets none, which is Claude Code on Claude's login.
+func tuiAgentArgs() []string {
+	var args []string
+	for _, f := range []struct{ env, flag string }{
+		{envTUIAgent, "--agent"}, {envTUILLM, "--llm-base-url"}, {envTUILLMName, "--llm-model"},
+		{envTUIAgBin, "--agent-bin"}, {envTUIEgress, "--egress"},
+	} {
+		if v := strings.TrimSpace(os.Getenv(f.env)); v != "" {
+			args = append(args, f.flag, v)
+		}
+	}
+	return args
+}
+
 // resolveAgent checks --agent, --agent-bin and the --llm flags, and sets
 // claudeAgent and claudeLLM from them.
 func resolveAgent(cmd *cobra.Command) error {

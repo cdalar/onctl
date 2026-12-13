@@ -50,6 +50,8 @@ var tuiCmd = &cobra.Command{
   :provider [name]      switch cloud provider (a list to pick from without a name)
   :claude [vm]          run Claude Code on a VM (onctl claude --box vm; the project's box without one)
   /text        filter the rows; esc clears
+  Runs the tui starts take their agent from its environment: ONCTL_AGENT (opencode),
+  ONCTL_LLM_BASE_URL, ONCTL_LLM_MODEL, ONCTL_AGENT_BIN, ONCTL_EGRESS (proxy).
   j/k, arrows  move; g/G top/bottom; shift+letter sorts by that column
   enter, d     describe the VM; y its JSON
   s            open a terminal on the VM (onctl ssh)
