@@ -150,6 +150,9 @@ func TestConfigureAndBoot_WindowsPayloadShape(t *testing.T) {
 	require.Len(t, disks, 2, "the seed ISO must be attached as a second disk")
 	assert.Equal(t, cfg.RootfsPath, disks[0].(map[string]any)["path"])
 	assert.Equal(t, cfg.SeedDiskPath, disks[1].(map[string]any)["path"])
+	for _, d := range disks {
+		assert.Equal(t, "Raw", d.(map[string]any)["image_type"], "a detected raw disk gets no writes to its first sector, so the guest can't grow its partition")
+	}
 	assert.Equal(t, true, disks[1].(map[string]any)["readonly"])
 	assert.NotContains(t, disks[0].(map[string]any), "readonly", "the main disk must stay writable")
 }

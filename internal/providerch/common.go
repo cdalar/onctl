@@ -205,6 +205,10 @@ type chPayloadConfig struct {
 
 type chDiskConfig struct {
 	Path string `json:"path"`
+	// ImageType is always given: left to detect a raw disk itself, Cloud
+	// Hypervisor refuses writes to its first sector, and the guest can't
+	// change its partition table (cloud-init's growpart fails).
+	ImageType string `json:"image_type"`
 	// Readonly marks a disk as read-only — used for the Windows NoCloud
 	// seed ISO, which must never be written to.
 	Readonly bool `json:"readonly,omitempty"`
@@ -231,9 +235,9 @@ func configureAndBoot(socketPath string, cfg cloud.CHVMConfig) error {
 		payloadCfg = chPayloadConfig{Firmware: cfg.KernelImage}
 	}
 
-	disks := []chDiskConfig{{Path: cfg.RootfsPath}}
+	disks := []chDiskConfig{{Path: cfg.RootfsPath, ImageType: "Raw"}}
 	if cfg.SeedDiskPath != "" {
-		disks = append(disks, chDiskConfig{Path: cfg.SeedDiskPath, Readonly: true})
+		disks = append(disks, chDiskConfig{Path: cfg.SeedDiskPath, ImageType: "Raw", Readonly: true})
 	}
 
 	payload := chVMConfigPayload{
