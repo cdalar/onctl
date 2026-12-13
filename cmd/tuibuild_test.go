@@ -16,6 +16,7 @@ import (
 func TestTUIBuildForm(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "fc")
+	withHostOS(t, "linux")
 	m := listed(t, tuiFixture(), 120, 24)
 	m.openView(imagesView)
 	if view := m.View(); !strings.Contains(view, "build image") {
@@ -49,16 +50,31 @@ func TestTUIBuildForm(t *testing.T) {
 	}
 }
 
-func TestTUIBuildOnlyOnFC(t *testing.T) {
+func withHostOS(t *testing.T, name string) {
+	prev := hostOS
+	hostOS = name
+	t.Cleanup(func() { hostOS = prev })
+}
+
+// Where a build can't work -- another provider, or fc from a Mac -- b says
+// so at once, not after the form is filled in.
+func TestTUIBuildOnlyOnAnFCHost(t *testing.T) {
 	tuiFlashFor = time.Millisecond
-	withCloudProvider(t, "test")
-	m := listed(t, tuiFixture(), 120, 24)
-	m.openView(imagesView)
-	if strings.Contains(m.View(), "build image") {
-		t.Error(":images offers a build the provider can't do")
-	}
-	if m, _ = press(t, m, "b"); m.build != nil {
-		t.Error("b opened the form")
+	for _, c := range []struct{ provider, os, why string }{
+		{"test", "linux", "Firecracker only"},
+		{"fc", "darwin", "Firecracker host itself"},
+	} {
+		withCloudProvider(t, c.provider)
+		withHostOS(t, c.os)
+		m := listed(t, tuiFixture(), 120, 24)
+		m.openView(imagesView)
+		if strings.Contains(m.View(), "build image") {
+			t.Errorf("%s on %s: :images offers a build", c.provider, c.os)
+		}
+		m, _ = press(t, m, "b")
+		if m.build != nil || !strings.Contains(m.flash, c.why) {
+			t.Errorf("%s on %s: form open=%v flash=%q", c.provider, c.os, m.build != nil, m.flash)
+		}
 	}
 }
 

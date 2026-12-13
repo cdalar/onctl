@@ -17,8 +17,8 @@ type tuiBuildForm struct {
 }
 
 func (m tuiModel) openBuild() (tea.Model, tea.Cmd) {
-	if !buildsImages() {
-		return m, m.fail("images are built for Firecracker only: switch with :provider fc")
+	if err := canBuildImages(); err != nil {
+		return m, m.fail("%v", err)
 	}
 	in := func(placeholder string) textinput.Model {
 		t := textinput.New()
