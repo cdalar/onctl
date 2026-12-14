@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 	boxrun "github.com/cdalar/onctl/pkg/run"
@@ -142,14 +142,43 @@ func TestClaudeStatusWaitStopsWhenTheBoxDoes(t *testing.T) {
 	assert.EqualValues(t, 2, calls.Load())
 }
 
-// The run status lives on the boxes service: on another provider the
-// command says so instead of asking an API that isn't there.
-func TestClaudeStatusNeedsBoxes(t *testing.T) {
-	withProvider(t, &cloud.ProviderHetzner{})
-	withCloudProvider(t, "hetzner")
-	_, err := runClaudeStatus(t, "goal-web", false)
-	require.Error(t, err)
-	assert.ErrorIs(t, err, box.ErrUnsupported)
-	assert.Contains(t, err.Error(), "hetzner")
-	assert.Contains(t, err.Error(), "-p boxes")
+// On another provider nothing reports a run's status, so it's read from
+// the VM: the run's own file, with its Azure DevOps pull request shown
+// only if it's on the repository the run was started for -- the box wrote
+// it. A paused VM isn't resumed just to ask.
+func TestClaudeStatusOnAVM(t *testing.T) {
+	const repo = "https://ado.internal/c/p/_git/web"
+	root := taskFakeSSH(t)
+	withCloudProvider(t, "fc")
+	withProvider(t, &tuiFakeProvider{
+		vms:    []cloud.Vm{{Name: "web-fix", Status: "running"}},
+		paused: []cloud.Vm{{Name: "old", Status: "paused"}},
+	})
+	orig, opened := claudeLogsOpenBox, 0
+	t.Cleanup(func() { claudeLogsOpenBox = orig })
+	claudeLogsOpenBox = func(context.Context, string) (*boxSSH, error) { opened++; return taskTestBox(), nil }
+	require.NoError(t, boxrun.AddToRegistry("web-fix", repo))
+	status := filepath.Join(root, "boxctl", "goals", "latest", "status.json")
+
+	_, err := runClaudeStatus(t, "web-fix", false)
+	assert.ErrorContains(t, err, "web-fix isn't running a task")
+
+	write(t, status, `{"status":"done","branch":"onctl/fix","pr_url":"`+repo+`/pullrequest/7"}`+"\n")
+	out, err := runClaudeStatus(t, "web-fix", true)
+	require.NoError(t, err)
+	assert.Contains(t, out, "Box:     web-fix (running)\n")
+	assert.Contains(t, out, "Status:  done\n")
+	assert.Contains(t, out, "PR:      "+repo+"/pullrequest/7\n")
+
+	write(t, status, `{"status":"failed","error":"interrupted","pr_url":"https://evil.example/_git/web/pullrequest/7"}`)
+	out, err = runClaudeStatus(t, "web-fix", true)
+	assert.ErrorContains(t, err, "web-fix's task failed: interrupted")
+	assert.NotContains(t, out, "evil")
+
+	opened = 0
+	_, err = runClaudeStatus(t, "old", false)
+	assert.ErrorContains(t, err, "old is paused")
+	assert.Zero(t, opened, "opening a paused VM resumes it")
+	_, err = runClaudeStatus(t, "missing", false)
+	assert.ErrorContains(t, err, "no box missing")
 }

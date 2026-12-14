@@ -129,8 +129,7 @@ func withReported(r *run.Run, st *run.ReportedStatus) {
 	if st.Branch != "" {
 		r.Branch = st.Branch
 	}
-	// The box wrote it: only a GitHub pull request's URL is taken as one.
-	if strings.HasPrefix(st.PRURL, "https://github.com/") {
+	if run.IsPRURL(st.PRURL, r.Repo) {
 		r.PR = st.PRURL
 	}
 }
@@ -160,6 +159,9 @@ func pollAll(ctx context.Context, connect Connect, names []string, unasked func(
 			}
 			if !ok {
 				return
+			}
+			if !run.IsPRURL(r.PR, unasked(name).Repo) {
+				r.PR = ""
 			}
 			mu.Lock()
 			out = append(out, r)

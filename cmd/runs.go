@@ -246,7 +246,7 @@ var agentConn = func(ctx context.Context, name string) *boxSSH {
 
 // pollRuns lists the runs: on boxes, what the server knows of its
 // labelled boxes (a running one that reports nothing asked over ssh);
-// elsewhere, the provider's running VMs that onctl started runs on,
+// elsewhere, the provider's running VMs that onctl claude started runs on,
 // asked over ssh.
 func pollRuns() ([]boxrun.Run, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

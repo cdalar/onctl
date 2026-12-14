@@ -356,7 +356,25 @@ func openSession(ctx context.Context, o boxrun.Options) (*boxrun.Session, error)
 		return nil, noBoxHint(err, o.Box, o.Dir)
 	}
 	mux = s.Mux
+	repos := o.Repos
+	if len(repos) == 0 {
+		if r := boxrun.ProjectRepo(o.Dir); r != "" {
+			repos = []string{r}
+		}
+	}
+	rememberRun(s.Name, repos)
 	return s, nil
+}
+
+// rememberRun puts a VM a run was started on in the registry: no server
+// lists it, so that's how :runs finds it.
+func rememberRun(box string, repos []string) {
+	if onBoxes() {
+		return
+	}
+	if err := boxrun.AddToRegistry(box, strings.Join(repos, ",")); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: onctl tui won't list %s's run: %v\n", box, err)
+	}
 }
 
 // resolveMux makes --mux's multiplexer the running command's.

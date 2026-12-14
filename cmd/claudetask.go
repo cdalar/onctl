@@ -128,22 +128,19 @@ func runTask(cmd *cobra.Command, o boxrun.Options, t boxrun.Task) error {
 	if err := startTask(ctx, o, t); err != nil {
 		return err
 	}
+	rememberRun(o.Box, o.Repos)
 	fmt.Print(taskStarted(o))
 	return nil
 }
 
 // taskStarted is what's printed once an unattended run is going: its
-// box and branch, and the commands that follow it. claude status reads
-// what the box reports to the boxes service, so it's named only there.
+// box and branch, and the commands that follow it.
 func taskStarted(o boxrun.Options) string {
 	var b strings.Builder
 	if len(o.Repos) > 1 {
 		fmt.Fprintf(&b, "Repos:  %s\n", strings.Join(o.Repos, ", "))
 	}
-	fmt.Fprintf(&b, "Box:    %s\nBranch: %s\nLogs:   %s logs %s [-f]\n", o.Box, o.Branch, o.Command, o.Box)
-	if onBoxes() {
-		fmt.Fprintf(&b, "Status: %s status %s [--wait]\n", o.Command, o.Box)
-	}
+	fmt.Fprintf(&b, "Box:    %s\nBranch: %s\nLogs:   %s logs %s [-f]\nStatus: %s status %s [--wait]\n", o.Box, o.Branch, o.Command, o.Box, o.Command, o.Box)
 	return b.String()
 }
 
