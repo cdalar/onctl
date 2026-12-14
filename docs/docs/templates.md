@@ -77,3 +77,35 @@ onctl create -f web.yaml
 onctl env create -t web.yaml      # the same
 onctl env destroy -t web.yaml     # and its teardown
 ```
+
+## Several VMs in one file
+
+A file with a `vms:` list is an environment of several VMs, created and
+destroyed together:
+
+```yaml
+name: web-store
+vms:
+  - name: web
+    applyFiles: [nginx/install.sh]
+    variables: ["UPSTREAM=http://${store.ip}:9000"]
+  - name: store
+    type: cpx31
+    applyFiles: [rustfs/rustfs.sh]
+```
+
+```bash
+onctl env create -t web-store.yaml
+onctl env status -t web-store.yaml     # -o json for scripts
+onctl env destroy -t web-store.yaml
+```
+
+- The VMs are named `web-store-web` and `web-store-store`.
+- A VM takes `name`, `type`, `image`, `uploadFiles`, `applyFiles`,
+  `dotEnvFile` and `variables`. Any other key is an error.
+- `${NAME.ip}` in `variables` is the address of another VM in the file. All
+  VMs are created before the first script runs, so the order doesn't matter
+  for it; the scripts run in the file's order.
+- The first failure stops `env create` and leaves the VMs that were made.
+- `env create` refuses when one of the VMs already exists.
+- Keep passwords in a `dotEnvFile`, out of this file.

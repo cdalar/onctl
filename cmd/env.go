@@ -35,6 +35,14 @@ var envCreateCmd = &cobra.Command{
 			}
 			os.Exit(1)
 		}
+		st, err := loadEnvStack(envCreateTemplateFile)
+		if err != nil {
+			log.Fatalf("Error parsing template file: %v", err)
+		}
+		if st != nil {
+			runEnvStackCreate(st, envCreateTemplateFile)
+			return
+		}
 		// Create the environment (alias for create with config file)
 		// Set create command to use the template file
 		if err := createCmd.Flags().Set("file", envCreateTemplateFile); err != nil {
@@ -57,6 +65,23 @@ var envDestroyCmd = &cobra.Command{
 				log.Printf("Failed to display usage: %v", err)
 			}
 			os.Exit(1)
+		}
+		st, err := loadEnvStack(envDestroyTemplateFile)
+		if err != nil {
+			log.Fatalf("Error parsing template file: %v", err)
+		}
+		if st != nil {
+			if !envDestroyForce {
+				fmt.Printf("Are you sure you want to destroy the environment '%s' and its %d VMs? This action cannot be undone.\n", st.Name, len(st.VMs))
+				if !yesNo() {
+					fmt.Println("Environment destruction cancelled.")
+					os.Exit(0)
+				}
+			}
+			if err := destroyEnvStack(boxClient(), st, os.Stdout); err != nil {
+				log.Fatalln(err)
+			}
+			return
 		}
 		// Parse template to get VM name
 		config, err := parseConfigFile(envDestroyTemplateFile)
