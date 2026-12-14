@@ -12,7 +12,7 @@ import (
 // --repo is a project of its own on the box, so the flags about a
 // project here are refused up front rather than half-applied.
 func TestRepoConflicts(t *testing.T) {
-	defer func() { claudeWorkspace, claudeOwnBox, claudeHandoff, claudeProject = "", false, "", "" }()
+	defer func() { claudeWorkspace, claudeOwnBox, claudeHandoff, claudeDir = "", false, "", "" }()
 	if got := repoConflicts(); len(got) != 0 {
 		t.Errorf("nothing set: %v", got)
 	}

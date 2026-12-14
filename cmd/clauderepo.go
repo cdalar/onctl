@@ -1,11 +1,14 @@
 package cmd
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 
-	"github.com/cdalar/onctl/pkg/overlay"
+	"github.com/cdalar/onctl/pkg/project"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/spf13/cobra"
@@ -67,7 +70,7 @@ func githubRepos(repos []string) []string {
 
 // checkAzureDevOps refuses what an Azure DevOps repository can't do yet.
 // Its PAT never reaches the box (sandbox-proxy adds it), so it needs
-// --egress proxy; --issue and --overlay talk to GitHub's API.
+// --egress proxy; --issue and --project talk to GitHub's API.
 func checkAzureDevOps(repos []string) error {
 	if len(githubRepos(repos)) == len(repos) {
 		return nil
@@ -77,8 +80,8 @@ func checkAzureDevOps(repos []string) error {
 		return errors.New("an Azure DevOps repository needs --egress proxy (onctl -p fc): its PAT stays on this host, and sandbox-proxy adds it to the box's requests")
 	case claudeIssue != 0:
 		return errors.New("--issue works with GitHub repositories only, for now")
-	case claudeOverlay != "":
-		return errors.New("--overlay works with GitHub repositories only, for now")
+	case claudeProject != "":
+		return errors.New("--project works with GitHub repositories only, for now")
 	}
 	return nil
 }
@@ -93,7 +96,7 @@ func repoConflicts() []string {
 		set  bool
 	}{
 		{"--workspace", claudeWorkspace != ""}, {"--own-box", claudeOwnBox},
-		{"--handoff", claudeHandoff != ""}, {"--project", claudeProject != ""},
+		{"--handoff", claudeHandoff != ""}, {"--dir", claudeDir != ""},
 	} {
 		if f.set {
 			conflicts = append(conflicts, f.flag)
@@ -138,30 +141,31 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	if claudeBootstrap {
 		switch {
-		case claudeOverlay == "":
-			return none, nil, errors.New("--bootstrap writes an --overlay repository's first notes: name it with --overlay owner/name")
+		case claudeProject == "":
+			return none, nil, errors.New("--bootstrap writes a project repository's first notes: name it with --project owner/name-project")
 		case claudeIssue != 0 || claudePR != 0:
 			return none, nil, errors.New("--bootstrap is a run of its own: not with --issue or --pr")
 		}
 		// --task, if given, is guidance for the canned discovery task.
-		task, slugText = strings.TrimSpace(overlay.BootstrapTask+"\n\n"+claudeTask), "bootstrap notes"
+		task, slugText = strings.TrimSpace(project.BootstrapTask+"\n\n"+claudeTask), "bootstrap notes"
 	}
-	// cloned is every repository on the box: repos, then the overlay.
+	// cloned is every repository on the box: repos, then the
+	// project's.
 	cloned := repos
-	if claudeOverlay != "" {
-		if task == "" || claudePR != 0 {
-			return none, nil, errors.New("--overlay works with --task or --issue: a run on a new branch that ends in pull requests")
+	if claudeProject != "" {
+		if claudePR != 0 {
+			return none, nil, errors.New("--project works on a new branch, not on a pull request's: leave it out with --pr")
 		}
-		ov, err := boxrun.ParseRepo(claudeOverlay)
+		ov, err := boxrun.ParseRepo(claudeProject)
 		if err != nil {
-			return none, nil, fmt.Errorf("--overlay: %w", err)
+			return none, nil, fmt.Errorf("--project: %w", err)
 		}
 		// Checked like --repo: it is cloned beside them.
 		if cloned, err = parseRepos(append(append([]string{}, repos...), ov)); err != nil {
 			return none, nil, err
 		}
 		if len(cloned) == len(repos) {
-			return none, nil, fmt.Errorf("--overlay %s is also a --repo", ov)
+			return none, nil, fmt.Errorf("--project %s is also a --repo", ov)
 		}
 	}
 	env, apiKey, err := claudeRunEnv()
@@ -181,7 +185,12 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	if task == "" && claudePR == 0 {
 		o.Branch, o.AttachHint = boxrun.RepoBranch(), repoAttachHint(repos, claudeBox)
-		return o, nil, applyEgress(&o, repos, "")
+		if claudeProject != "" {
+			if err := projectSession(cmd.Context(), &o, repos, cloned); err != nil {
+				return none, nil, err
+			}
+		}
+		return o, nil, applyEgress(&o, cloned, "")
 	}
 
 	// The run pushes with nobody attached to lend a token (or, for --pr,
@@ -264,11 +273,11 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	if len(cloned) > len(repos) {
 		n := len(repos)
-		add := overlayPrompt
+		add := projectPrompt
 		if claudeBootstrap {
-			add = overlayBootstrapPrompt
+			add = projectBootstrapPrompt
 		}
-		more, err := add(cmd.Context(), overlayGitHub(token), cloned[n], dirs[n], repos, dirs[:n])
+		more, err := add(cmd.Context(), projectGitHub(token), cloned[n], dirs[n], repos, dirs[:n])
 		if err != nil {
 			return none, nil, err
 		}
@@ -280,7 +289,45 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	return o, &boxrun.Task{ID: gen.id, Prompt: prompt, Env: env, Args: o.Args}, nil
 }
 
-// runRepo is onctl claude --repo, --task, --issue or --pr: runClaude's
+// projectSession makes o, an attended run on repos, one on --project:
+// cloned is repos and the project repository, and Claude is told about its
+// notes. The box is the project's own, claude-<name>-project, unless
+// --box names one: several repositories' default, claude-workspace, would
+// be every project's.
+func projectSession(ctx context.Context, o *boxrun.Options, repos, cloned []string) error {
+	token, err := projectToken(ctx)
+	if err != nil {
+		return err
+	}
+	n := len(repos)
+	dirs, _ := boxrun.RepoDirs(cloned)
+	ts, err := projectTargets(ctx, projectGitHub(token), cloned[n], repos, dirs[:n])
+	if err != nil {
+		return err
+	}
+	if o.Box == "" {
+		o.Box = projectBox(cloned[n])
+	}
+	// DirSet: a box holding something else is refused, not worked on.
+	o.Repos, o.DirSet = cloned, true
+	o.AttachHint = projectAttachHint(repos, claudeBox)
+	instruct(o, project.SessionPrompt(cloned[n], dirs[n], ts))
+	return nil
+}
+
+// projectBox is the name of project repository repo's own box. BoxName
+// cuts a long name short, and two projects cut to the same one would be
+// worked on together on one box: such a name gets some of repo's hash.
+func projectBox(repo string) string {
+	box := boxrun.BoxName(boxrun.RepoDir(repo))
+	if strings.TrimPrefix(box, "claude-") == strings.ToLower(boxrun.RepoName(repo)) {
+		return box
+	}
+	sum := sha256.Sum256([]byte(strings.ToLower(repo)))
+	return box + "-" + hex.EncodeToString(sum[:2])
+}
+
+// runRepo is onctl claude --repo, --project, --task, --issue or --pr: runClaude's
 // shape, with a clone from GitHub on the box in place of a copy from
 // here -- or, for a task, an unattended start in place of the attach.
 func runRepo(cmd *cobra.Command, args []string) error {

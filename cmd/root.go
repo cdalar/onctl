@@ -216,7 +216,7 @@ func resolveGCPProject() error {
 		log.Printf("[DEBUG] resolved gcp.project from gcloud: %s", project)
 		return nil
 	}
-	return fmt.Errorf(`gcp.project is required: set --project, edit .onctl/onctl.yaml, or run "gcloud config set project <id>"`)
+	return fmt.Errorf(`gcp.project is required: set --gcp-project, edit .onctl/onctl.yaml, or run "gcloud config set project <id>"`)
 }
 
 // resolveAzureIdentifiers fills azure.subscriptionId and azure.resourceGroup
@@ -355,7 +355,7 @@ func init() {
 	// GCP project and Azure account-specific settings are needed for many
 	// commands (ls, ssh, destroy...), not just create. Register as persistent
 	// so resolve runs and flags are available everywhere.
-	rootCmd.PersistentFlags().StringVar(&flagGCPProject, "project", "", "GCP: project ID (falls back to `gcloud config get-value project` when the onctl.yaml placeholder is present)")
+	rootCmd.PersistentFlags().StringVar(&flagGCPProject, "gcp-project", "", "GCP: project ID (falls back to `gcloud config get-value project` when the onctl.yaml placeholder is present)")
 	rootCmd.SetFlagErrorFunc(flagError)
 	rootCmd.PersistentFlags().StringVar(&flagAzureSubscriptionID, "subscription-id", "", "Azure: subscription ID (required for the azure provider; falls back to `az account show`)")
 	rootCmd.PersistentFlags().StringVar(&flagAzureResourceGroup, "resource-group", "", "Azure: resource group (required for the azure provider; falls back to the az CLI's configured default group, if any)")
@@ -363,7 +363,7 @@ func init() {
 
 	// Bind the account-specific global flags early (persistent on root) so
 	// viper sees the CLI values in initState/resolve for all commands.
-	_ = viper.BindPFlag("gcp.project", rootCmd.PersistentFlags().Lookup("project"))
+	_ = viper.BindPFlag("gcp.project", rootCmd.PersistentFlags().Lookup("gcp-project"))
 	_ = viper.BindPFlag("azure.subscriptionId", rootCmd.PersistentFlags().Lookup("subscription-id"))
 	_ = viper.BindPFlag("azure.resourceGroup", rootCmd.PersistentFlags().Lookup("resource-group"))
 	_ = viper.BindPFlag("ovh.serviceName", rootCmd.PersistentFlags().Lookup("service-name"))

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/forge"
-	"github.com/cdalar/onctl/pkg/overlay"
+	"github.com/cdalar/onctl/pkg/project"
 )
 
 // The labels an issue in the backlog carries: Label puts it there, a
@@ -60,9 +60,9 @@ type Issues struct {
 	Now func() time.Time
 	// Project, when set, makes the issues a project's ledger: Repos is
 	// the one repository they're kept in -- the project's own, which
-	// also holds its notes (pkg/overlay) -- and each issue's repo:<name>
+	// also holds its notes (pkg/project) -- and each issue's repo:<name>
 	// label names the repository of Project its task is on.
-	Project *overlay.Project
+	Project *project.Project
 }
 
 // home is the repository an item's issue is in: the ledger's, else the
@@ -258,7 +258,7 @@ func (s *Issues) fold(id int, repo string, is forge.Issue) read {
 		}
 		if len(named) == 1 {
 			if r := s.Project.Repo(named[0]); r != nil {
-				target = overlay.GitHubRepo(r.URL)
+				target = project.GitHubRepo(r.URL)
 			}
 		}
 	}
@@ -362,7 +362,7 @@ func (s *Issues) open(ctx context.Context, it *Item) (int, error) {
 	if s.Project != nil {
 		r := s.Project.RepoFor(it.Repo)
 		if r == nil {
-			return 0, fmt.Errorf("%s isn't a repository of the project %s (its %s)", it.Repo, s.Project.Name, overlay.ProjectFile)
+			return 0, fmt.Errorf("%s isn't a repository of the project %s (its %s)", it.Repo, s.Project.Name, project.ProjectFile)
 		}
 		labels = append(labels, RepoLabel+r.Name)
 	}

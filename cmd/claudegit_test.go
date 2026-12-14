@@ -34,22 +34,22 @@ func TestProjectDirFlag(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	prev := claudeProject
-	t.Cleanup(func() { claudeProject = prev })
+	prev := claudeDir
+	t.Cleanup(func() { claudeDir = prev })
 
-	claudeProject = sub
+	claudeDir = sub
 	got, err := projectDir()
 	want, _ := filepath.EvalSymlinks(repo)
 	if gotReal, _ := filepath.EvalSymlinks(got); err != nil || gotReal != want {
-		t.Fatalf("--project in a subdirectory: got %q, %v; want the repository, %q", got, err, want)
+		t.Fatalf("--dir in a subdirectory: got %q, %v; want the repository, %q", got, err, want)
 	}
 	plain := t.TempDir()
-	claudeProject = plain
+	claudeDir = plain
 	if got, err := projectDir(); err != nil || got != plain {
 		t.Fatalf("outside git: got %q, %v", got, err)
 	}
-	claudeProject = filepath.Join(plain, "missing")
+	claudeDir = filepath.Join(plain, "missing")
 	if _, err := projectDir(); err == nil {
-		t.Fatal("a missing --project was accepted")
+		t.Fatal("a missing --dir was accepted")
 	}
 }

@@ -377,7 +377,14 @@ func configureAfter(o *boxrun.Options, f func(context.Context, *boxSSH) error) {
 // written it).
 func instruct(o *boxrun.Options, note string) {
 	if claudeAgent != boxrun.OpenCode {
-		o.Args = append(o.Args, "--append-system-prompt", note)
+		// One flag for every note: given twice, claude keeps the last.
+		const flag = "--append-system-prompt"
+		o.Args = slices.Clone(o.Args)
+		if i := slices.Index(o.Args, flag); i >= 0 && i+1 < len(o.Args) {
+			o.Args[i+1] += "\n\n" + note
+			return
+		}
+		o.Args = append(o.Args, flag, note)
 		return
 	}
 	configureAfter(o, func(ctx context.Context, box *boxSSH) error {

@@ -57,6 +57,34 @@ onctl claude --repo owner/api --repo owner/web
 onctl claude --repo owner/api,owner/web
 ```
 
+## Working on a project
+
+A project is several repositories that belong together, and a repository of
+its own that says so: by convention named `<name>-project`, usually private.
+It holds a `project.yaml` listing the code repositories, and notes for agents
+(`AGENTS.md` files) beside it.
+
+```bash
+onctl claude --project owner/shop-project                    # a session on the whole project
+onctl claude --project owner/shop-project --repo owner/web   # only this repository, and the notes
+onctl claude --project owner/shop-project --task "..."       # unattended, to pull requests
+```
+
+All of the project's repositories are cloned side by side on the project's own
+box, `claude-shop-project`, on the same new branch. The same command comes back
+to that box. Claude is told which notes to read and which may be out of date
+because the code under them changed. What it learns goes into the notes as a
+pull request of its own, for you to review.
+
+A project with no `project.yaml` yet can have its first one written from the
+code, as a pull request. The repository has to exist, with at least one commit:
+
+```bash
+onctl claude --project owner/shop-project --repo owner/web,owner/api --bootstrap
+```
+
+Projects are on GitHub only for now.
+
 ## Logging in
 
 Claude on the box needs to be logged in to Claude, separately from your
@@ -109,8 +137,8 @@ none.
 
 - `--github store` keeps a token you paste on the box, for work that must
   reach GitHub while you're away. Make it a fine-grained one for this
-  repository. A private `--repo` clone needs this too, since the clone runs
-  before you're attached.
+  repository. A private `--repo` clone is lent your `gh` token for the clone,
+  so it needs this only on a VM that can't borrow one.
 - `--github off` gives it nothing.
 
 Your git `user.name` and `user.email` are set on the box either way. If this
@@ -369,7 +397,8 @@ onctl claude [flags] [-- claude-args...]
 
   -k, --keep               use the project's own box, claude-<project>, and keep it
       --box string         box to use, kept after the run
-      --project string     project directory (default: the git repository, or directory, you're in)
+      --dir string         project directory (default: the git repository, or directory, you're in)
+      --project string     work on a project: its project repository (owner/name-project) and the repositories its project.yaml lists
   -R, --repo strings       GitHub repository (owner/name) to clone on a box of its own; repeat or comma-separate for several
       --task string        a task for Claude to carry out unattended, ending in a pull request
       --issue int          number of a GitHub issue for Claude to resolve unattended

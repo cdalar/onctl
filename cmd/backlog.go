@@ -380,7 +380,7 @@ func backlogRun(ctx context.Context, a backlog.Action, env, apiKey, token string
 	o, task := backlog.StartOptions(a, base, ledger)
 	if len(o.Repos) > 1 {
 		dirs, _ := boxrun.RepoDirs(o.Repos)
-		more, err := overlayPrompt(ctx, overlayGitHub(token), o.Repos[1], dirs[1], o.Repos[:1], dirs[:1])
+		more, err := projectPrompt(ctx, projectGitHub(token), o.Repos[1], dirs[1], o.Repos[:1], dirs[:1])
 		if err != nil {
 			return base, boxrun.Task{}, err
 		}
@@ -578,7 +578,7 @@ var backlogLedgerCmd = &cobra.Command{
 	Short: "Keep the backlog in a project's repository, as its ledger",
 	Long: `Names the project repository whose issues are the backlog: the
 private repository that also holds the project's notes for agents and
-its project.yaml (onctl claude --overlay). An item's issue opens there,
+its project.yaml (onctl claude --project). An item's issue opens there,
 whichever of the project's repositories the task is on, with a
 repo:<name> label naming that repository as project.yaml does; label an
 issue there onctl and repo:<name> by hand and it's a task too. Each code

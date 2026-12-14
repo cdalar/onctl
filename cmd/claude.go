@@ -66,7 +66,7 @@ var (
 	claudeDetach    bool
 	claudeGitHub    string
 	claudeIdle      time.Duration
-	claudeProject   string
+	claudeDir       string
 	claudeHandoff   string
 	claudeWorkspace string
 	claudeOwnBox    bool
@@ -126,6 +126,7 @@ its sessions were started in.
   onctl claude --mux tmux                # in tmux instead of herdr
   onctl -p hetzner claude                # the same, on your own Hetzner VM
   onctl claude --repo owner/name         # no project here: a box with the repo cloned, on a new branch
+  onctl claude --project owner/shop-project       # a project: all its repos and its notes for agents
   onctl claude --task "fix the flaky auth test"   # unattended, ending in a pull request
   onctl claude --repo owner/name --issue 12       # unattended: resolve the issue
   onctl claude --repo owner/name --pr 7 --task "make CI pass"   # on the pull request's branch
@@ -133,10 +134,18 @@ its sessions were started in.
 --repo owner/name needs no local copy: a box named claude-<name> gets the
 repository's default branch cloned from GitHub onto a new onctl/... branch,
 and Claude starts in it. The same --repo again comes back to that box. A
-private repository needs --github store (the clone runs before you're
-attached, so forwarding can't serve it). Repeat --repo, or separate the
+private repository is cloned with your gh token, lent for the clone (on a
+VM that can't borrow it, --github store). Repeat --repo, or separate the
 names with commas, and the repositories are cloned side by side on one
 box (claude-workspace), each on the same new branch.
+
+--project owner/name-project works on a project: a repository whose
+project.yaml lists the project's code repositories, with notes for agents
+beside it. They are all cloned side by side on the project's own box
+(claude-<name>-project) -- or only the ones --repo names -- and Claude is
+told which notes to read and which are out of date. Changes to the notes
+come as a pull request of their own. With --task or --issue it runs
+unattended.
 
 --task "..." gives Claude a task to carry out with nobody attached: a new
 box of the run's own, the repository (--repo, or this directory's origin
@@ -198,7 +207,7 @@ on the box, for a host without internet access.
 func init() {
 	claudeCmd.PersistentFlags().StringVar(&claudeBox, "box", "", "box to use, kept after the run (default: claude-<project directory name> with --keep and for ls/fetch/push; otherwise a new box of the run's own)")
 	claudeCmd.Flags().BoolVarP(&claudeKeep, "keep", "k", false, "use the project's own box, claude-<project>, and keep it -- instead of a new box deleted when Claude exits (--box, --detach and --workspace keep it too)")
-	claudeCmd.PersistentFlags().StringVar(&claudeProject, "project", "", "project directory (default: the git repository, or directory, you're in)")
+	claudeCmd.PersistentFlags().StringVar(&claudeDir, "dir", "", "project directory (default: the git repository, or directory, you're in)")
 	claudeCmd.Flags().StringVar(&claudeHandoff, "handoff", "", "continue this local Claude Code session (its ID) on the box")
 	claudeCmd.PersistentFlags().StringVarP(&claudeWorkspace, "workspace", "w", "", "work in a workspace of its own, in parallel: a worktree (<dir>@<name>, branch <name>) and Claude on the box")
 	claudeCmd.PersistentFlags().BoolVar(&claudeOwnBox, "own-box", false, "with --workspace: give the workspace a box of its own (claude-<project>-<name>) instead of a worktree")
@@ -245,10 +254,18 @@ func runClaude(cmd *cobra.Command, args []string) error {
 			claudeImage = vmClaudeImage()
 		}
 	}
+	if err := projectPathFlag(); err != nil {
+		return err
+	}
+	if claudeProject != "" {
+		if err := resolveProject(cmd.Context()); err != nil {
+			return err
+		}
+	}
 	if !cmd.Flags().Changed("image") && projectHasGoMod(cmd.Context()) {
 		claudeImage = goImage(claudeImage)
 	}
-	if len(claudeRepos) > 0 || claudeTask != "" || claudeIssue != 0 || claudePR != 0 {
+	if len(claudeRepos) > 0 || claudeProject != "" || claudeBootstrap || claudeTask != "" || claudeIssue != 0 || claudePR != 0 {
 		return runRepo(cmd, args)
 	}
 	if err := resolveWorkspace(); err != nil {
@@ -267,7 +284,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	o := claudeOptions(cmd, env, apiKey, args)
-	o.Dir, o.DirSet, o.Ephemeral = dir, claudeProject != "", ephemeralRun()
+	o.Dir, o.DirSet, o.Ephemeral = dir, claudeDir != "", ephemeralRun()
 	h, err := useHarness(ctx, claudeHarnessArg, false, &o)
 	if err != nil {
 		return err
@@ -419,14 +436,14 @@ func openClaudeBox(ctx context.Context) (*boxrun.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openSession(ctx, boxrun.Options{Dir: dir, DirSet: claudeProject != "", Box: claudeBox, Mux: mux, MuxSet: muxExplicit, Progress: os.Stderr})
+	return openSession(ctx, boxrun.Options{Dir: dir, DirSet: claudeDir != "", Box: claudeBox, Mux: mux, MuxSet: muxExplicit, Progress: os.Stderr})
 }
 
 // projectDir is the git repository's top level, or the directory itself
-// outside one, for --project or else the current directory -- the
+// outside one, for --dir or else the current directory -- the
 // project goes to the same absolute path on the box.
 func projectDir() (string, error) {
-	start := claudeProject
+	start := claudeDir
 	if start == "" {
 		wd, err := os.Getwd()
 		if err != nil {

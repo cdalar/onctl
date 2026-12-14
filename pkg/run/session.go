@@ -45,7 +45,7 @@ type Options struct {
 	// Dir is the project here. With Repo it's "", and the project is
 	// RepoDir(Repo) on the box.
 	Dir string
-	// DirSet: Dir was named (--project), rather than where the CLI runs.
+	// DirSet: Dir was named (--dir), rather than where the CLI runs.
 	// Without it, --box naming a --repo box runs in that box's project.
 	DirSet bool
 	// Repos are owner/name, cloned on the box from GitHub instead of a
@@ -419,6 +419,9 @@ func (s *Session) storeGitHubToken(ctx context.Context, repo string) error {
 func (s *Session) putProject(ctx context.Context) error {
 	if !s.NeedsCopy {
 		if len(s.o.Repos) > 0 {
+			if err := s.checkRepos(ctx); err != nil {
+				return err
+			}
 			say(s.o.Progress, "%s is already on %s; working with the box's copy (it isn't cloned again).", strings.Join(s.o.Repos, ", "), s.Name)
 		} else if s.o.Workspace == "" {
 			say(s.o.Progress, "%s is already on %s; working with the box's copy (it isn't copied again).", s.Dir, s.Name)
@@ -454,8 +457,55 @@ func (s *Session) putProject(ctx context.Context) error {
 	return nil
 }
 
+// checkRepos is for a box that already holds several repositories: every
+// such box holds RepoWorkspace, whichever they are, so that says nothing
+// about these. One that isn't there yet (added to a project since) is
+// cloned; a directory holding another repository is refused, rather than
+// worked on as if it were this one.
+func (s *Session) checkRepos(ctx context.Context) error {
+	if len(s.o.Repos) < 2 {
+		return nil
+	}
+	for i, repo := range s.o.Repos {
+		dir := s.RepoDirs[i]
+		out, err := s.Box.Output(ctx, repoRemotesScript(dir))
+		if err != nil {
+			return fmt.Errorf("checking %s on %s: %w", repo, s.Name, err)
+		}
+		switch remotes := strings.TrimSpace(string(out)); {
+		case remotes == "missing":
+			if err := s.cloneRepo(ctx, repo, dir); err != nil {
+				return err
+			}
+			say(s.o.Progress, "%s is on branch %s.", repo, s.o.Branch)
+		case !hasRemote(remotes, repo):
+			return fmt.Errorf("%s on %s isn't a clone of %s -- pick another box with --box", dir, s.Name, repo)
+		}
+	}
+	return nil
+}
+
+// repoRemotesScript prints dir's remote URLs, one a line, or "missing".
+func repoRemotesScript(dir string) string {
+	d := ShellQuote(dir)
+	return "if [ ! -e " + d + " ]; then echo missing; else git -C " + d + " remote -v | awk '{print $2}'; fi"
+}
+
+// hasRemote reports whether one of the URLs, as repoRemotesScript prints
+// them, is repo's: any remote, since a fork's clone has it as upstream.
+func hasRemote(urls, repo string) bool {
+	want := strings.TrimSuffix(RepoCloneURL(repo), ".git")
+	for _, u := range strings.Fields(urls) {
+		if strings.EqualFold(strings.TrimSuffix(u, ".git"), want) {
+			return true
+		}
+	}
+	return false
+}
+
 // cloneRepo clones repo (from GitHub, or its Azure DevOps URL) to dir on
-// the box, on Branch.
+// the box, on Branch, lending it this machine's GitHub token for the
+// clone (GitHubForward).
 func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
 	say(s.o.Progress, "Cloning %s on %s...", repo, s.Name)
 	url := RepoCloneURL(repo)
@@ -463,8 +513,10 @@ func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
 	if s.o.BranchExists {
 		script = CloneBranchScript(url, dir, s.o.Branch)
 	}
-	if err := s.Box.Run(ctx, script, nil); err != nil {
-		if s.o.GitHub != GitHubStore {
+	extra, done := s.forwardGitHub(ctx, GitHubSocket)
+	defer done()
+	if err := s.Box.RunWith(ctx, extra, script); err != nil {
+		if s.o.GitHub == GitHubOff {
 			return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", repo, s.Name, err)
 		}
 		return fmt.Errorf("cloning %s on %s: %w", repo, s.Name, err)

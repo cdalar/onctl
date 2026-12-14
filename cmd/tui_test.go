@@ -613,23 +613,23 @@ func TestTUIChildDone(t *testing.T) {
 // resolved provider always, and any root flag that was given.
 func TestTUIChildArgs(t *testing.T) {
 	withCloudProvider(t, "gcp")
-	flag := rootCmd.PersistentFlags().Lookup("project")
+	flag := rootCmd.PersistentFlags().Lookup("gcp-project")
 	if err := flag.Value.Set("my-proj"); err != nil {
 		t.Fatal(err)
 	}
 	flag.Changed = true
 	t.Cleanup(func() { flag.Changed = false; _ = flag.Value.Set("") })
 	got := strings.Join(tuiChildArgs("ssh", "web"), " ")
-	if got != "ssh web --provider gcp --project my-proj" {
+	if got != "ssh web --provider gcp --gcp-project my-proj" {
 		t.Errorf("args = %q", got)
 	}
 	got = strings.Join(createArgs("", "debian-12", ""), " ")
-	if got != "create --image debian-12 --provider gcp --project my-proj" {
+	if got != "create --image debian-12 --provider gcp --gcp-project my-proj" {
 		t.Errorf("create args = %q", got)
 	}
 	// a / :claude <vm> is `onctl claude --box <vm>` on the same cloud.
 	got = strings.Join(claudeArgs("web"), " ")
-	if got != "claude --box web --provider gcp --project my-proj" {
+	if got != "claude --box web --provider gcp --gcp-project my-proj" {
 		t.Errorf("claude args = %q", got)
 	}
 }
@@ -1334,7 +1334,7 @@ func TestTUIInitBeforeSwitch(t *testing.T) {
 func TestTUIErrorPopup(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	m := listed(t, tuiFixture(), 100, 30)
-	long := `switching to gcp: gcp.project is required: set --project, edit .onctl/onctl.yaml, or run "gcloud config set project <id>"`
+	long := `switching to gcp: gcp.project is required: set --gcp-project, edit .onctl/onctl.yaml, or run "gcloud config set project <id>"`
 	m.fail("%s", long)
 	view := regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(m.View(), "")
 	var text []string

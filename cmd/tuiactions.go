@@ -936,7 +936,7 @@ var childInProcess func(verb, name string, args []string) tea.Cmd
 
 // tuiChildArgs is the argument list for an `onctl` child: the
 // subcommand and its args, then the provider this tui resolved and
-// every root flag given to it (--config, --project, ...), so the child
+// every root flag given to it (--config, --gcp-project, ...), so the child
 // lands on the same cloud and account.
 func tuiChildArgs(args ...string) []string {
 	args = append(args, "--provider", cloudProvider)

@@ -1,7 +1,7 @@
 # Projects: pick one, then work on it
 
-Status: design, nothing built; the main choices are
-decided (at the end). Builds on
+Status: steps 1 and 2 built (`claude --project`, the renames); the main
+choices are decided (at the end). Builds on
 `2026-12-09-1200-feat-overlay-knowledge-plan.md` (notes, `project.yaml`,
 ledger), which stays true except for the names: "overlay" goes.
 
@@ -91,7 +91,8 @@ is today.
 
 - **Repositories:** all of `project.yaml`'s, side by side in
   `/root/workspace`, plus the project repository. `--repo` narrows it to
-  the ones named, which must be in the project.
+  the ones named; one `project.yaml` doesn't list gets a warning and no
+  notes.
 - **Branch:** one new `onctl/...` branch name across them, as several
   `--repo`s get now.
 - **Box:** `claude-shop-project`, so coming back to a project comes back
@@ -126,7 +127,9 @@ New: `onctl project ls`, `onctl project use <name>`, `onctl project init`.
 - **`--project` is taken.** On `onctl claude` it is a local directory, and
   on every command it is the GCP project ID. On `claude` the directory
   flag is renamed to `--dir`. A value that looks like a path (starts with
-  `/`, `.` or `~`) is refused with "that's `--dir` now", never guessed at.
+  `/`, `.` or `~`) is still taken as the directory, with a warning: no
+  project is named like that, and the Claude Code plugin's `/handoff`, which
+  can be older than onctl, passes one.
 - **GCP's `--project`** becomes `--gcp-project`, so the word means one
   thing. `gcp.project` in `onctl.yaml` is unchanged.
 - **`--overlay`** stays one release as a hidden alias that says what to
