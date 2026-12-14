@@ -1,7 +1,7 @@
 # Published stacks
 
-`onctl env create -t` builds several VMs from one file
-([env-stacks.md](env-stacks.md)), but everyone has to write that file. This
+`onctl stack create -f` builds several VMs from one file
+([stacks.md](stacks.md)), but everyone has to write that file. This
 plan puts ready ones in
 [onctl-templates](https://github.com/cdalar/onctl-templates), next to the
 single-VM templates they're made of. The first is `web-store`: nginx in front
@@ -11,9 +11,10 @@ of RustFS.
 
 ```bash
 onctl templates list                  # web-store, type "stack"
-onctl env init web-store              # writes ./web-store.yaml
-onctl env create -t web-store.yaml
-onctl env destroy -t web-store.yaml
+onctl stack create web-store
+onctl stack create web-store -n test2 # a second one
+onctl stack ls
+onctl stack destroy web-store
 ```
 
 In onctl-templates:
@@ -21,7 +22,7 @@ In onctl-templates:
 ```
 web-store/
   template.yaml    # the manifest every template has, with type: stack
-  stack.yaml       # the file onctl env create reads
+  stack.yaml       # the file onctl stack create reads
   README.md
 ```
 
@@ -46,18 +47,21 @@ vms:
 
 ## Decisions
 
-- **A stack is a template with `type: stack`**, not a separate `stacks/`
-  directory with an index of its own. The manifest, the index, the site and
-  `onctl templates list` then work as they are.
-- **`env init` copies the file; `env create` doesn't read it from the site.**
-  `destroy` and `status` find VMs by the names in the file. If they read the
-  published one, a VM renamed there after you created yours would be left
-  running. A copy is also yours to edit: sizes, variables, another VM.
-- **`env init NAME -n OTHER`** writes `OTHER.yaml` with that `name:`, so the
-  same stack can run twice. It never overwrites a file.
-- **The file is always called `stack.yaml`**, so `init` needs no index lookup:
-  it's `box.ResolveFile("<name>/stack.yaml")`, which also finds a local one
-  while you're writing it.
+- **A stack is a template with `type: stack`**, in a directory like the
+  others. The manifest, the site and `onctl templates list` then work nearly as
+  they are.
+- **`index.yaml` lists stacks under their own `stacks:` key**, not among
+  `templates:`. Front ends reading `templates:` ignore the type, and would
+  offer a stack as a script to run on one VM.
+- **`stack create NAME` keeps a copy of the file** in onctl's configuration
+  directory, and `destroy` and `status` read that. They find VMs by the names in
+  the file: reading the published one, they would miss a VM renamed there since,
+  and leave it running. The copy is only on the machine that made the stack.
+- **No `init` command.** To change sizes or add a VM, save the published file
+  and use `-f`.
+- **The file is always called `stack.yaml`**, so `create` needs no index
+  lookup: it's `box.ResolveFile("<name>/stack.yaml")`, which also finds a local
+  one while you're writing it.
 - **A published stack works on any provider**, so it has no `type` or `image`
   (`2vcpu-3072mb` means something only to `ch`), and only uses published
   templates, no local files. What it needs beyond a default VM goes in its
@@ -88,17 +92,18 @@ publishing it raises a third problem:
    `RUSTFS_SECRET_KEY` in `rustfs.sh` and its manifest. The default stays, and
    the README says to set them on a cloud, through `dotEnvFile`.
    *Done when* the default login is refused after setting them.
-3. **onctl: `env init`.** *Done when* tests cover the copy, `-n`, refusing to
-   overwrite, and a name that isn't a stack.
+3. **onctl: `stack create NAME`**, `stack ls`, and names for `status` and
+   `destroy`. *Done when* tests cover the copy, `-n`, a name already in use, and
+   a name that isn't a stack.
 4. **onctl-templates: `type: stack` and `web-store`.** `manifest.py` learns
    the type and checks, for each stack: only the keys allowed above; every
    `applyFiles` entry is in the repo; every variable is one that template's
    manifest declares, and required ones are set; `${NAME.ip}` names a VM in
    the file. Renaming a script then fails the PR instead of breaking a stack.
-   Before merging, check that front ends reading `index.yaml` don't offer a
-   stack as a script to run on one VM.
+   `generate_index.py` writes the `stacks:` key, and `onctl templates list`
+   reads it.
    *Done when* CI fails on a stack with each of those mistakes.
-5. **Try it and document it.** Run the four commands at the top against the
+5. **Try it and document it.** Run the commands at the top against the
    published site on aimax and on one cloud, store and read back a file
    through nginx, destroy. Then update `templates.md` here and "Adding a
    template" there.
@@ -108,8 +113,8 @@ of them, and an onctl release for anyone else to use it.
 
 ## Not now
 
-- **Questions or parameters in `env init`.** Editing the copy does it.
+- **Questions or parameters in `stack create`.** `-f` with your own file does it.
 - **Versions.** Templates have none yet, and the copy keeps the stack's file
   stable, though not the scripts it names.
 - **Azure DevOps Server as a stack.** It needs step 2 of
-  [env-stacks.md](env-stacks.md) first; it's then one more directory.
+  [stacks.md](stacks.md) first; it's then one more directory.

@@ -77,7 +77,7 @@ func parseConfigFile(configFile string) (*cmdCreateOptions, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open config file %q: %w", configFile, err)
 	}
-	if isEnvStack(data) {
+	if isStackFile(data) {
 		return nil, fmt.Errorf("%s: %w", configFile, errSeveralVMs)
 	}
 

@@ -259,5 +259,5 @@ the sandbox; `ch` has no pause/resume yet.
 - **Actions**: `onctl action NAME` downloads and runs a binary from the
   `cdalar/onctl-action-NAME` repository (`--github-owner` for another), with
   `-j params.json` on its stdin.
-- **Environments**: `onctl env create -t env.yaml` is `onctl create -f
-  env.yaml`; `onctl env destroy -t env.yaml` tears it down.
+- **Stacks**: `onctl stack create -f stack.yaml` creates several VMs from one
+  file; see [Templates](templates.md#stacks-several-vms-in-one-file).

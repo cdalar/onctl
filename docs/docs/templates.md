@@ -74,14 +74,13 @@ dotEnvFile: .env
 
 ```bash
 onctl create -f web.yaml
-onctl env create -t web.yaml      # the same
-onctl env destroy -t web.yaml     # and its teardown
+onctl destroy web
 ```
 
-## Several VMs in one file
+## Stacks: several VMs in one file
 
-A file with a `vms:` list is an environment of several VMs, created and
-destroyed together:
+A stack is several VMs that belong together, described in one file with a
+`vms:` list, and created and destroyed together:
 
 ```yaml
 name: web-store
@@ -95,9 +94,9 @@ vms:
 ```
 
 ```bash
-onctl env create -t web-store.yaml
-onctl env status -t web-store.yaml     # -o json for scripts
-onctl env destroy -t web-store.yaml
+onctl stack create -f web-store.yaml
+onctl stack status -f web-store.yaml     # -o json for scripts
+onctl stack destroy -f web-store.yaml    # asks first; --force doesn't
 ```
 
 - The VMs are named `web-store-web` and `web-store-store`.
@@ -106,6 +105,6 @@ onctl env destroy -t web-store.yaml
 - `${NAME.ip}` in `variables` is the address of another VM in the file. All
   VMs are created before the first script runs, so the order doesn't matter
   for it; the scripts run in the file's order.
-- The first failure stops `env create` and leaves the VMs that were made.
-- `env create` refuses when one of the VMs already exists.
+- The first failure stops `stack create` and leaves the VMs that were made.
+- `stack create` refuses when one of the VMs already exists.
 - Keep passwords in a `dotEnvFile`, out of this file.

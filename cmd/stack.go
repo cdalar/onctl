@@ -20,14 +20,14 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-// envStack is an environment file with several VMs, made and destroyed
-// together. A file with a single `vm:` is cmdCreateOptions instead.
-type envStack struct {
+// stackFile is a file with several VMs, made and destroyed together. A
+// file with a single `vm:` is cmdCreateOptions instead.
+type stackFile struct {
 	Name string    `yaml:"name"`
 	VMs  []stackVM `yaml:"vms"`
 }
 
-// stackVM is one VM of an envStack. Its keys are the single-VM file's.
+// stackVM is one VM of an stackFile. Its keys are the single-VM file's.
 type stackVM struct {
 	Name        string   `yaml:"name"`
 	Type        string   `yaml:"type"`
@@ -45,10 +45,10 @@ var (
 )
 
 // errSeveralVMs is for a command that takes a single-VM file only.
-var errSeveralVMs = errors.New("the file has several VMs (vms:); use onctl env create -t")
+var errSeveralVMs = errors.New("the file has several VMs (vms:); use onctl stack create -f")
 
-// isEnvStack reports whether the environment file data has a vms: key.
-func isEnvStack(data []byte) bool {
+// isStackFile reports whether the file's data has a vms: key.
+func isStackFile(data []byte) bool {
 	var top map[string]any
 	if err := yaml.Unmarshal(data, &top); err != nil {
 		return false // the single-VM parser reports it
@@ -57,18 +57,17 @@ func isEnvStack(data []byte) bool {
 	return ok
 }
 
-// loadEnvStack is the environment in file, or nil when it's a single-VM
-// file. Everything that can be wrong with the file is an error here,
-// before any VM is made; an unknown key is one.
-func loadEnvStack(file string) (*envStack, error) {
+// loadStack is the stack in file. Everything that can be wrong with the
+// file is an error here, before any VM is made; an unknown key is one.
+func loadStack(file string) (*stackFile, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
-	if !isEnvStack(data) {
-		return nil, nil
+	if !isStackFile(data) {
+		return nil, fmt.Errorf("%s has no vms: list; for one VM, use onctl create -f", file)
 	}
-	var st envStack
+	var st stackFile
 	if err := yaml.UnmarshalStrict(data, &st); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
@@ -78,7 +77,7 @@ func loadEnvStack(file string) (*envStack, error) {
 	return &st, nil
 }
 
-func (st *envStack) check() error {
+func (st *stackFile) check() error {
 	if !stackNameRe.MatchString(st.Name) {
 		return fmt.Errorf("name %q: want lowercase letters, digits and dashes", st.Name)
 	}
@@ -103,9 +102,9 @@ func (st *envStack) check() error {
 	return nil
 }
 
-// vmName is the VM's name on the provider: the environment's name in
-// front keeps two environments' VMs apart.
-func (st *envStack) vmName(v stackVM) string { return st.Name + "-" + v.Name }
+// vmName is the VM's name on the provider: the stack's name in front keeps
+// two stacks' VMs apart.
+func (st *stackFile) vmName(v stackVM) string { return st.Name + "-" + v.Name }
 
 // expandVars replaces each ${NAME.ip} in vars with ips[NAME].
 func expandVars(vars []string, ips map[string]string) ([]string, error) {
@@ -124,11 +123,11 @@ func expandVars(vars []string, ips map[string]string) ([]string, error) {
 	return out, err
 }
 
-// createEnvStack makes every VM first, so each one's address is known to
+// createStack makes every VM first, so each one's address is known to
 // all the others, then sets them up in the file's order. The first
 // failure stops it and leaves what was made, to look at or destroy:
 // made is how many VMs that is.
-func createEnvStack(c *box.Client, st *envStack, out io.Writer) (made int, err error) {
+func createStack(c *box.Client, st *stackFile, out io.Writer) (made int, err error) {
 	setups := make([]box.Setup, len(st.VMs))
 	for i, v := range st.VMs {
 		s := box.Setup{Uploads: parseUploads(v.UploadFiles), ReadyTimeout: cloudInitTimeout(), Out: out}
@@ -163,7 +162,7 @@ func createEnvStack(c *box.Client, st *envStack, out io.Writer) (made int, err e
 	}
 	for _, v := range st.VMs {
 		if vm, ok := have[v.Name]; ok && !c.IsDead(vm) {
-			return 0, fmt.Errorf("VM %s exists; destroy the environment first (onctl env destroy)", vm.Name)
+			return 0, fmt.Errorf("VM %s exists; destroy the stack first (onctl stack destroy)", vm.Name)
 		}
 	}
 
@@ -227,9 +226,9 @@ var setUpStackVM = func(vm cloud.Vm, privateKey string, setup box.Setup) error {
 	return boxClient().Provision(conn, setup)
 }
 
-// stackVMs is the environment's VMs the provider has, running or paused,
+// stackVMs is the stack's VMs the provider has, running or paused,
 // by their name in the file.
-func stackVMs(c *box.Client, st *envStack) (map[string]cloud.Vm, error) {
+func stackVMs(c *box.Client, st *stackFile) (map[string]cloud.Vm, error) {
 	running, paused, err := c.List()
 	if err != nil {
 		return nil, err
@@ -245,9 +244,9 @@ func stackVMs(c *box.Client, st *envStack) (map[string]cloud.Vm, error) {
 	return have, nil
 }
 
-// destroyEnvStack destroys the environment's VMs, last to first, going on
-// past a failure. One that's already gone is fine.
-func destroyEnvStack(c *box.Client, st *envStack, out io.Writer) error {
+// destroyStack destroys the stack's VMs, last to first, going on past
+// a failure. One that's already gone is fine.
+func destroyStack(c *box.Client, st *stackFile, out io.Writer) error {
 	have, err := stackVMs(c, st)
 	if err != nil {
 		return err
@@ -266,7 +265,7 @@ func destroyEnvStack(c *box.Client, st *envStack, out io.Writer) error {
 	return err
 }
 
-// stackStatus is a row of `onctl env status`.
+// stackStatus is a row of `onctl stack status`.
 type stackStatus struct {
 	Name   string `json:"name"`
 	VM     string `json:"vm"`
@@ -274,9 +273,9 @@ type stackStatus struct {
 	IP     string `json:"ip"`
 }
 
-// envStackStatus has a row for every VM in the file; one the provider
+// stackStatuses has a row for every VM in the file; one the provider
 // doesn't have is "missing".
-func envStackStatus(c *box.Client, st *envStack) ([]stackStatus, error) {
+func stackStatuses(c *box.Client, st *stackFile) ([]stackStatus, error) {
 	have, err := stackVMs(c, st)
 	if err != nil {
 		return nil, err
@@ -299,25 +298,56 @@ func vmAddress(vm cloud.Vm) string {
 	return vm.PrivateIP
 }
 
-var envStatusTemplateFile string
+var (
+	stackFilePath     string
+	stackDestroyForce bool
+)
 
-var envStatusCmd = &cobra.Command{
+var stackCmd = &cobra.Command{
+	Use:   "stack",
+	Short: "Create, show and destroy several VMs from one file",
+	Long: `A stack is several VMs that belong together, described in one file and
+created and destroyed together. For one VM, use onctl create.`,
+}
+
+var stackCreateCmd = &cobra.Command{
+	Use:     "create",
+	Aliases: []string{"start", "up"},
+	Short:   "Create the VMs of a stack and set them up",
+	Args:    cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		st, err := loadStack(stackFilePath)
+		if err != nil {
+			return err
+		}
+		start := time.Now()
+		made, err := createStack(boxClient(), st, os.Stdout)
+		if err != nil {
+			ensureCursorVisible()
+			if made > 0 {
+				log.Printf("%d VM(s) were made and are still there; to remove them: onctl stack destroy -f %s", made, stackFilePath)
+			}
+			return err
+		}
+		fmt.Printf("\033[32m✔\033[0m Stack %s is up (%s)\n", st.Name, time.Since(start).Round(time.Second))
+		return nil
+	},
+}
+
+var stackStatusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Show the VMs of an environment with several VMs",
+	Short: "Show the VMs of a stack",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		asJSON, err := wantJSON(cmd)
 		if err != nil {
 			return err
 		}
-		st, err := loadEnvStack(envStatusTemplateFile)
+		st, err := loadStack(stackFilePath)
 		if err != nil {
 			return err
 		}
-		if st == nil {
-			return fmt.Errorf("%s has no vms: list; use onctl ls", envStatusTemplateFile)
-		}
-		rows, err := envStackStatus(boxClient(), st)
+		rows, err := stackStatuses(boxClient(), st)
 		if err != nil {
 			return err
 		}
@@ -333,23 +363,35 @@ var envStatusCmd = &cobra.Command{
 	},
 }
 
-func init() {
-	envCmd.AddCommand(envStatusCmd)
-	envStatusCmd.Flags().StringVarP(&envStatusTemplateFile, "template", "t", "", "Path to environment template file")
-	_ = envStatusCmd.MarkFlagRequired("template")
-	addOutputFlag(envStatusCmd)
+var stackDestroyCmd = &cobra.Command{
+	Use:     "destroy",
+	Aliases: []string{"down", "delete", "remove", "rm"},
+	Short:   "Destroy the VMs of a stack",
+	Args:    cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		st, err := loadStack(stackFilePath)
+		if err != nil {
+			return err
+		}
+		if !stackDestroyForce {
+			fmt.Printf("Are you sure you want to destroy the stack '%s' and its %d VMs? This action cannot be undone.\n", st.Name, len(st.VMs))
+			if !yesNo() {
+				fmt.Println("Stack destruction cancelled.")
+				return nil
+			}
+		}
+		return destroyStack(boxClient(), st, os.Stdout)
+	},
 }
 
-// runEnvStackCreate is env create for a file with several VMs.
-func runEnvStackCreate(st *envStack, file string) {
-	start := time.Now()
-	made, err := createEnvStack(boxClient(), st, os.Stdout)
-	if err != nil {
-		ensureCursorVisible()
-		if made > 0 {
-			log.Printf("%d VM(s) were made and are still there; to remove them: onctl env destroy -t %s", made, file)
-		}
-		log.Fatalln(err)
+func init() {
+	rootCmd.AddCommand(stackCmd)
+	for _, c := range []*cobra.Command{stackCreateCmd, stackStatusCmd, stackDestroyCmd} {
+		stackCmd.AddCommand(c)
+		c.Flags().StringVarP(&stackFilePath, "file", "f", "", "the stack's file")
+		_ = c.MarkFlagRequired("file")
 	}
-	fmt.Printf("\033[32m✔\033[0m Environment %s is up (%s)\n", st.Name, time.Since(start).Round(time.Second))
+	addOutputFlag(stackStatusCmd)
+	// No -f for it, unlike onctl destroy: here that's the file.
+	stackDestroyCmd.Flags().BoolVar(&stackDestroyForce, "force", false, "destroy without confirmation")
 }
