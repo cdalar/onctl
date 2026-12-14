@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"fmt"
 	"log"
 	"os"
@@ -72,18 +73,16 @@ var (
 )
 
 func parseConfigFile(configFile string) (*cmdCreateOptions, error) {
-	file, err := os.Open(configFile)
+	data, err := os.ReadFile(configFile)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open config file %q: %w", configFile, err)
 	}
-	defer func() {
-		if err := file.Close(); err != nil {
-			log.Printf("Failed to close config file: %v", err)
-		}
-	}()
+	if isEnvStack(data) {
+		return nil, fmt.Errorf("%s: %w", configFile, errSeveralVMs)
+	}
 
 	var config cmdCreateOptions
-	decoder := yaml.NewDecoder(file)
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	if err := decoder.Decode(&config); err != nil {
 		return nil, fmt.Errorf("failed to parse config file %q: %w", configFile, err)
 	}
