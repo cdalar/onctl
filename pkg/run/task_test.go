@@ -127,6 +127,29 @@ func TestTaskRunnerFailed(t *testing.T) {
 	assert.Contains(t, status, "without a pull request")
 }
 
+// Ctrl-C on the run's screen ends the agent and the runner, which says so:
+// a status left at running is waited for by everything that follows the
+// run. It doesn't go on to open a pull request from half the work.
+func TestTaskRunnerInterrupted(t *testing.T) {
+	for _, sig := range []string{"INT", "HUP"} {
+		t.Run(sig, func(t *testing.T) {
+			root := t.TempDir()
+			status, created := taskRunner(t, root, "", plainRunner(t, root), `kill -`+sig+` $PPID; exit 0`, `echo https://github.com/o/n/pull/7`)
+			assert.Contains(t, status, `"status":"failed"`)
+			assert.Contains(t, status, "interrupted")
+			assert.Empty(t, created)
+		})
+	}
+}
+
+// The run's screen shows none of the agent's output, so it says what it
+// is and how to leave without ending the run, in the multiplexer's keys.
+func TestTaskRunnerScreenSaysHowToLeave(t *testing.T) {
+	g := plainRunner(t, t.TempDir())
+	g.DetachKeys = Herdr{}.DetachKeys()
+	assert.Contains(t, g.Script(), "Leave with Ctrl-b q: Ctrl-C ends the run.")
+}
+
 // A follow-up's pull request was there before it, so finding it isn't
 // success: an agent that only says it made the change has failed.
 func TestTaskRunnerFollowUpHasToPush(t *testing.T) {
