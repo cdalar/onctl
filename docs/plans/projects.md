@@ -1,6 +1,7 @@
 # Projects: pick one, then work on it
 
-Status: design, nothing built. Builds on
+Status: design, nothing built; the main choices are
+decided (at the end). Builds on
 `2026-12-09-1200-feat-overlay-knowledge-plan.md` (notes, `project.yaml`,
 ledger), which stays true except for the names: "overlay" goes.
 
@@ -149,12 +150,19 @@ project gets its own, under `~/.onctl/projects/<owner>/<repository>/`. So:
 - two projects can be dispatched at once, by two processes;
 - limits are per project. Two projects at 3 runs each are 6 boxes.
 
-**The tui dispatches the active project only.** Change project and the
-other's running boxes carry on, but nothing follows them up (fixes a red
-check, merges, starts the next) until you come back or run `onctl backlog
-dispatch --project shop` somewhere. The tui says so when you switch while
-runs are open. Dispatching every project in the background would be the
-opposite of keeping them apart.
+**Switching doesn't stop a project.** The tui dispatches every project
+you have made active on this machine, not only the one shown: one
+dispatcher each, on that project's own state, so red checks are fixed,
+pull requests merged and next tasks started while you look at another.
+
+- `:projects` has a BACKLOG column: how many tasks run, how many need
+  you, and whether it is dispatched here, elsewhere or stopped.
+- `x` on a project stops dispatching it here, remembered until you press
+  `x` again. Boxes already running carry on.
+- A project never made active here is never dispatched here. Finding it
+  in the list isn't enough.
+- A dispatcher that fails (no access, a broken `project.yaml`) shows on
+  its project and leaves the others alone.
 
 A ledger already set is not moved: its repository is renamed to
 `<name>-project` on GitHub (which redirects the old name) and its local
@@ -180,12 +188,20 @@ A project is on one forge: its project repository and code together.
 2. **Interactive sessions:** `claude --project` without a task.
 3. **Finding and picking on GitHub:** `project ls`, `project use`,
    `:projects`, the header.
-4. **Backlog per project**, following the active one.
+4. **Backlog per project:** `:backlog` follows the active one, and every
+   project made active is dispatched.
 5. **`project init`.**
 6. **Azure DevOps:** listing and sessions, then the backlog.
 
 Until step 3, `--project` takes the repository in full
 (`acme/shop-project`); short names need the list.
+
+## Decided 2026-12-14
+
+- The repository is `<name>-project`.
+- `--project` replaces `--overlay`; the two flags in its way are renamed.
+- A session clones all of the project's repositories; `--repo` narrows.
+- Switching project leaves the other's backlog running.
 
 ## Not here
 
