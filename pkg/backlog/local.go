@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/forge"
-	"github.com/cdalar/onctl/pkg/overlay"
+	"github.com/cdalar/onctl/pkg/project"
 )
 
 // Local is a CLI's backlog: kept in its file until Repos names a
@@ -148,11 +148,11 @@ func (l *Local) Store(ctx context.Context) (Store, error) {
 		if !ok {
 			return nil, errors.New("a ledger needs a forge that reads its project.yaml: GitHub")
 		}
-		data, err := files.File(ctx, ledger, overlay.ProjectFile)
+		data, err := files.File(ctx, ledger, project.ProjectFile)
 		if err != nil {
-			return nil, fmt.Errorf("the ledger %s's %s: %w", ledger, overlay.ProjectFile, err)
+			return nil, fmt.Errorf("the ledger %s's %s: %w", ledger, project.ProjectFile, err)
 		}
-		if is.Project, err = overlay.Parse(data); err != nil {
+		if is.Project, err = project.Parse(data); err != nil {
 			return nil, fmt.Errorf("the ledger %s: %w", ledger, err)
 		}
 	}

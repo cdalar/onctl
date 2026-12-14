@@ -29,7 +29,7 @@ func sshHolding(t *testing.T, project string) {
 
 // A --repo box's clone exists only on the box, so `--box <it>` from any
 // directory here means that project. Another project here's box is
-// still refused, and so is a box-only project when --project names a
+// still refused, and so is a box-only project when --dir names a
 // different one.
 func TestOpenTakesABoxOnlyProjectWithBox(t *testing.T) {
 	sshHolding(t, "/root/app")

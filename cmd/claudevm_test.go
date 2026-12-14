@@ -48,8 +48,8 @@ func TestGoImage(t *testing.T) {
 // from -- the local project, or with --repo the repository on GitHub,
 // never the directory onctl happens to run in.
 func TestProjectHasGoMod(t *testing.T) {
-	savedProject, savedRepos, savedAsk := claudeProject, claudeRepos, repoHasGoMod
-	t.Cleanup(func() { claudeProject, claudeRepos, repoHasGoMod = savedProject, savedRepos, savedAsk })
+	savedProject, savedRepos, savedAsk := claudeDir, claudeRepos, repoHasGoMod
+	t.Cleanup(func() { claudeDir, claudeRepos, repoHasGoMod = savedProject, savedRepos, savedAsk })
 	var asked []string
 	repoHasGoMod = func(_ context.Context, repo string) bool {
 		asked = append(asked, repo)
@@ -58,13 +58,13 @@ func TestProjectHasGoMod(t *testing.T) {
 
 	goDir, plainDir := t.TempDir(), t.TempDir()
 	assert.NoError(t, os.WriteFile(filepath.Join(goDir, "go.mod"), []byte("module x\n"), 0o600))
-	claudeProject = goDir
+	claudeDir = goDir
 	assert.True(t, projectHasGoMod(context.Background()))
-	claudeProject = plainDir
+	claudeDir = plainDir
 	assert.False(t, projectHasGoMod(context.Background()))
 	assert.Empty(t, asked, "a local project isn't looked up on GitHub")
 
-	claudeProject = goDir // --repo wins over the local project
+	claudeDir = goDir // --repo wins over the local project
 	claudeRepos = []string{"acme/web"}
 	assert.False(t, projectHasGoMod(context.Background()))
 	claudeRepos = []string{"acme/api.git"}

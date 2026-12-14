@@ -54,12 +54,12 @@ func TestClaudeEnv(t *testing.T) {
 }
 
 func TestResolveWorkspace(t *testing.T) {
-	prevWorkspace, prevOwn, prevBox, prevProj := claudeWorkspace, claudeOwnBox, claudeBox, claudeProject
+	prevWorkspace, prevOwn, prevBox, prevProj := claudeWorkspace, claudeOwnBox, claudeBox, claudeDir
 	t.Cleanup(func() {
-		claudeWorkspace, claudeOwnBox, claudeBox, claudeProject = prevWorkspace, prevOwn, prevBox, prevProj
+		claudeWorkspace, claudeOwnBox, claudeBox, claudeDir = prevWorkspace, prevOwn, prevBox, prevProj
 	})
 
-	claudeProject = t.TempDir()
+	claudeDir = t.TempDir()
 	claudeWorkspace, claudeOwnBox, claudeBox = "Bad_Name", false, ""
 	if resolveWorkspace() == nil {
 		t.Error("an invalid workspace name was accepted")

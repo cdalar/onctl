@@ -16,7 +16,7 @@ import (
 // still be available for the create command.
 func TestGenericCreateFlagsExist(t *testing.T) {
 	for _, name := range []string{"type", "location", "username", "cloud-init-timeout", "image",
-		"kernel-image", "rootfs-image", "fc-binary", "vcpu", "memory", "project", "subscription-id", "resource-group"} {
+		"kernel-image", "rootfs-image", "fc-binary", "vcpu", "memory", "gcp-project", "subscription-id", "resource-group"} {
 		f := createCmd.Flags().Lookup(name)
 		if f == nil {
 			f = rootCmd.PersistentFlags().Lookup(name)
@@ -69,7 +69,7 @@ func TestCreateFlagsBindToViper(t *testing.T) {
 		{"location", "aws.location", "eu-central-1", "us-east-1"},
 		{"username", "aws.vm.username", "ubuntu", "ec2-user"},
 		// GCP (from onctl.yaml gcp: section; project is account-specific placeholder
-		// resolved via gcloud or --project; tested separately).
+		// resolved via gcloud or --gcp-project; tested separately).
 		{"type", "gcp.type", "n1-standard-1", "n2-standard-2"},
 		{"location", "gcp.zone", "europe-west4-a", "us-central1-a"},
 		// Azure (from onctl.yaml azure: section).

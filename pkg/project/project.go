@@ -1,7 +1,7 @@
-// Package overlay reads a project's overlay repository: knowledge for the
+// Package project reads a project's repository: knowledge for the
 // agents that work on a project, kept outside the project's own
 // repositories (which may be open source, or not yours to restructure).
-// One overlay repository per project, private, also holds the project's
+// One such repository per project, private, also holds the project's
 // task ledger as its issues.
 //
 //	project.yaml                         the project: its repositories and their modules
@@ -20,8 +20,9 @@
 // A module is stale when files under its paths changed since then
 // (Repo.Stale). The package runs nothing itself: how files and changes
 // are read is passed in.
-// See docs/plans/2026-12-09-1200-feat-overlay-knowledge-plan.md.
-package overlay
+// See docs/plans/2026-12-09-1200-feat-overlay-knowledge-plan.md, which
+// calls it the overlay, and docs/plans/projects.md.
+package project
 
 import (
 	"bytes"
@@ -36,7 +37,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ProjectFile is the manifest at the overlay's root.
+// ProjectFile is the manifest at the project repository's root.
 const ProjectFile = "project.yaml"
 
 // NotesFile is the notes file's name at every level.
@@ -54,7 +55,7 @@ type Project struct {
 
 // Repo is one of the project's repositories.
 type Repo struct {
-	// Name is its folder under repos/ in the overlay.
+	// Name is its folder under repos/ in the project repository.
 	Name    string   `yaml:"name"`
 	URL     string   `yaml:"url"`
 	Branch  string   `yaml:"branch"`
@@ -138,7 +139,7 @@ func (p *Project) check() error {
 }
 
 // checkName refuses a name that isn't a single path element: names are
-// folders in the overlay, and one with a slash or .. would put notes
+// folders in the project repository, and one with a slash or .. would put notes
 // somewhere else.
 func checkName(what, name string) error {
 	switch {
@@ -223,7 +224,7 @@ func match(glob, segs []string) bool {
 	return len(segs) == 0
 }
 
-// NotesPath is where a module's notes are, relative to the overlay's root.
+// NotesPath is where a module's notes are, relative to the project repository's root.
 func NotesPath(repo, module string) string {
 	return path.Join("repos", repo, "modules", module, NotesFile)
 }
@@ -270,7 +271,7 @@ type Stale struct {
 // Stale lists the repository's modules whose notes can't be trusted as
 // they are: there are none, their front matter can't be read or names no
 // verified commit, or files under the module's paths changed since it.
-// read(rel) is a file of the overlay, by its slash-separated path, with
+// read(rel) is a file of the project repository, by its slash-separated path, with
 // an error wrapping fs.ErrNotExist when there is none; its other errors
 // stop the check. changedSince(sha) is the repository's files changed
 // between sha and the commit the task starts from. When it fails (a
@@ -316,7 +317,7 @@ func (r *Repo) Stale(read func(rel string) ([]byte, error), changedSince func(sh
 	return out, nil
 }
 
-// ReadDir is Stale's read for an overlay checked out at dir.
+// ReadDir is Stale's read for one checked out at dir.
 func ReadDir(dir string) func(rel string) ([]byte, error) {
 	return func(rel string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel))) }
 }

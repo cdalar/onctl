@@ -254,7 +254,7 @@ Available Commands:
 Flags:
   -c, --config string                             Path to onctl.yaml configuration file (overrides the .onctl directory lookup)
   -h, --help                                     help for onctl
-      --project gcloud config get-value project   GCP: project ID (falls back to gcloud config get-value project when the onctl.yaml placeholder is present)
+      --gcp-project gcloud config get-value project   GCP: project ID (falls back to gcloud config get-value project when the onctl.yaml placeholder is present)
   -p, --provider string                           cloud provider: aws, hetzner, azure, gcp, ovh, fc, ch, ac, static, boxes, openshell (overrides ONCTL_CLOUD)
       --resource-group string                     Azure: resource group (required for the azure provider; falls back to the az CLI's configured default group, if any)
       --service-name string                       OVH: Public Cloud project service name (required for the ovh provider)

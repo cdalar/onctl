@@ -50,7 +50,7 @@ onctl -p hetzner ls
 | `hetzner` | Hetzner Cloud | `HCLOUD_TOKEN` |
 | `aws` | Amazon EC2 | the usual AWS credentials (`AWS_PROFILE`, or `AWS_ACCESS_KEY_ID` and friends) |
 | `azure` | Azure VMs | an `az login`; `azure.subscriptionId` and a resource group (`--subscription-id`, `--resource-group`, or the `az` CLI's defaults) |
-| `gcp` | Google Compute Engine | `gcloud` credentials (or `GOOGLE_CREDENTIALS`); `gcp.project`, or `--project`, falling back to `gcloud config get-value project` |
+| `gcp` | Google Compute Engine | `gcloud` credentials (or `GOOGLE_CREDENTIALS`); `gcp.project`, or `--gcp-project`, falling back to `gcloud config get-value project` |
 | `ovh` | OVH Public Cloud | a one-time consumer key from [api.ovh.com/createToken](https://api.ovh.com/createToken/), then `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY`, and `ovh.serviceName` (or `--service-name`) |
 | `boxes` | hosted microVMs from [boxctl.io](https://boxctl.io), no cloud account and no host to run | `onctl login` once: it opens your browser for approval (`ONCTL_BOXES_TOKEN` overrides the saved token, for CI); see [Hosted boxes](./boxes) |
 | `fc` | local [Firecracker](https://firecracker-microvm.github.io) microVMs | Linux with KVM, the `firecracker` binary, a kernel and rootfs image (`fc.kernelImage`, `fc.rootfsImage`) |

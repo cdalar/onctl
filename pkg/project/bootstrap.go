@@ -1,4 +1,4 @@
-package overlay
+package project
 
 import (
 	"fmt"
@@ -6,13 +6,13 @@ import (
 	"strings"
 )
 
-// BootstrapTask is the task of a bootstrap run: an overlay with no
+// BootstrapTask is the task of a bootstrap run: a project repository with no
 // project.yaml gets its first notes. See
 // docs/plans/2026-12-10-1100-feat-overlay-bootstrap-plan.md.
 const BootstrapTask = "Write this project's first notes for agents: its project.yaml and AGENTS.md files in the notes repository, from what you find in the code."
 
 // BootstrapPrompt is what a bootstrap run is told after its task: the
-// overlay at dir, a clone of repo with no project.yaml yet, and targets,
+// project repository at dir, a clone of repo with no project.yaml yet, and targets,
 // the repositories to describe (Repo, Dir and Base set; no Project).
 func BootstrapPrompt(repo, dir string, targets []Target) string {
 	var b strings.Builder

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -149,4 +150,45 @@ func TestPrepareClonesEachRepo(t *testing.T) {
 		assert.Contains(t, lines, fmt.Sprintf("--arg d%d '%s'", i+1, d), "not trusted in %s", d)
 	}
 	assert.NotContains(t, lines, "checkout -q -b", "a pull request's branch was made anew")
+}
+
+// Every box with several repositories holds RepoWorkspace, so two
+// projects' boxes look alike: one holding another repository of the same
+// name is refused, a repository added since is cloned, and a fork's clone
+// (the repository as upstream) is still it.
+func TestCheckReposOnABoxThatHasSome(t *testing.T) {
+	root := t.TempDir()
+	mine, other := filepath.Join(root, "web"), filepath.Join(root, "api")
+	for dir, url := range map[string]string{mine: "https://github.com/me/web.git", other: "https://github.com/other/api.git"} {
+		require.NoError(t, exec.Command("git", "init", "-q", dir).Run())
+		require.NoError(t, exec.Command("git", "-C", dir, "remote", "add", "origin", url).Run())
+	}
+	require.NoError(t, exec.Command("git", "-C", mine, "remote", "add", "upstream", "https://github.com/Acme/web").Run())
+	remotes := func(dir string) string {
+		out, err := exec.Command("sh", "-c", repoRemotesScript(dir)).Output()
+		require.NoError(t, err)
+		return strings.TrimSpace(string(out))
+	}
+	assert.True(t, hasRemote(remotes(mine), "acme/web"))
+	assert.False(t, hasRemote(remotes(other), "acme/api"))
+	assert.Equal(t, "missing", remotes(filepath.Join(root, "new")))
+}
+
+// A clone under --github forward is lent the token: a project's
+// repository is private, and nobody is attached yet to lend it.
+func TestRepoCloneIsLentTheToken(t *testing.T) {
+	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nprintf '%s ' \"$@\" | tr '\\n' ' ' >>"+log+"\necho >>"+log+"\n"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	s := &Session{o: Options{GitHub: GitHubForward, Branch: "b1"}, Name: "b", Box: NewSSH("b", "root@b")}
+	require.NoError(t, s.cloneRepo(t.Context(), "acme/web", "/root/web"))
+	b, err := os.ReadFile(log)
+	require.NoError(t, err)
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.Contains(l, "git clone") {
+			assert.Contains(t, l, "-R "+GitHubSocket+":")
+			return
+		}
+	}
+	t.Fatalf("no clone: %s", b)
 }

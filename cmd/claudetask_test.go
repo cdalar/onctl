@@ -49,7 +49,7 @@ func withTaskRun(t *testing.T) *taskStart {
 		startTask, repoHasGoMod, mux, muxExplicit = savedStart, savedGoMod, savedMux, savedMuxSet
 		claudeBox, claudeImage, claudeSize, claudeGitHub, claudeAuth = savedBox, savedImage, savedSize, savedGitHub, savedAuth
 		claudeRepos, claudeTask, claudeIssue, claudePR, claudePrompt = nil, "", 0, 0, ""
-		claudeWorkspace, claudeOwnBox, claudeHandoff, claudeProject = "", false, "", ""
+		claudeWorkspace, claudeOwnBox, claudeHandoff, claudeDir = "", false, "", ""
 		claudeCmd.Flags().Lookup("github").Changed = false
 	})
 	startTask = func(_ context.Context, o boxrun.Options, task boxrun.Task) error {
@@ -230,7 +230,7 @@ func TestIssueAndPRConflicts(t *testing.T) {
 		"--workspace": func() { claudeWorkspace = "auth" },
 		"--own-box":   func() { claudeWorkspace, claudeOwnBox = "auth", true },
 		"--handoff":   func() { claudeHandoff = "abc" },
-		"--project":   func() { claudeProject = "." },
+		"--dir":       func() { claudeDir = "." },
 	}
 	for _, run := range []string{"--issue", "--pr"} {
 		for flag, set := range flags {
