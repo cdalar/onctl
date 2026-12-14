@@ -41,6 +41,9 @@ one command at a time leaves nothing to run again or to destroy as a whole.
    index for what exists and which variables it takes.
 6. **MCP**, over the same commands.
 
+Ready-made stacks in onctl-templates have their own plan:
+[published-stacks.md](published-stacks.md). It includes the DNS part of step 3.
+
 ## Found on the way
 
 - MinIO's open-source server is archived and its downloads answer 410 Gone, so
