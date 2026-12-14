@@ -35,12 +35,12 @@ func (f *stackFakeProvider) Deploy(v cloud.Vm) (cloud.Vm, error) {
 
 func writeStack(t *testing.T, content string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "env.yaml")
+	path := filepath.Join(t.TempDir(), "stack.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	return path
 }
 
-// recordSetups replaces the ssh part of creating an environment.
+// recordSetups replaces the ssh part of creating a stack.
 func recordSetups(t *testing.T, fail string) *[]string {
 	t.Helper()
 	withViper(t, "vm.cloud-init.timeout", "1s")
@@ -66,23 +66,22 @@ vms:
   - name: store
 `
 
-func loadStack(t *testing.T, content string) *envStack {
+func mustLoadStack(t *testing.T, content string) *stackFile {
 	t.Helper()
-	st, err := loadEnvStack(writeStack(t, content))
+	st, err := loadStack(writeStack(t, content))
 	require.NoError(t, err)
 	require.NotNil(t, st)
 	return st
 }
 
-// Environment files from before vms: keep their meaning.
-func TestLoadEnvStack_SingleVMFileIsNotAStack(t *testing.T) {
-	st, err := loadEnvStack(writeStack(t, "vm:\n  name: web\n"))
-	require.NoError(t, err)
-	assert.Nil(t, st)
+// The error has to name the command that does take such a file.
+func TestLoadStack_SingleVMFileIsNotAStack(t *testing.T) {
+	_, err := loadStack(writeStack(t, "vm:\n  name: web\n"))
+	assert.ErrorContains(t, err, "onctl create -f")
 }
 
 // A wrong file has to fail before a VM is made and paid for.
-func TestLoadEnvStack_Rejects(t *testing.T) {
+func TestLoadStack_Rejects(t *testing.T) {
 	for name, tc := range map[string]struct{ file, want string }{
 		"mistyped key":     {"name: a\nvms:\n  - name: b\n    applyFile: [x.sh]\n", "applyFile"},
 		"no name":          {"vms:\n  - name: b\n", "name"},
@@ -92,7 +91,7 @@ func TestLoadEnvStack_Rejects(t *testing.T) {
 		"unknown property": {"name: a\nvms:\n  - name: b\n    variables: ['X=${b.port}']\n", "${b.port}"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := loadEnvStack(writeStack(t, tc.file))
+			_, err := loadStack(writeStack(t, tc.file))
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
 		})
@@ -108,33 +107,33 @@ func TestParseConfigFile_RefusesAStack(t *testing.T) {
 
 // web is first in the file and still gets store's address: all VMs exist
 // before any is set up.
-func TestCreateEnvStack_GivesAVMTheAddressOfALaterOne(t *testing.T) {
+func TestCreateStack_GivesAVMTheAddressOfALaterOne(t *testing.T) {
 	p := &stackFakeProvider{}
 	useProvider(t, "hetzner", p)
 	setups := recordSetups(t, "")
-	_, err := createEnvStack(boxClient(), loadStack(t, webAndStore), &bytes.Buffer{})
+	_, err := createStack(boxClient(), mustLoadStack(t, webAndStore), &bytes.Buffer{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"sshkey", "deploy demo-web", "deploy demo-store"}, p.calls)
 	assert.Equal(t, []string{"demo-web", "UPSTREAM=http://10.0.0.2:9001", "demo-store"}, *setups)
 }
 
 // Running the scripts again on a VM in use could break it.
-func TestCreateEnvStack_RefusesWhenAVMExists(t *testing.T) {
+func TestCreateStack_RefusesWhenAVMExists(t *testing.T) {
 	p := &stackFakeProvider{}
 	p.vms = []cloud.Vm{{Name: "demo-store", Status: "running"}}
 	useProvider(t, "hetzner", p)
 	recordSetups(t, "")
-	made, err := createEnvStack(boxClient(), loadStack(t, webAndStore), &bytes.Buffer{})
+	made, err := createStack(boxClient(), mustLoadStack(t, webAndStore), &bytes.Buffer{})
 	require.ErrorContains(t, err, "demo-store exists")
 	assert.Zero(t, made)
 	assert.Empty(t, p.calls)
 }
 
-func TestCreateEnvStack_StopsAtTheFirstFailure(t *testing.T) {
+func TestCreateStack_StopsAtTheFirstFailure(t *testing.T) {
 	p := &stackFakeProvider{}
 	useProvider(t, "hetzner", p)
 	setups := recordSetups(t, "demo-web")
-	made, err := createEnvStack(boxClient(), loadStack(t, webAndStore), &bytes.Buffer{})
+	made, err := createStack(boxClient(), mustLoadStack(t, webAndStore), &bytes.Buffer{})
 	require.ErrorContains(t, err, "demo-web")
 	assert.Equal(t, 2, made)
 	assert.NotContains(t, *setups, "demo-store")
@@ -142,7 +141,7 @@ func TestCreateEnvStack_StopsAtTheFirstFailure(t *testing.T) {
 	p = &stackFakeProvider{failDeploy: "demo-store"}
 	useProvider(t, "hetzner", p)
 	setups = recordSetups(t, "")
-	made, err = createEnvStack(boxClient(), loadStack(t, webAndStore), &bytes.Buffer{})
+	made, err = createStack(boxClient(), mustLoadStack(t, webAndStore), &bytes.Buffer{})
 	require.ErrorContains(t, err, "no capacity")
 	assert.Equal(t, 1, made)
 	assert.Empty(t, *setups, "nothing is set up unless every VM was made")
@@ -150,31 +149,31 @@ func TestCreateEnvStack_StopsAtTheFirstFailure(t *testing.T) {
 
 // aws takes the image from the process-wide configuration, where one
 // VM's choice must not become the next one's.
-func TestCreateEnvStack_AnImageIsForItsOwnVMOnly(t *testing.T) {
+func TestCreateStack_AnImageIsForItsOwnVMOnly(t *testing.T) {
 	withViper(t, "aws.vm.image", "configured")
 	p := &stackFakeProvider{}
 	useProvider(t, "aws", p)
 	recordSetups(t, "")
-	st := loadStack(t, "name: demo\nvms:\n  - name: a\n    image: special\n  - name: b\n")
-	_, err := createEnvStack(boxClient(), st, &bytes.Buffer{})
+	st := mustLoadStack(t, "name: demo\nvms:\n  - name: a\n    image: special\n  - name: b\n")
+	_, err := createStack(boxClient(), st, &bytes.Buffer{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"special", "configured"}, p.images)
 }
 
 // Only the file's VMs go, and one already gone doesn't stop the rest.
-func TestDestroyEnvStack(t *testing.T) {
+func TestDestroyStack(t *testing.T) {
 	p := &stackFakeProvider{}
 	p.vms = []cloud.Vm{{Name: "demo-web", Status: "running"}, {Name: "web", Status: "running"}, {Name: "demo-other", Status: "running"}}
 	useProvider(t, "hetzner", p)
-	require.NoError(t, destroyEnvStack(boxClient(), loadStack(t, webAndStore), &bytes.Buffer{}))
+	require.NoError(t, destroyStack(boxClient(), mustLoadStack(t, webAndStore), &bytes.Buffer{}))
 	assert.Equal(t, []string{"destroy demo-web"}, p.calls)
 }
 
-func TestEnvStackStatus_ShowsAMissingVM(t *testing.T) {
+func TestStackStatus_ShowsAMissingVM(t *testing.T) {
 	p := &stackFakeProvider{}
 	p.vms = []cloud.Vm{{Name: "demo-web", Status: "running", IP: "10.0.0.1"}}
 	useProvider(t, "hetzner", p)
-	rows, err := envStackStatus(boxClient(), loadStack(t, webAndStore))
+	rows, err := stackStatuses(boxClient(), mustLoadStack(t, webAndStore))
 	require.NoError(t, err)
 	assert.Equal(t, []stackStatus{
 		{Name: "web", VM: "demo-web", Status: "running", IP: "10.0.0.1"},

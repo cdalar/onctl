@@ -106,8 +106,8 @@ refuse a description shorter than a few words to catch that.
 
 ## Out of scope
 
-- `onctl env` (infrastructure from a template) keeps its name; it isn't
-  part of this model, and its docs shouldn't call a box an environment.
+- `onctl stack` (several VMs from one file; `onctl env` until 2026-12-14)
+  isn't part of this model.
 - `boxctl board` / `boxctl tui` and the tui's home split stay as they
   are.
 

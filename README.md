@@ -226,7 +226,6 @@ Available Commands:
   create       Create a VM
   deploy       Deploy a Docker image to a remote VM
   destroy      Destroy VM(s)
-  env          Manage environments
   exec         Run a command in a fresh, disposable box and print the result as JSON
   expose       Give a port inside a box a public HTTPS URL
   harness      List the harnesses `onctl claude --harness` can use
@@ -246,6 +245,7 @@ Available Commands:
   sizes        List the VM sizes the current provider offers (what --type takes)
   ssh          Spawn an SSH connection to a VM
   ssh-proxy    Relay stdin/stdout to a VM's port through the provider (for ssh's ProxyCommand)
+  stack        Create, show and destroy several VMs from one file
   templates    Manage onctl templates
   tui          Browse and manage your VMs in a k9s-style terminal UI
   unexpose     Take a box's public URL down
