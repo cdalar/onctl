@@ -253,11 +253,10 @@ func TestIssueAndPRConflicts(t *testing.T) {
 	}
 }
 
-// claude status reads what a box reports to the boxes service, so the
-// line that names it is left out on another provider; the commands name
-// the provider there.
+// The commands that follow a run name the provider it's on: without it
+// they'd look for the box on the default one.
 func TestTaskStarted(t *testing.T) {
 	o := boxrun.Options{Box: "web-fix-a1b2", Branch: "onctl/fix-a1b2", Repos: []string{"acme/web"}, Command: "onctl -p hetzner claude"}
 	withProvider(t, &cloud.ProviderHetzner{})
-	assert.Equal(t, "Box:    web-fix-a1b2\nBranch: onctl/fix-a1b2\nLogs:   onctl -p hetzner claude logs web-fix-a1b2 [-f]\n", taskStarted(o))
+	assert.Equal(t, "Box:    web-fix-a1b2\nBranch: onctl/fix-a1b2\nLogs:   onctl -p hetzner claude logs web-fix-a1b2 [-f]\nStatus: onctl -p hetzner claude status web-fix-a1b2 [--wait]\n", taskStarted(o))
 }

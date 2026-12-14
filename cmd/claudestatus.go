@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/cdalar/onctl/internal/ui"
@@ -21,7 +20,8 @@ var claudeStatusCmd = &cobra.Command{
 	Short: "Show how a --task run on a box is going, without connecting to it",
 	Long: `Prints the box's state, how its task is going, when that last changed,
 its branch and its pull request -- from what the box reports to the
-service, so it works on a paused box too. Needs the boxes service.
+boxes service, so it works on a paused box too. Another provider's VM is
+asked over ssh, so it has to be running.
 
 --wait waits for the task to finish, then exits 0 if it's done and 1 if
 it failed, so a script can wait for a run:
@@ -30,11 +30,17 @@ it failed, so a script can wait for a run:
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: completeVMName,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if !onBoxes() {
+			vm := &taskVMs{name: args[0]}
+			defer vm.close()
+			return taskStatus(cmd.Context(), vm.list, args[0], claudeStatusWait)
+		}
 		c, err := requireBoxes("claude status")
 		if err != nil {
 			return err
 		}
-		return taskStatus(cmd.Context(), c, args[0], claudeStatusWait)
+		list := func(ctx context.Context) ([]boxesapi.VM, error) { return c.List(ctx) }
+		return taskStatus(cmd.Context(), list, args[0], claudeStatusWait)
 	},
 }
 
@@ -47,10 +53,50 @@ func init() {
 // box reports within a second of a change.
 var claudeStatusPoll = 5 * time.Second
 
-// taskStatus prints the status box name's unattended run reported to the
-// service. Waiting, it lists the boxes again until the run has finished,
-// and a failed run is an error.
-func taskStatus(ctx context.Context, c *boxesapi.Client, name string, wait bool) error {
+// taskVMs is claude status's box on a provider other than boxes, as the
+// service would list it: the status is the one the run keeps on the VM.
+type taskVMs struct {
+	name string
+	ssh  *boxSSH
+}
+
+// list is the VM, if it's there, with its run's status when it's running:
+// opening a paused one would resume it.
+func (v *taskVMs) list(ctx context.Context) ([]boxesapi.VM, error) {
+	vms, err := listClaudeVMs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(vms, func(vm claudeVM) bool { return vm.name == v.name })
+	if i < 0 {
+		return nil, nil
+	}
+	if vms[i].state != "running" {
+		return nil, fmt.Errorf("%s is %s, and its run's status is on it: resume it first", v.name, vms[i].state)
+	}
+	if v.ssh == nil {
+		if v.ssh, err = claudeLogsOpenBox(ctx, v.name); err != nil {
+			return nil, err
+		}
+	}
+	out, err := v.ssh.Output(ctx, "cat "+boxrun.TasksDir+"/latest/status.json 2>/dev/null || true")
+	if err != nil {
+		return nil, err
+	}
+	return []boxesapi.VM{{Name: v.name, State: vms[i].state, RunStatus: out,
+		Labels: map[string]string{boxrun.LabelRepo: boxrun.ReadRegistry()[v.name]}}}, nil
+}
+
+func (v *taskVMs) close() {
+	if v.ssh != nil {
+		v.ssh.Close()
+	}
+}
+
+// taskStatus prints the status box name's unattended run reported, as
+// list has it. Waiting, it lists the boxes again until the run has
+// finished, and a failed run is an error.
+func taskStatus(ctx context.Context, list func(context.Context) ([]boxesapi.VM, error), name string, wait bool) error {
 	var sp *ui.Spinner
 	stop := func() {
 		if sp != nil {
@@ -60,7 +106,7 @@ func taskStatus(ctx context.Context, c *boxesapi.Client, name string, wait bool)
 	}
 	defer stop()
 	for {
-		vms, err := c.List(ctx)
+		vms, err := list(ctx)
 		if err != nil {
 			return err
 		}
@@ -147,8 +193,7 @@ func printTaskStatus(vm boxesapi.VM, st *boxrun.ReportedStatus) {
 		if st.Branch != "" {
 			branch = st.Branch
 		}
-		// The box wrote it; only a GitHub URL is shown as one.
-		if strings.HasPrefix(st.PRURL, "https://github.com/") {
+		if boxrun.IsPRURL(st.PRURL, vm.Labels[boxrun.LabelRepo]) {
 			pr = st.PRURL
 		}
 		if n := len(st.PRURLs); n > 1 {

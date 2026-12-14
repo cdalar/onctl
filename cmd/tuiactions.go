@@ -620,7 +620,7 @@ func (m *tuiModel) pushHelp() {
 			"  to open a pull request when it's done. Once this view has been opened the boxes are polled on every",
 			"  refresh, and a desktop notification goes out when a Claude starts waiting for you.",
 			"  enter attaches (herdr: ctrl-b q comes back); o opens the PR; P pushes and runs gh pr create --fill;",
-			"  ctrl-d destroys the box. Off the boxes provider only boxes started here are polled (~/.onctl/agents.json).")
+			"  ctrl-d destroys the box. Off the boxes provider only the VMs onctl claude started a run on from this machine are polled (~/.onctl/agents.json).")
 	}
 	if v == vmsView {
 		lines = append(lines, "", "VMs",

@@ -19,9 +19,9 @@ const ProjectMarker = "/root/.boxctl/project"
 // GitHub token stored there (so Claude can open the PR it's asked to
 // open when it's done). The view polls every box over ssh, and a desktop
 // notification goes out when a Claude starts waiting for you. On a
-// provider other than boxes only the VMs started from the view are
-// polled: connecting to a VM gives root ssh on it (connectClaudeVM),
-// which isn't for VMs onctl claude never touched.
+// provider other than boxes only the VMs onctl claude started a run on
+// from here (the registry) are polled: connecting to a VM gives root ssh
+// on it (connectClaudeVM), which isn't for VMs onctl claude never touched.
 
 // PRInstruction is added to every task's description: making the PR
 // is the point of the run, and writing its title and body is Claude's to do.
@@ -68,7 +68,8 @@ echo "mux=$(cat ` + MuxMarker + ` 2>/dev/null)"
 echo "origin=$(git -C "$d" remote get-url origin 2>/dev/null)"
 echo "branch=$(git -C "$d" branch --show-current 2>/dev/null)"
 echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
-echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"`
+echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"
+echo "task=$(cat ` + TasksDir + `/latest/status.json 2>/dev/null | tr -d '\n')"`
 }
 
 // ParseStatus reads runStatusScript's output for the box named
@@ -95,7 +96,32 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 	default:
 		s.Status = s.Mux // tmux tells nothing of what Claude is doing
 	}
+	// An unattended run's own status says more than its multiplexer, which
+	// sees a command running, not an agent.
+	if st, err := ParseReportedStatus([]byte(kv["task"])); err != nil {
+		s.Err = "its run's status: " + err.Error()
+	} else if st != nil {
+		s.Status, s.Err = st.Status, st.Error
+		if st.PRURL != "" {
+			s.PR = st.PRURL
+		}
+	}
 	return s, true
+}
+
+// IsPRURL reports whether url, which a box wrote, is a pull request's and
+// not just any address: on GitHub, or on one of repos (comma-separated,
+// as the box was started with them) on Azure DevOps.
+func IsPRURL(url, repos string) bool {
+	if strings.HasPrefix(url, "https://github.com/") {
+		return true
+	}
+	for _, r := range strings.Split(repos, ",") {
+		if IsAzureDevOps(r) && strings.HasPrefix(url, r+"/pullrequest/") {
+			return true
+		}
+	}
+	return false
 }
 
 // originRepo is a GitHub remote URL as owner/name, or the URL itself.
@@ -108,8 +134,9 @@ func originRepo(url string) string {
 	return url
 }
 
-// RegistryPath, ~/<CLI.Dir>/agents.json, lists the boxes started from
-// this view (box name -> repo). A variable for tests.
+// RegistryPath, ~/<CLI.Dir>/agents.json, lists the boxes onctl claude
+// started a run on from here (box name -> its repositories,
+// comma-separated). A variable for tests.
 var RegistryPath = func() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {

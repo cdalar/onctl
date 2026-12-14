@@ -679,3 +679,50 @@ func TestRepoBoxPrefixAzureDevOps(t *testing.T) {
 	assert.Equal(t, "onctl", repoBoxPrefix("cdalar/onctl"))
 	assert.Equal(t, "app", repoBoxPrefix("https://ado.corp/DefaultCollection/Proj/_git/app"))
 }
+
+// A run started on a command line has to show in :runs like one started
+// there: off the boxes provider the registry is the only way it's found.
+// On boxes the service lists it, and nothing is written.
+func TestTaskIsRemembered(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	saved := startTask
+	t.Cleanup(func() { startTask = saved })
+	startTask = func(context.Context, boxrun.Options, boxrun.Task) error { return nil }
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	start := func(box string) {
+		_ = captureStdout(t, func() {
+			require.NoError(t, runTask(cmd, boxrun.Options{Box: box, Repos: []string{"acme/web", "acme/api"}}, boxrun.Task{}))
+		})
+	}
+
+	withProvider(t, &cloud.ProviderBoxes{})
+	start("hosted")
+	assert.Empty(t, boxrun.ReadRegistry())
+
+	withProvider(t, &tuiFakeProvider{})
+	start("web-fix")
+	assert.Equal(t, map[string]string{"web-fix": "acme/web,acme/api"}, boxrun.ReadRegistry())
+}
+
+// An unattended run shows as its own status has it: herdr sees a command,
+// not an agent, and gh knows nothing of an Azure DevOps pull request. One
+// that isn't on the run's repository isn't shown -- o would open it.
+func TestPollRunsShowsATasksStatus(t *testing.T) {
+	const repo = "https://ado.internal/c/p/_git/web"
+	root, _, _ := fakeRunBox(t)
+	boxProject(t, root)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "herdr.json"), []byte(herdrBlocked), 0o600))
+	withCloudProvider(t, "fc")
+	withProvider(t, &tuiFakeProvider{vms: []cloud.Vm{{Name: "web", Status: "running"}}})
+	require.NoError(t, boxrun.AddToRegistry("web", repo))
+
+	for pr, want := range map[string]string{repo + "/pullrequest/7": repo + "/pullrequest/7", "https://evil.example/pullrequest/7": ""} {
+		write(t, filepath.Join(root, "boxctl", "goals", "latest", "status.json"), `{"status":"done","pr_url":"`+pr+`"}`)
+		runs, err := pollRuns()
+		require.NoError(t, err)
+		require.Len(t, runs, 1)
+		assert.Equal(t, "done", runs[0].Status)
+		assert.Equal(t, want, runs[0].PR)
+	}
+}
