@@ -4,6 +4,9 @@ Status: decided 2026-12-15, nothing built yet. Builds on
 [projects.md](projects.md) (projects, active project) and supersedes the
 two-sided layout from [control-plane.md](control-plane.md) step 5.
 
+The same decisions as a visual map, with the screens drawn as terminal
+mock-ups: [tui-simplification.pdf](tui-simplification.pdf).
+
 ## What it should feel like
 
     onctl                       # Home: Repos, Board, VMs, and a small Settings tile
