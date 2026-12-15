@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	boxrun "github.com/cdalar/onctl/pkg/run"
 	"io"
 	"os"
 	"os/exec"
 	"sort"
 	"strings"
+
+	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/pkg/box"
@@ -523,7 +524,7 @@ func (m *tuiModel) pushHelp() {
 			"  cloned on a new onctl/... branch and you attached to the agent in herdr. It asks which box: n, a new one",
 			"  (<name>-<word>-<word>-<id>, so two pieces of work never share a box; kept when the agent exits, for :vms",
 			"  to pause or destroy), or r, the repo's own box, claude-<name>, which later a's come back to.",
-			"  n, a new task: asks for it and queues it on the backlog; dispatch runs it to a pull request (:backlog).",
+			"  n, a new task: asks for it and queues it on the backlog (:backlog).",
 			"  The list is cached (~/.onctl/repos.json) and asked of GitHub again when an hour old, or with R.")
 	}
 	if v == projectsView {

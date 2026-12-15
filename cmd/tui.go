@@ -3,8 +3,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"github.com/cdalar/onctl/pkg/box"
-	boxrun "github.com/cdalar/onctl/pkg/run"
 	"io"
 	"log"
 	"os"
@@ -12,6 +10,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/cdalar/onctl/pkg/box"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/pkg/backlog"
@@ -60,14 +61,9 @@ func runTUI() error {
 			m.goHome()
 		}
 		m.startFlash, m.startFlashErr = flash, flashErr
-		if !m.picking {
-			m.disps = startTUIDispatches()
-			m.disp = m.disps.of(m.activeProject)
-		}
 		restore := quietLogs()
 		final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 		restore()
-		m.disps.stopAll(os.Stderr)
 		if err != nil {
 			return err
 		}
@@ -297,7 +293,6 @@ type (
 		project  string // backlog: the project it is the backlog of ("" this machine's)
 		runs     []boxrun.Run
 		backlog  []*backlog.Item
-		dispatch bool // backlog: a dispatch is running its passes
 		err      error
 	}
 	tuiActionMsg struct {
@@ -409,17 +404,9 @@ type tuiModel struct {
 	projectNotes        map[string][]string // d on :projects: which notes are out of date, by repository
 	taskItem            int                 // the backlog item a change request is for
 
-	backlog     []*backlog.Item // :backlog's open items (tuibacklog.go)
-	backlogAt   time.Time       // when they were listed
-	dispatching bool            // a dispatch is running the backlog's passes
-	bl          *backlog.Local
-	// disp runs the passes in the background (tuidispatch.go), nil off
-	// boxes; dispState and dispWhy are what it said at the last tick.
-	disp       *tuiDispatch
-	disps      tuiDispatches // every project's, by repository; disp is the active one's
-	dispState  dispatchState
-	dispWhy    string
-	tokenAsked bool // :backlog asked for the GitHub token the passes need
+	backlog   []*backlog.Item // :backlog's open items (tuibacklog.go)
+	backlogAt time.Time       // when they were listed
+	bl        *backlog.Local
 
 	pages      []page // the navigation stack; the last is shown
 	filter     textinput.Model
@@ -554,7 +541,7 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 		case "runs":
 			msg.runs, msg.err = pollRuns()
 		case "backlog":
-			msg.backlog, msg.dispatch, msg.err = listBacklog(l)
+			msg.backlog, msg.err = listBacklog(l)
 		}
 		return msg
 	}
@@ -679,7 +666,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tuiTickMsg:
-		return m, tea.Batch(m.gotDispatch(), m.refresh(), m.tick())
+		return m, tea.Batch(m.refresh(), m.tick())
 
 	case bspinner.TickMsg:
 		if !m.busy() {
@@ -753,9 +740,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "runs":
 			m.gotRuns(msg.runs)
 		case "backlog":
-			if say := m.gotBacklog(msg.backlog, msg.dispatch); say != nil && cmd == nil {
-				cmd = say
-			}
+			m.backlog, m.backlogAt = msg.backlog, time.Now()
 		}
 		// A describe/json page follows its VM.
 		for i := range m.pages {

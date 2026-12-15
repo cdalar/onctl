@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -351,13 +352,12 @@ func (m tuiModel) newOnActiveRepo(ask func(m tuiModel, repo string) (tea.Model, 
 
 // askBacklogTask asks for a backlog task on repo.
 func (m tuiModel) askBacklogTask(repo string) (tea.Model, tea.Cmd) {
-	return m.askText(taskForBacklog, repo, 0, "what should Claude do on "+repo+"? (a backlog task: dispatch runs it to a pull request)")
+	return m.askText(taskForBacklog, repo, 0, "what should Claude do on "+repo+"? (a backlog task)")
 }
 
 // handleReposKey is :repos' own keys, the same however it was opened:
-// a (and enter) is Claude on a box, you driving it in herdr; r a run,
-// Claude alone on a new box to a pull request; b a backlog task, for
-// dispatch to run. ok is false for the keys every table has.
+// a is the agent on a box, you driving it in herdr; n a backlog task; u
+// makes the repo active. ok is false for the keys every table has.
 func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
 	r := m.currentRow()
 	if repoInPage != nil && (key == "enter" || key == "a") {

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/forge"
-	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -106,7 +104,7 @@ func TestBacklogCommands(t *testing.T) {
 	assert.Empty(t, out, "a done item isn't listed without --all")
 
 	assert.ErrorContains(t, backlogCancelCmd.RunE(backlogCancelCmd, []string{"1"}), "done already")
-	assert.ErrorContains(t, backlogRetryCmd.RunE(backlogRetryCmd, []string{"x"}), "use an item's number")
+	assert.ErrorContains(t, backlogCancelCmd.RunE(backlogCancelCmd, []string{"x"}), "use an item's number")
 }
 
 // onctl backlog import --from carries another backlog file's open items
@@ -152,44 +150,20 @@ func TestBacklogImportFrom(t *testing.T) {
 	assert.ErrorContains(t, backlogImportCmd.RunE(backlogImportCmd, nil), backlogFrom)
 }
 
-// A run goes on without you, so dispatch refuses to start without the
-// credentials it can't ask for -- before it runs a pass -- and only on
-// boxes, whose run status is how a pass sees a run end.
-func TestBacklogDispatchNeeds(t *testing.T) {
-	stubBacklogHere(t, &mergeForge{})
-	err := runBacklogDispatch(backlogDispatchCmd, nil)
-	assert.ErrorContains(t, err, "go on boxes")
-
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
-	if _, err := backlogLauncher(backlogLocal()); err != nil {
-		assert.Contains(t, err.Error(), "onctl agent login")
-	} else {
-		t.Skip("a Claude token is saved in this machine's Keychain")
-	}
-	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "tok")
-	t.Setenv("ONCTL_GITHUB_TOKEN", "")
-	if _, err := backlogLauncher(backlogLocal()); err != nil {
-		assert.Contains(t, err.Error(), "ONCTL_GITHUB_TOKEN")
-	}
-	t.Setenv("ONCTL_GITHUB_TOKEN", "gh-tok")
-	_, err = backlogLauncher(backlogLocal())
-	assert.NoError(t, err)
-}
-
 // The backlog is a file or a forge's issues: its commands need no
-// provider, so no login -- all but dispatch, which starts runs on boxes.
+// provider, so no login. Dispatching left onctl: nothing here starts a
+// run on its own.
 func TestBacklogCommandsNeedNoProvider(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("ONCTL_CLOUD", "")
 	t.Chdir(t.TempDir())
 	for _, c := range append([]*cobra.Command{backlogCmd}, backlogCmd.Commands()...) {
-		if c == backlogDispatchCmd {
-			continue
-		}
 		assert.NoError(t, rootCmd.PersistentPreRunE(c, nil), c.Name())
 	}
-	assert.True(t, isBacklogCommand(backlogDispatchCmd))
+	for _, gone := range []string{"dispatch", "limit", "retry", "change"} {
+		c, _, err := backlogCmd.Find([]string{gone})
+		assert.True(t, err != nil || c == backlogCmd, "onctl backlog %s is still a command", gone)
+	}
 	assert.False(t, isBacklogCommand(claudeCmd))
 }
 
@@ -235,43 +209,6 @@ func TestCut(t *testing.T) {
 			assert.LessOrEqual(t, len([]rune(got)), tt.n)
 		})
 	}
-}
-
-// A backlog run goes on with nobody watching, so it gets pr-only's
-// rules unless its item names another harness; none is how an item says
-// it wants no rules at all.
-func TestBacklogRunGetsItsHarness(t *testing.T) {
-	withHarnessRepo(t)
-	oldGoMod := repoHasGoMod
-	repoHasGoMod = func(context.Context, string) bool { return false }
-	t.Cleanup(func() { repoHasGoMod = oldGoMod })
-	a := backlog.Action{Kind: backlog.Launch, Item: 3, Repo: "acme/web", Box: "web-fix-1a2b", Run: backlog.Code, Goal: "fix the login bug"}
-
-	var log bytes.Buffer
-	o, task, err := backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
-	require.NoError(t, err)
-	assert.NotNil(t, o.Configure)
-	assert.Contains(t, log.String(), "An unattended run gets the pr-only (o/h@main 0123456) harness")
-	assert.Equal(t, "web-fix-1a2b", o.Box)
-	assert.Equal(t, "3", o.Spec.Labels[boxrun.LabelBacklog])
-	assert.Contains(t, task.Prompt, "fix the login bug")
-
-	log.Reset()
-	a.Harness = "none"
-	o, _, err = backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
-	require.NoError(t, err)
-	assert.Nil(t, o.Configure)
-	assert.NotContains(t, log.String(), "harness")
-
-	a.Harness = "docs"
-	o, _, err = backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
-	require.NoError(t, err)
-	assert.NotNil(t, o.Configure)
-	assert.NotContains(t, log.String(), "pr-only", "a harness with rules of its own stands in for pr-only")
-
-	a.Harness = "nope"
-	_, _, err = backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
-	assert.ErrorContains(t, err, "--harness nope")
 }
 
 // onctl backlog add --harness is kept on the item, for its runs.

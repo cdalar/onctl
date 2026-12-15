@@ -18,14 +18,10 @@ import (
 )
 
 // A project's backlog is its project repository's issues, with the rest
-// of its state -- who dispatches it, its limits, the index of its issues
-// -- in ~/.onctl/projects/<owner>/<repository>/, apart from every other
-// project's: #12 is one project's 12, two projects are dispatched at
-// once, by a dispatcher each, and limits are per project. That
-// directory is made when the project is first made active here (onctl
-// project use, u on :projects); the tui dispatches every project
-// that has one, unless x on :projects stopped it. See
-// docs/plans/projects.md, "Backlogs apart".
+// of its state -- the index of its issues -- in
+// ~/.onctl/projects/<owner>/<repository>/, apart from every other
+// project's: #12 is one project's 12. See docs/plans/projects.md,
+// "Backlogs apart".
 
 // backlogProjectFlag is onctl backlog --project, as given; backlogProject
 // is the project the backlog commands work on, resolved before they run:
@@ -95,88 +91,6 @@ var backlogLocalFor = func(project string) *backlog.Local {
 	return &backlog.Local{Path: filepath.Join(dir, "backlog.json"), Command: "onctl backlog --project " + project, Project: project}
 }
 
-// madeActiveHere is the project repositories made active on this machine
-// at some point: the ones with a directory under ~/.onctl/projects.
-func madeActiveHere() []string {
-	dir, err := projectsDir()
-	if err != nil {
-		return nil
-	}
-	owners, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var repos []string
-	for _, o := range owners {
-		if !o.IsDir() {
-			continue
-		}
-		names, err := os.ReadDir(filepath.Join(dir, o.Name()))
-		if err != nil {
-			continue
-		}
-		for _, n := range names {
-			if n.IsDir() {
-				repos = append(repos, o.Name()+"/"+n.Name())
-			}
-		}
-	}
-	return repos
-}
-
-// markMadeActive records that repo was made active here, so it's
-// dispatched from now on.
-func markMadeActive(repo string) error {
-	dir, err := projectStateDir(repo)
-	if err != nil {
-		return err
-	}
-	return os.MkdirAll(dir, 0o700)
-}
-
-// madeActive reports whether repo was made active here.
-func madeActive(repo string) bool {
-	dir, err := projectStateDir(repo)
-	if err != nil {
-		return false
-	}
-	_, err = os.Stat(dir)
-	return err == nil
-}
-
-// dispatchStoppedFile, in a project's directory, is x on :projects: the
-// tui doesn't dispatch the project until x again.
-const dispatchStoppedFile = "dispatch-stopped"
-
-// dispatchStopped reports whether x stopped repo's dispatch here.
-func dispatchStopped(repo string) bool {
-	dir, err := projectStateDir(repo)
-	if err != nil {
-		return false
-	}
-	_, err = os.Stat(filepath.Join(dir, dispatchStoppedFile))
-	return err == nil
-}
-
-// setDispatchStopped stops (or, false, resumes) repo's dispatch here.
-func setDispatchStopped(repo string, stopped bool) error {
-	dir, err := projectStateDir(repo)
-	if err != nil {
-		return err
-	}
-	p := filepath.Join(dir, dispatchStoppedFile)
-	if !stopped {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(p, nil, 0o600)
-}
-
 // projectMigrateYes is project migrate --yes: rename without asking.
 var projectMigrateYes bool
 
@@ -223,7 +137,7 @@ func migrateLedger(ctx context.Context, out io.Writer, ok func() bool) error {
 		return nil
 	}
 	if q, err := backlog.Load(l.Path); err == nil && q.Loop != "" && time.Since(q.LoopSeen) < backlog.LoopStale {
-		return fmt.Errorf("%s runs this backlog's passes: stop it (onctl backlog dispatch, or the tui) and run migrate again", q.Loop)
+		return fmt.Errorf("%s runs this backlog's passes: stop it and run migrate again", q.Loop)
 	}
 	q, err := l.Load(ctx)
 	if err != nil {

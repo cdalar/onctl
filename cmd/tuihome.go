@@ -27,7 +27,7 @@ var homeTiles = []homeTile{
 	{reposView, "GitHub repos to start an agent on", "repo"},
 	{projectsView, "Projects: their repos, notes and backlog", "project"},
 	{runsView, "Agents' runs: status and PRs", "run"},
-	{backlogView, "Tasks dispatch runs to a PR each", "item"},
+	{backlogView, "Tasks, a PR each", "item"},
 	{vmsView, "Your VMs, running and paused", "VM"},
 }
 

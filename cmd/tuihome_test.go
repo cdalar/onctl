@@ -76,19 +76,15 @@ func TestTUINoCtrlT(t *testing.T) {
 // view's hotkeys -- the header and ? read them -- are held to rowKeys;
 // a new view giving an existing key another meaning fails here. enter
 // is each view's own; d (describe) is the VMs' only, where enter is the
-// shell. Dispatch's keys go with it, in the plan's next step.
+// shell.
 func TestTUIOneSetOfKeys(t *testing.T) {
-	dispatchKeys := map[*tableView]map[string]bool{
-		projectsView: {"x": true},
-		backlogView:  {"l": true, "t": true},
-	}
 	for _, v := range append(tuiViews, providersView) {
 		seen := map[string]bool{}
 		for _, h := range v.hotkeys {
 			assert.False(t, seen[h.key], "%s: %s twice", v.name, h.key)
 			seen[h.key] = true
 			switch {
-			case h.key == "enter", dispatchKeys[v][h.key]:
+			case h.key == "enter":
 			case h.key == "d" && v != vmsView:
 				t.Errorf("%s: d is the VMs' describe only; enter opens a row's details", v.name)
 			default:
