@@ -45,18 +45,29 @@ Before you start, read %s, then for each repository you work in its notes and th
 // of the system prompt: there's no task yet, nothing opens pull requests
 // but the agent, and the project's backlog is there to file tasks in.
 func SessionPrompt(repo, dir string, targets []Target) string {
+	// A project on Azure DevOps (repo is its URL) has no backlog yet: its
+	// tasks would be work items, not issues.
+	github := !strings.Contains(repo, "://")
+	backlog := ""
+	if github {
+		backlog = ", and in its GitHub issues the project's backlog"
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `You are working on a project of several repositories, cloned side by side in %s, all on the same new branch. %s is a clone of %s: the project's notes for agents, and in its GitHub issues the project's backlog.
+	fmt.Fprintf(&b, `You are working on a project of several repositories, cloned side by side in %s, all on the same new branch. %s is a clone of %s: the project's notes for agents%s.
 
 When the user gives you a task, read %s first, then for each repository you work in its notes and the notes of the modules you will touch:
-`, path.Dir(dir), dir, repo, path.Join(dir, NotesFile))
+`, path.Dir(dir), dir, repo, backlog, path.Join(dir, NotesFile))
 	writeNotes(&b, dir, targets)
-	fmt.Fprintf(&b, `
+	b.WriteString(`
 Open pull requests when the user asks for them: one per repository you changed, the notes' too. Never merge the notes' pull request: a person reviews it.
-
+`)
+	if github {
+		fmt.Fprintf(&b, `
 When the user asks you to put a task in the backlog, open an issue in %s with two labels, onctl and repo:<name>, where <name> is the repository's name in %s; it may then be worked on unattended, so say in it all that takes: gh api repos/%s/issues -f title='...' -f body='...' -f 'labels[]=onctl' -f 'labels[]=repo:<name>'
-
-When a task is done, record`, repo, ProjectFile, repo)
+`, repo, ProjectFile, repo)
+	}
+	b.WriteString(`
+When a task is done, record`)
 	writeRecord(&b, targets)
 	return b.String()
 }

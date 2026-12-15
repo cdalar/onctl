@@ -54,6 +54,85 @@ func projectToken(ctx context.Context) (string, error) {
 	return t, nil
 }
 
+// projectAzure is a project's Azure DevOps collection with pat. A
+// variable so tests stand in for it.
+var projectAzure = func(collection, pat string) azureFiles { return forge.NewAzureDevOps(collection, pat) }
+
+// azureFiles is what a project on Azure DevOps is read with.
+type azureFiles interface {
+	File(ctx context.Context, repo, path string) ([]byte, error)
+	Head(ctx context.Context, repo string) (branch, sha string, err error)
+	Changed(ctx context.Context, repo, base, head string) ([]string, error)
+}
+
+// azureProject reads repositories named by their URLs, as --repo and
+// project.yaml name them, in one collection: a project is on one forge.
+type azureProject struct {
+	collection string
+	files      azureFiles
+}
+
+func (a *azureProject) repo(u string) (string, error) {
+	collection, repo, err := forge.AzureRepoURL(u)
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(collection, a.collection) {
+		return "", fmt.Errorf("%s is in another collection than the project's, %s", u, a.collection)
+	}
+	return repo, nil
+}
+
+func (a *azureProject) File(ctx context.Context, u, path string) ([]byte, error) {
+	repo, err := a.repo(u)
+	if err != nil {
+		return nil, err
+	}
+	return a.files.File(ctx, repo, path)
+}
+
+func (a *azureProject) Head(ctx context.Context, u string) (string, string, error) {
+	repo, err := a.repo(u)
+	if err != nil {
+		return "", "", err
+	}
+	return a.files.Head(ctx, repo)
+}
+
+func (a *azureProject) Changed(ctx context.Context, u, base, head string) ([]string, error) {
+	repo, err := a.repo(u)
+	if err != nil {
+		return nil, err
+	}
+	return a.files.Changed(ctx, repo, base, head)
+}
+
+// projectSourceFor is what the project repository repo is read with,
+// here: GitHub with ghToken ("" for gh's, or ONCTL_GITHUB_TOKEN), or, for
+// one on Azure DevOps, its collection with the PAT (ONCTL_ADO_PAT), asked
+// from this host -- which has to trust the server's certificate.
+func projectSourceFor(ctx context.Context, repo, ghToken string) (projectSource, error) {
+	if !boxrun.IsAzureDevOps(repo) {
+		if ghToken == "" {
+			t, err := projectToken(ctx)
+			if err != nil {
+				return nil, err
+			}
+			ghToken = t
+		}
+		return projectGitHub(ghToken), nil
+	}
+	collection, _, err := forge.AzureRepoURL(repo)
+	if err != nil {
+		return nil, err
+	}
+	pat, err := azureDevOpsPAT("reading the project", repo)
+	if err != nil {
+		return nil, err
+	}
+	return &azureProject{collection: collection, files: projectAzure(collection, pat)}, nil
+}
+
 // projectPathFlag makes a directory given to --project --dir's, which it
 // was called until onctl had projects: the Claude Code plugin's handoff
 // still says it that way. No project's name starts like a path.
@@ -83,27 +162,24 @@ func resolveProject(ctx context.Context) error {
 	}
 	repo, err := boxrun.ParseRepo(claudeProject)
 	if err != nil {
-		return fmt.Errorf("--project %s: use owner/name", claudeProject)
-	}
-	if boxrun.IsAzureDevOps(repo) {
-		return errors.New("--project works with GitHub repositories only, for now")
+		return fmt.Errorf("--project %s: use owner/name, or an Azure DevOps repository's URL", claudeProject)
 	}
 	claudeProject = repo
 	if len(claudeRepos) > 0 || claudeBootstrap {
 		return nil
 	}
-	token, err := projectToken(ctx)
+	src, err := projectSourceFor(ctx, repo, "")
 	if err != nil {
 		return err
 	}
-	p, err := readProject(ctx, projectGitHub(token), repo)
+	p, err := readProject(ctx, src, repo)
 	if err != nil {
 		return err
 	}
 	for _, r := range p.Repos {
-		name := project.GitHubRepo(r.URL)
-		if name == "" {
-			return fmt.Errorf("--project %s: %s is at %s, and --project works with GitHub repositories only, for now", repo, r.Name, r.URL)
+		name := project.RepoID(r.URL)
+		if name == "" || boxrun.IsAzureDevOps(name) != boxrun.IsAzureDevOps(repo) {
+			return fmt.Errorf("--project %s: %s is at %s, and a project is on one forge: its repositories are where its project repository is (GitHub, or one Azure DevOps collection)", repo, r.Name, r.URL)
 		}
 		claudeRepos = append(claudeRepos, name)
 	}
@@ -115,7 +191,7 @@ func resolveProject(ctx context.Context) error {
 func readProject(ctx context.Context, src projectSource, repo string) (*project.Project, error) {
 	data, err := src.File(ctx, repo, project.ProjectFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("--project %s has no %s on its default branch, or can't be read with your GitHub token: write one first, or have a run write it with --bootstrap", repo, project.ProjectFile)
+		return nil, fmt.Errorf("--project %s has no %s on its default branch, or can't be read with your token: write one first, or have a run write it with --bootstrap", repo, project.ProjectFile)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("--project %s: %w", repo, err)

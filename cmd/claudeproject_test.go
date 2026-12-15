@@ -288,3 +288,83 @@ func TestProjectBox(t *testing.T) {
 	assert.Regexp(t, `^claude-customer-portal-web?-?[0-9a-f]{4}$`, a)
 	assert.Equal(t, a, projectBox("Acme/Customer-Portal-Web-Project"), "GitHub ignores case")
 }
+
+const (
+	adoProject = "https://ado.internal/DefaultCollection/proj/_git/web-project"
+	adoWeb     = "https://ado.internal/DefaultCollection/proj/_git/web"
+	adoYAML    = `version: 1
+name: web
+repos:
+  - name: web
+    url: https://ado.internal/DefaultCollection/proj/_git/web
+    modules:
+      - {name: auth, paths: [src/auth/**]}
+`
+)
+
+// withAzureProject fakes the Azure DevOps collection a project is read
+// from, by "project/repository:path" as Code names them.
+func withAzureProject(t *testing.T) (*fakeProject, *string) {
+	f := &fakeProject{
+		files: map[string]string{
+			"proj/web-project:project.yaml":                     adoYAML,
+			"proj/web-project:repos/web/modules/auth/AGENTS.md": "---\nverified: old\n---\n",
+		},
+		heads:   map[string]string{"proj/web": "head1"},
+		changed: map[string][]string{"proj/web:old...head1": {"src/auth/login.ts"}},
+	}
+	var asked string
+	saved := projectAzure
+	projectAzure = func(collection, pat string) azureFiles { asked = collection + " " + pat; return f }
+	t.Cleanup(func() { projectAzure, claudeProject, claudeBootstrap, claudeWholeProject = saved, "", false, false })
+	return f, &asked
+}
+
+// A project on Azure DevOps: its project.yaml is read from the collection
+// with the PAT, from this host; its repositories, named by URL, are
+// cloned beside it, and the prompt flags the notes whose code moved, as
+// on GitHub -- but tells of no backlog in GitHub issues, which it hasn't.
+func TestTaskWithAzureDevOpsProject(t *testing.T) {
+	started := withTaskRun(t)
+	withEgress(t, egressProxy, claudeAuthAuto)
+	t.Setenv("ONCTL_GITHUB_TOKEN", "")
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
+	_, asked := withAzureProject(t)
+	claudeTask, claudeProject = "fix the login bug", adoProject
+
+	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
+	require.Equal(t, 1, started.count)
+	assert.Equal(t, "https://ado.internal/DefaultCollection ado-pat-real", *asked)
+	assert.Equal(t, []string{adoWeb, adoProject}, started.o.Repos)
+	assert.Equal(t, "ado-pat-real", started.o.Spec.EgressSecrets["azuredevops"])
+	assert.NotContains(t, started.o.Spec.EgressSecrets, "github", "no GitHub token for an Azure DevOps project")
+	p := started.t.Prompt
+	assert.Contains(t, p, "module auth: 1 file(s) changed since old")
+	assert.Contains(t, p, "For "+adoWeb+" that commit is head1.")
+}
+
+// A project is on one forge: an Azure DevOps project listing a GitHub
+// repository, or one in another collection, is refused before a box.
+func TestAzureDevOpsProjectRefusals(t *testing.T) {
+	started := withTaskRun(t)
+	withEgress(t, egressProxy, claudeAuthAuto)
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
+	f, _ := withAzureProject(t)
+
+	f.files["proj/web-project:project.yaml"] = strings.Replace(adoYAML, adoWeb, "https://github.com/acme/web", 1)
+	claudeTask, claudeProject = "fix the login bug", adoProject
+	err := claudeCmd.RunE(claudeCmd, nil)
+	assert.ErrorContains(t, err, "a project is on one forge")
+
+	src, err := projectSourceFor(t.Context(), adoProject, "")
+	require.NoError(t, err)
+	_, err = src.File(t.Context(), "https://other.host/Coll/proj/_git/web", "x")
+	assert.ErrorContains(t, err, "another collection")
+
+	t.Setenv("ONCTL_ADO_PAT", "")
+	t.Setenv("AZURE_DEVOPS_EXT_PAT", "")
+	claudeProject = adoProject
+	err = claudeCmd.RunE(claudeCmd, nil)
+	assert.ErrorContains(t, err, "ONCTL_ADO_PAT")
+	assert.Zero(t, started.count, "nothing started")
+}

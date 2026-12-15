@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/cdalar/onctl/pkg/backlog"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"io"
 	"os"
 	"os/exec"
@@ -70,6 +71,9 @@ func (m *tuiModel) listProjects(force bool) tea.Cmd {
 // projectDispatch is the BACKLOG cell: repo's tasks as last counted, and
 // who dispatches them.
 func (m *tuiModel) projectDispatch(repo string) string {
+	if boxrun.IsAzureDevOps(repo) {
+		return "none yet (Azure DevOps)"
+	}
 	if d := m.disps.of(repo); d != nil {
 		state, _ := d.status()
 		who := "starting"
@@ -123,6 +127,9 @@ func (m tuiModel) askProjectTask(repo string, backlogTask bool) (tea.Model, tea.
 	if p == nil {
 		return m, nil
 	}
+	if boxrun.IsAzureDevOps(p.Repo) {
+		return m, m.fail("%s is on Azure DevOps: a (a session) works there; runs and backlog tasks don't yet", p.Name)
+	}
 	ask := func(m tuiModel, code string) (tea.Model, tea.Cmd) {
 		var next tea.Model
 		var cmd tea.Cmd
@@ -170,6 +177,9 @@ func (m tuiModel) askProjectTask(repo string, backlogTask bool) (tea.Model, tea.
 // toggleDispatch is x on :projects: stop dispatching repo here, remembered
 // (boxes already running carry on), or start again.
 func (m tuiModel) toggleDispatch(repo string) (tea.Model, tea.Cmd) {
+	if boxrun.IsAzureDevOps(repo) {
+		return m, m.fail("an Azure DevOps project has no backlog to dispatch yet")
+	}
 	if m.disps == nil {
 		return m, m.fail("the backlog's runs go on boxes: dispatch runs only with the tui on boxes")
 	}
@@ -272,7 +282,7 @@ func checkProjectNotes(p foundProject) tea.Cmd {
 		msg := tuiProjectNotesMsg{repo: strings.ToLower(p.Repo)}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		src, err := projectFiles(ctx)
+		src, err := projectSourceFor(ctx, p.Repo, "")
 		if err == nil {
 			msg.lines, err = projectNotesLines(ctx, src, p)
 		}
@@ -285,9 +295,11 @@ func checkProjectNotes(p foundProject) tea.Cmd {
 
 // projectNotesLines is the Notes part of :projects' d page.
 func projectNotesLines(ctx context.Context, src projectSource, p foundProject) ([]string, error) {
+	// The repositories on the project's own forge: one elsewhere is
+	// refused when a session starts.
 	var code []string
 	for _, r := range p.Repos {
-		if !strings.Contains(r, "://") {
+		if boxrun.IsAzureDevOps(r) == boxrun.IsAzureDevOps(p.Repo) && (boxrun.IsAzureDevOps(r) || !strings.Contains(r, "://")) {
 			code = append(code, r)
 		}
 	}
@@ -346,10 +358,15 @@ func describeProject(p foundProject, unconfirmed int) []string {
 // binary: `onctl claude --project`, on the box named box, or with "" the
 // project's own.
 func claudeProjectArgs(repo, box string) []string {
-	if box == "" {
-		return tuiChildArgs("claude", "--project", repo)
+	args := []string{"claude", "--project", repo}
+	if box != "" {
+		args = append(args, "--box", box)
 	}
-	return tuiChildArgs("claude", "--project", repo, "--box", box)
+	if boxrun.IsAzureDevOps(repo) {
+		// Its PAT stays on this host: sandbox-proxy adds it.
+		args = append(args, "--egress", "proxy")
+	}
+	return tuiChildArgs(args...)
 }
 
 // askProjectBox is a on :projects: which box Claude works on the project

@@ -127,7 +127,21 @@ exists already, with a commit and no `project.yaml`, the bootstrap alone is:
 onctl claude --project owner/shop-project --repo owner/web,owner/api --bootstrap
 ```
 
-Projects are on GitHub only for now.
+A project can also be on Azure DevOps: its project repository and code in
+one collection, the repositories named by URL in `project.yaml`. Name the
+collections to look in, since a PAT doesn't say which it is for:
+
+```yaml
+azureDevOps:
+  collections:
+    - https://ado.example.com/DefaultCollection
+```
+
+(or `ONCTL_ADO_COLLECTIONS`, comma-separated). The PAT is `ONCTL_ADO_PAT`, and
+this machine has to trust the server's certificate (`SSL_CERT_FILE`). A
+session there needs `--egress proxy`, which the tui adds. An Azure DevOps
+project has no backlog yet, and `project init` makes GitHub repositories
+only.
 
 ## Logging in
 
