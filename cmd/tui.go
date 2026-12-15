@@ -467,6 +467,10 @@ type tuiModel struct {
 	filtering   bool // typing in the filter prompt
 	command     textinput.Model
 	commanding  bool // typing in the : prompt
+	// completions are what tab completed the : prompt's word to, the one
+	// filled in at completeAt: tab again goes on to the next.
+	completions []string
+	completeAt  int
 	dialog      *tuiDialog
 	create      *tuiCreateForm
 	build       *tuiBuildForm     // b on :images
