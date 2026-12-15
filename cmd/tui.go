@@ -104,16 +104,13 @@ var tuiCmd = &cobra.Command{
 			}
 			m.startFlash, m.startFlashErr = flash, flashErr
 			if !m.picking {
-				if m.disp = newTUIDispatch(); m.disp != nil {
-					m.disp.run()
-				}
+				m.disps = startTUIDispatches()
+				m.disp = m.disps.of(m.activeProject)
 			}
 			restore := quietLogs()
 			final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 			restore()
-			if m.disp != nil {
-				m.disp.stop(os.Stderr)
-			}
+			m.disps.stopAll(os.Stderr)
 			if err != nil {
 				return err
 			}
@@ -328,6 +325,7 @@ type (
 		sizes    []cloud.CloudSize
 		repos    []ghRepo
 		projects *projectCache
+		project  string // backlog: the project it is the backlog of ("" this machine's)
 		runs     []boxrun.Run
 		backlog  []*backlog.Item
 		dispatch bool // backlog: a dispatch is running its passes
@@ -451,6 +449,7 @@ type tuiModel struct {
 	// disp runs the passes in the background (tuidispatch.go), nil off
 	// boxes; dispState and dispWhy are what it said at the last tick.
 	disp       *tuiDispatch
+	disps      tuiDispatches // every project's, by repository; disp is the active one's
 	dispState  dispatchState
 	dispWhy    string
 	tokenAsked bool // :backlog asked for the GitHub token the passes need
@@ -583,8 +582,9 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 	if resource == "backlog" {
 		l = m.backlogLocal()
 	}
+	project := m.activeProject
 	return func() tea.Msg {
-		msg := tuiListMsg{resource: resource}
+		msg := tuiListMsg{resource: resource, project: project}
 		switch resource {
 		case "vms":
 			running, paused, err := c.List()
@@ -748,6 +748,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tuiListMsg:
 		delete(m.loading, msg.resource)
+		if msg.resource == "backlog" && msg.project != m.activeProject {
+			return m, nil // listed before the project changed: not this backlog
+		}
 		// Listed, even when it failed: the table then says why it is
 		// empty (the flash goes away) instead of "Loading…" for ever.
 		m.loaded[msg.resource] = true

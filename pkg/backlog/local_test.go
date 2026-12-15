@@ -109,3 +109,19 @@ func TestLocalItemCommands(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Limits{Global: 3, PerRepo: 1}, lim)
 }
+
+// A project's backlog is its ledger for good: neither a ledger nor
+// repositories set by hand move it elsewhere.
+func TestLocalProject(t *testing.T) {
+	l := &Local{Path: filepath.Join(t.TempDir(), "backlog.json"), Command: "onctl", Project: "acme/shop-project"}
+	got, err := l.Ledger()
+	if err != nil || got != "acme/shop-project" {
+		t.Fatalf("Ledger() = %q, %v", got, err)
+	}
+	if err := l.SetLedger("acme/other-project"); err == nil {
+		t.Error("SetLedger moved a project's backlog")
+	}
+	if err := l.SetRepos([]string{"acme/web"}); err == nil {
+		t.Error("SetRepos moved a project's backlog")
+	}
+}

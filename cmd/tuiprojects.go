@@ -23,10 +23,10 @@ var projectsView = &tableView{
 	aliases:  []string{"project", "proj", "pj"},
 	title:    "Projects",
 	resource: "projects",
-	columns:  []column{{"PROJECT", 'P'}, {"OWNER", 'O'}, {"REPOS", 0}, {"PUSHED", 'U'}},
+	columns:  []column{{"PROJECT", 'P'}, {"OWNER", 'O'}, {"REPOS", 0}, {"PUSHED", 'U'}, {"BACKLOG", 0}},
 	stateCol: -1,
 	empty:    "No projects: a project is a private repository named <name>-project, with a project.yaml (onctl claude --project owner/<name>-project --bootstrap --repo ...).",
-	hotkeys:  []hotkey{{"enter", "make active"}, {"a", "claude on a box"}, {"d", "describe"}, {"y", "json"}, {"R", "refresh"}},
+	hotkeys:  []hotkey{{"enter", "make active"}, {"a", "claude on a box"}, {"x", "stop/resume dispatch"}, {"d", "describe"}, {"y", "json"}, {"R", "refresh"}},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
 		for _, p := range m.projects {
@@ -36,8 +36,8 @@ var projectsView = &tableView{
 			}
 			rows = append(rows, tableRow{
 				key:      p.Repo,
-				cells:    []string{name, p.Owner(), fmt.Sprint(len(p.Repos)), vmAge(p.PushedAt)},
-				sortKeys: []string{p.Name, p.Owner(), "", newestFirstKey(p.PushedAt)},
+				cells:    []string{name, p.Owner(), fmt.Sprint(len(p.Repos)), vmAge(p.PushedAt), m.projectDispatch(p.Repo)},
+				sortKeys: []string{p.Name, p.Owner(), "", newestFirstKey(p.PushedAt), ""},
 			})
 		}
 		return rows
@@ -66,6 +66,64 @@ func (m *tuiModel) listProjects(force bool) tea.Cmd {
 	}
 }
 
+// projectDispatch is the BACKLOG cell: who dispatches repo's backlog.
+func (m *tuiModel) projectDispatch(repo string) string {
+	if d := m.disps.of(repo); d != nil {
+		state, _ := d.status()
+		switch state {
+		case dispatchHere:
+			return "dispatching here"
+		case dispatchElsewhere:
+			return "dispatching elsewhere"
+		case dispatchNeedsToken:
+			return "needs a token"
+		case dispatchCant:
+			return "can't dispatch"
+		}
+		return "starting"
+	}
+	switch {
+	case m.disps == nil:
+		return "-"
+	case dispatchStopped(repo):
+		return "stopped (x)"
+	}
+	return "not active here yet"
+}
+
+// toggleDispatch is x on :projects: stop dispatching repo here, remembered
+// (boxes already running carry on), or start again.
+func (m tuiModel) toggleDispatch(repo string) (tea.Model, tea.Cmd) {
+	if m.disps == nil {
+		return m, m.fail("the backlog's runs go on boxes: dispatch runs only with the tui on boxes")
+	}
+	if d := m.disps.of(repo); d != nil {
+		if err := setDispatchStopped(repo, true); err != nil {
+			return m, m.fail("stopping %s's dispatch: %v", repo, err)
+		}
+		delete(m.disps, strings.ToLower(repo))
+		if m.disp == d {
+			m.disp = nil
+		}
+		name := projectShortName(m.projects, repo)
+		return m, func() tea.Msg {
+			d.stop(io.Discard)
+			return tuiFlashMsg{text: "stopped dispatching " + name + " here; runs on boxes carry on (x resumes)"}
+		}
+	}
+	if !dispatchStopped(repo) && !madeActive(repo) {
+		return m, m.fail("%s was never made active here: enter makes it active, and dispatched", projectShortName(m.projects, repo))
+	}
+	if err := setDispatchStopped(repo, false); err != nil {
+		return m, m.fail("resuming %s's dispatch: %v", repo, err)
+	}
+	m.disps.start(repo)
+	if strings.EqualFold(repo, m.activeProject) {
+		m.disp = m.disps.of(repo)
+	}
+	return m, m.say("dispatching %s here again", projectShortName(m.projects, repo))
+}
+
 // gotProjects shows c.
 func (m *tuiModel) gotProjects(c *projectCache) {
 	m.projects, m.projectsUnconfirmed, m.projectsAt = c.Projects, c.Unconfirmed, c.FetchedAt
@@ -91,13 +149,15 @@ func (m tuiModel) setActiveProject(repo string) (tea.Model, tea.Cmd) {
 			return m, m.fail("%v", err)
 		}
 		m.activeProject = ""
-		return m, m.say("no project is active: :repos lists every repository")
+		m.switchBacklog()
+		return m, m.say("no project is active: :repos lists every repository, :backlog is this machine's own")
 	}
 	cleared, err := useProject(p)
 	if err != nil {
 		return m, m.fail("%v", err)
 	}
 	m.activeProject, m.reposAll = p.Repo, false
+	m.switchBacklog()
 	if cleared {
 		m.activeRepo = ""
 		return m, m.say("%s is the active project; the active repo wasn't one of its repositories, so none is", p.Name)
@@ -217,6 +277,12 @@ func (m tuiModel) handleProjectsKey(key string) (next tea.Model, cmd tea.Cmd, ok
 			return m, nil, true
 		}
 		next, cmd = m.askProjectBox(r.key)
+		return next, cmd, true
+	case "x":
+		if r == nil {
+			return m, nil, true
+		}
+		next, cmd = m.toggleDispatch(r.key)
 		return next, cmd, true
 	case "d":
 		if r != nil {

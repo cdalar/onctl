@@ -102,13 +102,33 @@ func listBacklog(l *backlog.Local) ([]*backlog.Item, bool, error) {
 	return items, q.Loop != "" && time.Since(q.LoopSeen) <= backlog.LoopStale, nil
 }
 
-// backlogLocal is the model's backlog, made once: with repositories
-// named, it keeps who the forge says you are.
+// backlogLocal is the model's backlog, the active project's (else this
+// machine's own), made once per project: with repositories named, it
+// keeps who the forge says you are.
 func (m *tuiModel) backlogLocal() *backlog.Local {
 	if m.bl == nil {
-		m.bl = backlogLocal()
+		m.bl = backlogLocalFor(m.activeProject)
 	}
 	return m.bl
+}
+
+// switchBacklog makes :backlog the active project's, now that it
+// changed: its own items, and its dispatcher, started if it wasn't
+// running (it is made active, so it is dispatched from now on) unless x
+// stopped it.
+func (m *tuiModel) switchBacklog() {
+	m.bl, m.backlog, m.backlogAt, m.backlogAllRepo = nil, nil, time.Time{}, false
+	delete(m.loaded, "backlog")
+	delete(m.listErr, "backlog")
+	if m.activeProject != "" && !dispatchStopped(m.activeProject) {
+		m.disps.start(m.activeProject)
+	}
+	m.disp = m.disps.of(m.activeProject)
+	if m.disp != nil {
+		_, m.dispState, m.dispWhy = m.disp.drain()
+	} else {
+		m.dispState, m.dispWhy = dispatchStarting, ""
+	}
 }
 
 // backlogItem is the item with ID key, nil when there's none.
@@ -168,6 +188,13 @@ func (m *tuiModel) gotBacklog(items []*backlog.Item, dispatching bool) tea.Cmd {
 // :backlog flashed, the backlog listed again since they changed it, and
 // the GitHub token asked for when they wait for it.
 func (m *tuiModel) gotDispatch() tea.Cmd {
+	// The other projects' dispatchers: what they did stays in their own
+	// log (l, on :backlog with the project active), not flashed here.
+	for _, d := range m.disps {
+		if d != m.disp {
+			d.drain()
+		}
+	}
 	if m.disp == nil {
 		return nil
 	}

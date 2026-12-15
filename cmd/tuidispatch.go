@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,14 +62,14 @@ type tuiDispatch struct {
 
 const tuiDispatchLogLines = 200
 
-// newTUIDispatch is the tui's dispatcher on this machine's backlog, with
-// the credentials `onctl backlog dispatch` uses. nil off boxes: the
-// backlog's runs go on boxes.
-var newTUIDispatch = func() *tuiDispatch {
+// newTUIDispatch is the tui's dispatcher on project's backlog ("" this
+// machine's own), with the credentials `onctl backlog dispatch` uses. nil
+// off boxes: the backlog's runs go on boxes.
+var newTUIDispatch = func(project string) *tuiDispatch {
 	if !onBoxes() {
 		return nil
 	}
-	l := backlogLocal()
+	l := backlogLocalFor(project)
 	host, _ := os.Hostname()
 	return &tuiDispatch{
 		path:  l.Path,
@@ -83,7 +84,7 @@ var newTUIDispatch = func() *tuiDispatch {
 			if err != nil {
 				return nil, err
 			}
-			launch, err := backlogLaunch(env, apiKey, token)
+			launch, err := backlogLaunch(l, env, apiKey, token)
 			if err != nil {
 				return nil, err
 			}
@@ -204,6 +205,13 @@ func (t *tuiDispatch) drain() ([]backlog.Event, dispatchState, string) {
 	return news, t.state, t.why
 }
 
+// status is the state now, without taking what the passes did.
+func (t *tuiDispatch) status() (dispatchState, string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.state, t.why
+}
+
 // lines is the log, oldest first.
 func (t *tuiDispatch) lines() []string {
 	t.mu.Lock()
@@ -222,6 +230,57 @@ func (t *tuiDispatch) setToken(token string) (string, error) {
 	default:
 	}
 	return where, nil
+}
+
+// tuiDispatches are the tui's dispatchers, by project repository ("" for
+// this machine's own backlog): every project made active here is
+// dispatched, not only the one shown, so switching project leaves the
+// other's backlog moving. nil off boxes.
+type tuiDispatches map[string]*tuiDispatch
+
+// startTUIDispatches starts this machine's backlog's dispatcher and each
+// project's made active here, but those x stopped.
+func startTUIDispatches() tuiDispatches {
+	ds := tuiDispatches{}
+	for _, p := range append([]string{""}, madeActiveHere()...) {
+		if p != "" && dispatchStopped(p) {
+			continue
+		}
+		if !ds.start(p) {
+			return nil // off boxes
+		}
+	}
+	return ds
+}
+
+// start starts project's dispatcher unless it runs already; false off
+// boxes.
+func (ds tuiDispatches) start(project string) bool {
+	if ds == nil {
+		return false
+	}
+	if ds[strings.ToLower(project)] != nil {
+		return true
+	}
+	d := newTUIDispatch(project)
+	if d == nil {
+		return false
+	}
+	d.run()
+	ds[strings.ToLower(project)] = d
+	return true
+}
+
+// of is project's dispatcher, nil when it isn't dispatched here.
+func (ds tuiDispatches) of(project string) *tuiDispatch {
+	return ds[strings.ToLower(project)]
+}
+
+// stopAll stops every dispatcher, as quitting does.
+func (ds tuiDispatches) stopAll(out io.Writer) {
+	for _, d := range ds {
+		d.stop(out)
+	}
 }
 
 // stop ends the passes, waiting for runs still being started (saying so

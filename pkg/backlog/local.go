@@ -28,6 +28,9 @@ type Local struct {
 	Tasks func(ctx context.Context) (forge.Tasks, error)
 	// Command is the CLI's, for what to tell you to run.
 	Command string
+	// Project, when set, is the project repository this backlog is the
+	// ledger of, for good: Ledger is it, and it can't be set otherwise.
+	Project string
 
 	mu     sync.Mutex
 	key    string  // the repositories issues is for
@@ -58,6 +61,9 @@ func (l *Local) Repos() ([]string, error) {
 // SetRepos makes repos' issues the backlog; none makes it the file
 // again.
 func (l *Local) SetRepos(repos []string) error {
+	if l.Project != "" && len(repos) > 0 {
+		return fmt.Errorf("this is the project %s's backlog, in its issues: its repositories are its project.yaml's", l.Project)
+	}
 	if err := os.MkdirAll(filepath.Dir(l.reposPath()), 0o700); err != nil {
 		return err
 	}
@@ -73,6 +79,9 @@ func (l *Local) ledgerPath() string { return l.Path + ".ledger" }
 // Ledger is the project repository whose issues are the backlog, as a
 // project's ledger (Issues.Project); "" when it isn't one.
 func (l *Local) Ledger() (string, error) {
+	if l.Project != "" {
+		return l.Project, nil
+	}
 	data, err := os.ReadFile(l.ledgerPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -84,6 +93,9 @@ func (l *Local) Ledger() (string, error) {
 // stops that. Items already elsewhere stay where they are: nothing is
 // moved.
 func (l *Local) SetLedger(repo string) error {
+	if l.Project != "" {
+		return fmt.Errorf("this is the project %s's backlog, in its issues: it stays there", l.Project)
+	}
 	if repo == "" {
 		err := os.Remove(l.ledgerPath())
 		if errors.Is(err, os.ErrNotExist) {
