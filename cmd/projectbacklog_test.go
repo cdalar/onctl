@@ -69,7 +69,7 @@ func TestResolveBacklogProject(t *testing.T) {
 	assert.Error(t, resolveBacklogProject(t.Context()))
 }
 
-// Making a project active on :projects (u) makes :backlog its backlog,
+// Making a project active (u on its row in :repos) makes :backlog its backlog,
 // and u again this machine's own. It enrols nothing: no state is kept
 // for the project, since nothing in onctl works its tasks.
 func TestTUIProjectBacklog(t *testing.T) {
@@ -79,9 +79,9 @@ func TestTUIProjectBacklog(t *testing.T) {
 	withProjects(t, []ghRepo{{FullName: "acme/shop-project"}}, map[string]string{"acme/shop-project:project.yaml": shopYAML("shop")})
 
 	m := listed(t, tuiFixture(), 160, 40)
-	m.push(page{kind: pageTable, view: projectsView})
-	m = deliver(t, m, m.list("projects"))
-	require.Equal(t, "acme/shop-project", keys(m.rows()))
+	m.push(page{kind: pageTable, view: reposView})
+	m = deliver(t, m, m.list("repos"))
+	require.Equal(t, "project:acme/shop-project", keys(m.rows()))
 
 	m, _ = press(t, m, "u")
 	assert.Equal(t, "acme/shop-project", m.backlogLocal().Project)
@@ -159,7 +159,7 @@ func (noIssues) Close(context.Context, string, int) error                       
 func (noIssues) Me(context.Context) (string, error)                             { return "me", nil }
 func (f noIssues) File(context.Context, string, string) ([]byte, error)         { return []byte(f.yaml), nil }
 
-// d on :projects says which notes can't be trusted: a module whose code
+// A project's details say which notes can't be trusted: a module whose code
 // moved since its notes were checked, and a repository with no notes of
 // its own -- what a session on the project is told.
 func TestProjectNotesLines(t *testing.T) {
@@ -179,10 +179,10 @@ func TestProjectNotesLines(t *testing.T) {
 	assert.Equal(t, []string{"Notes: all up to date with their code."}, lines)
 }
 
-// n on :projects asks which repository when the project has several,
-// then for the task -- for that project: it goes on its backlog even
-// when another project is the active one, without leaving :projects.
-// r, the run it once also offered, is no key here: r means redo.
+// n on a project's row in :repos asks which repository when the project
+// has several, then for the task -- for that project: it goes on its
+// backlog even when another project is the active one, without leaving
+// :repos. r, the run it once also offered, is no key here.
 func TestTUIProjectTasks(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withProjectsDir(t)
@@ -190,9 +190,9 @@ func TestTUIProjectTasks(t *testing.T) {
 	withProjects(t, []ghRepo{{FullName: "acme/shop-project"}}, map[string]string{"acme/shop-project:project.yaml": shopYAML("shop")})
 
 	m := listed(t, tuiFixture(), 160, 40)
-	m.push(page{kind: pageTable, view: projectsView})
-	m = deliver(t, m, m.list("projects"))
-	require.Equal(t, "acme/shop-project", keys(m.rows()))
+	m.push(page{kind: pageTable, view: reposView})
+	m = deliver(t, m, m.list("repos"))
+	require.Equal(t, "project:acme/shop-project", keys(m.rows()))
 
 	m, _ = press(t, m, "n")
 	require.NotNil(t, m.dialog)
@@ -205,7 +205,7 @@ func TestTUIProjectTasks(t *testing.T) {
 
 	next, cmd := m.addBacklogTask("acme/api", "fix the login bug")
 	m = next.(tuiModel)
-	assert.Equal(t, projectsView, m.top().view, "not the active project's: :backlog doesn't show it")
+	assert.Equal(t, reposView, m.top().view, "not the active project's: :backlog doesn't show it")
 	assert.NotNil(t, cmd)
 	assert.Equal(t, "add", m.pending["a task"])
 

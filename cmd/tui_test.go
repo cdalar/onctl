@@ -683,23 +683,23 @@ func TestTUICommandComplete(t *testing.T) {
 	m, _ = press(t, m, "esc")
 
 	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "pro")
+	m = typeIn(t, m, "r")
 	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "projects " {
-		t.Errorf(":pro<tab> = %q, want %q", got, "projects ")
+	if got := m.command.Value(); got != "repos " {
+		t.Errorf(":r<tab> = %q, want %q", got, "repos ")
 	}
-	if m.flashErr || !strings.Contains(m.flash, "[projects]") || !strings.Contains(m.flash, "provider") {
-		t.Errorf(":pro<tab> flash=%q, want the candidates, projects marked", m.flash)
+	if m.flashErr || !strings.Contains(m.flash, "[repos]") || !strings.Contains(m.flash, "runs") {
+		t.Errorf(":r<tab> flash=%q, want the candidates, repos marked", m.flash)
 	}
-	for _, want := range []string{"provider ", "projects ", "provider "} {
+	for _, want := range []string{"runs ", "repos ", "runs "} {
 		m, _ = press(t, m, "tab")
 		if got := m.command.Value(); got != want {
 			t.Errorf("tab again = %q, want %q", got, want)
 		}
 	}
 	m, _ = press(t, m, "shift+tab")
-	if got := m.command.Value(); got != "projects " {
-		t.Errorf("shift-tab = %q, want %q", got, "projects ")
+	if got := m.command.Value(); got != "repos " {
+		t.Errorf("shift-tab = %q, want %q", got, "repos ")
 	}
 	m, _ = press(t, m, "esc")
 
@@ -867,7 +867,6 @@ func TestTUICreateForm(t *testing.T) {
 func TestTUIRepos(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
-	withTUIRepo(t, "")
 	cache := filepath.Join(t.TempDir(), "repos.json")
 	origPath, origList := repoCachePath, listGitHubRepos
 	t.Cleanup(func() { repoCachePath, listGitHubRepos = origPath, origList })
@@ -907,7 +906,7 @@ func TestTUIRepos(t *testing.T) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
 	view := m.View()
-	for _, want := range []string{"GitHub Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<a>", "agent", "<n>", "new", "<u>", "use"} {
+	for _, want := range []string{"Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<a>", "agent", "<n>", "new", "<u>", "use"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}
@@ -938,20 +937,12 @@ func TestTUIRepos(t *testing.T) {
 		t.Errorf("json page: title=%q\n%s", m.top().title, m.View())
 	}
 	m, _ = press(t, m, "esc")
-	// u makes the row the active repo: marked in the list, on the
-	// header of every page, and saved for the next tui, as a provider is.
+	// u makes a project active; this repository is in none.
 	m, _ = press(t, m, "u")
-	if m.dialog != nil || m.activeRepo != "cdalar/onctl" {
-		t.Fatalf("u: dialog=%v active=%q", m.dialog != nil, m.activeRepo)
+	if m.dialog == nil || !m.flashErr || !strings.Contains(m.flash, "in none") {
+		t.Errorf("u on a repo in no project: flash=%q", m.flash)
 	}
-	for _, want := range []string{"Repo:      cdalar/onctl", "● cdalar/onctl", "is the active repo"} {
-		if !strings.Contains(m.View(), want) {
-			t.Errorf("after u, view lacks %q:\n%s", want, m.View())
-		}
-	}
-	if got := newTUI(tuiFixture()).activeRepo; got != "cdalar/onctl" {
-		t.Errorf("a new tui's active repo = %q: not saved", got)
-	}
+	m = ack(t, m)
 	m.flash = ""
 	// a asks which box -- a new one, or the repo's own, claude-onctl,
 	// not made yet here -- and esc cancels; n or r hands the terminal to
@@ -1446,33 +1437,18 @@ func TestTUIProviderRemembered(t *testing.T) {
 	}
 }
 
-// The tests' tuis keep their active repo (and project, and the projects
-// found) in a directory of their own, not in ~/.onctl/tui-repo: a developer's saved repo would otherwise
-// filter :backlog in every test, and u on :repos would overwrite it.
+// The tests' tuis keep their active project, and the projects found, in a
+// directory of their own, not in ~/.onctl: a developer's saved project
+// would otherwise change :backlog in every test, and u on :repos would
+// overwrite it.
 func init() {
 	dir, err := os.MkdirTemp("", "onctl-tui-repo-")
 	if err != nil {
 		panic(err)
 	}
-	tuiRepoPath = func() (string, error) { return filepath.Join(dir, "tui-repo"), nil }
 	tuiProjectPath = func() (string, error) { return filepath.Join(dir, "tui-project"), nil }
 	projectCachePath = func() (string, error) { return filepath.Join(dir, "projects.json"), nil }
 	projectsDir = func() (string, error) { return filepath.Join(dir, "projects"), nil }
-}
-
-// withTUIRepo gives the test an active repo file of its own, saved as
-// repo ("" for none), so what one test selects doesn't leak into others.
-func withTUIRepo(t *testing.T, repo string) {
-	t.Helper()
-	orig := tuiRepoPath
-	path := filepath.Join(t.TempDir(), "tui-repo")
-	tuiRepoPath = func() (string, error) { return path, nil }
-	t.Cleanup(func() { tuiRepoPath = orig })
-	if repo != "" {
-		if err := saveTUIRepo(repo); err != nil {
-			t.Fatal(err)
-		}
-	}
 }
 
 // A task is a paragraph, not a one-liner: typed past the dialog's width

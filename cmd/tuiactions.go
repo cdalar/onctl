@@ -96,9 +96,9 @@ func tuiCommands() []string {
 }
 
 // completeCommand is tab (step 1) and shift-tab (-1) at the `:` prompt:
-// the first word becomes the first command it starts (`:pro` ->
-// `:projects `), and while the line is still that completion, tab again
-// goes on to the next (`:providers `), round and round; the candidates
+// the first word becomes the first command it starts (`:r` ->
+// `:repos `), and while the line is still that completion, tab again
+// goes on to the next (`:runs `), round and round; the candidates
 // are flashed, the one filled in marked. Once the command has an
 // argument, tab does nothing.
 func (m tuiModel) completeCommand(step int) (tea.Model, tea.Cmd) {
@@ -172,7 +172,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	return m, m.fail("unknown command %q (try :repos, :projects, :runs, :backlog, :vms, :provider, :help, :q)", words[0])
+	return m, m.fail("unknown command %q (try :repos, :runs, :backlog, :vms, :provider, :help, :q)", words[0])
 }
 
 // --- the / filter ---------------------------------------------------------
@@ -287,11 +287,6 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return next, cmd
 		}
 	}
-	if t.view == projectsView {
-		if next, cmd, ok := m.handleProjectsKey(key); ok {
-			return next, cmd
-		}
-	}
 	switch key {
 	case "up", "k":
 		m.move(-1)
@@ -347,8 +342,6 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case t.view == providersView:
 			return m.switchProvider(r.key)
-		case t.view == reposView:
-			return m.describe()
 		case t.view == vmsView:
 			// On a VM, enter opens its shell, as s does; d describes it.
 			return m.ssh(r.key)
@@ -367,12 +360,6 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.askDestroy()
 		}
 		return m.handleVMKey(msg)
-	}
-	if t.view == reposView {
-		switch key {
-		case "y":
-			return m.showJSON()
-		}
 	}
 	return m, nil
 }
@@ -499,10 +486,10 @@ func (m *tuiModel) pushHelp() {
 	}
 	lines := []string{"General", ""}
 	general := [][2]string{
-		{":<view> [text]", "switch view: repos, projects, runs, backlog, vms (`:vms web` filters too)"},
+		{":<view> [text]", "switch view: repos, runs, backlog, vms (`:vms web` filters too)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
 		{":help", "this page"}, {":q", "quit (ctrl-c too)"},
-		{"tab", "complete the command; again for the next (`:pro` -> `:projects`, `:provider`)"},
+		{"tab", "complete the command; again for the next (`:r` -> `:repos`, `:runs`)"},
 		{"/text", "filter the rows; esc clears"},
 		{"j/k ↑/↓", "move; ctrl-f/ctrl-b page; g/G top/bottom"},
 		{"esc", "back to the previous page, and from a view to Home"}, {"R", "refresh now (the VMs also every " + tuiRefreshEvery.String() + ")"},
@@ -516,32 +503,24 @@ func (m *tuiModel) pushHelp() {
 		lines = append(lines, fmt.Sprintf("  %-14s %s", h.key, h.label))
 	}
 	if v == reposView {
-		lines = append(lines, "", "GitHub Repos",
-			"  The repositories gh's account can reach (gh api user/repos), newest push first. enter shows a row's details.",
-			"  u makes the row the active repo (● in the list, Repo: on the header, kept in ~/.onctl/tui-repo):",
-			"  n on :runs and :backlog works on it.",
+		lines = append(lines, "", "Repos",
+			"  The repositories gh's account can reach (gh api user/repos), with your projects as their groups:",
+			"  a project's row heads its repositories (→ opens it, ← closes it; the active project's is open),",
+			"  and the repositories in no project come last, newest push first. / looks inside closed groups too.",
+			"  On a project's row: enter its details and which notes are out of date, n a task on its backlog",
+			"  (asking which repository), a the agent on a box with all of them cloned (`onctl agent --project`),",
+			"  u makes it the active project (● and Project: on the header; :backlog is its backlog).",
+			"  On a repository: enter its details, n a task on it, u its project active, and",
 			"  a, an agent on a box: `onctl agent --repo owner/name` on this provider, a box with the repo",
 			"  cloned on a new onctl/... branch and you attached to the agent in herdr. It asks which box: n, a new one",
 			"  (<name>-<word>-<word>-<id>, so two pieces of work never share a box; kept when the agent exits, for :vms",
 			"  to pause or destroy), or r, the repo's own box, claude-<name>, which later a's come back to.",
-			"  n, a new task: asks for it and queues it on the backlog (:backlog).",
-			"  The list is cached (~/.onctl/repos.json) and asked of GitHub again when an hour old, or with R.")
-	}
-	if v == projectsView {
-		lines = append(lines, "", "Projects",
-			"  The repositories named <name>-project gh's account can reach, each confirmed by its project.yaml.",
-			"  enter shows a project's details. u makes it the active project (● in the list, Project: on the header,",
-			"  kept in ~/.onctl/tui-project; `onctl project use` sets the same): :backlog is then its backlog.",
-			"  u on the active one makes none active.",
-			"  a, an agent on a box: `onctl agent --project`, all the project's repositories cloned and its notes there.",
-			"  It asks which box: n, a new one, or r, the project's own, claude-<name>-project.",
-			"  n, a new task on the project's backlog, asking which repository when it has several.",
-			"  The list is cached (~/.onctl/projects.json) and looked for again when an hour old, or with R.")
+			"  The lists are cached (~/.onctl/repos.json, projects.json) and asked of GitHub again when an hour old, or with R.")
 	}
 	if v == runsView {
 		lines = append(lines, "", "Runs",
 			"  The boxes running Claude, polled over ssh: CLAUDE is herdr's status (working, blocked, idle, done).",
-			"  n asks for the task's description on the active repo (u on :repos sets it): `onctl agent --repo` runs detached on a new box,",
+			"  n asks which repo (the active project's, or one picked in :repos) and the task: `onctl agent --repo` runs detached on a new box,",
 			"  in herdr, with a GitHub token stored there (ONCTL_GITHUB_TOKEN, else asked), and Claude is asked",
 			"  to open a pull request when it's done. Once this view has been opened the boxes are polled on every",
 			"  refresh, and a desktop notification goes out when a Claude starts waiting for you.",
@@ -562,18 +541,9 @@ func (m *tuiModel) pushHelp() {
 
 // --- actions --------------------------------------------------------------
 
-// describe pushes the page's VM (or the repos view's repository) as a
-// describe page.
+// describe pushes the page's VM as a describe page.
 func (m tuiModel) describe() (tea.Model, tea.Cmd) {
 	t := m.top()
-	if t.kind == pageTable && t.view == reposView {
-		if r := m.currentRow(); r != nil {
-			if repo := m.repo(r.key); repo != nil {
-				m.push(page{kind: pageText, title: repo.FullName, lines: describeRepo(*repo)})
-			}
-		}
-		return m, nil
-	}
 	vm := m.currentVM()
 	if vm == nil {
 		return m, nil
@@ -592,17 +562,8 @@ func (m tuiModel) describe() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// showJSON pushes the page's VM as the provider returns it (or the
-// repos view's repository as GitHub does).
+// showJSON pushes the page's VM as the provider returns it.
 func (m tuiModel) showJSON() (tea.Model, tea.Cmd) {
-	if t := m.top(); t.kind == pageTable && t.view == reposView {
-		if r := m.currentRow(); r != nil {
-			if repo := m.repo(r.key); repo != nil {
-				m.push(page{kind: pageText, title: repo.FullName + ".json", lines: jsonLines(*repo)})
-			}
-		}
-		return m, nil
-	}
 	vm := m.currentVM()
 	if vm == nil {
 		return m, nil

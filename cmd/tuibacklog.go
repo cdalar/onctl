@@ -13,8 +13,8 @@ import (
 
 // `:backlog`: `onctl backlog` in the tui -- the open items, each a task
 // ending in one pull request, acted on as the backlog's commands do. It
-// lists every repo's items; n asks for a task on the active repo and
-// queues it; m merges a ready item, ctrl-d cancels one. Nothing here
+// lists every repo's items; n asks for a task (on which repo: newOnRepo)
+// and queues it; m merges a ready item, ctrl-d cancels one. Nothing here
 // works the tasks: onctl only reads them.
 //
 // With repositories named (onctl backlog repos) the backlog is their
@@ -137,7 +137,7 @@ func (m tuiModel) handleBacklogKey(key string) (next tea.Model, cmd tea.Cmd, ok 
 	}
 	switch key {
 	case "n":
-		next, cmd := m.newOnActiveRepo(tuiModel.askBacklogTask)
+		next, cmd := m.newOnRepo("the task", tuiModel.askBacklogTask)
 		return next, cmd, true
 	case "enter":
 		if it != nil {
@@ -225,7 +225,7 @@ func (m *tuiModel) backlogActOn(l *backlog.Local, id int, verb string, do func(c
 }
 
 // addBacklogTask queues task on repo, as `onctl backlog add` does: on the
-// backlog shown, or n on :projects' project's.
+// backlog shown, or the project's n on :repos was under.
 func (m tuiModel) addBacklogTask(repo, task string) (tea.Model, tea.Cmd) {
 	l := m.backlogLocal()
 	var land tea.Cmd

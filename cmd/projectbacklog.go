@@ -173,7 +173,7 @@ func migrateLedger(ctx context.Context, out io.Writer, ok func() bool) error {
 	for _, r := range p.Repos {
 		f.Repos = append(f.Repos, project.GitHubRepo(r.URL))
 	}
-	if _, err := useProject(f); err != nil {
+	if err := useProject(f); err != nil {
 		return err
 	}
 	pl := backlogLocalFor(target)

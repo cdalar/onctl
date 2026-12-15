@@ -87,7 +87,8 @@ onctl project use shop       # make shop the active project; no name: show it, -
 The list is kept for an hour in `~/.onctl/projects.json` (`project ls
 --refresh` asks GitHub again). A repository named like a project that has no
 `project.yaml` yet is listed below the projects, with why. The active project
-is what the tui shows (`:projects`); `onctl agent` doesn't follow it.
+is what the tui shows (`:repos` groups the repositories by project);
+`onctl agent` doesn't follow it.
 
 A project's backlog is its repository's issues, labelled `onctl`, each for
 one of its repositories. Each project's backlog is kept apart, with its own
@@ -507,6 +508,6 @@ onctl agent -- --verbose
 In the terminal UI (bare `onctl`), `a` runs the agent on the VM under the cursor, and `:repos`
 lists your GitHub repositories so `a` starts it on a box with one
 cloned (`onctl agent --repo`), asking for a new box or the repository's own.
-`:projects` lists your projects: `u` makes one active, and `a` starts
-the agent on all its repositories (`onctl agent --project`).
+Your projects are its groups: on a project's row `u` makes it active, and
+`a` starts the agent on all its repositories (`onctl agent --project`).
 :::

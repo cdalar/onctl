@@ -16,8 +16,8 @@ onctl --help             # the commands
 
 ## Home
 
-`onctl` opens on Home: a tile per view -- `:repos`, `:projects`, `:runs`,
-`:backlog` and `:vms` -- each with a live count. `enter` on a tile opens the
+`onctl` opens on Home: a tile per view -- `:repos`, `:runs`, `:backlog`
+and `:vms` -- each with a live count. `enter` on a tile opens the
 view; `esc` from a view comes back to Home, and `esc` on Home stays there;
 `q` quits. The runs aren't polled until `:runs` is
 opened, so a session that only looks at VMs never connects to a box.
@@ -42,19 +42,21 @@ back a page; `q` or `ctrl-c` quits.
 
 A key on a row means the same thing in every table, or nothing there:
 
-| Key | Means | Repos | Projects | Runs | Backlog | VMs |
+| Key | Means | Repos: a repo | Repos: a project | Runs | Backlog | VMs |
 |---|---|---|---|---|---|---|
 | `enter` | open | details | details | attach | details | shell, as `s` |
 | `n` | new | a task on it | a task on it | a run | a task | a VM (the create form) |
 | `a` | agent | on a box (asks which) | on a box, every repository | | | on the VM |
 | `s` | shell | | | | | `onctl ssh` |
-| `u` | use | make it the active repo | make it the active project | | | |
+| `u` | use | its project active | make it the active project | | | |
 | `p` | pause / resume | | | | | pause a running VM (asks), resume a paused one |
 | `m` | merge | | | | a ready PR (asks) | |
 | `P` | push + PR | | | push, `gh pr create` | | |
 | `o` | open PR | | | in the browser | in the browser | |
 | `y` | JSON | raw | raw | | raw | raw |
 | `ctrl-d` | delete | | | the run's box (asks) | cancel the task (asks) | destroy (asks) |
+
+`→` and `←` open and close a project's group in Repos.
 
 `d` describes a VM (on VMs `enter` is the shell). Everywhere: `/` filters,
 `:` goes to a table, `?` is help, `R` refreshes, `esc` goes back, `q` quits.
@@ -88,43 +90,48 @@ Destroy asks first:
 
 ## Views
 
-`:` opens a command prompt, with `tab` completion: `:pro` becomes
-`:projects`, `tab` again `:provider`, and round (`shift-tab` back); the
-candidates show at the bottom right. `:repos`, `:projects`, `:runs`,
-`:backlog` and `:vms` switch view; words after one filter it (`:vms web`).
+`:` opens a command prompt, with `tab` completion: `:r` becomes
+`:repos`, `tab` again `:runs`, and round (`shift-tab` back); the
+candidates show at the bottom right. `:repos`, `:runs`, `:backlog` and
+`:vms` switch view; words after one filter it (`:vms web`).
 `:provider` opens the list of providers to switch to; `:provider hetzner`
 switches without it. `:help` and `:q` are the rest.
 
 The provider's images and sizes, the ones `--image` and `--type` take, are
 `onctl images` and `onctl sizes`; the create form (`n`) offers them too.
 
-- `:repos` lists the GitHub repositories `gh`'s account can reach, newest
-  push first; `enter` shows one's details. `a` runs
+- `:repos` lists the GitHub repositories `gh`'s account can reach, with
+  your projects as their groups. A project is a repository named
+  `<name>-project`, confirmed by its `project.yaml` (see
+  [Working on a project](./agent#working-on-a-project)); its row heads the
+  repositories it names, and the repositories in no project come last,
+  newest push first. `→` opens a group, `←` closes it; only the active
+  project's is open at the start. `/` looks inside closed groups too. With
+  no projects it's a flat list.
+
+  On a repository, `enter` shows its details. `a` runs
   `onctl agent --repo owner/name`: a box on this provider with the
   repository cloned and the agent attached. It asks which box first: `n`, a
   new one (`<name>-<word>-<word>-<id>`), so two pieces of work on a
   repository never share a box, kept when the agent exits for `:vms` to
   pause or destroy; or `r`, the repository's own box, `claude-<name>`, which
-  later `a`s come back to. `u` makes it the active repo, the one `n` on
-  `:runs` and `:backlog` works on; `n` queues a task on it.
+  later `a`s come back to. `n` queues a task on it.
+
+  On a project, `enter` shows its repositories and which notes are out of
+  date: code under them changed since they were checked, or there are none
+  yet. `u` makes it the active project, marked `●` and shown on the header
+  (`onctl project use` sets the same), and `:backlog` the project's
+  backlog; `u` on it again makes none active. `a` starts the agent on a box
+  with all of the project's repositories cloned, asking for a new box or
+  the project's own, `claude-<name>-project`. `n` queues a task on the
+  project's backlog, active or not, asking which of its repositories first.
 
 ![The GitHub repos view](/img/tui/repos.png)
 
-- `:projects` lists your projects: the repositories named `<name>-project`
-  that `gh`'s account can reach, each confirmed by its `project.yaml` (see
-  [Working on a project](./agent#working-on-a-project)). `enter` shows its
-  repositories and which notes are out of date: code under them changed
-  since they were checked, or there are none yet. `u` makes it the active
-  project, marked `●` and shown on the header (`onctl project use` sets the
-  same), and `:backlog` the project's backlog; `u` on it again makes none
-  active. `a` starts the agent on a box with all of the project's
-  repositories cloned, asking for a new box or the project's own,
-  `claude-<name>-project`. `n` queues a task on the project's backlog,
-  active or not, asking which of its repositories first.
-
 - `:backlog` is `onctl backlog`: the open items of every repository, with
   each one's state, last run, pull request and note. `n` asks for a task on
-  the active repo (or picks one in `:repos` first); `enter` shows an item
+  one of the active project's repositories (asking which), or with no
+  active project on the one you pick in `:repos` (`enter`); `enter` shows an item
   with its runs, `m` merges a ready one at the commit CI passed on (asking
   first), `ctrl-d` cancels it (asking first), and `o` opens its pull
   request. onctl keeps the list; nothing here works the tasks on its own.

@@ -30,7 +30,7 @@ func browserRepos() {
 	}
 	repoInPage = browserLLMSession
 	reposView.empty = "No repositories: add a GitHub token under Tokens, above the terminal, then R."
-	reposView.hotkeys = []hotkey{{"enter", "local LLM session"}, {"d", "describe"}, {"y", "json"}, {"R", "refresh"}}
+	reposView.hotkeys = []hotkey{{"enter", "local LLM session"}, {"y", "json"}}
 }
 
 // browserLLMSession is enter on a repository in the page: a session on
