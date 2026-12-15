@@ -3,29 +3,24 @@ sidebar_position: 3
 ---
 # Terminal UI
 
-`onctl tui` is your VM list as a live, full-screen view laid out like
+Bare `onctl` opens a live, full-screen view laid out like
 [k9s](https://k9scli.io): a header with the provider, VM counts and the
 current view's hotkeys, one table, and a crumbs line. It refreshes every 15
 seconds, and every action in it runs the matching `onctl` command.
 
 ```bash
-onctl                    # the home screen: the VMs and the agents; onctl --help for the commands
-onctl tui                # the VMs side (the current provider: -p, ONCTL_CLOUD, or the one last picked; without one, pick from the providers list)
-onctl tui -p hetzner
+onctl                    # Home (the current provider: -p, ONCTL_CLOUD, or the one last picked; without one, pick from the providers list)
+onctl -p hetzner
+onctl --help             # the commands
 ```
 
-## Two sides: VMs and agents
+## Home
 
-Bare `onctl` opens on a home screen with two tiles: the
-**VMs** (`:vms`, `:images`, `:sizes`, `:providers`) and the **agents**
-(`:runs`, `:backlog`, `:projects`, `:repos`), each with a live summary. `enter` opens a side's own home,
-a tile per view with its count; `enter` on a tile opens the view. `esc` from a
-view goes back to its side's home, and `esc` there goes up to the split
-(`:home` from anywhere). `ctrl-t` switches sides from anywhere, and each side
-stays where you left it. A view of the other side at the `:` prompt (`:runs`
-from the VMs) switches to that side. Nothing on the agents side is polled
-until `:runs` is opened, so a session that only looks at VMs never connects to
-a box.
+`onctl` opens on Home: a tile per view -- `:repos`, `:projects`, `:runs`,
+`:backlog` and `:vms` -- each with a live count. `enter` on a tile opens the
+view; `esc` from a view comes back to Home (`:home` from anywhere), and `esc`
+on Home stays there; `q` quits. The runs aren't polled until `:runs` is
+opened, so a session that only looks at VMs never connects to a box.
 
 ![onctl tui: the VMs view](/img/tui/vms.png)
 
@@ -74,20 +69,14 @@ Destroy asks first:
 ## Views
 
 `:` opens a command prompt, with `tab` completion: `:pro` becomes
-`:projects`, `tab` again `:providers`, and round (`shift-tab` back); the
-candidates show at the bottom right. `:pj` is `:projects`, `:pv` `:providers`. `:vms`, `:images`, `:sizes`, `:runs`, `:backlog`, `:projects` and `:repos` switch view;
-`:vms web` switches and filters in one go. `:home` is the split, `:agents` the
-agents' home.
+`:projects`, `tab` again `:provider`, and round (`shift-tab` back); the
+candidates show at the bottom right. `:pj` is `:projects`. `:repos`, `:projects`, `:runs`, `:backlog` and `:vms` switch view;
+`:vms web` switches and filters in one go. `:home` is Home. `:provider`
+opens the list of providers to switch to; `:provider hetzner` switches
+without it.
 
-- `:images` lists the provider's OS images, the ones `--image` takes. `c` on
-  a row creates a VM from it. On `fc`, `b` builds one from a Dockerfile or a
-  container image: a form asks where it comes from and its name, then runs
-  [`onctl images build`](./getting-started#build-a-firecracker-image).
-- `:sizes` lists the sizes `--type` takes, with vCPUs, memory, disk and,
-  where the provider publishes them, prices. `c` on a row creates a VM of
-  that size.
-
-![The sizes view](/img/tui/sizes.png)
+The provider's images and sizes, the ones `--image` and `--type` take, are
+`onctl images` and `onctl sizes`; the create form (`c`) offers them too.
 
 - `:repos` lists the GitHub repositories `gh`'s account can reach, newest
   push first. `enter` on one runs `onctl agent --repo owner/name`: a box on
@@ -147,15 +136,14 @@ agents' home.
   machine with no `.onctl` directory yet it first offers to run `onctl init`
   (not for `boxes`, which needs no config).
 - `:create`, `:ssh <vm>` and `:claude [vm]` are the key actions as commands.
-- `R` refreshes now. VMs refresh on their own every 15 seconds; images,
-  sizes and repos are listed when their view opens and on `R`.
+- `R` refreshes now. VMs refresh on their own every 15 seconds; repos are
+  listed when their view opens and on `R`.
 
 ## Every key
 
 ```
-:vms :images :sizes :runs :backlog :projects :repos   switch view (also :home, :agents, :q, :help, :create)
-ctrl-t       switch between the VMs and the agents
-esc          back; on a side's home, up to the split
+:repos :projects :runs :backlog :vms   switch view (also :home, :q, :help, :create)
+esc          back; from a view, to Home
 :provider [name]      switch cloud provider (a list to pick from without a name)
 :claude [vm]          run Claude Code on a VM (onctl agent --box vm; the project's box without one)
 /text        filter the rows; esc clears
@@ -169,8 +157,6 @@ in :backlog  n new task, enter details, m merge, c ask for changes, x cancel,
              r retry, o open the PR, l what dispatch did, t the GitHub token
              (the tui runs dispatch's passes while it's open on boxes)
 c            create a VM (name, image and type are asked; runs onctl create)
-b            in :images, build one from a Dockerfile or a container image (fc only;
-             runs onctl images build)
 p / r        pause (asks first) / resume
 t            restart the VM from its disk (fc only; asks first)
 ctrl-d       destroy the VM (asks first)

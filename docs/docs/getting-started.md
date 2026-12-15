@@ -178,7 +178,7 @@ RUN dnf install -y openssh-server iproute && systemctl enable sshd && ssh-keygen
 ### Build a Firecracker image
 
 `onctl images build` makes that image for you, from a Dockerfile, a directory
-with one, or any container image (in the [terminal UI](./tui), `b` on `:images`):
+with one, or any container image:
 
 ```bash
 onctl -p fc images build ./Dockerfile -n web
@@ -243,9 +243,9 @@ the sandbox; `ch` has no pause/resume yet.
 
 ## The rest
 
-- **[Terminal UI](./tui)**: `onctl tui` is all of the above as a k9s-style
+- **[Terminal UI](./tui)**: bare `onctl` is all of the above as a k9s-style
   view: `s` shell, `a` Claude Code, `c` create, `p`/`r` pause and resume,
-  `ctrl-d` destroy, `:images`, `:sizes`, `:repos`, `:provider`.
+  `ctrl-d` destroy, `:repos`, `:runs`, `:provider`.
 - **[A coding agent on a box](./agent)**: `onctl agent` runs a coding agent
   (Claude Code, or OpenCode) on a box with your project on it.
 - **[Hosted boxes](./boxes)**: `onctl login`, and the commands only hosted

@@ -201,7 +201,7 @@ func (m *tuiModel) gotDispatch() tea.Cmd {
 	}
 	events, state, why := m.disp.drain()
 	m.dispState, m.dispWhy = state, why
-	if t := m.top(); m.atTop || t.kind != pageTable || t.view != backlogView {
+	if t := m.top(); t.kind != pageTable || t.view != backlogView {
 		return nil
 	}
 	var cmds []tea.Cmd
@@ -222,7 +222,7 @@ func (m *tuiModel) gotDispatch() tea.Cmd {
 // askToken opens the prompt for the GitHub token the passes need: once
 // by itself, again on t (again).
 func (m *tuiModel) askToken(again bool) tea.Cmd {
-	if m.disp == nil || (m.tokenAsked && !again) || m.tasking || m.dialog != nil || m.create != nil || m.build != nil {
+	if m.disp == nil || (m.tokenAsked && !again) || m.tasking || m.dialog != nil || m.create != nil {
 		return nil
 	}
 	m.tokenAsked = true
