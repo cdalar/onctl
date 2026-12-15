@@ -3,7 +3,7 @@ name: warm-go-cache
 # GitHub evicts a cache nobody has read for 7 days, and a pull request
 # without one compiles every provider SDK from scratch: Build took 4m44
 # cold against ~1m25 warm. Every 5 days this runs the checks pull requests
-# run, on main, so their caches (go-test-, go-cross-<goos>-, go-contract-,
+# run, on main, so their caches (go-test-, go-contract-,
 # go-lint-, go-vuln-) are read, or saved when missing, and never age out.
 on:
   schedule:
