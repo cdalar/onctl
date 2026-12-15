@@ -127,7 +127,7 @@ Examples:
 Available Commands:
   action       Execute a custom action from GitHub
   agent        Run a coding agent on a box, with this project on it
-  backlog      Tasks for Claude to turn into pull requests, a few at a time
+  backlog      Tasks, each to end in one pull request
   capabilities Show what each provider can do
   completion   Generate the autocompletion script for the specified shell
   cp           Copy files between a box and this machine

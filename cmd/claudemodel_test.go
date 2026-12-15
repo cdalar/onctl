@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/cdalar/onctl/pkg/harness"
@@ -179,33 +178,6 @@ func TestModelIsAnnounced(t *testing.T) {
 	_, err = o.NewSession(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "Model: sonnet (--model); effort: high (your Claude settings)\n", said.String())
-}
-
-// A backlog item's model is its runs' --model flag: it beats the
-// variable, claude gets it once, and the box is labelled with it. An
-// item without one gets the model any other run would.
-func TestBacklogRunGetsItsModel(t *testing.T) {
-	withHarnessRepo(t)
-	setModelFlags(t, "", "")
-	oldGoMod := repoHasGoMod
-	repoHasGoMod = func(context.Context, string) bool { return false }
-	t.Cleanup(func() { repoHasGoMod = oldGoMod })
-	t.Setenv(envClaudeModel, "env-model")
-	t.Setenv(envClaudeEffort, "medium")
-	a := backlog.Action{Kind: backlog.Launch, Item: 3, Repo: "acme/web", Box: "web-fix-1a2b", Run: backlog.Code, Goal: "fix the login bug", Model: "opus", Harness: "none"}
-
-	var log bytes.Buffer
-	o, task, err := backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"--model", "opus", "--effort", "medium"}, task.Args)
-	assert.Equal(t, map[string]string{boxrun.LabelModel: "opus", boxrun.LabelEffort: "medium"}, o.ExtraLabels)
-	assert.Equal(t, "3", o.Spec.Labels[boxrun.LabelBacklog])
-	assert.Contains(t, log.String(), "Model: opus (the backlog item); effort: medium ("+envClaudeEffort+")")
-
-	a.Model = ""
-	_, task, err = backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"--model", "env-model", "--effort", "medium"}, task.Args)
 }
 
 // A box that was already there shows the model of the session started

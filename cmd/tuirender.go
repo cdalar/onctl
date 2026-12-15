@@ -336,9 +336,6 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	t := m.top()
 	rows := m.rows()
 	title := k9s.title.Render(t.view.title)
-	if t.view == backlogView {
-		title += k9s.title.Render("(" + m.dispatchLabel() + ")")
-	}
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
 	}

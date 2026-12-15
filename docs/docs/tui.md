@@ -51,7 +51,6 @@ A key on a row means the same thing in every table, or nothing there:
 | `u` | use | make it the active repo | make it the active project | | | |
 | `p` | pause / resume | | | | | pause a running VM (asks), resume a paused one |
 | `m` | merge | | | | a ready PR (asks) | |
-| `r` | redo | | | | ask for changes on its PR | |
 | `P` | push + PR | | | push, `gh pr create` | | |
 | `o` | open PR | | | in the browser | in the browser | |
 | `y` | JSON | raw | raw | | raw | raw |
@@ -122,33 +121,15 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   repositories cloned, asking for a new box or the project's own,
   `claude-<name>-project`. `n` queues a task on the project's backlog,
   active or not, asking which of its repositories first.
-  The tui dispatches the backlog of every project made active on this
-  machine, not only the active one, so switching leaves the other's moving.
-  BACKLOG counts each project's open tasks (running, needing you, ready to
-  merge) and says who dispatches it; `x` stops dispatching a project here
-  (remembered; runs already on boxes carry on), and `x` again resumes it.
 
-- `:backlog` is `onctl backlog`: the open items of every repository, in the
-  order dispatch takes them, with each one's state, current run, pull
-  request and note. `n` asks for a task on the active repo (or picks one in
-  `:repos` first); `enter` shows an item with its runs, `m` merges a ready
-  one at the commit CI passed on (asking first), `r` asks for changes on its
-  pull request, `ctrl-d` cancels it (asking first), and `o` opens its pull
-  request. The tui runs `onctl backlog dispatch`'s passes itself, in the
-  background, for as long as it's open on boxes -- unless another process
-  already does (a dispatch in a terminal, another tui): then it watches, and
-  takes over once that one stops. The title says which (`dispatching here`,
-  `dispatching elsewhere`), `l` shows what the passes did, and what they do
-  is flashed as they do it. They need Claude's login (`onctl agent login`)
-  and the GitHub token runs keep on their boxes: `ONCTL_GITHUB_TOKEN`, else
-  the one git pushes to github.com with (its credential helper's -- gh's,
-  the macOS Keychain's, libsecret's, the store file's), so on macOS and
-  Linux alike there's usually nothing to give. Without any, `:backlog` asks
-  for it once (`t` asks again) and saves it in
-  `~/.onctl/backlog/github-token` (mode 0600), for the next tui and
-  dispatch. Quitting waits only for runs still being started; runs on boxes
-  carry on. It's listed when it opens, after an action, on `R`, and every
-  minute while it shows.
+- `:backlog` is `onctl backlog`: the open items of every repository, with
+  each one's state, last run, pull request and note. `n` asks for a task on
+  the active repo (or picks one in `:repos` first); `enter` shows an item
+  with its runs, `m` merges a ready one at the commit CI passed on (asking
+  first), `ctrl-d` cancels it (asking first), and `o` opens its pull
+  request. onctl keeps the list; nothing here works the tasks on its own.
+  It's listed when it opens, after an action, on `R`, and every minute
+  while it shows.
 - `:provider` lists the clouds onctl knows, the current one marked; `enter`
   switches the tui to that one. `:provider hetzner` switches directly. The
   pick sticks: the next `onctl`, and every command without `-p` or

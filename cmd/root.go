@@ -65,16 +65,9 @@ var (
 			if cmd.Parent().Name() == offlineBundleName {
 				return nil
 			}
-			// The backlog is a file or a forge's issues: only dispatch, which
-			// starts runs on boxes, needs a provider -- boxes, as onctl
-			// claude's.
+			// The backlog is a file or a forge's issues: it needs no provider.
 			if isBacklogCommand(cmd) {
-				if err := resolveBacklogProject(cmd.Context()); err != nil {
-					return err
-				}
-				if cmd != backlogDispatchCmd {
-					return nil
-				}
+				return resolveBacklogProject(cmd.Context())
 			}
 			// onctl project lists GitHub's repositories and keeps a file here.
 			if cmd == projectCmd || cmd.Parent() == projectCmd {
@@ -85,7 +78,7 @@ var (
 			if cmd == harnessCmd || cmd.Parent() == harnessCmd {
 				return nil
 			}
-			if isClaudeCommand(cmd) || cmd == backlogDispatchCmd || cmd == runsCmd {
+			if isClaudeCommand(cmd) || cmd == runsCmd {
 				providerFlag = claudeProvider(providerFlag, os.Getenv("ONCTL_CLOUD"))
 			} else {
 				useSavedProvider()
@@ -140,7 +133,7 @@ func checkCloudProvider() string {
 // happen in rootCmd.PersistentPreRunE (after flag parsing) so CLI flags can
 // override config values.
 // interruptHandled is set while the running command answers Ctrl-C
-// itself, as backlog dispatch does: main lets the first one through.
+// itself, as onctl agent --task does: main lets the first one through.
 var interruptHandled atomic.Bool
 
 // InterruptHandled reports whether the running command answers Ctrl-C

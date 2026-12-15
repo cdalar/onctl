@@ -619,7 +619,7 @@ func TestRunsRejectsUnknownOutputFormat(t *testing.T) {
 	assert.Contains(t, err.Error(), "yaml")
 }
 
-// onctl runs is on the service like onctl backlog dispatch: with no
+// onctl runs is on the service like onctl agent: with no
 // provider named it uses boxes, even when another one was saved in the
 // tui, while other commands follow the saved one.
 func TestRunsDefaultsToBoxes(t *testing.T) {

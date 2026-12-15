@@ -90,24 +90,21 @@ The list is kept for an hour in `~/.onctl/projects.json` (`project ls
 is what the tui shows (`:projects`); `onctl agent` doesn't follow it.
 
 A project's backlog is its repository's issues, labelled `onctl`, each for
-one of its repositories. Each project's backlog is kept apart: its own
-numbering, its own limits, its own dispatcher. What this machine needs to
-dispatch it (who dispatches, the limits, an index of the issues) is in
-`~/.onctl/projects/<owner>/<name>-project/`; the issues are the backlog.
+one of its repositories. Each project's backlog is kept apart, with its own
+numbering; an index of the issues is in
+`~/.onctl/projects/<owner>/<name>-project/`, and the issues are the backlog.
+onctl keeps the list; it doesn't work the tasks on its own.
 
 ```bash
 onctl backlog                          # the active project's backlog
 onctl backlog --project shop add --repo owner/web "fix the login bug"
-onctl backlog --project shop dispatch  # run its passes here
 ```
 
 Without `--project` and no active project, `onctl backlog` is this machine's
 own backlog, as before projects. A backlog kept in a project repository with
 `onctl backlog ledger` before projects becomes that project's with `onctl
 project migrate`: the repository is renamed to `<name>-project` (asked
-first), and the project made active. The terminal UI (bare `onctl`) dispatches every project made
-active on this machine, not only the one it shows (`x` on `:projects` stops
-one).
+first), and the project made active.
 
 All of the project's repositories are cloned side by side on the project's own
 box, `claude-shop-project`, on the same new branch. The same command comes back

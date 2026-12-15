@@ -243,14 +243,10 @@ func TestAzureDevOpsProjects(t *testing.T) {
 	_, err = lookupProject(t.Context(), "api")
 	assert.ErrorContains(t, err, "isn't a project yet")
 
-	// Using it makes it active, but marks no backlog to dispatch: it has none.
-	savedDir := projectsDir
-	t.Cleanup(func() { projectsDir = savedDir })
-	projectsDir = func() (string, error) { return filepath.Join(t.TempDir(), "projects"), nil }
+	// Using it makes it active; it has no backlog.
 	_, err = useProject(&p)
 	require.NoError(t, err)
 	assert.Equal(t, adoProject, loadActiveProject())
-	assert.Empty(t, madeActiveHere())
 	_, err = backlogLocalFor(adoProject).Tasks(t.Context())
 	assert.ErrorContains(t, err, "no backlog yet")
 	_ = f

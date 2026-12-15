@@ -3,14 +3,13 @@ package cmd
 import (
 	"context"
 	"errors"
-	"fmt"
 
-	"github.com/cdalar/onctl/pkg/backlog"
-	boxrun "github.com/cdalar/onctl/pkg/run"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
+
+	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -128,8 +127,6 @@ type taskKind int
 const (
 	taskForRun     taskKind = iota // a new run (:runs)
 	taskForBacklog                 // a new backlog item (:backlog)
-	taskForChange                  // changes to a backlog item's PR
-	taskForToken                   // the GitHub token the backlog's runs need
 )
 
 // askTask opens the prompt for a task on repo: its description, for a new run.
@@ -156,10 +153,6 @@ func (m tuiModel) taskTitle() string {
 	switch m.taskFor {
 	case taskForBacklog:
 		return "New backlog task on " + m.taskRepo
-	case taskForChange:
-		return fmt.Sprintf("Changes to #%d on %s", m.taskItem, m.taskRepo)
-	case taskForToken:
-		return "GitHub token"
 	}
 	return "New run on " + m.taskRepo
 }
@@ -178,15 +171,8 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.tasking = false
 		m.task.Blur()
 		switch m.taskFor {
-		case taskForToken:
-			return m, m.saveToken(task)
 		case taskForBacklog:
 			return m.addBacklogTask(m.taskRepo, task)
-		case taskForChange:
-			id := m.taskItem
-			return m, m.backlogAct(id, "change", func(ctx context.Context, l *backlog.Local) (string, error) {
-				return fmt.Sprintf("asked for changes on #%d; the next pass starts a run for them", id), l.RequestChange(ctx, id, task)
-			})
 		}
 		return m.startRun(m.taskRepo, task)
 	}

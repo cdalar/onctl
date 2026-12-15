@@ -53,9 +53,9 @@ func openBacklog(t *testing.T) tuiModel {
 	return deliver(t, m, m.openView(backlogView))
 }
 
-// :backlog is `onctl backlog`: the open items in the order dispatch
-// takes them (active, needs you, queued), a ready one shown as yours to
-// merge -- done ones aren't work any more.
+// :backlog is `onctl backlog`: the open items (active, needs you,
+// queued), a ready one shown as yours to merge -- done ones aren't work
+// any more. Nothing in it mentions a dispatcher: onctl only reads tasks.
 func TestTUIBacklogLists(t *testing.T) {
 	seedBacklog(t, stubBacklogHere(t, &mergeForge{}))
 	m := openBacklog(t)
@@ -64,7 +64,7 @@ func TestTUIBacklogLists(t *testing.T) {
 	assert.Equal(t, []string{"2", "2", "o/r", "ready", "-", "#5 ready", "ready to merge", "bump Go"}, rows[0].cells)
 	assert.Equal(t, "fix the bug", rows[2].cells[7], "the task's first line")
 	assert.Equal(t, "3 open, 1 ready, 1 need you", m.tileCount(homeTile{view: backlogView}))
-	assert.Contains(t, m.flash, "nothing is running the backlog", "said when it opens: without a dispatch nothing moves")
+	assert.NotContains(t, m.View(), "dispatch")
 	assert.Contains(t, m.View(), "bump Go")
 
 	// enter: the item's page, with the whole task.
@@ -97,42 +97,28 @@ func TestTUIBacklogMerge(t *testing.T) {
 	assert.Equal(t, "3 1", keys(m.rows()), "listed again after: the merged item is gone")
 }
 
-// r (redo) and ctrl-d (delete) are onctl backlog change and cancel on
-// the row's item: one meaning per key across the tables.
-func TestTUIBacklogRedoDelete(t *testing.T) {
+// ctrl-d (delete) is onctl backlog cancel on the row's item. r, a
+// change for a dispatcher to make, is no key until the Board's sessions.
+func TestTUIBacklogDelete(t *testing.T) {
 	path := stubBacklogHere(t, &mergeForge{})
 	seedBacklog(t, path)
 	m := openBacklog(t)
-
-	// r on #2: the prompt, then the request on its PR.
-	m, _ = press(t, m, "r")
-	require.True(t, m.tasking)
-	m = typeIn(t, m, "rename it")
-	m, cmd := press(t, m, "enter")
-	m = deliver(t, m, cmd)
-	q, _ := backlog.Load(path)
-	assert.Equal(t, "rename it", q.Item(2).Change)
-
-	// r on #1, which has no PR: refused before the prompt.
 	m.top().selected = "1"
-	m, _ = press(t, m, "r")
-	assert.False(t, m.tasking)
-	m = ack(t, m)
 
 	// ctrl-d asks first; esc keeps it.
 	m, _ = press(t, m, "ctrl+d")
 	require.NotNil(t, m.dialog)
 	m, _ = press(t, m, "esc")
-	q, _ = backlog.Load(path)
+	q, _ := backlog.Load(path)
 	assert.Equal(t, backlog.Queued, q.Item(1).State)
 	m, _ = press(t, m, "ctrl+d")
-	m, cmd = press(t, m, "y")
+	m, cmd := press(t, m, "y")
 	m = deliver(t, m, cmd)
 	q, _ = backlog.Load(path)
 	assert.Equal(t, backlog.Cancelled, q.Item(1).State)
 
 	// The keys that went do nothing: c and x, d (enter is details).
-	for _, k := range []string{"c", "x", "d", "0"} {
+	for _, k := range []string{"r", "c", "x", "d", "0", "l", "t"} {
 		m, cmd = press(t, m, k)
 		assert.Nil(t, cmd, k)
 		assert.Nil(t, m.dialog, k)
@@ -160,7 +146,7 @@ func TestTUIBacklogAdd(t *testing.T) {
 	m = deliver(t, m, cmd)
 
 	assert.Equal(t, backlogView, m.top().view, "back on :backlog")
-	assert.Contains(t, m.flash, "queued #1 on o/r; nothing is running the backlog")
+	assert.Contains(t, m.flash, "queued #1 on o/r")
 	q, _ := backlog.Load(path)
 	require.Len(t, q.Items, 1)
 	assert.Equal(t, "add a README", q.Items[0].Goal)

@@ -203,7 +203,7 @@ func runRuns(cmd *cobra.Command, args []string) error {
 		return printJSON(out)
 	}
 	if len(rows) == 0 {
-		fmt.Fprintln(os.Stderr, `No runs yet: onctl agent --task "..." starts one, and so does onctl backlog dispatch for the backlog's tasks.`)
+		fmt.Fprintln(os.Stderr, `No runs yet: onctl agent --task "..." starts one.`)
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)

@@ -7,10 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"os/signal"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,35 +26,19 @@ import (
 
 var backlogCmd = &cobra.Command{
 	Use:   "backlog",
-	Short: "Tasks for Claude to turn into pull requests, a few at a time",
-	Long: `A backlog of tasks, each ending in one pull request. Each one becomes an
-unattended Claude run on a box of its own, a few at a time (onctl backlog
-limit), and its pull request is then watched until you merge it:
-
-  - CI fails: the failed jobs are re-run once; if they fail again, a
-    follow-up run fixes it on the pull request's branch.
-  - It conflicts with its base: a follow-up run merges the base in.
-  - It's behind its base: GitHub is asked to update the branch, and it's
-    ready again only once CI passes on that.
-  - You ask for changes (onctl backlog change): a follow-up run makes
-    them on the pull request's branch.
-  - Green and up to date: "ready to merge" -- onctl backlog merge.
-    Nothing is merged without you.
-
-Each kind of run gets 2 attempts (onctl backlog retry adds one); after
-that the item needs you. A run's box is deleted once the next run starts
-or the pull request is merged.
-
-The passes run while onctl backlog dispatch does, on boxes (onctl login).
-Nothing moves while it isn't running; runs already on boxes carry on.
+	Short: "Tasks, each to end in one pull request",
+	Long: `A backlog of tasks, each to end in one pull request. onctl keeps the
+list -- add, list, merge a ready pull request, cancel -- and nothing in
+it works the tasks: a session you start (onctl agent) does.
 
 The backlog is in ~/.onctl/backlog.json until onctl backlog repos names
-repositories: then it's their open issues labelled onctl.
+repositories: then it's their open issues labelled onctl, with an item's
+state and priority as labels, so anything that reads those issues can
+pick its tasks up.
 
   onctl backlog add --repo owner/name "bump Go and fix what breaks"
   onctl backlog                     # list it
-  onctl backlog merge 3             # merge #3's pull request
-  onctl backlog dispatch            # run the passes here`,
+  onctl backlog merge 3             # merge #3's pull request`,
 	Args: cobra.NoArgs,
 	RunE: runBacklogLs,
 }
@@ -72,17 +52,14 @@ var backlogLsCmd = &cobra.Command{
 }
 
 var (
-	backlogRepo      string
-	backlogPriority  int
-	backlogModel     string
-	backlogHarness   string
-	backlogMethod    string
-	backlogGlobal    int
-	backlogPerRepo   int
-	backlogAll       bool
-	backlogOutput    string
-	backlogClaudeKey bool
-	backlogFrom      string
+	backlogRepo     string
+	backlogPriority int
+	backlogModel    string
+	backlogHarness  string
+	backlogMethod   string
+	backlogAll      bool
+	backlogOutput   string
+	backlogFrom     string
 )
 
 // backlogLocal is the backlog the commands work on: --project's, else the
@@ -133,255 +110,8 @@ var backlogAddCmd = &cobra.Command{
 			return err
 		}
 		fmt.Printf("Queued #%d on %s.\n", it.ID, it.Repo)
-		if q, err := l.Load(ctx); err == nil && (q.Loop == "" || time.Since(q.LoopSeen) > backlog.LoopStale) {
-			fmt.Fprintln(os.Stderr, "Nothing is running the backlog: run onctl backlog dispatch.")
-		}
 		return nil
 	},
-}
-
-var backlogDispatchCmd = &cobra.Command{
-	Use:   "dispatch",
-	Short: "Run the backlog's passes here until interrupted",
-	Long: `Runs a pass every 30s -- start runs, follow them, watch their pull
-requests -- printing what each one does, until Ctrl-C. Only one process
-runs the passes at a time. onctl's tui runs them too, while it's open on
-boxes, so you need this only without it open.
-
-A run goes on without you, so it needs what it can't ask you for:
-Claude's login (onctl agent login once, or --claude-api-key with
-ANTHROPIC_API_KEY set) and a GitHub token kept on its box, to push and
-open the pull request: ONCTL_GITHUB_TOKEN, else the one git pushes to
-github.com with (its credential helper's: gh's, the macOS Keychain's,
-libsecret's...), else asked for once and saved in
-~/.onctl/backlog/github-token. What setting up a
-run's box says goes to ~/.onctl/backlog/logs/<box>.log.`,
-	Args: cobra.NoArgs,
-	RunE: runBacklogDispatch,
-}
-
-func runBacklogDispatch(cmd *cobra.Command, args []string) error {
-	if !onBoxes() {
-		return fmt.Errorf("the backlog's runs go on boxes, not %s: run onctl backlog dispatch without -p", cloudProvider)
-	}
-	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
-	defer stop()
-	interruptHandled.Store(true)
-	defer interruptHandled.Store(false)
-	l := backlogLocal()
-	launch, err := backlogLauncher(l)
-	if err != nil {
-		return err
-	}
-	host, _ := os.Hostname()
-	d := &backlog.Dispatcher{Store: l, Path: l.Path, Boxes: newClient(), Launch: launch, Owner: fmt.Sprintf("%s:%d", host, os.Getpid())}
-	defer d.Release()
-	for {
-		events, err := d.Pass(ctx)
-		for _, e := range events {
-			prefix := ""
-			if e.Err {
-				prefix = "warning: "
-			}
-			fmt.Fprintf(os.Stderr, "%s %s%s\n", time.Now().Format("15:04:05"), prefix, e.Text)
-		}
-		if errors.As(err, new(backlog.ErrLoopHeld)) {
-			return err
-		}
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s warning: %v\n", time.Now().Format("15:04:05"), err)
-		}
-		select {
-		case <-ctx.Done():
-			if n := d.InFlight(); n > 0 {
-				fmt.Fprintf(os.Stderr, "Stopping once %d run(s) being started are; runs already on boxes carry on.\n", n)
-			} else {
-				fmt.Fprintln(os.Stderr, "Stopping; runs already on boxes carry on.")
-			}
-			return nil
-		case <-time.After(backlog.PassEvery):
-		}
-	}
-}
-
-// backlogLauncher is how dispatch starts a run: with the credentials
-// found once, here, before any pass -- a run can't ask for them. The
-// GitHub token asked for is saved, for the next dispatch and the tui's.
-func backlogLauncher(l *backlog.Local) (func(ctx context.Context, a backlog.Action) error, error) {
-	mode := claudeAuthToken
-	if backlogClaudeKey {
-		mode = claudeAuthAPIKey
-	}
-	env, apiKey, err := claudeEnv(mode)
-	if err != nil {
-		return nil, err
-	}
-	token, err := savedBacklogToken()
-	if err != nil {
-		return nil, err
-	}
-	if token == "" {
-		if token, err = githubToken("each run's box", "the backlog's repositories"); err != nil {
-			return nil, err
-		}
-		if where, err := saveBacklogToken(token); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: not saved, so the next dispatch asks again: %v\n", err)
-		} else {
-			fmt.Fprintf(os.Stderr, "Saved %s for the next dispatch, and the tui's.\n", where)
-		}
-	}
-	return backlogLaunch(l, env, apiKey, token)
-}
-
-// backlogLaunch starts a run of l's with these credentials, what setting
-// up its box says going to ~/.onctl/backlog/logs/<box>.log.
-func backlogLaunch(l *backlog.Local, env, apiKey, token string) (func(ctx context.Context, a backlog.Action) error, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
-	logs := filepath.Join(home, boxrun.CLI.Dir, "backlog", "logs")
-	return func(ctx context.Context, a backlog.Action) error {
-		return launchBacklogRun(ctx, l, a, env, apiKey, token, filepath.Join(logs, a.Box+".log"))
-	}, nil
-}
-
-// The backlog's GitHub token, the one its runs keep on their boxes, is
-// saved once given, in a 0600 file. backlogTokenService is the Keychain
-// service an older version kept it under, moved to the file when read.
-const backlogTokenService = "onctl-backlog-github-token"
-
-var backlogTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_]{20,255}$`)
-
-// backlogTokenPath is the token's file.
-func backlogTokenPath() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, boxrun.CLI.Dir, "backlog", "github-token"), nil
-}
-
-// savedBacklogToken is ONCTL_GITHUB_TOKEN, else git's credential for
-// github.com (gitGitHubToken), else the saved token, else "". A variable
-// so tests needn't read the developer's.
-var savedBacklogToken = func() (string, error) {
-	if t := strings.TrimSpace(os.Getenv("ONCTL_GITHUB_TOKEN")); t != "" {
-		return t, nil
-	}
-	if t := gitGitHubToken(); t != "" {
-		return t, nil
-	}
-	p, err := backlogTokenPath()
-	if err != nil {
-		return "", err
-	}
-	return boxrun.LoadSecret(backlogTokenService, p)
-}
-
-// gitGitHubToken is the token git pushes to github.com with, as its
-// credential helper has it -- osxkeychain, libsecret, the store file,
-// gh's -- or "" for none. Never asked for: git doesn't prompt here.
-// It's whatever git has, so it usually reaches every repository you can,
-// and each run's box keeps it until it's destroyed.
-func gitGitHubToken() string {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	c := exec.CommandContext(ctx, "git", "credential", "fill")
-	c.Stdin = strings.NewReader("protocol=https\nhost=github.com\n\n")
-	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS=", "SSH_ASKPASS=")
-	out, err := c.Output()
-	if err != nil {
-		return ""
-	}
-	for _, l := range strings.Split(string(out), "\n") {
-		if v, ok := strings.CutPrefix(l, "password="); ok {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-// saveBacklogToken keeps token for the next dispatch and says where.
-var saveBacklogToken = func(token string) (string, error) {
-	if !backlogTokenPattern.MatchString(token) {
-		return "", errors.New("that isn't a GitHub token")
-	}
-	p, err := backlogTokenPath()
-	if err != nil {
-		return "", err
-	}
-	return boxrun.SaveSecret(p, token)
-}
-
-// launchBacklogRun starts a's run, one of l's, what it says going to logPath.
-var launchBacklogRun = func(ctx context.Context, l *backlog.Local, a backlog.Action, env, apiKey, token, logPath string) error {
-	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
-		return err
-	}
-	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = log.Close() }()
-	boxes, err := claudeBoxes()
-	if err != nil {
-		return err
-	}
-	if sb, ok := boxes.(*boxrun.ServiceBoxes); ok {
-		sb.Progress, sb.Stderr = log, log
-	}
-	o, task, err := backlogRun(ctx, l, a, env, apiKey, token, log)
-	if err == nil {
-		err = boxrun.StartUnattended(ctx, boxes, o, task)
-	}
-	if err != nil {
-		_, _ = fmt.Fprintf(log, "error: %v\n", err)
-	}
-	return err
-}
-
-// backlogRun is a's run as pkg/run starts it: backlog.StartOptions on top
-// of this CLI's part -- the box's image and size, the credentials, and
-// the item's harness: pr-only unless it names another, or none, and its
-// model. What's said goes to log.
-func backlogRun(ctx context.Context, l *backlog.Local, a backlog.Action, env, apiKey, token string, log io.Writer) (boxrun.Options, boxrun.Task, error) {
-	image := claudeDefaultImage
-	if repoHasGoMod(ctx, a.Repo) {
-		image = claudeGoImage
-	}
-	base := boxrun.Options{
-		Spec:        boxrun.BoxSpec{Image: image, Size: claudeDefaultSize, IdleTTL: claudeDefaultIdleTTL},
-		GitHubToken: func(string, string) (string, error) { return token, nil },
-		Env:         env, APIKey: apiKey,
-		Command: "onctl agent", Destroy: "onctl destroy",
-		Progress: log,
-	}
-	h, err := useHarness(ctx, a.Harness, true, &base)
-	if err != nil {
-		return base, boxrun.Task{}, err
-	}
-	// The item's model is the run's --model: in base.Args with what else
-	// claude gets, so StartOptions doesn't add it again.
-	if err := useModel(&base, h, boxrun.ModelSource{ModelFrom: "the backlog item", Model: a.Model}, true); err != nil {
-		return base, boxrun.Task{}, err
-	}
-	a.Model = ""
-	// A project's ledger is also its notes: a code run gets them.
-	ledger, err := l.Ledger()
-	if err != nil {
-		return base, boxrun.Task{}, err
-	}
-	o, task := backlog.StartOptions(a, base, ledger)
-	if len(o.Repos) > 1 {
-		dirs, _ := boxrun.RepoDirs(o.Repos)
-		more, err := projectPrompt(ctx, projectGitHub(token), o.Repos[1], dirs[1], o.Repos[:1], dirs[:1])
-		if err != nil {
-			return base, boxrun.Task{}, err
-		}
-		task.Prompt += more
-	}
-	return o, task, nil
 }
 
 var backlogMergeCmd = &cobra.Command{
@@ -455,61 +185,6 @@ func backlogItemCmd(use, short string, do func(l *backlog.Local, ctx context.Con
 
 var backlogCancelCmd = backlogItemCmd("cancel <id>", "Stop working on an item (its pull request and branch stay)",
 	(*backlog.Local).Cancel, "Cancelled #%d; the next pass deletes its boxes.")
-
-var backlogRetryCmd = backlogItemCmd("retry <id>", "Give an item that needs you one more run of each kind",
-	(*backlog.Local).Retry, "#%d is active again.")
-
-var backlogChangeCmd = &cobra.Command{
-	Use:   "change <id> <what to change|->",
-	Short: "Ask for changes to an item's pull request (- reads them from stdin)",
-	Long: `Asks for changes to an item's pull request: a follow-up run makes them
-on its branch, pushes, and comments on the pull request, once no other
-run of the item is going. Asking again before that run starts adds to
-what it's told. An item that needs you becomes active again.`,
-	Args: cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		id, err := backlogID(args[0])
-		if err != nil {
-			return err
-		}
-		text := args[1]
-		if text == "-" {
-			if text, err = readLimited(os.Stdin, 1<<20); err != nil {
-				return err
-			}
-		}
-		ctx, cancel := backlogCtx(cmd.Context())
-		defer cancel()
-		if err := backlogLocal().RequestChange(ctx, id, text); err != nil {
-			return err
-		}
-		fmt.Printf("Asked for changes on #%d; the next pass starts a run for them.\n", id)
-		return nil
-	},
-}
-
-var backlogLimitCmd = &cobra.Command{
-	Use:   "limit",
-	Short: "Show or set how many runs go at once",
-	Args:  cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		var global, perRepo *int
-		if cmd.Flags().Changed("global") {
-			global = &backlogGlobal
-		}
-		if cmd.Flags().Changed("per-repo") {
-			perRepo = &backlogPerRepo
-		}
-		ctx, cancel := backlogCtx(cmd.Context())
-		defer cancel()
-		l, err := backlogLocal().SetLimits(ctx, global, perRepo)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("At most %d runs at once, %d per repository.\n", l.Global, l.PerRepo)
-		return nil
-	},
-}
 
 var backlogReposCmd = &cobra.Command{
 	Use:   "repos [add|rm owner/name...]",
@@ -677,14 +352,11 @@ func init() {
 	backlogAddCmd.Flags().IntVar(&backlogPriority, "priority", 0, "higher starts first")
 	backlogAddCmd.Flags().StringVar(&backlogModel, "model", "", "model for its runs (claude --model)")
 	backlogAddCmd.Flags().StringVar(&backlogHarness, "harness", "", "harness for its runs (claude --harness: a directory, a name[@ref], or none; default pr-only)")
-	backlogDispatchCmd.Flags().BoolVar(&backlogClaudeKey, "claude-api-key", false, "log Claude in on run boxes with ANTHROPIC_API_KEY instead of the token onctl agent login saved")
 	backlogImportCmd.Flags().StringVar(&backlogFrom, "from", "", "copy the open items of this backlog file into the backlog")
 	backlogMergeCmd.Flags().StringVar(&backlogMethod, "method", "squash", "merge, squash or rebase")
-	backlogLimitCmd.Flags().IntVar(&backlogGlobal, "global", 0, "runs at once in all")
-	backlogLimitCmd.Flags().IntVar(&backlogPerRepo, "per-repo", 0, "runs at once on one repository")
 	backlogCmd.PersistentFlags().StringVar(&backlogProjectFlag, "project", "", "a project's backlog (shop, owner/shop or owner/shop-project; default: the active project, onctl project use, else this machine's own)")
-	backlogCmd.AddCommand(backlogLsCmd, backlogAddCmd, backlogDispatchCmd, backlogMergeCmd, backlogCancelCmd,
-		backlogChangeCmd, backlogRetryCmd, backlogLimitCmd, backlogReposCmd, backlogLedgerCmd, backlogImportCmd)
+	backlogCmd.AddCommand(backlogLsCmd, backlogAddCmd, backlogMergeCmd, backlogCancelCmd,
+		backlogReposCmd, backlogLedgerCmd, backlogImportCmd)
 	rootCmd.AddCommand(backlogCmd)
 }
 

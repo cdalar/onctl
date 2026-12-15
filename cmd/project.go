@@ -462,12 +462,6 @@ func useProject(p *foundProject) (clearedRepo bool, err error) {
 	if p != nil {
 		repo = p.Repo
 	}
-	if p != nil && !boxrun.IsAzureDevOps(p.Repo) { // an Azure DevOps project has no backlog yet
-		// From now on its backlog is dispatched here (projectbacklog.go).
-		if err := markMadeActive(p.Repo); err != nil {
-			return false, fmt.Errorf("keeping the project's state: %w", err)
-		}
-	}
 	if err := saveActiveProject(repo); err != nil {
 		return false, fmt.Errorf("saving the active project: %w", err)
 	}

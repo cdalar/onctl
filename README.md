@@ -99,13 +99,13 @@ Imported hosts only support `ssh`/`ls`/`destroy` — `destroy` just forgets the 
 | Word | Means | Where you meet it |
 |---|---|---|
 | **Task** | One piece of work that ends in one pull request, in one repository | `onctl backlog add "..."` |
-| **Backlog** | Tasks waiting their turn, worked on a few at a time: `~/.onctl/backlog.json`, or the open issues labelled `onctl` once `onctl backlog repos` names repositories | `onctl backlog`, `:backlog` in the tui |
+| **Backlog** | Tasks waiting their turn: `~/.onctl/backlog.json`, or the open issues labelled `onctl` once `onctl backlog repos` names repositories. onctl keeps the list; it doesn't work the tasks on its own | `onctl backlog`, `:backlog` in the tui |
 | **Run** | One agent working once, attached (`interactive`, `onctl agent`) or not (`code`), or a follow-up on a task's pull request (`ci_fix`, `conflict_fix`, `change`) | `onctl runs`, `:runs` in the tui, `onctl agent ls` |
 | **Agent** | What does the work: Claude Code or OpenCode, with its model | `onctl agent --agent`, `onctl agent --model`, `onctl backlog add --model` |
 | **Workspace** | Where a run's code is: the project's checkout on a box, or a git worktree beside it | `onctl agent --workspace <name>` |
 | **Box** | A VM, microVM or container: hosted (`-p boxes`) or on any provider. It holds one or more workspaces | `onctl create`, `ls`, `pause`, `destroy` |
 
-A run may open a pull request. If CI fails on it, or it conflicts with its base, a follow-up run fixes it. Nothing merges it but you, and merging it finishes the task. `onctl agent` runs on a box from any provider; the backlog's runs go on hosted boxes only.
+A run may open a pull request. Nothing merges it but you, and merging it finishes the task. `onctl agent` runs on a box from any provider.
 
 ## Provider capabilities
 
@@ -219,7 +219,7 @@ Examples:
 Available Commands:
   action       Execute a custom action from GitHub
   agent        Run a coding agent on a box, with this project on it
-  backlog      Tasks for Claude to turn into pull requests, a few at a time
+  backlog      Tasks, each to end in one pull request
   capabilities Show what each provider can do
   completion   Generate the autocompletion script for the specified shell
   cp           Copy files between a box and this machine
