@@ -18,7 +18,7 @@ onctl tui -p hetzner
 
 Bare `onctl` opens on a home screen with two tiles: the
 **VMs** (`:vms`, `:images`, `:sizes`, `:providers`) and the **agents**
-(`:runs`, `:backlog`, `:repos`), each with a live summary. `enter` opens a side's own home,
+(`:runs`, `:backlog`, `:projects`, `:repos`), each with a live summary. `enter` opens a side's own home,
 a tile per view with its count; `enter` on a tile opens the view. `esc` from a
 view goes back to its side's home, and `esc` there goes up to the split
 (`:home` from anywhere). `ctrl-t` switches sides from anywhere, and each side
@@ -73,8 +73,8 @@ Destroy asks first:
 
 ## Views
 
-`:` opens a command prompt, with `tab` completion (`:pro` becomes
-`:providers`). `:vms`, `:images`, `:sizes`, `:runs`, `:backlog` and `:repos` switch view;
+`:` opens a command prompt, with `tab` completion (`:prov` becomes
+`:providers`). `:vms`, `:images`, `:sizes`, `:runs`, `:backlog`, `:projects` and `:repos` switch view;
 `:vms web` switches and filters in one go. `:home` is the split, `:agents` the
 agents' home.
 
@@ -97,6 +97,15 @@ agents' home.
   `claude-<name>`, which later enters come back to.
 
 ![The GitHub repos view](/img/tui/repos.png)
+
+- `:projects` lists your projects: the repositories named `<name>-project`
+  that `gh`'s account can reach, each confirmed by its `project.yaml` (see
+  [Working on a project](./claude#working-on-a-project)). `enter` makes one
+  the active project, marked `●` and shown on the header (`onctl project use`
+  sets the same); `enter` on it again makes none active. With a project
+  active, `:repos` lists only its repositories, and `0` there shows all of
+  them. `a` starts Claude on a box with all of the project's repositories
+  cloned, asking for a new box or the project's own, `claude-<name>-project`.
 
 - `:backlog` is `onctl backlog`: the open items in the order dispatch takes
   them, with each one's state, current run, pull request and note. `n` picks a
@@ -132,7 +141,7 @@ agents' home.
 ## Every key
 
 ```
-:vms :images :sizes :runs :backlog :repos   switch view (also :home, :agents, :q, :help, :create)
+:vms :images :sizes :runs :backlog :projects :repos   switch view (also :home, :agents, :q, :help, :create)
 ctrl-t       switch between the VMs and the agents
 esc          back; on a side's home, up to the split
 :provider [name]      switch cloud provider (a list to pick from without a name)

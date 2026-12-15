@@ -739,17 +739,17 @@ func TestTUIProviderSwitch(t *testing.T) {
 // had, in the global and in ONCTL_CLOUD (which the children read), so
 // the tui comes back on it with the reason.
 // Tab at the `:` prompt completes the command: a unique prefix fills in
-// (the point: `:pro` means providers, not a typo to retype), several
+// (the point: `:prov` means providers, not a typo to retype), several
 // candidates grow to their shared prefix and are flashed, and an argument
 // is left alone.
 func TestTUICommandComplete(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	m := listed(t, tuiFixture(), 120, 40)
 	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "pro")
+	m = typeIn(t, m, "prov")
 	m, _ = press(t, m, "tab")
 	if got := m.command.Value(); got != "providers " {
-		t.Errorf(":pro<tab> = %q, want %q", got, "providers ")
+		t.Errorf(":prov<tab> = %q, want %q", got, "providers ")
 	}
 	m, _ = press(t, m, "esc")
 
@@ -1675,8 +1675,8 @@ func TestTUIRestartEdges(t *testing.T) {
 	}
 }
 
-// The tests' tuis keep their active repo in a directory of their own,
-// not in ~/.onctl/tui-repo: a developer's saved repo would otherwise
+// The tests' tuis keep their active repo (and project, and the projects
+// found) in a directory of their own, not in ~/.onctl/tui-repo: a developer's saved repo would otherwise
 // filter :backlog in every test, and enter on :repos would overwrite it.
 func init() {
 	dir, err := os.MkdirTemp("", "onctl-tui-repo-")
@@ -1684,6 +1684,8 @@ func init() {
 		panic(err)
 	}
 	tuiRepoPath = func() (string, error) { return filepath.Join(dir, "tui-repo"), nil }
+	tuiProjectPath = func() (string, error) { return filepath.Join(dir, "tui-project"), nil }
+	projectCachePath = func() (string, error) { return filepath.Join(dir, "projects.json"), nil }
 }
 
 // withTUIRepo gives the test an active repo file of its own, saved as

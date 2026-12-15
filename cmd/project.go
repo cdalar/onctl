@@ -1,0 +1,486 @@
+package cmd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"text/tabwriter"
+	"time"
+
+	"github.com/cdalar/onctl/pkg/forge"
+	"github.com/cdalar/onctl/pkg/project"
+	"github.com/spf13/cobra"
+)
+
+// Projects found with the credentials there are (docs/plans/projects.md):
+// a repository named <name>-project nominates the project <name>, and its
+// project.yaml, readable and naming the same project, confirms it. The
+// repositories are the ones :repos lists (gh api user/repos, cached in
+// repos.json); what was found is cached in ~/.onctl/projects.json, asked
+// of GitHub again when an hour old, as :repos is. `onctl project ls`,
+// `project use` and :projects (tuiprojects.go) show it, and `claude
+// --project shop` looks a short name up in it.
+
+// projectSuffix ends a project repository's name.
+const projectSuffix = "-project"
+
+// foundProject is a project found: its repository and what project.yaml
+// says of it.
+type foundProject struct {
+	Repo        string    `json:"repo"`  // owner/name-project
+	Name        string    `json:"name"`  // name
+	Repos       []string  `json:"repos"` // project.yaml's repositories: owner/name on GitHub, else the URL
+	Modules     int       `json:"modules"`
+	Private     bool      `json:"private"`
+	Description string    `json:"description"`
+	PushedAt    time.Time `json:"pushed_at"`
+	HTMLURL     string    `json:"html_url"`
+}
+
+// Owner is the account the project's repository belongs to.
+func (p foundProject) Owner() string {
+	owner, _, _ := strings.Cut(p.Repo, "/")
+	return owner
+}
+
+// Has reports whether repo (owner/name) is one of the project's, or its
+// project repository.
+func (p foundProject) Has(repo string) bool {
+	if strings.EqualFold(repo, p.Repo) {
+		return true
+	}
+	for _, r := range p.Repos {
+		if strings.EqualFold(repo, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// projectCache is ~/.onctl/projects.json: the projects found, and the
+// repositories named like one that aren't, each with why.
+type projectCache struct {
+	FetchedAt   time.Time         `json:"fetched_at"`
+	Projects    []foundProject    `json:"projects"`
+	Unconfirmed map[string]string `json:"unconfirmed,omitempty"`
+}
+
+// projectCachePath is where the projects found are kept. A variable for
+// tests.
+var projectCachePath = func() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".onctl", "projects.json"), nil
+}
+
+func readProjectCache() *projectCache {
+	p, err := projectCachePath()
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil
+	}
+	var c projectCache
+	if err := json.Unmarshal(data, &c); err != nil || c.FetchedAt.IsZero() {
+		return nil
+	}
+	return &c
+}
+
+// writeProjectCache saves what was found; failing only means the next
+// look asks GitHub again.
+func writeProjectCache(c *projectCache) {
+	p, err := projectCachePath()
+	if err != nil {
+		return
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return
+	}
+	_ = os.WriteFile(p, data, 0o600)
+}
+
+// projectFiles reads project.yaml from GitHub: a variable so tests stand
+// in for it.
+var projectFiles = func(ctx context.Context) (projectSource, error) {
+	token, err := forge.GitHubToken(ctx, "github.com")
+	if err != nil {
+		if t := strings.TrimSpace(os.Getenv("ONCTL_GITHUB_TOKEN")); t != "" {
+			return projectGitHub(t), nil
+		}
+		return nil, fmt.Errorf("reading project.yaml from GitHub: %w (or set ONCTL_GITHUB_TOKEN)", err)
+	}
+	return projectGitHub(token), nil
+}
+
+// loadProjects is the projects found: the cache when it is less than an
+// hour old and !force, else looked for again (the repositories listed
+// again too with force) and cached.
+func loadProjects(ctx context.Context, force bool) (*projectCache, error) {
+	if c := readProjectCache(); c != nil && !force && time.Since(c.FetchedAt) < repoCacheMaxAge {
+		return c, nil
+	}
+	var repos []ghRepo
+	if c := readRepoCache(); c != nil && !force && time.Since(c.FetchedAt) < repoCacheMaxAge {
+		repos = c.Repos
+	} else {
+		var err error
+		if repos, err = listGitHubRepos(ctx); err != nil {
+			return nil, err
+		}
+		writeRepoCache(repos)
+	}
+	src, err := projectFiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c := findProjects(ctx, repos, src)
+	writeProjectCache(c)
+	return c, nil
+}
+
+// findProjects reads the project.yaml of each repository named like a
+// project repository, side by side.
+func findProjects(ctx context.Context, repos []ghRepo, src projectSource) *projectCache {
+	c := &projectCache{FetchedAt: time.Now(), Unconfirmed: map[string]string{}}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, r := range repos {
+		_, name, _ := strings.Cut(r.FullName, "/")
+		short := strings.TrimSuffix(strings.ToLower(name), projectSuffix)
+		if r.Archived || short == strings.ToLower(name) || short == "" {
+			continue
+		}
+		wg.Add(1)
+		go func(r ghRepo, short string) {
+			defer wg.Done()
+			p, why := confirmProject(ctx, src, r, short)
+			mu.Lock()
+			defer mu.Unlock()
+			if why != "" {
+				c.Unconfirmed[r.FullName] = why
+				return
+			}
+			c.Projects = append(c.Projects, *p)
+		}(r, short)
+	}
+	wg.Wait()
+	// Newest push first; found in any order, so ties go by name.
+	sort.Slice(c.Projects, func(i, j int) bool {
+		a, b := c.Projects[i], c.Projects[j]
+		if !a.PushedAt.Equal(b.PushedAt) {
+			return a.PushedAt.After(b.PushedAt)
+		}
+		return a.Repo < b.Repo
+	})
+	return c
+}
+
+// confirmProject is r as a project, or why it isn't one.
+func confirmProject(ctx context.Context, src projectSource, r ghRepo, short string) (*foundProject, string) {
+	data, err := src.File(ctx, r.FullName, project.ProjectFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, "no " + project.ProjectFile + " yet"
+	}
+	if err != nil {
+		return nil, err.Error()
+	}
+	p, err := project.Parse(data)
+	if err != nil {
+		return nil, err.Error()
+	}
+	if !strings.EqualFold(p.Name, short) {
+		return nil, fmt.Sprintf("%s names the project %s, the repository %s", project.ProjectFile, p.Name, short)
+	}
+	f := &foundProject{Repo: r.FullName, Name: p.Name, Private: r.Private, Description: r.Description, PushedAt: r.PushedAt, HTMLURL: r.HTMLURL}
+	for _, pr := range p.Repos {
+		name := project.GitHubRepo(pr.URL)
+		if name == "" {
+			name = pr.URL
+		}
+		f.Repos = append(f.Repos, name)
+		f.Modules += len(pr.Modules)
+	}
+	return f, ""
+}
+
+// lookupProject is the project repository name means: a project's short
+// name (shop) or owner/shop, looked up among the projects found, or a
+// repository in full (owner/shop-project), taken as it is. Looked up in
+// the cache first, then on GitHub when it isn't there.
+func lookupProject(ctx context.Context, name string) (string, error) {
+	owner, short, full := strings.Cut(name, "/")
+	if !full {
+		owner, short = "", name
+	}
+	if full && strings.HasSuffix(strings.ToLower(short), projectSuffix) {
+		return name, nil
+	}
+	short = strings.TrimSuffix(short, projectSuffix)
+	var found []string
+	var c *projectCache
+	for _, force := range []bool{false, true} {
+		var err error
+		c, err = loadProjects(ctx, force)
+		if err != nil && full {
+			return name, nil // project.yaml, read next, says whether it is one
+		}
+		if err != nil {
+			return "", fmt.Errorf("looking for the project %s: %w (owner/%s%s in full needs no list)", name, err, short, projectSuffix)
+		}
+		found = matchProjects(c.Projects, owner, short)
+		if len(found) > 0 {
+			break
+		}
+	}
+	switch {
+	case len(found) == 1:
+		return found[0], nil
+	case len(found) > 1:
+		return "", fmt.Errorf("there are %d projects called %s: %s; say which, as owner/%s", len(found), short, strings.Join(found, ", "), short)
+	case full:
+		return name, nil // a repository named otherwise (an overlay's): project.yaml says if it is one
+	}
+	for repo, why := range c.Unconfirmed {
+		if _, n, _ := strings.Cut(repo, "/"); strings.EqualFold(n, short+projectSuffix) {
+			return "", fmt.Errorf("%s isn't a project yet: %s (merge its bootstrap pull request, or run onctl claude --project %s --bootstrap --repo ...)", repo, why, repo)
+		}
+	}
+	return "", fmt.Errorf("no project called %s among those your GitHub account can reach (onctl project ls); a repository beyond the 500 most recently pushed needs naming in full, owner/%s%s", short, short, projectSuffix)
+}
+
+// matchProjects are the repositories of the projects called short, of
+// owner when it isn't "".
+func matchProjects(ps []foundProject, owner, short string) []string {
+	var found []string
+	for _, p := range ps {
+		if strings.EqualFold(p.Name, short) && (owner == "" || strings.EqualFold(p.Owner(), owner)) {
+			found = append(found, p.Repo)
+		}
+	}
+	return found
+}
+
+// projectShortName is how a project is called on the screen: its name,
+// owner/name when another project has the same name.
+func projectShortName(ps []foundProject, repo string) string {
+	var name string
+	n := 0
+	for _, p := range ps {
+		if p.Repo == repo {
+			name = p.Name
+		}
+	}
+	for _, p := range ps {
+		if strings.EqualFold(p.Name, name) {
+			n++
+		}
+	}
+	if name == "" {
+		return repo
+	}
+	if n > 1 {
+		owner, _, _ := strings.Cut(repo, "/")
+		return owner + "/" + name
+	}
+	return name
+}
+
+// tuiProjectPath, ~/.onctl/tui-project, holds the active project's
+// repository (owner/name-project): set by `onctl project use` and enter
+// on :projects. A variable for tests.
+var tuiProjectPath = func() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".onctl", "tui-project"), nil
+}
+
+// loadActiveProject is the active project's repository; "" for none.
+func loadActiveProject() string {
+	path, err := tuiProjectPath()
+	if err != nil {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// saveActiveProject makes repo the active project; "" makes none.
+func saveActiveProject(repo string) error {
+	path, err := tuiProjectPath()
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(path), 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(path, []byte(repo+"\n"), 0o644)
+	}
+	return err
+}
+
+// useProject makes p the active project ("" none), and the active repo
+// none unless it is one of p's: what both `project use` and the tui do.
+// It says whether the active repo was cleared.
+func useProject(p *foundProject) (clearedRepo bool, err error) {
+	repo := ""
+	if p != nil {
+		repo = p.Repo
+	}
+	if err := saveActiveProject(repo); err != nil {
+		return false, fmt.Errorf("saving the active project: %w", err)
+	}
+	if active := loadTUIRepo(); active != "" && p != nil && !p.Has(active) {
+		if err := saveTUIRepo(""); err != nil {
+			return false, fmt.Errorf("clearing the active repo: %w", err)
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// find is repo among c's projects, nil when it isn't one.
+func (c *projectCache) find(repo string) *foundProject {
+	for i := range c.Projects {
+		if strings.EqualFold(c.Projects[i].Repo, repo) {
+			return &c.Projects[i]
+		}
+	}
+	return nil
+}
+
+var (
+	projectLsRefresh bool
+	projectUseNone   bool
+)
+
+var projectCmd = &cobra.Command{
+	Use:   "project",
+	Short: "List projects and pick the active one",
+	Long: `A project is a private repository named <name>-project, with a project.yaml
+listing its code repositories, notes for agents, and its backlog as issues.
+The ones your GitHub account (gh) can reach are found by that name and
+confirmed by their project.yaml. Work on one with onctl claude --project <name>.`,
+}
+
+var projectLsCmd = &cobra.Command{
+	Use:     "ls",
+	Aliases: []string{"list"},
+	Short:   "List the projects your GitHub account can reach",
+	Args:    cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		c, err := loadProjects(cmd.Context(), projectLsRefresh)
+		if err != nil {
+			return err
+		}
+		printProjects(os.Stdout, c, loadActiveProject())
+		return nil
+	},
+}
+
+// printProjects is project ls's table, the active one marked with ●,
+// then the repositories named like a project that aren't one.
+func printProjects(out io.Writer, c *projectCache, active string) {
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "  PROJECT\tOWNER\tREPOS\tPUSHED")
+	for _, p := range c.Projects {
+		mark := " "
+		if strings.EqualFold(p.Repo, active) {
+			mark = "●"
+		}
+		_, _ = fmt.Fprintf(w, "%s %s\t%s\t%d\t%s\n", mark, projectShortName(c.Projects, p.Repo), p.Owner(), len(p.Repos), vmAge(p.PushedAt))
+	}
+	_ = w.Flush()
+	if len(c.Projects) == 0 {
+		_, _ = fmt.Fprintln(out, "No projects: a project is a repository named <name>-project with a project.yaml.")
+	}
+	if len(c.Unconfirmed) > 0 {
+		var names []string
+		for r := range c.Unconfirmed {
+			names = append(names, r)
+		}
+		sort.Strings(names)
+		_, _ = fmt.Fprintf(out, "\n%s named like a project but not one:\n", plural(len(names), "repository"))
+		for _, r := range names {
+			_, _ = fmt.Fprintf(out, "  %s: %s\n", r, c.Unconfirmed[r])
+		}
+	}
+	_, _ = fmt.Fprintf(out, "\nListed %s ago; --refresh asks GitHub again.\n", vmAge(c.FetchedAt))
+}
+
+var projectUseCmd = &cobra.Command{
+	Use:   "use [name]",
+	Short: "Make a project the active one (:backlog and the tui follow it), or show which is",
+	Long: `Makes a project the active one, as enter on :projects does: the tui's
+header shows it, :repos lists its repositories. The active repo stays only
+if it is one of the project's. Without a name it says which is active;
+--none makes none active. onctl claude doesn't follow it: name the project
+with --project.`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if projectUseNone {
+			if len(args) > 0 {
+				return errors.New("give a project or --none, not both")
+			}
+			if _, err := useProject(nil); err != nil {
+				return err
+			}
+			fmt.Println("No project is active.")
+			return nil
+		}
+		if len(args) == 0 {
+			if a := loadActiveProject(); a != "" {
+				fmt.Println(a)
+				return nil
+			}
+			return errors.New("no project is active: onctl project use <name>")
+		}
+		repo, err := lookupProject(cmd.Context(), args[0])
+		if err != nil {
+			return err
+		}
+		c, err := loadProjects(cmd.Context(), false)
+		if err != nil {
+			return err
+		}
+		p := c.find(repo)
+		if p == nil {
+			return fmt.Errorf("%s isn't among the projects found (onctl project ls --refresh)", repo)
+		}
+		cleared, err := useProject(p)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s (%s) is the active project.\n", p.Name, p.Repo)
+		if cleared {
+			fmt.Println("The active repo wasn't one of its repositories, so none is active now.")
+		}
+		return nil
+	},
+}
+
+func init() {
+	projectLsCmd.Flags().BoolVar(&projectLsRefresh, "refresh", false, "ask GitHub again instead of using the list found in the last hour")
+	projectUseCmd.Flags().BoolVar(&projectUseNone, "none", false, "make no project active")
+	projectCmd.AddCommand(projectLsCmd, projectUseCmd)
+	rootCmd.AddCommand(projectCmd)
+}

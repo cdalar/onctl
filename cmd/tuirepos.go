@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	boxrun "github.com/cdalar/onctl/pkg/run"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -198,10 +197,14 @@ var reposView = &tableView{
 	columns:  []column{{"REPO", 'R'}, {"PUSHED", 'P'}, {"LANGUAGE", 'L'}, {"VISIBILITY", 'V'}, {"DESCRIPTION", 'D'}},
 	stateCol: 3,
 	empty:    "No repositories: gh lists the ones its account can reach (gh auth login).",
-	hotkeys:  []hotkey{{"enter", "make active"}, {"a", "claude on a box"}, {"r", "run"}, {"b", "backlog task"}, {"d", "describe"}, {"y", "json"}, {"R", "refresh"}},
+	hotkeys:  []hotkey{{"enter", "make active"}, {"a", "claude on a box"}, {"r", "run"}, {"b", "backlog task"}, {"d", "describe"}, {"y", "json"}, {"0", "all repos"}, {"R", "refresh"}},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
+		p := m.activeProjectEntry()
 		for _, r := range m.repos {
+			if p != nil && !m.reposAll && !p.Has(r.FullName) {
+				continue
+			}
 			state := repoVisibility(r)
 			if r.Archived {
 				state = "archived"
@@ -373,6 +376,11 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	}
 	switch key {
 	case "a", "r", "b":
+	case "0":
+		if m.activeProject != "" {
+			m.reposAll = !m.reposAll
+		}
+		return m, nil, true
 	default:
 		return m, nil, false
 	}
@@ -423,16 +431,7 @@ func (m *tuiModel) repoBoxName(repo string) (string, error) {
 // end of its stderr is kept too, to say why it failed, since the tui's
 // redraw hides what it printed.
 func (m tuiModel) claudeRepo(repo, box string) (tea.Model, tea.Cmd) {
-	exe, err := os.Executable()
-	if err != nil {
-		return m, m.fail("finding onctl: %v", err)
-	}
-	cmd := exec.Command(exe, claudeRepoArgs(repo, box)...)
-	tail := &tailBuffer{max: 4096}
-	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
-	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
-		return tuiClaudeDoneMsg{repo: repo, box: box, err: err, stderr: tail.String()}
-	})
+	return m.claudeChild(repo, box, claudeRepoArgs(repo, box))
 }
 
 // tailBuffer keeps the last max bytes written to it.

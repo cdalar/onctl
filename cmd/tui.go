@@ -327,6 +327,7 @@ type (
 		images   []cloud.CloudImage
 		sizes    []cloud.CloudSize
 		repos    []ghRepo
+		projects *projectCache
 		runs     []boxrun.Run
 		backlog  []*backlog.Item
 		dispatch bool // backlog: a dispatch is running its passes
@@ -432,9 +433,16 @@ type tuiModel struct {
 	taskFor     taskKind // what the task prompt is for
 	taskAsk     string   // the task prompt's question, shown in its dialog
 
-	activeRepo     string // owner/name: what n on :runs and :backlog works on, and :backlog shows (tui-repo)
-	backlogAllRepo bool   // :backlog shows every repo's items, not only activeRepo's (0 toggles)
-	taskItem       int    // the backlog item a change request is for
+	activeRepo string // owner/name: what n on :runs and :backlog works on, and :backlog shows (tui-repo)
+	// activeProject is the active project's repository (tui-project,
+	// tuiprojects.go): :repos lists its repositories, unless reposAll.
+	activeProject       string
+	reposAll            bool
+	projects            []foundProject
+	projectsUnconfirmed map[string]string
+	projectsAt          time.Time
+	backlogAllRepo      bool // :backlog shows every repo's items, not only activeRepo's (0 toggles)
+	taskItem            int  // the backlog item a change request is for
 
 	backlog     []*backlog.Item // :backlog's open items (tuibacklog.go)
 	backlogAt   time.Time       // when they were listed
@@ -503,24 +511,31 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	task.CharLimit = 2000
 	sp := bspinner.New(bspinner.WithSpinner(bspinner.Spinner{Frames: tuiSpinnerFrames, FPS: 80 * time.Millisecond}))
 	sp.Style = k9s.logo
-	return tuiModel{
-		c:            box.Wrap(cloudProvider, p),
-		loaded:       map[string]bool{},
-		loading:      map[string]bool{},
-		listErr:      map[string]error{},
-		listErrShown: map[string]string{},
-		app:          vmsApp,
-		stacks:       map[*tuiApp][]page{},
-		pages:        []page{homePage(vmsApp), {kind: pageTable, view: vmsView, sortCol: -1}},
-		stateFilter:  showAllVMs,
-		activeRepo:   loadTUIRepo(),
-		filter:       f,
-		command:      cmd,
-		task:         task,
-		pending:      map[string]string{},
-		marked:       map[string]bool{},
-		spin:         sp,
+	m := tuiModel{
+		c:             box.Wrap(cloudProvider, p),
+		loaded:        map[string]bool{},
+		loading:       map[string]bool{},
+		listErr:       map[string]error{},
+		listErrShown:  map[string]string{},
+		app:           vmsApp,
+		stacks:        map[*tuiApp][]page{},
+		pages:         []page{homePage(vmsApp), {kind: pageTable, view: vmsView, sortCol: -1}},
+		stateFilter:   showAllVMs,
+		activeRepo:    loadTUIRepo(),
+		activeProject: loadActiveProject(),
+		filter:        f,
+		command:       cmd,
+		task:          task,
+		pending:       map[string]string{},
+		marked:        map[string]bool{},
+		spin:          sp,
 	}
+	// The projects found last, for the header and :repos' filter before
+	// :projects is opened.
+	if c := readProjectCache(); c != nil {
+		m.gotProjects(c)
+	}
+	return m
 }
 
 var tuiSpinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
@@ -555,6 +570,9 @@ func (m *tuiModel) pop() {
 func (m *tuiModel) list(resource string) tea.Cmd {
 	if resource == "repos" {
 		return m.listRepos(false)
+	}
+	if resource == "projects" {
+		return m.listProjects(false)
 	}
 	if resource == "" || m.loading[resource] {
 		return nil
@@ -770,6 +788,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "repos":
 			m.repos = msg.repos
 			m.reposAt = time.Now()
+		case "projects":
+			m.gotProjects(msg.projects)
 		case "runs":
 			m.gotRuns(msg.runs)
 		case "backlog":
