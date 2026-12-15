@@ -140,6 +140,9 @@ jobs:
     # there has to fail here, before it stops the docs from deploying.
     # One job per target, side by side with the tests, each with a cache
     # of its own (~1 GB: a target's objects for every provider's SDK).
+    # Not on pull requests: a PR only has to build and pass on Linux. A
+    # break here shows on main, right after the merge.
+    if: ${{ github.event_name != 'pull_request' }}
     name: Cross-compile (${{ matrix.goos }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
