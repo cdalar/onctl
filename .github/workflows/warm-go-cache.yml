@@ -1,29 +1,25 @@
 name: warm-go-cache
 
+# GitHub evicts a cache nobody has read for 7 days, and a pull request
+# without one compiles every provider SDK from scratch: Build took 4m44
+# cold against ~1m25 warm. Every 5 days this runs the checks pull requests
+# run, on main, so their caches (go-test-, go-cross-<goos>-, go-contract-,
+# go-lint-, go-vuln-) are read, or saved when missing, and never age out.
 on:
   schedule:
-    - cron: '0 2 */5 * *'  # every 5 days — keeps cache alive under GitHub's 7-day eviction window
+    - cron: '0 2 */5 * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  warm:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
-          cache: true
-      - name: Pre-build stdlib for cross-compile targets
-        run: |
-          GOOS=linux  GOARCH=amd64 go build std &
-          GOOS=linux  GOARCH=arm64 go build std &
-          GOOS=windows GOARCH=amd64 go build std &
-          GOOS=darwin GOARCH=amd64 go build std &
-          wait
+  build:
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+  contract:
+    uses: ./.github/workflows/contract.yml
+  lint:
+    uses: ./.github/workflows/lint.yml
+  vuln:
+    uses: ./.github/workflows/vuln.yml

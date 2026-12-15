@@ -11,9 +11,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_call: # warm-go-cache.yml, to keep its cache from aging out
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: contract-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
