@@ -217,10 +217,50 @@ Until the dispatcher exists, nothing works tasks unattended, fixes CI
 on their PRs or cleans up after them. Anyone using
 `onctl backlog dispatch` today loses that; the release notes say so.
 
+## README and the words
+
+README.md describes today's onctl, accurately: two sides and `ctrl-t`,
+`:runs`, `onctl runs`, and "Concepts: tasks, runs, workspaces, boxes".
+It changes with the code, never ahead of it: each step below rewrites
+the README parts it makes untrue, in the same PR.
+
+The words after the last step, for the Concepts section,
+`docs/plans/shared-vocabulary.md` and `docs/media/concepts.svg`:
+
+| Word | Means | Where you meet it |
+|---|---|---|
+| **Project** | A group of repos: a `<name>-project` repo with `project.yaml`, notes for agents and its tasks | Repos in the tui, `onctl project` |
+| **Repo** | A repository the agent works in | Repos in the tui, `onctl agent --repo` |
+| **Task** | Something to do, ending in one pull request: an issue | the Board, `onctl backlog add` |
+| **Session** | An agent working on a box, which you can attach to | the Board, `onctl agent`, `onctl agent ls` |
+| **Agent** | The program doing the work, Claude Code or OpenCode, and the model it talks to | Settings, `onctl agent` |
+| **Box** | A VM, microVM or container on any provider | VMs in the tui, `onctl create`, `ls`, `destroy` |
+
+- **Run** goes: a session is what you attach to. `onctl runs` folds
+  into `onctl agent ls` (step 7), its ITEM column becoming TASK.
+- **Workspace** leaves the Concepts: `--workspace` stays an
+  `onctl agent` flag, described with it, not a word everyone needs.
+- **Backlog** stays as the CLI's name for the tasks (`onctl backlog`);
+  the tui calls the screen the Board.
+- Follow-up runs (`ci_fix`, `conflict_fix`, `change`) and "a few at a
+  time" leave with the dispatcher (step 4).
+
+What each step rewrites in README.md:
+
+| Step | README parts |
+|---|---|
+| 1 `onctl agent` | the `onctl claude` feature bullet; `claude` in the command list; the Agent row |
+| 2 One Home | the tui paragraph and its example (`onctl tui`, two sides, `ctrl-t`, `:images`, `:sizes`) |
+| 3 Keys | the keys in the tui paragraph |
+| 4 Dispatching out | the Backlog row, the follow-up sentence under the table, `backlog`'s line in the command list |
+| 5 Repos | the tui paragraph's `:repos` and projects |
+| 6 Settings | `--agent`/`--llm-base-url` in the agent bullet point to Settings too |
+| 7 Board | the Concepts section and its figure, as above; `runs` leaves the command list |
+
 ## Order
 
-Each step is one PR off `main`, with `docs/docs/tui.md` (and the other
-docs it touches) in the same PR. The wasm build (`cmd/browser_js.go`,
+Each step is one PR off `main`, with README.md (as above),
+`docs/docs/tui.md` and the other docs it touches in the same PR. The wasm build (`cmd/browser_js.go`,
 `browserrepos_js.go`) keeps building at every step.
 
 1. **`onctl agent`.** Rename, hidden `claude` alias, docs
@@ -236,8 +276,9 @@ docs it touches) in the same PR. The wasm build (`cmd/browser_js.go`,
 5. **Repos with projects as groups.** §3; the active repo goes.
 6. **Settings.** §5's screen, the `agent:` section, the provider row and
    picker moved in.
-7. **Board.** §4; `:runs` and `:backlog` go. The largest step: the
-   tally, interactive pick-up and the merge rules.
+7. **Board.** §4; `:runs` and `:backlog` go, and `onctl runs` folds
+   into `onctl agent ls`. The largest step: the tally, interactive
+   pick-up and the merge rules.
 
 Steps 1, 4 and 6 don't depend on each other; 3 needs 2; 7 needs 4.
 
