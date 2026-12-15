@@ -1772,3 +1772,44 @@ func TestTUITaskPromptWraps(t *testing.T) {
 		t.Errorf("the token shows as %q, want one masked line", lines)
 	}
 }
+
+// fc and ch need KVM, so on a Mac picking one is refused at the pick,
+// with the reason, instead of being saved and failing at the first
+// create (mkdir /opt/fc/vms/...: permission denied). One saved before
+// this check is ignored, so the next onctl asks again rather than
+// keeps trying fc. ac, the Mac's own, is still picked.
+func TestTUIPickProviderHostCantRun(t *testing.T) {
+	tuiFlashFor = time.Millisecond
+	withCloudProvider(t, "")
+	withInitNeeded(t, false)
+	withHostOS(t, "darwin")
+	t.Setenv("HOME", t.TempDir())
+	m := newTUI(nil)
+	m.picking = true
+	m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = next.(tuiModel)
+
+	for _, id := range []string{"fc", "ch"} {
+		next, _ = m.switchProvider(id)
+		got := next.(tuiModel)
+		if got.switchTo != "" {
+			t.Errorf("%s on darwin: switched to %q, want it refused", id, got.switchTo)
+		}
+		if got.dialog == nil || !strings.Contains(strings.Join(got.dialog.body, " "), "Linux") {
+			t.Errorf("%s on darwin: dialog=%v, want the reason (needs Linux)", id, got.dialog)
+		}
+	}
+	if next, _ = m.switchProvider("ac"); next.(tuiModel).switchTo != "ac" {
+		t.Error("ac on darwin was refused")
+	}
+
+	saveTUIProvider("fc")
+	if got := loadTUIProvider(); got != "" {
+		t.Errorf("fc saved on darwin: loaded %q, want it asked again", got)
+	}
+	withHostOS(t, "linux")
+	if got := loadTUIProvider(); got != "fc" {
+		t.Errorf("fc saved on linux: loaded %q", got)
+	}
+}

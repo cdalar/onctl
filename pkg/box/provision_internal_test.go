@@ -14,17 +14,17 @@ import (
 // anywhere.
 func TestLocalVMMCheck(t *testing.T) {
 	for _, id := range []string{"fc", "ch"} {
-		assert.NoError(t, localVMMCheck(id, "linux"))
-		err := localVMMCheck(id, "darwin")
+		assert.NoError(t, LocalVMMCheck(id, "linux"))
+		err := LocalVMMCheck(id, "darwin")
 		if !assert.Error(t, err) {
 			continue
 		}
 		assert.Contains(t, err.Error(), "Linux")
 		assert.Contains(t, err.Error(), "-p ac", "a Mac user should be told what does work there")
-		assert.Error(t, localVMMCheck(id, "windows"))
+		assert.Error(t, LocalVMMCheck(id, "windows"))
 	}
 	for _, id := range []string{"aws", "hetzner", "ac", "boxes"} {
-		assert.NoError(t, localVMMCheck(id, "darwin"), id)
+		assert.NoError(t, LocalVMMCheck(id, "darwin"), id)
 	}
 }
 

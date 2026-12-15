@@ -890,6 +890,10 @@ func (m tuiModel) switchProvider(name string) (tea.Model, tea.Cmd) {
 	if !tools.Contains(cloudProviderList, name) {
 		return m, m.fail("unknown provider %q (one of %s)", name, strings.Join(cloudProviderList, ", "))
 	}
+	// fc or ch on a Mac: say so now, not at the first create.
+	if err := box.LocalVMMCheck(name, hostOS); err != nil {
+		return m, m.fail("%s", err)
+	}
 	if name == cloudProvider {
 		return m, m.say("already on %s", name)
 	}

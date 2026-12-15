@@ -196,7 +196,8 @@ func tuiProviderPath() (string, error) {
 }
 
 // loadTUIProvider is the provider last picked in the tui; "" when none
-// was, or the file names one onctl no longer has.
+// was, or the file names one onctl no longer has or this host can't run
+// (fc saved before the pick refused it on a Mac).
 func loadTUIProvider() string {
 	path, err := tuiProviderPath()
 	if err != nil {
@@ -207,7 +208,7 @@ func loadTUIProvider() string {
 		return ""
 	}
 	name := strings.TrimSpace(string(b))
-	if !tools.Contains(cloudProviderList, name) {
+	if !tools.Contains(cloudProviderList, name) || box.LocalVMMCheck(name, hostOS) != nil {
 		return ""
 	}
 	return name
