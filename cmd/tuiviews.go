@@ -178,7 +178,7 @@ var sizesView = &tableView{
 // onctl knows, the current one marked; enter switches to the row's.
 var providersView = &tableView{
 	name:     "providers",
-	aliases:  []string{"provider", "ctx", "cloud", "clouds"},
+	aliases:  []string{"provider", "pv", "ctx"},
 	title:    "Providers",
 	resource: "",
 	columns:  []column{{"NAME", 'N'}, {"PROVIDER", 'P'}, {"WHERE", 'W'}, {"CURRENT", 0}},
