@@ -85,15 +85,10 @@ var (
 	backlogFrom      string
 )
 
-// backlogLocal is this machine's backlog; a variable so tests can stand
-// in for the forge.
-var backlogLocal = func() *backlog.Local {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = "."
-	}
-	return &backlog.Local{Path: filepath.Join(home, boxrun.CLI.Dir, "backlog.json"), Command: "onctl"}
-}
+// backlogLocal is the backlog the commands work on: --project's, else the
+// active project's, else this machine's own (projectbacklog.go); a
+// variable so tests can stand in for the forge.
+var backlogLocal = func() *backlog.Local { return backlogLocalFor(backlogProject) }
 
 // backlogCtx is a context for one quick backlog call.
 func backlogCtx(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -173,11 +168,11 @@ func runBacklogDispatch(cmd *cobra.Command, args []string) error {
 	defer stop()
 	interruptHandled.Store(true)
 	defer interruptHandled.Store(false)
-	launch, err := backlogLauncher()
+	l := backlogLocal()
+	launch, err := backlogLauncher(l)
 	if err != nil {
 		return err
 	}
-	l := backlogLocal()
 	host, _ := os.Hostname()
 	d := &backlog.Dispatcher{Store: l, Path: l.Path, Boxes: newClient(), Launch: launch, Owner: fmt.Sprintf("%s:%d", host, os.Getpid())}
 	defer d.Release()
@@ -212,7 +207,7 @@ func runBacklogDispatch(cmd *cobra.Command, args []string) error {
 // backlogLauncher is how dispatch starts a run: with the credentials
 // found once, here, before any pass -- a run can't ask for them. The
 // GitHub token asked for is saved, for the next dispatch and the tui's.
-func backlogLauncher() (func(ctx context.Context, a backlog.Action) error, error) {
+func backlogLauncher(l *backlog.Local) (func(ctx context.Context, a backlog.Action) error, error) {
 	mode := claudeAuthToken
 	if backlogClaudeKey {
 		mode = claudeAuthAPIKey
@@ -235,19 +230,19 @@ func backlogLauncher() (func(ctx context.Context, a backlog.Action) error, error
 			fmt.Fprintf(os.Stderr, "Saved %s for the next dispatch, and the tui's.\n", where)
 		}
 	}
-	return backlogLaunch(env, apiKey, token)
+	return backlogLaunch(l, env, apiKey, token)
 }
 
-// backlogLaunch starts a run with these credentials, what setting up its
-// box says going to ~/.onctl/backlog/logs/<box>.log.
-func backlogLaunch(env, apiKey, token string) (func(ctx context.Context, a backlog.Action) error, error) {
+// backlogLaunch starts a run of l's with these credentials, what setting
+// up its box says going to ~/.onctl/backlog/logs/<box>.log.
+func backlogLaunch(l *backlog.Local, env, apiKey, token string) (func(ctx context.Context, a backlog.Action) error, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
 	logs := filepath.Join(home, boxrun.CLI.Dir, "backlog", "logs")
 	return func(ctx context.Context, a backlog.Action) error {
-		return launchBacklogRun(ctx, a, env, apiKey, token, filepath.Join(logs, a.Box+".log"))
+		return launchBacklogRun(ctx, l, a, env, apiKey, token, filepath.Join(logs, a.Box+".log"))
 	}, nil
 }
 
@@ -319,8 +314,8 @@ var saveBacklogToken = func(token string) (string, error) {
 	return boxrun.SaveSecret(p, token)
 }
 
-// launchBacklogRun starts a's run, what it says going to logPath.
-var launchBacklogRun = func(ctx context.Context, a backlog.Action, env, apiKey, token, logPath string) error {
+// launchBacklogRun starts a's run, one of l's, what it says going to logPath.
+var launchBacklogRun = func(ctx context.Context, l *backlog.Local, a backlog.Action, env, apiKey, token, logPath string) error {
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 		return err
 	}
@@ -336,7 +331,7 @@ var launchBacklogRun = func(ctx context.Context, a backlog.Action, env, apiKey, 
 	if sb, ok := boxes.(*boxrun.ServiceBoxes); ok {
 		sb.Progress, sb.Stderr = log, log
 	}
-	o, task, err := backlogRun(ctx, a, env, apiKey, token, log)
+	o, task, err := backlogRun(ctx, l, a, env, apiKey, token, log)
 	if err == nil {
 		err = boxrun.StartUnattended(ctx, boxes, o, task)
 	}
@@ -350,7 +345,7 @@ var launchBacklogRun = func(ctx context.Context, a backlog.Action, env, apiKey, 
 // of this CLI's part -- the box's image and size, the credentials, and
 // the item's harness: pr-only unless it names another, or none, and its
 // model. What's said goes to log.
-func backlogRun(ctx context.Context, a backlog.Action, env, apiKey, token string, log io.Writer) (boxrun.Options, boxrun.Task, error) {
+func backlogRun(ctx context.Context, l *backlog.Local, a backlog.Action, env, apiKey, token string, log io.Writer) (boxrun.Options, boxrun.Task, error) {
 	image := claudeDefaultImage
 	if repoHasGoMod(ctx, a.Repo) {
 		image = claudeGoImage
@@ -373,7 +368,7 @@ func backlogRun(ctx context.Context, a backlog.Action, env, apiKey, token string
 	}
 	a.Model = ""
 	// A project's ledger is also its notes: a code run gets them.
-	ledger, err := backlogLocal().Ledger()
+	ledger, err := l.Ledger()
 	if err != nil {
 		return base, boxrun.Task{}, err
 	}
@@ -687,6 +682,7 @@ func init() {
 	backlogMergeCmd.Flags().StringVar(&backlogMethod, "method", "squash", "merge, squash or rebase")
 	backlogLimitCmd.Flags().IntVar(&backlogGlobal, "global", 0, "runs at once in all")
 	backlogLimitCmd.Flags().IntVar(&backlogPerRepo, "per-repo", 0, "runs at once on one repository")
+	backlogCmd.PersistentFlags().StringVar(&backlogProjectFlag, "project", "", "a project's backlog (shop, owner/shop or owner/shop-project; default: the active project, onctl project use, else this machine's own)")
 	backlogCmd.AddCommand(backlogLsCmd, backlogAddCmd, backlogDispatchCmd, backlogMergeCmd, backlogCancelCmd,
 		backlogChangeCmd, backlogRetryCmd, backlogLimitCmd, backlogReposCmd, backlogLedgerCmd, backlogImportCmd)
 	rootCmd.AddCommand(backlogCmd)
@@ -723,6 +719,10 @@ func runBacklogLs(cmd *cobra.Command, args []string) error {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(items)
+	}
+	if backlogProject != "" {
+		// Said, as the active project picks it without a flag.
+		fmt.Fprintf(os.Stderr, "The backlog of the project in %s (--project for another; onctl project use --none for this machine's own).\n", backlogProject)
 	}
 	if len(items) == 0 {
 		fmt.Fprintln(os.Stderr, `The backlog is empty: onctl backlog add --repo owner/name "a task description".`)

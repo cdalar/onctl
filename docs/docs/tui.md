@@ -104,8 +104,13 @@ agents' home.
   the active project, marked `●` and shown on the header (`onctl project use`
   sets the same); `enter` on it again makes none active. With a project
   active, `:repos` lists only its repositories, and `0` there shows all of
-  them. `a` starts Claude on a box with all of the project's repositories
-  cloned, asking for a new box or the project's own, `claude-<name>-project`.
+  them, and `:backlog` is the project's backlog. `a` starts Claude on a box
+  with all of the project's repositories cloned, asking for a new box or the
+  project's own, `claude-<name>-project`.
+  The tui dispatches the backlog of every project made active on this
+  machine, not only the active one, so switching leaves the other's moving.
+  BACKLOG says who dispatches each; `x` stops dispatching a project here
+  (remembered; runs already on boxes carry on), and `x` again resumes it.
 
 - `:backlog` is `onctl backlog`: the open items in the order dispatch takes
   them, with each one's state, current run, pull request and note. `n` picks a

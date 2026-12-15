@@ -69,7 +69,16 @@ var (
 			// The backlog is a file or a forge's issues: only dispatch, which
 			// starts runs on boxes, needs a provider -- boxes, as onctl
 			// claude's.
-			if isBacklogCommand(cmd) && cmd != backlogDispatchCmd {
+			if isBacklogCommand(cmd) {
+				if err := resolveBacklogProject(cmd.Context()); err != nil {
+					return err
+				}
+				if cmd != backlogDispatchCmd {
+					return nil
+				}
+			}
+			// onctl project lists GitHub's repositories and keeps a file here.
+			if cmd == projectCmd || cmd.Parent() == projectCmd {
 				return nil
 			}
 			// onctl harness lists this machine's directories and a public

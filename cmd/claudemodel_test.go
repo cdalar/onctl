@@ -195,7 +195,7 @@ func TestBacklogRunGetsItsModel(t *testing.T) {
 	a := backlog.Action{Kind: backlog.Launch, Item: 3, Repo: "acme/web", Box: "web-fix-1a2b", Run: backlog.Code, Goal: "fix the login bug", Model: "opus", Harness: "none"}
 
 	var log bytes.Buffer
-	o, task, err := backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	o, task, err := backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"--model", "opus", "--effort", "medium"}, task.Args)
 	assert.Equal(t, map[string]string{boxrun.LabelModel: "opus", boxrun.LabelEffort: "medium"}, o.ExtraLabels)
@@ -203,7 +203,7 @@ func TestBacklogRunGetsItsModel(t *testing.T) {
 	assert.Contains(t, log.String(), "Model: opus (the backlog item); effort: medium ("+envClaudeEffort+")")
 
 	a.Model = ""
-	_, task, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	_, task, err = backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"--model", "env-model", "--effort", "medium"}, task.Args)
 }

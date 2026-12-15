@@ -1686,6 +1686,7 @@ func init() {
 	tuiRepoPath = func() (string, error) { return filepath.Join(dir, "tui-repo"), nil }
 	tuiProjectPath = func() (string, error) { return filepath.Join(dir, "tui-project"), nil }
 	projectCachePath = func() (string, error) { return filepath.Join(dir, "projects.json"), nil }
+	projectsDir = func() (string, error) { return filepath.Join(dir, "projects"), nil }
 }
 
 // withTUIRepo gives the test an active repo file of its own, saved as

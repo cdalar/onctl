@@ -42,7 +42,7 @@ func TestBacklogRunOnALedgerGetsTheNotes(t *testing.T) {
 	t.Cleanup(func() { repoHasGoMod = oldGoMod })
 
 	a := backlog.Action{Kind: backlog.Launch, Item: 3, Repo: "acme/web", Box: "web-fix-1a2b", Run: backlog.Code, Goal: "fix the login bug"}
-	o, task, err := backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &bytes.Buffer{})
+	o, task, err := backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &bytes.Buffer{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"acme/web", "acme/web-project"}, o.Repos)
 	assert.Equal(t, "gh-tok", f.token)
@@ -51,7 +51,7 @@ func TestBacklogRunOnALedgerGetsTheNotes(t *testing.T) {
 
 	// A follow-up on the code's pull request gets no notes.
 	a.Run, a.PR, a.Branch = backlog.CIFix, 7, "onctl/ab12"
-	o, task, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &bytes.Buffer{})
+	o, task, err = backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &bytes.Buffer{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"acme/web"}, o.Repos)
 	assert.NotContains(t, task.Prompt, "web-project")

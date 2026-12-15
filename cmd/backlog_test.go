@@ -30,15 +30,22 @@ func (f *mergeForge) Merge(_ context.Context, repo string, n int, method, head s
 	return nil
 }
 
-// stubBacklogHere makes the backlog a file in a temporary directory, and
-// its forge f.
+// stubBacklogHere makes this machine's backlog a file in a temporary
+// directory, and its forge f; a project's is in a directory of its own
+// beside it.
 func stubBacklogHere(t *testing.T, f forge.Code) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "backlog.json")
-	oldL, oldF := backlogLocal, backlogForge
-	backlogLocal = func() *backlog.Local { return &backlog.Local{Path: path, Command: "onctl"} }
+	dir := t.TempDir()
+	path := filepath.Join(dir, "backlog.json")
+	oldL, oldF := backlogLocalFor, backlogForge
+	backlogLocalFor = func(project string) *backlog.Local {
+		if project == "" {
+			return &backlog.Local{Path: path, Command: "onctl"}
+		}
+		return &backlog.Local{Path: filepath.Join(dir, "projects", project, "backlog.json"), Command: "onctl", Project: project}
+	}
 	backlogForge = func(context.Context) (forge.Code, error) { return f, nil }
-	t.Cleanup(func() { backlogLocal, backlogForge = oldL, oldF })
+	t.Cleanup(func() { backlogLocalFor, backlogForge = oldL, oldF })
 	for _, c := range append([]*cobra.Command{backlogCmd}, backlogCmd.Commands()...) {
 		c.SetContext(t.Context())
 	}
@@ -155,18 +162,18 @@ func TestBacklogDispatchNeeds(t *testing.T) {
 
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
-	if _, err := backlogLauncher(); err != nil {
+	if _, err := backlogLauncher(backlogLocal()); err != nil {
 		assert.Contains(t, err.Error(), "onctl claude login")
 	} else {
 		t.Skip("a Claude token is saved in this machine's Keychain")
 	}
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "tok")
 	t.Setenv("ONCTL_GITHUB_TOKEN", "")
-	if _, err := backlogLauncher(); err != nil {
+	if _, err := backlogLauncher(backlogLocal()); err != nil {
 		assert.Contains(t, err.Error(), "ONCTL_GITHUB_TOKEN")
 	}
 	t.Setenv("ONCTL_GITHUB_TOKEN", "gh-tok")
-	_, err = backlogLauncher()
+	_, err = backlogLauncher(backlogLocal())
 	assert.NoError(t, err)
 }
 
@@ -241,7 +248,7 @@ func TestBacklogRunGetsItsHarness(t *testing.T) {
 	a := backlog.Action{Kind: backlog.Launch, Item: 3, Repo: "acme/web", Box: "web-fix-1a2b", Run: backlog.Code, Goal: "fix the login bug"}
 
 	var log bytes.Buffer
-	o, task, err := backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	o, task, err := backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
 	require.NoError(t, err)
 	assert.NotNil(t, o.Configure)
 	assert.Contains(t, log.String(), "An unattended run gets the pr-only (o/h@main 0123456) harness")
@@ -251,19 +258,19 @@ func TestBacklogRunGetsItsHarness(t *testing.T) {
 
 	log.Reset()
 	a.Harness = "none"
-	o, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	o, _, err = backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
 	require.NoError(t, err)
 	assert.Nil(t, o.Configure)
 	assert.NotContains(t, log.String(), "harness")
 
 	a.Harness = "docs"
-	o, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	o, _, err = backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
 	require.NoError(t, err)
 	assert.NotNil(t, o.Configure)
 	assert.NotContains(t, log.String(), "pr-only", "a harness with rules of its own stands in for pr-only")
 
 	a.Harness = "nope"
-	_, _, err = backlogRun(t.Context(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
+	_, _, err = backlogRun(t.Context(), backlogLocal(), a, "CLAUDE_CODE_OAUTH_TOKEN=x", "", "gh-tok", &log)
 	assert.ErrorContains(t, err, "--harness nope")
 }
 
