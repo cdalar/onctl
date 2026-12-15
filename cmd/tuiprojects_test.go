@@ -65,3 +65,11 @@ func TestTUIProjects(t *testing.T) {
 	assert.Empty(t, loadActiveProject(), "enter on the active project makes none active")
 	assert.Contains(t, m.View(), "enter on :projects")
 }
+
+// a on an Azure DevOps project starts its session with --egress proxy:
+// without it the session is refused, its PAT never going to the box.
+func TestClaudeProjectArgsAzureDevOps(t *testing.T) {
+	args := claudeProjectArgs(adoProject, "")
+	assert.Contains(t, strings.Join(args, " "), "claude --project "+adoProject+" --egress proxy")
+	assert.NotContains(t, strings.Join(claudeProjectArgs("acme/shop-project", ""), " "), "--egress")
+}

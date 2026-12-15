@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -326,12 +327,31 @@ func ReadDir(dir string) func(rel string) ([]byte, error) {
 // (owner/name), nil if project.yaml doesn't list it. Case is ignored, as
 // GitHub ignores it; https and ssh urls, with or without .git, match.
 func (p *Project) RepoFor(repo string) *Repo {
+	id := repo
+	if strings.Contains(repo, "://") {
+		id = RepoID(repo)
+	}
 	for i := range p.Repos {
-		if strings.EqualFold(GitHubRepo(p.Repos[i].URL), repo) {
+		if got := RepoID(p.Repos[i].URL); got != "" && strings.EqualFold(got, id) {
 			return &p.Repos[i]
 		}
 	}
 	return nil
+}
+
+// RepoID is how a repository is named on the command line: owner/name on
+// GitHub, the https URL https://host/collection/project/_git/name on
+// Azure DevOps (spaces spelt %20, no trailing / or .git); "" for anything
+// else.
+func RepoID(u string) string {
+	if gh := GitHubRepo(u); gh != "" {
+		return gh
+	}
+	parsed, err := url.Parse(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(u), "/"), ".git"))
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || !strings.Contains(parsed.Path, "/_git/") {
+		return ""
+	}
+	return (&url.URL{Scheme: "https", Host: strings.ToLower(parsed.Host), Path: parsed.Path}).String()
 }
 
 // GitHubRepo is owner/name of a github.com url, "" for any other.

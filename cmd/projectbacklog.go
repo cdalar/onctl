@@ -81,6 +81,13 @@ var backlogLocalFor = func(project string) *backlog.Local {
 		}
 		return &backlog.Local{Path: filepath.Join(home, boxrun.CLI.Dir, "backlog.json"), Command: "onctl"}
 	}
+	if boxrun.IsAzureDevOps(project) {
+		// Its tasks would be work items: not built yet. Every use says so.
+		return &backlog.Local{Path: filepath.Join(os.TempDir(), "onctl-no-backlog.json"), Command: "onctl", Project: project,
+			Tasks: func(context.Context) (forge.Tasks, error) {
+				return nil, errors.New("an Azure DevOps project has no backlog yet: its tasks would be work items, which onctl doesn't keep tasks in yet")
+			}}
+	}
 	dir, err := projectStateDir(project)
 	if err != nil {
 		dir = filepath.Join(".", "invalid-project") // refused by its ledger's project.yaml read, not here

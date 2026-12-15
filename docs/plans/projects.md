@@ -1,8 +1,9 @@
 # Projects: pick one, then work on it
 
 Status: steps 1 to 5 built (`project init`, with `project migrate` for a
-ledger set before projects). Next: step 6, Azure DevOps. The main choices are
-decided (at the end). Builds on
+ledger set before projects), and step 6's listing and sessions on Azure
+DevOps. Next: an Azure DevOps project's backlog (work items), a plan of its
+own. The main choices are decided (at the end). Builds on
 `2026-12-09-1200-feat-overlay-knowledge-plan.md` (notes, `project.yaml`,
 ledger), which stays true except for the names: "overlay" goes.
 
@@ -177,9 +178,9 @@ index is rebuilt from the issues.
 Sessions there need `--egress proxy`, and `--overlay` refuses it. The
 missing pieces are separate:
 
-- **listing and sessions:** list repositories and read a file in
-  `pkg/forge`, and match Azure DevOps URLs in `project.yaml`
-  (`overlay.RepoFor` only knows GitHub's);
+- **listing and sessions** (built): list repositories, read a file, a
+  head and a diff in `pkg/forge`; `project.yaml` names repositories by URL
+  (`project.RepoID`); the tui starts a session with `--egress proxy`;
 - **backlog:** `forge.Tasks` on work items, which aren't per repository.
   A plan of its own.
 

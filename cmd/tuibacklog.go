@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"strconv"
 	"strings"
 	"time"
@@ -120,7 +121,7 @@ func (m *tuiModel) switchBacklog() {
 	m.bl, m.backlog, m.backlogAt, m.backlogAllRepo = nil, nil, time.Time{}, false
 	delete(m.loaded, "backlog")
 	delete(m.listErr, "backlog")
-	if m.activeProject != "" && !dispatchStopped(m.activeProject) {
+	if m.activeProject != "" && !boxrun.IsAzureDevOps(m.activeProject) && !dispatchStopped(m.activeProject) {
 		m.disps.start(m.activeProject)
 	}
 	m.disp = m.disps.of(m.activeProject)

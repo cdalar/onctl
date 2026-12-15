@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cdalar/onctl/pkg/forge"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -200,4 +201,62 @@ func TestInitProject(t *testing.T) {
 	_, err = initProject(t.Context(), "other/x", "acme", []string{"acme/x"}, &out)
 	assert.Error(t, err, "two owners")
 	assert.Len(t, created, 2)
+}
+
+// Projects on Azure DevOps are found in the collections onctl.yaml or
+// ONCTL_ADO_COLLECTIONS names, by the same rule as GitHub's: named
+// <name>-project, confirmed by project.yaml. GitHub failing doesn't hide
+// them; it is said, as is a collection that failed.
+func TestAzureDevOpsProjects(t *testing.T) {
+	withProjects(t, nil, nil)
+	f, _ := withAzureProject(t)
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
+	t.Setenv("ONCTL_ADO_COLLECTIONS", "https://ado.internal/DefaultCollection/, https://down.internal/C")
+	listGitHubRepos = func(context.Context) ([]ghRepo, error) { return nil, errors.New("gh: not logged in") }
+	saved := listAzureRepos
+	t.Cleanup(func() { listAzureRepos = saved })
+	listAzureRepos = func(_ context.Context, collection string) ([]forge.AzureRepo, error) {
+		if collection != "https://ado.internal/DefaultCollection" {
+			return nil, errors.New("connection refused")
+		}
+		return []forge.AzureRepo{
+			{Project: "proj", Name: "web-project", WebURL: adoProject},
+			{Project: "proj", Name: "api-project", WebURL: "https://ado.internal/DefaultCollection/proj/_git/api-project"},
+			{Project: "proj", Name: "web", WebURL: adoWeb},
+		}, nil
+	}
+
+	c, err := loadProjects(t.Context(), true)
+	require.NoError(t, err)
+	require.Len(t, c.Projects, 1)
+	p := c.Projects[0]
+	assert.Equal(t, adoProject, p.Repo)
+	assert.Equal(t, "web", p.Name)
+	assert.Equal(t, []string{adoWeb}, p.Repos, "its repositories by URL, as --repo takes them")
+	assert.Equal(t, "DefaultCollection/proj", p.Owner())
+	assert.Contains(t, c.Unconfirmed["https://ado.internal/DefaultCollection/proj/_git/api-project"], "no project.yaml")
+	assert.Len(t, c.Failed, 2, "GitHub and the collection that failed")
+
+	repo, err := lookupProject(t.Context(), "web")
+	require.NoError(t, err)
+	assert.Equal(t, adoProject, repo)
+	_, err = lookupProject(t.Context(), "api")
+	assert.ErrorContains(t, err, "isn't a project yet")
+
+	// Using it makes it active, but marks no backlog to dispatch: it has none.
+	savedDir := projectsDir
+	t.Cleanup(func() { projectsDir = savedDir })
+	projectsDir = func() (string, error) { return filepath.Join(t.TempDir(), "projects"), nil }
+	_, err = useProject(&p)
+	require.NoError(t, err)
+	assert.Equal(t, adoProject, loadActiveProject())
+	assert.Empty(t, madeActiveHere())
+	_, err = backlogLocalFor(adoProject).Tasks(t.Context())
+	assert.ErrorContains(t, err, "no backlog yet")
+	_ = f
+
+	// Every place failing is an error, not an empty list.
+	listAzureRepos = func(context.Context, string) ([]forge.AzureRepo, error) { return nil, errors.New("down") }
+	_, err = loadProjects(t.Context(), true)
+	assert.ErrorContains(t, err, "not logged in")
 }

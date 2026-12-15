@@ -54,3 +54,19 @@ func TestPromptNoRepoNotes(t *testing.T) {
 	got := Prompt("a/o", "/w/o", []Target{{Repo: "a/b", Dir: "/w/b", Base: "1", Project: &Repo{Name: "b"}, NoRepoNotes: true}})
 	assert.Contains(t, got, "- a/b (/w/b): no repository notes yet (they would go in /w/o/repos/b/AGENTS.md)")
 }
+
+// A session on an Azure DevOps project isn't told of a backlog in GitHub
+// issues, which it hasn't: it would run gh against a repository that
+// isn't on GitHub.
+func TestSessionPromptAzureDevOps(t *testing.T) {
+	got := SessionPrompt("https://ado/c/p/_git/shop-project", "/root/workspace/shop-project", nil)
+	if strings.Contains(got, "gh api") || strings.Contains(got, "GitHub issues") {
+		t.Errorf("an Azure DevOps project's session is told of GitHub issues:\n%s", got)
+	}
+	if !strings.Contains(got, "Never merge the notes' pull request") || !strings.Contains(got, "When a task is done, record") {
+		t.Errorf("the rest of the prompt is missing:\n%s", got)
+	}
+	if gh := SessionPrompt("acme/shop-project", "/root/workspace/shop-project", nil); !strings.Contains(gh, "gh api repos/acme/shop-project/issues") {
+		t.Errorf("a GitHub project lost its backlog:\n%s", gh)
+	}
+}

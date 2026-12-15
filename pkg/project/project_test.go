@@ -178,3 +178,24 @@ func TestRepoFor(t *testing.T) {
 	assert.Nil(t, p.RepoFor("acme/api"), "another host's repository isn't GitHub's")
 	assert.Nil(t, p.RepoFor("cdalar/onctl-docs"))
 }
+
+// A project on Azure DevOps lists its repositories by URL: found however
+// the URL is spelt, as GitHub's are.
+func TestRepoForAzureDevOps(t *testing.T) {
+	p := &Project{Repos: []Repo{
+		{Name: "web", URL: "https://ADO.internal/DefaultCollection/Web Shop/_git/web.git"},
+		{Name: "api", URL: "https://github.com/acme/api"},
+	}}
+	if r := p.RepoFor("https://ado.internal/DefaultCollection/Web%20Shop/_git/web"); r == nil || r.Name != "web" {
+		t.Errorf("RepoFor(ado url) = %v", r)
+	}
+	if r := p.RepoFor("acme/api"); r == nil || r.Name != "api" {
+		t.Errorf("RepoFor(github) = %v", r)
+	}
+	if r := p.RepoFor("https://ado.internal/DefaultCollection/Web%20Shop/_git/other"); r != nil {
+		t.Errorf("another repository matched: %v", r)
+	}
+	if got := RepoID("https://ado.internal/c/p/_git/r/"); got != "https://ado.internal/c/p/_git/r" {
+		t.Errorf("RepoID = %q", got)
+	}
+}

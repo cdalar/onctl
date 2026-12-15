@@ -23,6 +23,7 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/spf13/viper"
 )
 
 // Projects found with the credentials there are (docs/plans/projects.md):
@@ -33,6 +34,13 @@ import (
 // of GitHub again when an hour old, as :repos is. `onctl project ls`,
 // `project use` and :projects (tuiprojects.go) show it, and `claude
 // --project shop` looks a short name up in it.
+
+// readProjectConfig reads onctl.yaml for azureDevOps.collections: no
+// provider is set up for onctl project, so it isn't read yet. Having
+// none is fine.
+func readProjectConfig() {
+	_ = ReadConfig()
+}
 
 // projectSuffix ends a project repository's name.
 const projectSuffix = "-project"
@@ -51,7 +59,16 @@ type foundProject struct {
 }
 
 // Owner is the account the project's repository belongs to.
+// On Azure DevOps it is collection/project.
 func (p foundProject) Owner() string {
+	if boxrun.IsAzureDevOps(p.Repo) {
+		collection, repo, err := forge.AzureRepoURL(p.Repo)
+		if err != nil {
+			return "-"
+		}
+		project, _, _ := strings.Cut(repo, "/")
+		return path.Base(collection) + "/" + project
+	}
 	owner, _, _ := strings.Cut(p.Repo, "/")
 	return owner
 }
@@ -76,6 +93,9 @@ type projectCache struct {
 	FetchedAt   time.Time         `json:"fetched_at"`
 	Projects    []foundProject    `json:"projects"`
 	Unconfirmed map[string]string `json:"unconfirmed,omitempty"`
+	// Failed is where projects couldn't be looked for, with why: GitHub,
+	// or an Azure DevOps collection, when another one worked.
+	Failed []string `json:"failed,omitempty"`
 }
 
 // projectCachePath is where the projects found are kept. A variable for
@@ -141,6 +161,37 @@ func loadProjects(ctx context.Context, force bool) (*projectCache, error) {
 	if c := readProjectCache(); c != nil && !force && time.Since(c.FetchedAt) < repoCacheMaxAge {
 		return c, nil
 	}
+	c, err := findGitHubProjects(ctx, force)
+	collections := azureCollections()
+	if err != nil {
+		if len(collections) == 0 {
+			return nil, err
+		}
+		// Azure DevOps' projects are worth listing all the same.
+		c = &projectCache{FetchedAt: time.Now(), Unconfirmed: map[string]string{}, Failed: []string{"GitHub: " + err.Error()}}
+	}
+	for _, col := range collections {
+		ps, unconfirmed, err := findAzureProjects(ctx, col)
+		if err != nil {
+			c.Failed = append(c.Failed, col+": "+err.Error())
+			continue
+		}
+		c.Projects = append(c.Projects, ps...)
+		for r, why := range unconfirmed {
+			c.Unconfirmed[r] = why
+		}
+	}
+	if len(c.Failed) > len(collections) {
+		// Every place failed: nothing to cache.
+		return nil, errors.New(strings.Join(c.Failed, "; "))
+	}
+	writeProjectCache(c)
+	return c, nil
+}
+
+// findGitHubProjects is the projects among the repositories gh's account
+// can reach.
+func findGitHubProjects(ctx context.Context, force bool) (*projectCache, error) {
 	var repos []ghRepo
 	if c := readRepoCache(); c != nil && !force && time.Since(c.FetchedAt) < repoCacheMaxAge {
 		repos = c.Repos
@@ -155,9 +206,69 @@ func loadProjects(ctx context.Context, force bool) (*projectCache, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := findProjects(ctx, repos, src)
-	writeProjectCache(c)
-	return c, nil
+	return findProjects(ctx, repos, src), nil
+}
+
+// azureCollections are the Azure DevOps collections projects are looked
+// for in: ONCTL_ADO_COLLECTIONS (comma-separated), and azureDevOps.collections
+// in onctl.yaml -- a PAT doesn't say which it is for.
+func azureCollections() []string {
+	var cs []string
+	seen := map[string]bool{}
+	for _, c := range append(strings.Split(os.Getenv("ONCTL_ADO_COLLECTIONS"), ","), viper.GetStringSlice("azureDevOps.collections")...) {
+		c = strings.TrimRight(strings.TrimSpace(c), "/")
+		if c != "" && !seen[strings.ToLower(c)] {
+			seen[strings.ToLower(c)] = true
+			cs = append(cs, c)
+		}
+	}
+	return cs
+}
+
+// listAzureRepos is the repositories of collection, read with the PAT. A
+// variable for tests.
+var listAzureRepos = func(ctx context.Context, collection string) ([]forge.AzureRepo, error) {
+	pat, err := azureDevOpsPAT("listing projects", collection)
+	if err != nil {
+		return nil, err
+	}
+	return forge.NewAzureDevOps(collection, pat).Repos(ctx)
+}
+
+// findAzureProjects is collection's projects, and the repositories named
+// like one that aren't, with why: as findProjects, by URL.
+func findAzureProjects(ctx context.Context, collection string) ([]foundProject, map[string]string, error) {
+	repos, err := listAzureRepos(ctx, collection)
+	if err != nil {
+		return nil, nil, err
+	}
+	var candidates []ghRepo
+	for _, r := range repos {
+		id := project.RepoID(r.WebURL)
+		if id == "" {
+			continue
+		}
+		candidates = append(candidates, ghRepo{FullName: id, HTMLURL: r.WebURL, Private: true})
+	}
+	var found []foundProject
+	unconfirmed := map[string]string{}
+	for _, r := range candidates {
+		short := strings.TrimSuffix(strings.ToLower(path.Base(r.FullName)), projectSuffix)
+		if short == strings.ToLower(path.Base(r.FullName)) || short == "" {
+			continue
+		}
+		src, err := projectSourceFor(ctx, r.FullName, "")
+		if err != nil {
+			return nil, nil, err
+		}
+		p, why := confirmProject(ctx, src, r, short)
+		if why != "" {
+			unconfirmed[r.FullName] = why
+			continue
+		}
+		found = append(found, *p)
+	}
+	return found, unconfirmed, nil
 }
 
 // findProjects reads the project.yaml of each repository named like a
@@ -215,7 +326,7 @@ func confirmProject(ctx context.Context, src projectSource, r ghRepo, short stri
 	}
 	f := &foundProject{Repo: r.FullName, Name: p.Name, Private: r.Private, Description: r.Description, PushedAt: r.PushedAt, HTMLURL: r.HTMLURL}
 	for _, pr := range p.Repos {
-		name := project.GitHubRepo(pr.URL)
+		name := project.RepoID(pr.URL)
 		if name == "" {
 			name = pr.URL
 		}
@@ -263,11 +374,11 @@ func lookupProject(ctx context.Context, name string) (string, error) {
 		return name, nil // a repository named otherwise (an overlay's): project.yaml says if it is one
 	}
 	for repo, why := range c.Unconfirmed {
-		if _, n, _ := strings.Cut(repo, "/"); strings.EqualFold(n, short+projectSuffix) {
+		if strings.EqualFold(path.Base(repo), short+projectSuffix) {
 			return "", fmt.Errorf("%s isn't a project yet: %s (merge its bootstrap pull request, or run onctl claude --project %s --bootstrap --repo ...)", repo, why, repo)
 		}
 	}
-	return "", fmt.Errorf("no project called %s among those your GitHub account can reach (onctl project ls); a repository beyond the 500 most recently pushed needs naming in full, owner/%s%s", short, short, projectSuffix)
+	return "", fmt.Errorf("no project called %s among those your GitHub account (and Azure DevOps collections) can reach (onctl project ls); a repository beyond the 500 most recently pushed needs naming in full, owner/%s%s", short, short, projectSuffix)
 }
 
 // matchProjects are the repositories of the projects called short, of
@@ -351,7 +462,7 @@ func useProject(p *foundProject) (clearedRepo bool, err error) {
 	if p != nil {
 		repo = p.Repo
 	}
-	if p != nil {
+	if p != nil && !boxrun.IsAzureDevOps(p.Repo) { // an Azure DevOps project has no backlog yet
 		// From now on its backlog is dispatched here (projectbacklog.go).
 		if err := markMadeActive(p.Repo); err != nil {
 			return false, fmt.Errorf("keeping the project's state: %w", err)
@@ -399,6 +510,7 @@ var projectLsCmd = &cobra.Command{
 	Short:   "List the projects your GitHub account can reach",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		readProjectConfig()
 		c, err := loadProjects(cmd.Context(), projectLsRefresh)
 		if err != nil {
 			return err
@@ -435,7 +547,10 @@ func printProjects(out io.Writer, c *projectCache, active string) {
 			_, _ = fmt.Fprintf(out, "  %s: %s\n", r, c.Unconfirmed[r])
 		}
 	}
-	_, _ = fmt.Fprintf(out, "\nListed %s ago; --refresh asks GitHub again.\n", vmAge(c.FetchedAt))
+	for _, f := range c.Failed {
+		_, _ = fmt.Fprintf(out, "\nNot looked for in %s\n", f)
+	}
+	_, _ = fmt.Fprintf(out, "\nListed %s ago; --refresh asks again.\n", vmAge(c.FetchedAt))
 }
 
 var projectUseCmd = &cobra.Command{
@@ -465,6 +580,7 @@ with --project.`,
 			}
 			return errors.New("no project is active: onctl project use <name>")
 		}
+		readProjectConfig()
 		repo, err := lookupProject(cmd.Context(), args[0])
 		if err != nil {
 			return err

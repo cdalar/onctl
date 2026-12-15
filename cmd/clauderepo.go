@@ -70,7 +70,7 @@ func githubRepos(repos []string) []string {
 
 // checkAzureDevOps refuses what an Azure DevOps repository can't do yet.
 // Its PAT never reaches the box (sandbox-proxy adds it), so it needs
-// --egress proxy; --issue and --project talk to GitHub's API.
+// --egress proxy; --issue talks to GitHub's API.
 func checkAzureDevOps(repos []string) error {
 	if len(githubRepos(repos)) == len(repos) {
 		return nil
@@ -80,8 +80,6 @@ func checkAzureDevOps(repos []string) error {
 		return errors.New("an Azure DevOps repository needs --egress proxy (onctl -p fc): its PAT stays on this host, and sandbox-proxy adds it to the box's requests")
 	case claudeIssue != 0:
 		return errors.New("--issue works with GitHub repositories only, for now")
-	case claudeProject != "":
-		return errors.New("--project works with GitHub repositories only, for now")
 	}
 	return nil
 }
@@ -277,7 +275,11 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 		if claudeBootstrap {
 			add = projectBootstrapPrompt
 		}
-		more, err := add(cmd.Context(), projectGitHub(token), cloned[n], dirs[n], repos, dirs[:n])
+		src, err := projectSourceFor(cmd.Context(), cloned[n], token)
+		if err != nil {
+			return none, nil, err
+		}
+		more, err := add(cmd.Context(), src, cloned[n], dirs[n], repos, dirs[:n])
 		if err != nil {
 			return none, nil, err
 		}
@@ -295,13 +297,13 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 // --box names one: several repositories' default, claude-workspace, would
 // be every project's.
 func projectSession(ctx context.Context, o *boxrun.Options, repos, cloned []string) error {
-	token, err := projectToken(ctx)
+	n := len(repos)
+	src, err := projectSourceFor(ctx, cloned[n], "")
 	if err != nil {
 		return err
 	}
-	n := len(repos)
 	dirs, _ := boxrun.RepoDirs(cloned)
-	ts, err := projectTargets(ctx, projectGitHub(token), cloned[n], repos, dirs[:n])
+	ts, err := projectTargets(ctx, src, cloned[n], repos, dirs[:n])
 	if err != nil {
 		return err
 	}
