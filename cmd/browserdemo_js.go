@@ -14,7 +14,8 @@ import (
 )
 
 // demo is the browser build's in-memory provider: a handful of made-up
-// VMs to try the tui on without a cloud account. Create, pause, resume
+// VMs to try the tui on without a cloud account, each of them a Linux in
+// the user's browser tab (a shell boots Alpine there, linux.js). Create, pause, resume
 // and destroy change them, with a short wait so the tui's spinners show,
 // and nothing outlives the page. Its addresses are from 203.0.113.0/24,
 // the documentation range, so none of them is anyone's.
@@ -37,10 +38,10 @@ var demoSizes = []cloud.CloudSize{
 	{Name: "arm-medium", VCPU: 2, MemoryMiB: 4096, DiskGiB: 40, Arch: "arm", HourlyPrice: "€0.010", MonthlyPrice: "€6.00"},
 }
 
+// demoImages is the one image a demo VM's shell really boots: Alpine, in
+// the browser tab (docs/static/play/linux.js, web/linux/fetch.sh).
 var demoImages = []cloud.CloudImage{
-	{Name: "ubuntu-24.04", Description: "Ubuntu 24.04", Type: "system", OSFlavor: "ubuntu", OSVersion: "24.04"},
-	{Name: "debian-12", Description: "Debian 12", Type: "system", OSFlavor: "debian", OSVersion: "12"},
-	{Name: "fedora-41", Description: "Fedora 41", Type: "system", OSFlavor: "fedora", OSVersion: "41"},
+	{Name: "alpine-in-browser", Description: "Alpine Linux, run in your browser tab", Type: "system", OSFlavor: "alpine", OSVersion: "3.24"},
 }
 
 func newDemoProvider() *demo {
@@ -50,10 +51,10 @@ func newDemoProvider() *demo {
 		name, size, image, status string
 		age                       time.Duration
 	}{
-		{"web-1", "medium", "ubuntu-24.04", "running", 72 * time.Hour},
-		{"api-1", "large", "ubuntu-24.04", "running", 30 * time.Hour},
-		{"k3s-server", "medium", "debian-12", "running", 5 * time.Hour},
-		{"build-cache", "small", "debian-12", "paused", 240 * time.Hour},
+		{"web-1", "medium", "alpine-in-browser", "running", 72 * time.Hour},
+		{"api-1", "large", "alpine-in-browser", "running", 30 * time.Hour},
+		{"k3s-server", "medium", "alpine-in-browser", "running", 5 * time.Hour},
+		{"build-cache", "small", "alpine-in-browser", "paused", 240 * time.Hour},
 	} {
 		d.add(cloud.Vm{Name: v.name, Type: v.size, Image: v.image, Status: v.status, CreatedAt: now.Add(-v.age)})
 	}
@@ -66,7 +67,7 @@ func (d *demo) add(vm cloud.Vm) cloud.Vm {
 	d.n++
 	vm.ID = fmt.Sprintf("%d", 1000+d.n)
 	vm.Provider = "demo"
-	vm.Location = "demo-1"
+	vm.Location = "your-browser"
 	vm.IP = fmt.Sprintf("203.0.113.%d", 10+d.n)
 	vm.PrivateIP = fmt.Sprintf("10.0.0.%d", 10+d.n)
 	vm.SSHPort = 22
@@ -119,7 +120,7 @@ func (d *demo) Deploy(vm cloud.Vm) (cloud.Vm, error) {
 		vm.Type = "medium"
 	}
 	if vm.Image == "" {
-		vm.Image = "ubuntu-24.04"
+		vm.Image = "alpine-in-browser"
 	}
 	vm.Status = "running"
 	vm.CreatedAt = time.Time{}
