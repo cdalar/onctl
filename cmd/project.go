@@ -8,7 +8,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -17,7 +20,9 @@ import (
 
 	"github.com/cdalar/onctl/pkg/forge"
 	"github.com/cdalar/onctl/pkg/project"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // Projects found with the credentials there are (docs/plans/projects.md):
@@ -488,6 +493,153 @@ func init() {
 	projectLsCmd.Flags().BoolVar(&projectLsRefresh, "refresh", false, "ask GitHub again instead of using the list found in the last hour")
 	projectUseCmd.Flags().BoolVar(&projectUseNone, "none", false, "make no project active")
 	projectMigrateCmd.Flags().BoolVar(&projectMigrateYes, "yes", false, "rename the repository without asking")
-	projectCmd.AddCommand(projectLsCmd, projectUseCmd, projectMigrateCmd)
+	projectInitCmd.Flags().StringSliceVarP(&projectInitRepos, "repo", "R", nil, "a repository of the project (owner/name); repeat or comma-separate")
+	projectInitCmd.Flags().StringVar(&projectInitOwner, "owner", "", "the account or organization the project repository is created under (default: the first --repo's owner)")
+	projectCmd.AddCommand(projectLsCmd, projectUseCmd, projectMigrateCmd, projectInitCmd)
 	rootCmd.AddCommand(projectCmd)
+}
+
+// projectNamePattern is a project's name: one folder name, as project.yaml's.
+var projectNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+
+// ownerPattern is a GitHub account's or organization's name.
+var ownerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
+
+var (
+	projectInitRepos []string
+	projectInitOwner string
+)
+
+// createProjectRepo creates owner/name on GitHub, private, with a README.
+// A variable for tests.
+var createProjectRepo = func(ctx context.Context, owner, name, description string) error {
+	token, err := forge.GitHubToken(ctx, "github.com")
+	if err != nil {
+		return fmt.Errorf("creating %s/%s: %w", owner, name, err)
+	}
+	return forge.NewGitHub("github.com", token).CreateRepo(ctx, owner, name, description)
+}
+
+// runBootstrap runs `onctl claude --project repo --bootstrap --repo ...`
+// in this terminal. A variable for tests.
+var runBootstrap = func(args []string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	c := exec.Command(exe, args...)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return c.Run()
+}
+
+// projectInitWait is how long init waits for a repository it created to
+// have its first commit, which the bootstrap starts from.
+var projectInitWait = 20 * time.Second
+
+var projectInitCmd = &cobra.Command{
+	Use:   "init <name> --repo owner/name [--repo ...]",
+	Short: "Start a project: create its repository and have its first notes written",
+	Long: `Creates the private repository <name>-project (under --owner, else the
+first --repo's owner), with a README, unless it exists already, then runs
+onctl claude --project <owner>/<name>-project --bootstrap --repo ...: a
+run that reads the repositories' code and opens a pull request on the new
+repository with its project.yaml and first notes for agents. Once you
+merge that, <name> is a project (onctl project ls).
+
+  onctl project init shop --repo acme/shop --repo acme/shop-web`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		ctx, cancel := context.WithTimeout(cmd.Context(), 2*time.Minute)
+		defer cancel()
+		repo, err := initProject(ctx, args[0], projectInitOwner, projectInitRepos, os.Stdout)
+		if err != nil {
+			return err
+		}
+		boot := append([]string{"claude", "--project", repo, "--bootstrap"}, repoArgs(projectInitRepos)...)
+		// The root flags given (-p ...): the run picks its provider as
+		// onctl claude does.
+		rootCmd.PersistentFlags().VisitAll(func(f *pflag.Flag) {
+			if f.Changed {
+				boot = append(boot, "--"+f.Name, f.Value.String())
+			}
+		})
+		if err := runBootstrap(boot); err != nil {
+			return fmt.Errorf("the bootstrap run: %w (again: onctl %s)", err, strings.Join(boot, " "))
+		}
+		short := strings.TrimSuffix(path.Base(repo), projectSuffix)
+		fmt.Printf("\nWhen you merge the notes pull request on %s, %s is a project: onctl project use %s.\n", repo, short, short)
+		return nil
+	},
+}
+
+func repoArgs(repos []string) []string {
+	var args []string
+	for _, r := range repos {
+		args = append(args, "--repo", r)
+	}
+	return args
+}
+
+// initProject is project init up to the bootstrap: the project repository
+// name means, created when it doesn't exist, and checked to be one the
+// bootstrap can write the first notes in.
+func initProject(ctx context.Context, name, owner string, repos []string, out io.Writer) (string, error) {
+	if len(repos) == 0 {
+		return "", errors.New("--repo owner/name: the repositories the project is made of (repeat or comma-separate)")
+	}
+	for i, r := range repos {
+		parsed, err := boxrun.ParseRepo(r)
+		if err != nil || boxrun.IsAzureDevOps(parsed) {
+			return "", fmt.Errorf("--repo %s: a GitHub repository, owner/name", r)
+		}
+		repos[i] = parsed
+	}
+	if o, n, ok := strings.Cut(name, "/"); ok {
+		if owner != "" && !strings.EqualFold(owner, o) {
+			return "", fmt.Errorf("%s names the owner %s, and --owner %s: give one", name, o, owner)
+		}
+		owner, name = o, n
+	}
+	short := strings.TrimSuffix(strings.ToLower(name), projectSuffix)
+	if !projectNamePattern.MatchString(short) || strings.Contains(short, "..") {
+		return "", fmt.Errorf("%q: a project's name is letters, digits, ., _ and -", name)
+	}
+	if owner == "" {
+		owner, _, _ = strings.Cut(repos[0], "/")
+	}
+	if !ownerPattern.MatchString(owner) {
+		return "", fmt.Errorf("%q isn't a GitHub account or organization", owner)
+	}
+	repo := owner + "/" + short + projectSuffix
+	src, err := projectFiles(ctx)
+	if err != nil {
+		return "", err
+	}
+	if _, err := src.File(ctx, repo, project.ProjectFile); err == nil {
+		return "", fmt.Errorf("%s already has a %s: it's a project (onctl project use %s)", repo, project.ProjectFile, short)
+	}
+	if _, _, err := src.Head(ctx, repo); err != nil {
+		_, _ = fmt.Fprintf(out, "Creating %s, private, with a README...\n", repo)
+		if err := createProjectRepo(ctx, owner, short+projectSuffix, "Project "+short+": notes for agents and the backlog (onctl)"); err != nil {
+			return "", fmt.Errorf("creating %s: %w (if it exists, push a first commit to it: a README will do)", repo, err)
+		}
+		// Its README commit, which the notes pull request starts from,
+		// shows a moment after.
+		deadline := time.Now().Add(projectInitWait)
+		for {
+			if _, _, err = src.Head(ctx, repo); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				return "", fmt.Errorf("%s was created, but has no commit yet: %w", repo, err)
+			}
+			time.Sleep(time.Second)
+		}
+	} else {
+		_, _ = fmt.Fprintf(out, "%s exists, with no %s: writing its first notes.\n", repo, project.ProjectFile)
+	}
+	if c, err := projectCachePath(); err == nil {
+		_ = os.Remove(c) // found again once its notes are merged
+	}
+	return repo, nil
 }

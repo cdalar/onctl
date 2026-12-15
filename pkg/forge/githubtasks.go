@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -228,5 +229,25 @@ func (g *GitHub) RenameRepo(ctx context.Context, repo, name string) error {
 	}
 	req, _ := json.Marshal(map[string]string{"name": name})
 	_, err = g.do(ctx, http.MethodPatch, fmt.Sprintf("%s/repos/%s", g.API, repo), req)
+	return err
+}
+
+// CreateRepo creates owner/name, private, with a first commit (a README),
+// under the user when owner is them (Me), else under the organization
+// owner.
+func (g *GitHub) CreateRepo(ctx context.Context, owner, name, description string) error {
+	if _, _, err := splitRepo(owner + "/" + name); err != nil {
+		return err
+	}
+	me, err := g.Me(ctx)
+	if err != nil {
+		return err
+	}
+	where := fmt.Sprintf("%s/orgs/%s/repos", g.API, url.PathEscape(owner))
+	if strings.EqualFold(owner, me) {
+		where = g.API + "/user/repos"
+	}
+	req, _ := json.Marshal(map[string]any{"name": name, "description": description, "private": true, "auto_init": true})
+	_, err = g.do(ctx, http.MethodPost, where, req)
 	return err
 }

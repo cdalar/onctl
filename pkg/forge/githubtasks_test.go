@@ -161,3 +161,17 @@ func TestRenameRepo(t *testing.T) {
 	assert.Error(t, g.RenameRepo(t.Context(), "acme/shop", "x/y"))
 	assert.Len(t, *seen, 1)
 }
+
+// A project repository is created private, with a commit for the notes
+// pull request to start from: under the user, or an organization.
+func TestCreateRepo(t *testing.T) {
+	g, seen, bodies := routedGitHub(t, map[string]func(int) (int, string){
+		"GET /user":             answer(`{"login":"cd"}`),
+		"POST /user/repos":      answer(`{}`),
+		"POST /orgs/acme/repos": answer(`{}`),
+	})
+	require.NoError(t, g.CreateRepo(t.Context(), "cd", "shop-project", "shop"))
+	assert.Equal(t, map[string]any{"name": "shop-project", "description": "shop", "private": true, "auto_init": true}, (*bodies)[1])
+	require.NoError(t, g.CreateRepo(t.Context(), "acme", "shop-project", ""))
+	assert.Equal(t, []string{"GET /user", "POST /user/repos", "GET /user", "POST /orgs/acme/repos"}, *seen)
+}

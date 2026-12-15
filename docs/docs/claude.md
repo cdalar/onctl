@@ -111,8 +111,17 @@ to that box. Claude is told which notes to read and which may be out of date
 because the code under them changed. What it learns goes into the notes as a
 pull request of its own, for you to review.
 
-A project with no `project.yaml` yet can have its first one written from the
-code, as a pull request. The repository has to exist, with at least one commit:
+To start a project:
+
+```bash
+onctl project init shop --repo owner/web --repo owner/api
+```
+
+It creates the private repository `owner/shop-project` (under `--owner`, else
+the first repository's owner), with a README, and runs a bootstrap: Claude
+reads the code and opens a pull request there with `project.yaml` and the
+first notes. Once you merge it, `shop` is a project. For a repository that
+exists already, with a commit and no `project.yaml`, the bootstrap alone is:
 
 ```bash
 onctl claude --project owner/shop-project --repo owner/web,owner/api --bootstrap

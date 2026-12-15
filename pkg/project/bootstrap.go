@@ -15,6 +15,13 @@ const BootstrapTask = "Write this project's first notes for agents: its project.
 // project repository at dir, a clone of repo with no project.yaml yet, and targets,
 // the repositories to describe (Repo, Dir and Base set; no Project).
 func BootstrapPrompt(repo, dir string, targets []Target) string {
+	// <name>-project is the project <name>: project.yaml must say so, or
+	// the project isn't found by its name (onctl project ls).
+	name, rule := "<the project, one folder name>", ""
+	if base := strings.ToLower(path.Base(repo)); strings.HasSuffix(base, "-project") && base != "-project" {
+		name = strings.TrimSuffix(base, "-project")
+		rule = fmt.Sprintf(" name is %s, exactly: the repository's name without -project, which is how the project is found;", name)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, `
 
@@ -26,7 +33,7 @@ Read the code, then change only %s. Leave the other repositories alone: no commi
 Write %s, the project's manifest, in this form:
 
 version: 1
-name: <the project, one folder name>
+name: %s
 repos:
   - name: <a folder name for the repository>
     url: <its https URL on GitHub>
@@ -34,10 +41,10 @@ repos:
     modules:
       - {name: <module>, paths: [<glob>, ...]}
 
-Rules it must follow, or every later run refuses it: version is 1; every name is a single folder name (no / or ..); each repository has a url; each module has at least one path; a path is relative to its repository's root, slash-separated, with * matching within one folder and ** any number of folders; no other fields.
+Rules it must follow, or every later run refuses it: version is 1;%s every name is a single folder name (no / or ..); each repository has a url; each module has at least one path; a path is relative to its repository's root, slash-separated, with * matching within one folder and ** any number of folders; no other fields.
 
 The repositories:
-`, dir, repo, ProjectFile, dir, path.Join(dir, ProjectFile))
+`, dir, repo, ProjectFile, dir, path.Join(dir, ProjectFile), name, rule)
 	for _, t := range targets {
 		fmt.Fprintf(&b, "- %s, in %s, at commit %s\n", t.Repo, t.Dir, t.Base)
 	}

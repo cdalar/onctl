@@ -46,3 +46,19 @@ func TestBootstrapPrompt(t *testing.T) {
 	}
 	assert.True(t, strings.HasPrefix(got, "\n\n---\n"), "it follows the task's own instructions")
 }
+
+// A repository named <name>-project is found as the project <name> only
+// when its project.yaml says name: <name>: the bootstrap is told so, and
+// the form shown still parses.
+func TestBootstrapPromptNamesTheProject(t *testing.T) {
+	got := BootstrapPrompt("acme/Shop-Project", "/w/shop-project", nil)
+	assert.Contains(t, got, "\nname: shop\n")
+	assert.Contains(t, got, "name is shop, exactly")
+	_, form, _ := strings.Cut(got, "in this form:\n\n")
+	form, _, _ = strings.Cut(form, "\n\nRules")
+	p, err := Parse([]byte(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(form, "x")))
+	require.NoError(t, err)
+	assert.Equal(t, "shop", p.Name)
+
+	assert.NotContains(t, BootstrapPrompt("acme/notes", "/w/notes", nil), "exactly", "another name: the agent picks one")
+}

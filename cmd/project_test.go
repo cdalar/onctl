@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"path/filepath"
@@ -153,4 +154,50 @@ func TestUseProject(t *testing.T) {
 	_, err = useProject(nil)
 	require.NoError(t, err)
 	assert.Empty(t, loadActiveProject())
+}
+
+// project init creates <name>-project under the first repository's owner
+// (or --owner) when it doesn't exist, waits for its first commit, and
+// hands it to the bootstrap; a repository that is already a project, or
+// a name no project can have, is refused before anything is created.
+func TestInitProject(t *testing.T) {
+	withProjects(t, nil, map[string]string{"acme/done-project:project.yaml": shopYAML("done")})
+	f := &fakeProject{files: map[string]string{"acme/done-project:project.yaml": shopYAML("done")}, heads: map[string]string{"acme/done-project": "h0"}}
+	projectFiles = func(context.Context) (projectSource, error) { return f, nil }
+	var created []string
+	orig := createProjectRepo
+	createProjectRepo = func(_ context.Context, owner, name, _ string) error {
+		created = append(created, owner+"/"+name)
+		f.heads[owner+"/"+name] = "readme" // GitHub's README commit
+		return nil
+	}
+	t.Cleanup(func() { createProjectRepo = orig })
+	var out bytes.Buffer
+
+	repo, err := initProject(t.Context(), "Shop", "", []string{"acme/shop", "acme/shop-web"}, &out)
+	require.NoError(t, err)
+	assert.Equal(t, "acme/shop-project", repo)
+	assert.Equal(t, []string{"acme/shop-project"}, created)
+
+	// It exists now, with no project.yaml: the bootstrap writes one.
+	repo, err = initProject(t.Context(), "shop", "", []string{"acme/shop"}, &out)
+	require.NoError(t, err)
+	assert.Equal(t, "acme/shop-project", repo)
+	assert.Len(t, created, 1, "not created twice")
+
+	repo, err = initProject(t.Context(), "blog", "me", []string{"acme/blog"}, &out)
+	require.NoError(t, err)
+	assert.Equal(t, "me/blog-project", repo, "--owner")
+
+	_, err = initProject(t.Context(), "done", "", []string{"acme/x"}, &out)
+	assert.ErrorContains(t, err, "already has a project.yaml")
+	for _, bad := range []string{"../x", "a b", "-x", ""} {
+		_, err = initProject(t.Context(), bad, "", []string{"acme/x"}, &out)
+		assert.Error(t, err, bad)
+	}
+	_, err = initProject(t.Context(), "x", "", nil, &out)
+	assert.ErrorContains(t, err, "--repo")
+	_, err = initProject(t.Context(), "other/x", "acme", []string{"acme/x"}, &out)
+	assert.Error(t, err, "two owners")
+	assert.Len(t, created, 2)
 }
