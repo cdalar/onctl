@@ -13,8 +13,8 @@ import (
 	"github.com/cdalar/onctl/pkg/cloud"
 )
 
-// demo is the browser build's in-memory provider: a handful of made-up
-// VMs to try the tui on without a cloud account, each of them a Linux in
+// demo is the browser build's in-memory provider: made-up VMs, one to
+// start with, to try the tui on without a cloud account, each of them a Linux in
 // the user's browser tab (a shell boots Alpine there, linux.js). Create, pause, resume
 // and destroy change them, with a short wait so the tui's spinners show,
 // and nothing outlives the page. Its addresses are from 203.0.113.0/24,
@@ -47,17 +47,8 @@ var demoImages = []cloud.CloudImage{
 func newDemoProvider() *demo {
 	d := &demo{vms: map[string]cloud.Vm{}}
 	now := time.Now()
-	for _, v := range []struct {
-		name, size, image, status string
-		age                       time.Duration
-	}{
-		{"web-1", "medium", "alpine-in-browser", "running", 72 * time.Hour},
-		{"api-1", "large", "alpine-in-browser", "running", 30 * time.Hour},
-		{"k3s-server", "medium", "alpine-in-browser", "running", 5 * time.Hour},
-		{"build-cache", "small", "alpine-in-browser", "paused", 240 * time.Hour},
-	} {
-		d.add(cloud.Vm{Name: v.name, Type: v.size, Image: v.image, Status: v.status, CreatedAt: now.Add(-v.age)})
-	}
+	// One VM, the Alpine a shell boots in the tab: enter on it opens it.
+	d.add(cloud.Vm{Name: "alpine", Type: "small", Image: "alpine-in-browser", Status: "running", CreatedAt: now.Add(-time.Hour)})
 	return d
 }
 

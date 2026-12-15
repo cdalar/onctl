@@ -402,6 +402,13 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if t.view == providersView || t.view == reposView {
 			return m, nil
 		}
+		// On a VM, enter opens its shell, as s does; d describes it.
+		if t.view == vmsView {
+			if vm := m.currentVM(); vm != nil {
+				return m.ssh(vm.Name)
+			}
+			return m, nil
+		}
 		return m.describe()
 	case "d":
 		return m.describe()
