@@ -278,3 +278,22 @@ func TestIsRefusal(t *testing.T) {
 		})
 	}
 }
+
+// A backlog's summary counts what needs looking at: a ready pull request
+// and an item needing you before a running one; done and cancelled
+// items aren't open.
+func TestTallyOf(t *testing.T) {
+	now := time.Now()
+	q := &Backlog{}
+	q.Add("o/r", "a", "", 0, now)
+	ready := q.Add("o/r", "b", "", 0, now)
+	ready.State, ready.ReadySHA = Active, "abc"
+	needs := q.Add("o/r", "c", "", 0, now)
+	needs.State = NeedsYou
+	done := q.Add("o/r", "d", "", 0, now)
+	done.State = Done
+	got := TallyOf(q)
+	if got != (Tally{Open: 3, NeedsYou: 1, Ready: 1, Known: true}) {
+		t.Errorf("TallyOf = %+v", got)
+	}
+}

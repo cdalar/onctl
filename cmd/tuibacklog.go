@@ -374,12 +374,16 @@ func (m tuiModel) handleBacklogKey(key string) (next tea.Model, cmd tea.Cmd, ok 
 // backlogAct does one thing to the backlog in the background, flashing
 // what it did and listing the backlog again.
 func (m *tuiModel) backlogAct(id int, verb string, do func(ctx context.Context, l *backlog.Local) (string, error)) tea.Cmd {
+	return m.backlogActOn(m.backlogLocal(), id, verb, do)
+}
+
+// backlogActOn is backlogAct on the backlog l.
+func (m *tuiModel) backlogActOn(l *backlog.Local, id int, verb string, do func(ctx context.Context, l *backlog.Local) (string, error)) tea.Cmd {
 	name := "#" + strconv.Itoa(id)
 	if id == 0 {
 		name = "a task"
 	}
 	m.pending[name] = verb
-	l := m.backlogLocal()
 	return tea.Batch(func() tea.Msg {
 		ctx, cancel := backlogCtx(context.Background())
 		defer cancel()
@@ -388,10 +392,17 @@ func (m *tuiModel) backlogAct(id int, verb string, do func(ctx context.Context, 
 	}, m.spinIfBusy())
 }
 
-// addBacklogTask queues task on repo, as `onctl backlog add` does.
+// addBacklogTask queues task on repo, as `onctl backlog add` does: on the
+// backlog shown, or b on :projects' project's.
 func (m tuiModel) addBacklogTask(repo, task string) (tea.Model, tea.Cmd) {
-	land := m.landOn(backlogView)
-	return m, tea.Batch(land, m.backlogAct(0, "add", func(ctx context.Context, l *backlog.Local) (string, error) {
+	l := m.backlogLocal()
+	var land tea.Cmd
+	if m.taskProject != "" && !strings.EqualFold(m.taskProject, m.activeProject) {
+		l = backlogLocalFor(m.taskProject) // another project's: :backlog doesn't show it
+	} else {
+		land = m.landOn(backlogView)
+	}
+	return m, tea.Batch(land, m.backlogActOn(l, 0, "add", func(ctx context.Context, l *backlog.Local) (string, error) {
 		it, err := l.Add(ctx, repo, task, "", "", 0)
 		if err != nil {
 			return "", err

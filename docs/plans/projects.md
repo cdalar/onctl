@@ -1,9 +1,8 @@
 # Projects: pick one, then work on it
 
-Status: steps 1 to 4 built. Left: `r` and `b` on `:projects`, which notes
-are stale on `d`, the task counts in BACKLOG (it says who dispatches), and
-moving a ledger set before projects (`backlog ledger`, which still works on
-this machine's own backlog). The main choices are decided (at the end). Builds on
+Status: steps 1 to 4 built, with `onctl project migrate` for a ledger set
+before projects. Next: step 5, `project init`. The main choices are decided
+(at the end). Builds on
 `2026-12-09-1200-feat-overlay-knowledge-plan.md` (notes, `project.yaml`,
 ledger), which stays true except for the names: "overlay" goes.
 

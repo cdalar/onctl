@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"github.com/cdalar/onctl/pkg/backlog"
 	"io"
 	"os"
 	"os/exec"
@@ -26,7 +27,7 @@ var projectsView = &tableView{
 	columns:  []column{{"PROJECT", 'P'}, {"OWNER", 'O'}, {"REPOS", 0}, {"PUSHED", 'U'}, {"BACKLOG", 0}},
 	stateCol: -1,
 	empty:    "No projects: a project is a private repository named <name>-project, with a project.yaml (onctl claude --project owner/<name>-project --bootstrap --repo ...).",
-	hotkeys:  []hotkey{{"enter", "make active"}, {"a", "claude on a box"}, {"x", "stop/resume dispatch"}, {"d", "describe"}, {"y", "json"}, {"R", "refresh"}},
+	hotkeys:  []hotkey{{"enter", "make active"}, {"a", "claude on a box"}, {"r", "run"}, {"b", "backlog task"}, {"x", "stop/resume dispatch"}, {"d", "describe"}, {"y", "json"}, {"R", "refresh"}},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
 		for _, p := range m.projects {
@@ -66,21 +67,26 @@ func (m *tuiModel) listProjects(force bool) tea.Cmd {
 	}
 }
 
-// projectDispatch is the BACKLOG cell: who dispatches repo's backlog.
+// projectDispatch is the BACKLOG cell: repo's tasks as last counted, and
+// who dispatches them.
 func (m *tuiModel) projectDispatch(repo string) string {
 	if d := m.disps.of(repo); d != nil {
 		state, _ := d.status()
+		who := "starting"
 		switch state {
 		case dispatchHere:
-			return "dispatching here"
+			who = "dispatching here"
 		case dispatchElsewhere:
-			return "dispatching elsewhere"
+			who = "dispatching elsewhere"
 		case dispatchNeedsToken:
-			return "needs a token"
+			who = "needs a token"
 		case dispatchCant:
-			return "can't dispatch"
+			who = "can't dispatch"
 		}
-		return "starting"
+		if s := tallyText(d.tally()); s != "" {
+			return s + " · " + who
+		}
+		return who
 	}
 	switch {
 	case m.disps == nil:
@@ -89,6 +95,76 @@ func (m *tuiModel) projectDispatch(repo string) string {
 		return "stopped (x)"
 	}
 	return "not active here yet"
+}
+
+// tallyText is "3 open, 1 running, 1 needs you, 1 ready"; "" before a
+// count.
+func tallyText(t backlog.Tally) string {
+	if !t.Known {
+		return ""
+	}
+	s := fmt.Sprintf("%d open", t.Open)
+	for _, c := range []struct {
+		n    int
+		what string
+	}{{t.Running, "running"}, {t.NeedsYou, "need you"}, {t.Ready, "ready"}} {
+		if c.n > 0 {
+			s += fmt.Sprintf(", %d %s", c.n, c.what)
+		}
+	}
+	return s
+}
+
+// askProjectTask is r and b on :projects: which of the project's
+// repositories, when it has several, then the task -- a run (r) with the
+// project's notes on its box, or a task (b) on the project's backlog.
+func (m tuiModel) askProjectTask(repo string, backlogTask bool) (tea.Model, tea.Cmd) {
+	p := m.project(repo)
+	if p == nil {
+		return m, nil
+	}
+	ask := func(m tuiModel, code string) (tea.Model, tea.Cmd) {
+		var next tea.Model
+		var cmd tea.Cmd
+		if backlogTask {
+			next, cmd = m.askText(taskForBacklog, code, 0, "what should Claude do on "+code+"? (a task on "+p.Name+"'s backlog: dispatch runs it to a pull request)")
+		} else {
+			next, cmd = m.askText(taskForRun, code, 0, "what should Claude do on "+code+"? (with "+p.Name+"'s notes; it opens a pull request when done)")
+		}
+		nm := next.(tuiModel)
+		nm.taskProject = p.Repo
+		return nm, cmd
+	}
+	var code []string
+	for _, r := range p.Repos {
+		if !strings.Contains(r, "://") { // GitHub only, for now
+			code = append(code, r)
+		}
+	}
+	switch {
+	case len(code) == 0:
+		return m, m.fail("%s has no GitHub repositories in its project.yaml", p.Name)
+	case len(code) == 1:
+		return ask(m, code[0])
+	}
+	what := "a run"
+	if backlogTask {
+		what = "a backlog task"
+	}
+	body := []string{"Which of " + p.Name + "'s repositories is " + what + " on?", ""}
+	var choices []tuiChoice
+	for i, c := range code {
+		if i == 9 {
+			body = append(body, fmt.Sprintf("(and %d more: use :repos with %s active)", len(code)-9, p.Name))
+			break
+		}
+		c := c
+		key := fmt.Sprint(i + 1)
+		body = append(body, key+"  "+c)
+		choices = append(choices, tuiChoice{key: key, label: repoBoxPrefix(c), do: func(m tuiModel) (tea.Model, tea.Cmd) { return ask(m, c) }})
+	}
+	m.choose(strings.TrimPrefix(what, "a ")+" on "+p.Name, body, choices...)
+	return m, nil
 }
 
 // toggleDispatch is x on :projects: stop dispatching repo here, remembered
@@ -180,6 +256,64 @@ func (m *tuiModel) activeProjectEntry() *foundProject {
 		return nil
 	}
 	return m.project(m.activeProject)
+}
+
+// tuiProjectNotesMsg is which of a project's notes are out of date.
+type tuiProjectNotesMsg struct {
+	repo  string // lower case
+	lines []string
+}
+
+// checkProjectNotes works out, from GitHub, which of p's notes can't be
+// trusted as they are: no notes, or code under them changed since they
+// were checked -- what a session on the project is told.
+func checkProjectNotes(p foundProject) tea.Cmd {
+	return func() tea.Msg {
+		msg := tuiProjectNotesMsg{repo: strings.ToLower(p.Repo)}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		src, err := projectFiles(ctx)
+		if err == nil {
+			msg.lines, err = projectNotesLines(ctx, src, p)
+		}
+		if err != nil {
+			msg.lines = []string{"Notes: can't tell which are out of date: " + err.Error()}
+		}
+		return msg
+	}
+}
+
+// projectNotesLines is the Notes part of :projects' d page.
+func projectNotesLines(ctx context.Context, src projectSource, p foundProject) ([]string, error) {
+	var code []string
+	for _, r := range p.Repos {
+		if !strings.Contains(r, "://") {
+			code = append(code, r)
+		}
+	}
+	ts, err := projectTargets(ctx, src, p.Repo, code, make([]string, len(code)))
+	if err != nil {
+		return nil, err
+	}
+	lines := []string{"Notes out of date (code under them changed since they were checked, or none yet):"}
+	n := 0
+	for _, t := range ts {
+		if t.Project == nil {
+			continue
+		}
+		if t.NoRepoNotes {
+			lines = append(lines, "  "+t.Repo+": no repos/"+t.Project.Name+"/AGENTS.md")
+			n++
+		}
+		for _, s := range t.Stale {
+			lines = append(lines, "  "+t.Repo+", module "+s.Module+": "+s.Reason)
+			n++
+		}
+	}
+	if n == 0 {
+		return []string{"Notes: all up to date with their code."}, nil
+	}
+	return append(lines, "a session on the project is told the same, and asked to check them."), nil
 }
 
 // describeProject is :projects' d page.
@@ -284,13 +418,30 @@ func (m tuiModel) handleProjectsKey(key string) (next tea.Model, cmd tea.Cmd, ok
 		}
 		next, cmd = m.toggleDispatch(r.key)
 		return next, cmd, true
-	case "d":
-		if r != nil {
-			if p := m.project(r.key); p != nil {
-				m.push(page{kind: pageText, title: p.Name, lines: describeProject(*p, len(m.projectsUnconfirmed))})
-			}
+	case "r", "b":
+		if r == nil {
+			return m, nil, true
 		}
-		return m, nil, true
+		next, cmd = m.askProjectTask(r.key, key == "b")
+		return next, cmd, true
+	case "d":
+		if r == nil {
+			return m, nil, true
+		}
+		p := m.project(r.key)
+		if p == nil {
+			return m, nil, true
+		}
+		key, unconfirmed := strings.ToLower(p.Repo), len(m.projectsUnconfirmed)
+		describe := func(m *tuiModel) []string {
+			notes, ok := m.projectNotes[key]
+			if !ok {
+				notes = []string{"Notes: checking which are out of date on GitHub…"}
+			}
+			return append(describeProject(*p, unconfirmed), append([]string{""}, notes...)...)
+		}
+		m.push(page{kind: pageText, title: p.Name, lines: describe(&m), refresh: describe})
+		return m, checkProjectNotes(*p), true
 	case "y":
 		if r != nil {
 			if p := m.project(r.key); p != nil {

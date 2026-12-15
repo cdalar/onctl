@@ -57,6 +57,52 @@ type Dispatcher struct {
 
 	forgeMu sync.Mutex
 	code    forge.Code // the forge, once found
+
+	tally Tally // the items as the last pass loaded them
+}
+
+// Tally is how many of a backlog's items are where, for a summary.
+type Tally struct {
+	Open     int // not done or cancelled
+	Running  int // with a run on a box now
+	NeedsYou int
+	Ready    int // a pull request ready to merge
+	Known    bool
+}
+
+// TallyOf counts q's items.
+func TallyOf(q *Backlog) Tally {
+	t := Tally{Known: true}
+	for _, it := range q.Items {
+		if it.State == Done || it.State == Cancelled {
+			continue
+		}
+		t.Open++
+		switch {
+		case it.ReadySHA != "":
+			t.Ready++
+		case it.State == NeedsYou:
+			t.NeedsYou++
+		case it.Current() != nil:
+			t.Running++
+		}
+	}
+	return t
+}
+
+// Tally is the items as the last pass loaded them; Known is false before one.
+func (d *Dispatcher) Tally() Tally {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.tally
+}
+
+// SetTally records t, for a backlog loaded outside a pass (another process
+// runs them).
+func (d *Dispatcher) SetTally(t Tally) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.tally = t
 }
 
 // ErrLoopHeld: another process is running the passes.
@@ -79,6 +125,7 @@ func (d *Dispatcher) Pass(ctx context.Context) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.SetTally(TallyOf(q))
 	if !hasOpenItems(q) {
 		return d.removeClosedBoxes(ctx, q), nil
 	}

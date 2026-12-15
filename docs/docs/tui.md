@@ -110,8 +110,14 @@ agents' home.
   project's own, `claude-<name>-project`.
   The tui dispatches the backlog of every project made active on this
   machine, not only the active one, so switching leaves the other's moving.
-  BACKLOG says who dispatches each; `x` stops dispatching a project here
+  BACKLOG counts each project's open tasks (running, needing you, ready to
+  merge) and says who dispatches it; `x` stops dispatching a project here
   (remembered; runs already on boxes carry on), and `x` again resumes it.
+  `r` is a run and `b` a backlog task on the project, asking which of its
+  repositories first: a run gets the project's notes on its box, and a task
+  goes on that project's backlog, active or not. `d` shows its repositories
+  and which notes are out of date: code under them changed since they were
+  checked, or there are none yet.
 
 - `:backlog` is `onctl backlog`: the open items in the order dispatch takes
   them, with each one's state, current run, pull request and note. `n` picks a

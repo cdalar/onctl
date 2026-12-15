@@ -144,6 +144,7 @@ func (m tuiModel) askText(kind taskKind, repo string, item int, ask string) (tea
 // startTask readies the prompt for kind, asking ask; the caller focuses it.
 func (m *tuiModel) startTask(kind taskKind, repo string, item int, ask string) {
 	m.tasking, m.taskRepo, m.taskFor, m.taskItem, m.taskAsk = true, repo, kind, item, ask
+	m.taskProject = ""
 	m.task.SetValue("")
 	m.task.EchoMode = textinput.EchoNormal
 }
@@ -209,7 +210,12 @@ func (m tuiModel) startRun(repo, task string) (tea.Model, tea.Cmd) {
 		return m, m.fail("remembering %s: %v", box, err)
 	}
 	land := m.landOn(runsView)
-	next, cmd := m.runChild("start", box, runStartArgs(repo, box, task))
+	args := runStartArgs(repo, box, task)
+	if m.taskProject != "" {
+		// r on :projects: the project's notes on the box too.
+		args = append([]string{args[0], "--project", m.taskProject}, args[1:]...)
+	}
+	next, cmd := m.runChild("start", box, args)
 	return next, tea.Batch(land, cmd)
 }
 

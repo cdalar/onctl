@@ -487,6 +487,7 @@ with --project.`,
 func init() {
 	projectLsCmd.Flags().BoolVar(&projectLsRefresh, "refresh", false, "ask GitHub again instead of using the list found in the last hour")
 	projectUseCmd.Flags().BoolVar(&projectUseNone, "none", false, "make no project active")
-	projectCmd.AddCommand(projectLsCmd, projectUseCmd)
+	projectMigrateCmd.Flags().BoolVar(&projectMigrateYes, "yes", false, "rename the repository without asking")
+	projectCmd.AddCommand(projectLsCmd, projectUseCmd, projectMigrateCmd)
 	rootCmd.AddCommand(projectCmd)
 }

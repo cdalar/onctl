@@ -429,6 +429,7 @@ type tuiModel struct {
 	task        textinput.Model
 	taskRepo    string
 	taskFor     taskKind // what the task prompt is for
+	taskProject string   // r and b on :projects: the project it is for
 	taskAsk     string   // the task prompt's question, shown in its dialog
 
 	activeRepo string // owner/name: what n on :runs and :backlog works on, and :backlog shows (tui-repo)
@@ -439,8 +440,9 @@ type tuiModel struct {
 	projects            []foundProject
 	projectsUnconfirmed map[string]string
 	projectsAt          time.Time
-	backlogAllRepo      bool // :backlog shows every repo's items, not only activeRepo's (0 toggles)
-	taskItem            int  // the backlog item a change request is for
+	projectNotes        map[string][]string // d on :projects: which notes are out of date, by repository
+	backlogAllRepo      bool                // :backlog shows every repo's items, not only activeRepo's (0 toggles)
+	taskItem            int                 // the backlog item a change request is for
 
 	backlog     []*backlog.Item // :backlog's open items (tuibacklog.go)
 	backlogAt   time.Time       // when they were listed
@@ -900,6 +902,20 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.say("claude on %s ended (%s is kept)", msg.repo, msg.box), m.refresh())
 		}
 		return m, tea.Batch(m.say("claude on %s ended", msg.repo), m.refresh())
+
+	case tuiProjectNotesMsg:
+		if m.projectNotes == nil {
+			m.projectNotes = map[string][]string{}
+		}
+		m.projectNotes[msg.repo] = msg.lines
+		for i := range m.pages {
+			if p := &m.pages[i]; p.kind == pageText && p.refresh != nil {
+				if lines := p.refresh(&m); lines != nil {
+					p.lines = lines
+				}
+			}
+		}
+		return m, nil
 
 	case tuiCatalogMsg:
 		if m.create != nil {
