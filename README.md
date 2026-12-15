@@ -94,7 +94,7 @@ Imported hosts only support `ssh`/`ls`/`destroy` — `destroy` just forgets the 
 
 `onctl agent` and `onctl backlog` use these words (see `docs/plans/shared-vocabulary.md`):
 
-![The backlog queues tasks; a task has one or more runs; an agent carries out each run, in a workspace on a box; a run may open a pull request, whose CI failures and conflicts start follow-up runs, and merging it closes the task](docs/media/concepts.svg)
+![The backlog queues tasks; a task has one or more runs; an agent carries out each run, in a workspace on a box; a run may open a pull request, and merging it closes the task](docs/media/concepts.svg)
 
 | Word | Means | Where you meet it |
 |---|---|---|
