@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// :projects lists the projects found; enter makes one active, which the
-// header shows and :repos follows -- its repositories only, 0 for all --
-// and enter on it again makes none active. a asks which box, offering
-// the project's own.
+// :projects lists the projects found; u makes one active, which the
+// header shows, and u on it again makes none active. :repos still lists
+// every repository: nothing is hidden behind a toggle (until projects
+// become its groups). a asks which box, offering the project's own.
 func TestTUIProjects(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
@@ -40,7 +40,7 @@ func TestTUIProjects(t *testing.T) {
 	assert.Equal(t, "acme/shop-project", keys(m.rows()))
 	assert.Contains(t, m.View(), "Projects[1]")
 
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "u")
 	assert.Equal(t, "acme/shop-project", loadActiveProject())
 	assert.Regexp(t, `Project:\s+shop`, m.View())
 	assert.Contains(t, m.View(), "● shop")
@@ -48,9 +48,7 @@ func TestTUIProjects(t *testing.T) {
 	m, _ = press(t, m, ":")
 	m = typeIn(t, m, "repos")
 	m, _ = press(t, m, "enter")
-	assert.Equal(t, "acme/web acme/api acme/shop-project", keys(m.rows()), "the project's repositories, from the cached list")
-	m, _ = press(t, m, "0")
-	assert.Equal(t, "acme/web acme/api cdalar/onctl acme/shop-project acme/draft-project", keys(m.rows()))
+	assert.Equal(t, "acme/web acme/api cdalar/onctl acme/shop-project acme/draft-project", keys(m.rows()), "every repository, from the cached list")
 	m, _ = press(t, m, ":")
 	m = typeIn(t, m, "projects")
 	m, _ = press(t, m, "enter")
@@ -61,9 +59,9 @@ func TestTUIProjects(t *testing.T) {
 	assert.True(t, strings.Contains(m.View(), "claude-shop-project"), m.View())
 	m, _ = press(t, m, "esc")
 
-	m, _ = press(t, m, "enter")
-	assert.Empty(t, loadActiveProject(), "enter on the active project makes none active")
-	assert.Contains(t, m.View(), "enter on :projects")
+	m, _ = press(t, m, "u")
+	assert.Empty(t, loadActiveProject(), "u on the active project makes none active")
+	assert.Contains(t, m.View(), "u on :projects")
 }
 
 // a on an Azure DevOps project starts its session with --egress proxy:

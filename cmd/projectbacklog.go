@@ -23,7 +23,7 @@ import (
 // project's: #12 is one project's 12, two projects are dispatched at
 // once, by a dispatcher each, and limits are per project. That
 // directory is made when the project is first made active here (onctl
-// project use, enter on :projects); the tui dispatches every project
+// project use, u on :projects); the tui dispatches every project
 // that has one, unless x on :projects stopped it. See
 // docs/plans/projects.md, "Backlogs apart".
 

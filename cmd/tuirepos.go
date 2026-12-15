@@ -191,20 +191,15 @@ func ghAPI(ctx context.Context, path string) ([]byte, error) {
 
 var reposView = &tableView{
 	name:     "repos",
-	aliases:  []string{"repo", "repositories", "github", "gh"},
 	title:    "GitHub Repos",
 	resource: "repos",
-	columns:  []column{{"REPO", 'R'}, {"PUSHED", 'P'}, {"LANGUAGE", 'L'}, {"VISIBILITY", 'V'}, {"DESCRIPTION", 'D'}},
+	columns:  []string{"REPO", "PUSHED", "LANGUAGE", "VISIBILITY", "DESCRIPTION"},
 	stateCol: 3,
 	empty:    "No repositories: gh lists the ones its account can reach (gh auth login).",
-	hotkeys:  []hotkey{{"enter", "make active"}, {"a", "claude on a box"}, {"r", "run"}, {"b", "backlog task"}, {"d", "describe"}, {"y", "json"}, {"0", "all repos"}, {"R", "refresh"}},
+	hotkeys:  []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"u", "use"}, {"y", "json"}},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
-		p := m.activeProjectEntry()
 		for _, r := range m.repos {
-			if p != nil && !m.reposAll && !p.Has(r.FullName) {
-				continue
-			}
 			state := repoVisibility(r)
 			if r.Archived {
 				state = "archived"
@@ -217,8 +212,6 @@ var reposView = &tableView{
 				key:   r.FullName,
 				state: state,
 				cells: []string{name, vmAge(r.PushedAt), orDash(r.Language), repoKind(r), r.Description},
-				// Newest push first when sorted ascending by PUSHED, like the view's own order.
-				sortKeys: []string{r.FullName, newestFirstKey(r.PushedAt), "", "", ""},
 			})
 		}
 		return rows
@@ -325,7 +318,7 @@ func (m tuiModel) askRepoBox(repo string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// setActiveRepo is enter on :repos: repo becomes the active repo, saved
+// setActiveRepo is u on :repos: repo becomes the active repo, saved
 // for the next tui as the provider is.
 func (m tuiModel) setActiveRepo(repo string) (tea.Model, tea.Cmd) {
 	if err := saveTUIRepo(repo); err != nil {
@@ -341,7 +334,7 @@ func (m tuiModel) repoLabel() string {
 		return "-" // enter on :repos starts a session in the page, not an active repo
 	}
 	if m.activeRepo == "" {
-		return "- (enter on :repos)"
+		return "- (u on :repos)"
 	}
 	return m.activeRepo
 }
@@ -350,8 +343,8 @@ func (m tuiModel) repoLabel() string {
 // repo, or :repos to pick one when there is none.
 func (m tuiModel) newOnActiveRepo(ask func(m tuiModel, repo string) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
 	if m.activeRepo == "" {
-		m.push(page{kind: pageTable, view: reposView, sortCol: -1})
-		return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("no active repo: enter on one makes it active"))
+		m.push(page{kind: pageTable, view: reposView})
+		return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("no active repo: u on one makes it active"))
 	}
 	return ask(m, m.activeRepo)
 }
@@ -375,12 +368,7 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		return next, cmd, true
 	}
 	switch key {
-	case "a", "r", "b":
-	case "0":
-		if m.activeProject != "" {
-			m.reposAll = !m.reposAll
-		}
-		return m, nil, true
+	case "a", "n", "u":
 	default:
 		return m, nil, false
 	}
@@ -390,10 +378,10 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	switch key {
 	case "a":
 		next, cmd = m.askRepoBox(r.key)
-	case "r":
-		next, cmd = m.askTask(r.key)
-	case "b":
+	case "n":
 		next, cmd = m.askBacklogTask(r.key)
+	case "u":
+		next, cmd = m.setActiveRepo(r.key)
 	}
 	return next, cmd, true
 }

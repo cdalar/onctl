@@ -46,10 +46,8 @@ func TestTUIHome(t *testing.T) {
 	m = typeIn(t, m, "runs")
 	m, _ = press(t, m, "enter")
 	assert.Equal(t, runsView, m.top().view)
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "home")
-	m, _ = press(t, m, "enter")
-	assert.Equal(t, pageHome, m.top().kind)
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, pageHome, m.top().kind, "esc from any table reaches Home in one step")
 
 	_, cmd := press(t, m, "q")
 	assert.NotNil(t, cmd, "q on Home quits")
@@ -66,8 +64,49 @@ func TestTUINoCtrlT(t *testing.T) {
 
 	m = newTUI(nil)
 	m.picking = true
-	m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
+	m.pages = []page{{kind: pageTable, view: providersView}}
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlT})
 	m = next.(tuiModel)
 	assert.Equal(t, providersView, m.top().view)
+}
+
+// One set of keys (docs/plans/tui-simplification.md, §2): a key on a
+// row means the same thing in every table, or nothing, so `r` can't be
+// run on one table, retry on the next and resume on a third. Every
+// view's hotkeys -- the header and ? read them -- are held to rowKeys;
+// a new view giving an existing key another meaning fails here. enter
+// is each view's own; d (describe) is the VMs' only, where enter is the
+// shell. Dispatch's keys go with it, in the plan's next step.
+func TestTUIOneSetOfKeys(t *testing.T) {
+	dispatchKeys := map[*tableView]map[string]bool{
+		projectsView: {"x": true},
+		backlogView:  {"l": true, "t": true},
+	}
+	for _, v := range append(tuiViews, providersView) {
+		seen := map[string]bool{}
+		for _, h := range v.hotkeys {
+			assert.False(t, seen[h.key], "%s: %s twice", v.name, h.key)
+			seen[h.key] = true
+			switch {
+			case h.key == "enter", dispatchKeys[v][h.key]:
+			case h.key == "d" && v != vmsView:
+				t.Errorf("%s: d is the VMs' describe only; enter opens a row's details", v.name)
+			default:
+				want, ok := rowKeys[h.key]
+				if !ok {
+					t.Errorf("%s: %s (%s) isn't one of the row keys", v.name, h.key, h.label)
+				} else if h.label != want {
+					t.Errorf("%s: %s is %q, want %q, as on every table", v.name, h.key, h.label, want)
+				}
+			}
+		}
+	}
+	// The common keys are the same everywhere, and no view takes one.
+	for _, h := range commonHotkeys {
+		for _, v := range tuiViews {
+			for _, k := range v.hotkeys {
+				assert.NotEqual(t, h.key, k.key, "%s takes the common %s", v.name, h.key)
+			}
+		}
+	}
 }

@@ -199,7 +199,7 @@ func TestReposEnterInPageStartsASession(t *testing.T) {
 
 	m := listed(t, tuiFixture(), 140, 40)
 	m.repos = []ghRepo{{FullName: "o/one"}, {FullName: "o/two"}}
-	m.push(page{kind: pageTable, view: reposView, sortCol: -1})
+	m.push(page{kind: pageTable, view: reposView})
 	for _, key := range []string{"enter", "a"} {
 		got = ""
 		_, _ = press(t, m, key)

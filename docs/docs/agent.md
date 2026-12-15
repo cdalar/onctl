@@ -507,9 +507,9 @@ onctl agent -- --verbose
 | `onctl agent evidence <box> [dir]` | fetch a run's `/root/evidence/` from its box |
 
 :::tip From the TUI
-In the terminal UI (bare `onctl`), `a` runs Claude Code on the VM under the cursor, and `:repos`
-lists your GitHub repositories so `enter` starts Claude on a box with one
+In the terminal UI (bare `onctl`), `a` runs the agent on the VM under the cursor, and `:repos`
+lists your GitHub repositories so `a` starts it on a box with one
 cloned (`onctl agent --repo`), asking for a new box or the repository's own.
-`:projects` lists your projects: `enter` makes one active, and `a` starts
-Claude on all its repositories (`onctl agent --project`).
+`:projects` lists your projects: `u` makes one active, and `a` starts
+the agent on all its repositories (`onctl agent --project`).
 :::

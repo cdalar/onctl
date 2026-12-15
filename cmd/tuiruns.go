@@ -25,14 +25,13 @@ import (
 
 var runsView = &tableView{
 	name:     "runs",
-	aliases:  []string{"run"},
 	title:    "Runs",
 	resource: "runs",
-	columns:  []column{{"BOX", 'B'}, {"REPO", 'O'}, {"BRANCH", 0}, {"CLAUDE", 'C'}, {"PULL REQUEST", 0}},
+	columns:  []string{"BOX", "REPO", "BRANCH", "CLAUDE", "PULL REQUEST"},
 	stateCol: 3,
 	empty:    "No runs. Press n to start one.",
 	hotkeys: []hotkey{
-		{"enter", "attach"}, {"n", "new run"}, {"o", "open PR"}, {"P", "push+PR"}, {"ctrl-d", "destroy"},
+		{"enter", "attach"}, {"n", "new"}, {"o", "open PR"}, {"P", "push+PR"}, {"ctrl-d", "delete"},
 	},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
@@ -106,6 +105,9 @@ func (m tuiModel) handleRunsKey(key string) (next tea.Model, cmd tea.Cmd, ok boo
 			return m, nil, true
 		}
 		return m, tea.Batch(m.openPR(*s), m.say("pushing %s and opening a pull request…", s.Box)), true
+	case "ctrl+d":
+		next, cmd := m.askDestroy()
+		return next, cmd, true
 	}
 	return m, nil, false
 }

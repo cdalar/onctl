@@ -55,7 +55,7 @@ func runTUI() error {
 			// No provider asked for (no -p or ONCTL_CLOUD): the tui opens
 			// on the providers list, and enter on one restarts it there.
 			m.picking = true
-			m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
+			m.pages = []page{{kind: pageTable, view: providersView}}
 		case start == startHome:
 			m.goHome()
 		}
@@ -337,14 +337,12 @@ const (
 )
 
 // page is one level of the navigation stack: a table view with its own
-// cursor and sort, or a text page (describe, json, help).
+// cursor, or a text page (describe, json, help).
 type page struct {
 	kind     pageKind
 	view     *tableView // pageTable
 	cursor   int
 	selected string // the row key under the cursor, to find it again after a refresh
-	sortCol  int    // -1: the view's own order
-	sortDesc bool
 
 	title  string   // pageText: the crumb
 	vm     string   // pageText: the VM it describes, "" when not about one
@@ -401,16 +399,14 @@ type tuiModel struct {
 	taskProject string   // r and b on :projects: the project it is for
 	taskAsk     string   // the task prompt's question, shown in its dialog
 
-	activeRepo string // owner/name: what n on :runs and :backlog works on, and :backlog shows (tui-repo)
+	activeRepo string // owner/name: what n on :runs and :backlog works on (tui-repo)
 	// activeProject is the active project's repository (tui-project,
-	// tuiprojects.go): :repos lists its repositories, unless reposAll.
+	// tuiprojects.go).
 	activeProject       string
-	reposAll            bool
 	projects            []foundProject
 	projectsUnconfirmed map[string]string
 	projectsAt          time.Time
 	projectNotes        map[string][]string // d on :projects: which notes are out of date, by repository
-	backlogAllRepo      bool                // :backlog shows every repo's items, not only activeRepo's (0 toggles)
 	taskItem            int                 // the backlog item a change request is for
 
 	backlog     []*backlog.Item // :backlog's open items (tuibacklog.go)
@@ -425,12 +421,11 @@ type tuiModel struct {
 	dispWhy    string
 	tokenAsked bool // :backlog asked for the GitHub token the passes need
 
-	pages       []page // the navigation stack; the last is shown
-	stateFilter stateFilter
-	filter      textinput.Model
-	filtering   bool // typing in the filter prompt
-	command     textinput.Model
-	commanding  bool // typing in the : prompt
+	pages      []page // the navigation stack; the last is shown
+	filter     textinput.Model
+	filtering  bool // typing in the filter prompt
+	command    textinput.Model
+	commanding bool // typing in the : prompt
 	// completions are what tab completed the : prompt's word to, the one
 	// filled in at completeAt: tab again goes on to the next.
 	completions []string
@@ -438,7 +433,6 @@ type tuiModel struct {
 	dialog      *tuiDialog
 	create      *tuiCreateForm
 	pending     map[string]string // VM -> verb in flight
-	marked      map[string]bool   // VMs marked with space in :vms, for ctrl-d
 	spin        bspinner.Model
 	spinning    bool
 
@@ -483,15 +477,13 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		loading:       map[string]bool{},
 		listErr:       map[string]error{},
 		listErrShown:  map[string]string{},
-		pages:         []page{homePage(), {kind: pageTable, view: vmsView, sortCol: -1}},
-		stateFilter:   showAllVMs,
+		pages:         []page{homePage(), {kind: pageTable, view: vmsView}},
 		activeRepo:    loadTUIRepo(),
 		activeProject: loadActiveProject(),
 		filter:        f,
 		command:       cmd,
 		task:          task,
 		pending:       map[string]string{},
-		marked:        map[string]bool{},
 		spin:          sp,
 	}
 	// The projects found last, for the header and :repos' filter before
@@ -830,10 +822,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.fail("%s %s: %s", verb, what, reason), m.refresh())
 		}
 		if msg.verb == "create" {
-			// To :vms, wherever it was asked from, on the
-			// new VM: all of them shown, so no filter hides it.
+			// To :vms, wherever it was asked from, on the new VM.
 			list := m.openView(vmsView)
-			m.stateFilter = 0
 			m.top().selected = msg.name
 			return m, tea.Batch(m.say("created %s", what), list, m.refresh())
 		}
@@ -910,8 +900,7 @@ func (m *tuiModel) updateInputs(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-// rows is the top table's rows as shown: the view's, filtered and
-// sorted. The cursor is clamped and put back on the selected row here,
+// rows is the top table's rows as shown: the view's, filtered. The cursor is clamped and put back on the selected row here,
 // since that is the one place the rows are known.
 func (m *tuiModel) rows() []tableRow {
 	t := m.top()
@@ -919,7 +908,6 @@ func (m *tuiModel) rows() []tableRow {
 		return nil
 	}
 	rows := filterRows(t.view.rows(m), m.filter.Value())
-	sortRows(rows, t.sortCol, t.sortDesc)
 	t.cursor = 0
 	for i, r := range rows {
 		if r.key == t.selected {
@@ -997,7 +985,7 @@ func (m *tuiModel) moveTo(last bool) {
 // openView makes v the only page over Home (k9s's `:resource`), listing
 // what it needs.
 func (m *tuiModel) openView(v *tableView) tea.Cmd {
-	m.pages = []page{homePage(), {kind: pageTable, view: v, sortCol: -1}}
+	m.pages = []page{homePage(), {kind: pageTable, view: v}}
 	m.filter.SetValue("")
 	return tea.Batch(m.list(v.resource), m.spinIfBusy())
 }
@@ -1016,8 +1004,7 @@ func vmStateRank(status string) int {
 }
 
 // sortVMs orders vms live, paused, other; newest first within a group;
-// name as the tiebreak. It is the vms view's order before any
-// shift+letter sort.
+// name as the tiebreak. It is the vms view's order.
 func sortVMs(vms []cloud.Vm) {
 	sort.SliceStable(vms, func(i, j int) bool {
 		ri, rj := vmStateRank(vms[i].Status), vmStateRank(vms[j].Status)

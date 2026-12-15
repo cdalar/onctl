@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -12,35 +11,17 @@ import (
 
 // The tui's resource views, k9s-style: each is a table over one of the
 // listings the CLI has (`:vms`) or gh has (`:repos`,
-// tuirepos.go), with its own columns, hotkeys and sort keys. A view's rows are computed from the
-// model's data every render, so a refresh or a filter never has to
-// patch a table.
+// tuirepos.go), with its own columns and hotkeys. A view's rows are computed from the
+// model's data every render, in the view's own fixed order, so a refresh
+// or a filter never has to patch a table.
 
 // tableRow is one line of a view: key finds the thing again (a VM name,
-// an image or size name), cells are the columns, sortKeys (if set) sort
-// instead of the cells, and state colours the STATE column.
+// an image or size name), cells are the columns, and state colours the
+// STATE column.
 type tableRow struct {
-	key      string
-	cells    []string
-	sortKeys []string
-	state    string
-}
-
-func (r tableRow) sortKey(col int) string {
-	if r.sortKeys != nil && col < len(r.sortKeys) && r.sortKeys[col] != "" {
-		return r.sortKeys[col]
-	}
-	if col < len(r.cells) {
-		return r.cells[col]
-	}
-	return ""
-}
-
-// column is a view column: title, and the shift+letter that sorts by it
-// (0 for none).
-type column struct {
-	title string
-	sort  rune
+	key   string
+	cells []string
+	state string
 }
 
 // hotkey is one entry of the header's legend and the help page.
@@ -48,10 +29,9 @@ type hotkey struct{ key, label string }
 
 type tableView struct {
 	name     string   // the `:name` that opens it, and its crumb
-	aliases  []string // other `:names`
 	title    string   // the table's title: "VMs"
 	resource string   // the listing it needs: vms, images, sizes, repos; "" for none
-	columns  []column
+	columns  []string // the titles
 	rows     func(m *tuiModel) []tableRow
 	hotkeys  []hotkey // the view's own, before the common ones
 	stateCol int      // the column coloured by row.state, -1 for none
@@ -60,7 +40,27 @@ type tableView struct {
 
 // commonHotkeys apply in every table view.
 var commonHotkeys = []hotkey{
-	{":", "command"}, {"/", "filter"}, {"?", "help"}, {"esc", "back"}, {"ctrl-c", "quit"},
+	{":", "command"}, {"/", "filter"}, {"?", "help"}, {"R", "refresh"}, {"esc", "back"}, {"q", "quit"},
+}
+
+// rowKeys is what a key on a row means, in every view that has it
+// (docs/plans/tui-simplification.md, §2): a view gives a key this
+// meaning or leaves it out, so `r` can't mean redo on one table and
+// resume on the next. enter is each view's own (open, as fits the row).
+// TestTUIOneSetOfKeys holds every view's hotkeys to it.
+var rowKeys = map[string]string{
+	"n":      "new",
+	"a":      "agent",
+	"s":      "shell",
+	"u":      "use",
+	"p":      "pause/resume",
+	"m":      "merge",
+	"r":      "redo",
+	"P":      "push+PR",
+	"o":      "open PR",
+	"y":      "json",
+	"ctrl-d": "delete",
+	"d":      "describe", // VMs only: enter is the shell there
 }
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is
@@ -74,37 +74,28 @@ func findView(name string) *tableView {
 		if v.name == name {
 			return v
 		}
-		for _, a := range v.aliases {
-			if a == name {
-				return v
-			}
-		}
 	}
 	return nil
 }
 
 var vmsView = &tableView{
 	name:     "vms",
-	aliases:  []string{"vm", "servers", "boxes", "v"},
 	title:    "VMs",
 	resource: "vms",
-	columns: []column{
-		{"NAME", 'N'}, {"STATE", 'S'}, {"PUBLIC IP", 'I'}, {"TYPE", 'T'}, {"IMAGE", 'M'}, {"LOCATION", 'L'}, {"AGE", 'A'}, {"COST/H", 'C'},
+	columns: []string{
+		"NAME", "STATE", "PUBLIC IP", "TYPE", "IMAGE", "LOCATION", "AGE", "COST/H",
 	},
 	stateCol: 1,
-	empty:    "No VMs yet. Press c to create one.",
+	empty:    "No VMs yet. Press n to create one.",
 	hotkeys: []hotkey{
-		{"enter/s", "shell"}, {"a", "agent"}, {"d", "describe"}, {"y", "json"}, {"c", "create"},
-		{"p", "pause"}, {"r", "resume"}, {"space", "mark"}, {"ctrl-d", "destroy"},
-		{"0", "all"}, {"1", "running"}, {"2", "paused"},
+		{"enter", "shell"}, {"n", "new"}, {"a", "agent"}, {"s", "shell"}, {"p", "pause/resume"},
+		{"d", "describe"}, {"y", "json"}, {"ctrl-d", "delete"},
 	},
+	// m.vms is in sortVMs' order: running first, newest first.
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
 		for i := range m.vms {
 			vm := &m.vms[i]
-			if !m.stateFilter.allows(vm.Status) {
-				continue
-			}
 			state := vm.Status
 			if v, ok := m.pending[vm.Name]; ok {
 				state = presentTense(v)
@@ -113,8 +104,6 @@ var vmsView = &tableView{
 				key:   vm.Name,
 				state: vm.Status,
 				cells: []string{vm.Name, state, orDash(vm.IP), orDash(vm.Type), orDash(vm.Image), orDash(vm.Location), vmAge(vm.CreatedAt), costPerHour(*vm)},
-				sortKeys: []string{"", strconv.Itoa(vmStateRank(vm.Status)) + vm.Status, "", "", "", "",
-					newestFirstKey(vm.CreatedAt), fmt.Sprintf("%016.6f", vm.Cost.CostPerHour)},
 			})
 		}
 		return rows
@@ -126,10 +115,9 @@ var vmsView = &tableView{
 // onctl knows, the current one marked; enter switches to the row's.
 var providersView = &tableView{
 	name:     "providers",
-	aliases:  []string{"provider", "pv", "ctx"},
 	title:    "Providers",
 	resource: "",
-	columns:  []column{{"NAME", 'N'}, {"PROVIDER", 'P'}, {"WHERE", 'W'}, {"CURRENT", 0}},
+	columns:  []string{"NAME", "PROVIDER", "WHERE", "CURRENT"},
 	stateCol: -1,
 	empty:    "No providers.",
 	hotkeys:  []hotkey{{"enter", "switch to provider"}},
@@ -146,52 +134,6 @@ var providersView = &tableView{
 		}
 		return rows
 	},
-}
-
-// stateFilter is the vms view's 0/1/2 (k9s's namespace keys): every VM,
-// the live ones or the paused ones (ls's two sections).
-type stateFilter int
-
-const (
-	showAllVMs stateFilter = iota
-	showLiveVMs
-	showPausedVMs
-)
-
-func (f stateFilter) allows(status string) bool {
-	switch f {
-	case showLiveVMs:
-		return vmStateRank(status) == 0
-	case showPausedVMs:
-		return vmStateRank(status) == 1
-	}
-	return true
-}
-
-func (f stateFilter) String() string {
-	switch f {
-	case showLiveVMs:
-		return "running"
-	case showPausedVMs:
-		return "paused"
-	}
-	return "all"
-}
-
-// sortRows orders rows by col (its sort key), descending if desc; a
-// stable sort, so rows the key doesn't tell apart keep the view's own
-// order. col -1 leaves them as they are.
-func sortRows(rows []tableRow, col int, desc bool) {
-	if col < 0 {
-		return
-	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := rows[i].sortKey(col), rows[j].sortKey(col)
-		if desc {
-			return a > b
-		}
-		return a < b
-	})
 }
 
 // filterRows keeps the rows with filter (lowercase) in any cell.
@@ -277,11 +219,6 @@ func costPerHour(vm cloud.Vm) string {
 		return "-"
 	}
 	return fmt.Sprintf("%.4f%s", vm.Cost.CostPerHour, vm.Cost.Currency)
-}
-
-// newestFirstKey sorts ascending by AGE as newest first, like ls.
-func newestFirstKey(t time.Time) string {
-	return fmt.Sprintf("%020d", -t.Unix()+1<<62)
 }
 
 func stamp(t time.Time) string { return t.Local().Format(time.DateTime) }

@@ -97,14 +97,15 @@ func TestTUIBacklogMerge(t *testing.T) {
 	assert.Equal(t, "3 1", keys(m.rows()), "listed again after: the merged item is gone")
 }
 
-// c, x and r are onctl backlog change, cancel and retry on the row's item.
-func TestTUIBacklogChangeCancelRetry(t *testing.T) {
+// r (redo) and ctrl-d (delete) are onctl backlog change and cancel on
+// the row's item: one meaning per key across the tables.
+func TestTUIBacklogRedoDelete(t *testing.T) {
 	path := stubBacklogHere(t, &mergeForge{})
 	seedBacklog(t, path)
 	m := openBacklog(t)
 
-	// c on #2: the prompt, then the request on its PR.
-	m, _ = press(t, m, "c")
+	// r on #2: the prompt, then the request on its PR.
+	m, _ = press(t, m, "r")
 	require.True(t, m.tasking)
 	m = typeIn(t, m, "rename it")
 	m, cmd := press(t, m, "enter")
@@ -112,30 +113,31 @@ func TestTUIBacklogChangeCancelRetry(t *testing.T) {
 	q, _ := backlog.Load(path)
 	assert.Equal(t, "rename it", q.Item(2).Change)
 
-	// r on #3, which needs you: active again.
-	m, _ = press(t, m, "j")
-	m, cmd = press(t, m, "r")
-	m = deliver(t, m, cmd)
-	q, _ = backlog.Load(path)
-	assert.Equal(t, backlog.Active, q.Item(3).State)
-
-	// c on #1, which has no PR: refused before the prompt.
+	// r on #1, which has no PR: refused before the prompt.
 	m.top().selected = "1"
-	m, _ = press(t, m, "c")
+	m, _ = press(t, m, "r")
 	assert.False(t, m.tasking)
 	m = ack(t, m)
 
-	// x asks first; esc keeps it.
-	m, _ = press(t, m, "x")
+	// ctrl-d asks first; esc keeps it.
+	m, _ = press(t, m, "ctrl+d")
 	require.NotNil(t, m.dialog)
 	m, _ = press(t, m, "esc")
 	q, _ = backlog.Load(path)
 	assert.Equal(t, backlog.Queued, q.Item(1).State)
-	m, _ = press(t, m, "x")
+	m, _ = press(t, m, "ctrl+d")
 	m, cmd = press(t, m, "y")
-	deliver(t, m, cmd)
+	m = deliver(t, m, cmd)
 	q, _ = backlog.Load(path)
 	assert.Equal(t, backlog.Cancelled, q.Item(1).State)
+
+	// The keys that went do nothing: c and x, d (enter is details).
+	for _, k := range []string{"c", "x", "d", "0"} {
+		m, cmd = press(t, m, k)
+		assert.Nil(t, cmd, k)
+		assert.Nil(t, m.dialog, k)
+		assert.False(t, m.tasking, k)
+	}
 }
 
 // n asks for a task on the active repo straight away -- you work on one
@@ -165,27 +167,15 @@ func TestTUIBacklogAdd(t *testing.T) {
 	assert.Equal(t, "1", keys(m.rows()))
 }
 
-// :backlog is the active repo's: the other repos' items are hidden (the
-// title says whose it shows), 0 shows every repo's and back. Dispatch
-// still runs them all; only the view is the repo's.
-func TestTUIBacklogActiveRepo(t *testing.T) {
+// :backlog lists every repo's items, the active repo's or not: nothing
+// hides behind a toggle; / narrows it.
+func TestTUIBacklogEveryRepo(t *testing.T) {
 	seedBacklog(t, stubBacklogHere(t, &mergeForge{}))
 	m := openBacklog(t)
-	assert.Equal(t, "2 3 1", keys(m.rows()), "no active repo: every repo's")
-	assert.Contains(t, m.View(), "Backlog(all repos,")
-
 	m.activeRepo = "o/r"
-	assert.Equal(t, "2 1", keys(m.rows()), "o/web's #3 is hidden")
-	assert.Contains(t, m.View(), "Backlog(o/r,")
-	m, _ = press(t, m, "0")
 	assert.Equal(t, "2 3 1", keys(m.rows()))
-	assert.Contains(t, m.View(), "Backlog(all repos,")
-	m, _ = press(t, m, "0")
-	assert.Equal(t, "2 1", keys(m.rows()))
-
-	// A repo with nothing queued says so, and how to see the rest.
-	m.activeRepo = "o/empty"
-	assert.Contains(t, m.View(), "No tasks on o/empty. Press n to add one, 0 for every repo's.")
+	m.filter.SetValue("o/web")
+	assert.Equal(t, "3", keys(m.rows()))
 }
 
 // The backlog is listed again on the tui's tick only while it shows, and
