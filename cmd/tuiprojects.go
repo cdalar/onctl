@@ -20,7 +20,7 @@ import (
 
 var projectsView = &tableView{
 	name:     "projects",
-	aliases:  []string{"project", "proj"},
+	aliases:  []string{"project", "proj", "pj"},
 	title:    "Projects",
 	resource: "projects",
 	columns:  []column{{"PROJECT", 'P'}, {"OWNER", 'O'}, {"REPOS", 0}, {"PUSHED", 'U'}},

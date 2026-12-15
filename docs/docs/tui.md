@@ -74,7 +74,7 @@ Destroy asks first:
 ## Views
 
 `:` opens a command prompt, with `tab` completion (`:prov` becomes
-`:providers`). `:vms`, `:images`, `:sizes`, `:runs`, `:backlog`, `:projects` and `:repos` switch view;
+`:providers`; `:pj` is `:projects`, `:pv` `:providers`). `:vms`, `:images`, `:sizes`, `:runs`, `:backlog`, `:projects` and `:repos` switch view;
 `:vms web` switches and filters in one go. `:home` is the split, `:agents` the
 agents' home.
 
