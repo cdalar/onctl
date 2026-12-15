@@ -260,10 +260,10 @@ func configOptional(provider string) bool {
 	return provider == "boxes" || provider == "openshell"
 }
 
-// claudeProvider is the provider flag for onctl claude: boxes, which need
+// claudeProvider is the provider flag for onctl agent: boxes, which need
 // nothing set up, when neither -p nor ONCTL_CLOUD picks one. Either of
 // those runs Claude on a VM of that provider instead (cmd/claudevm.go);
-// ONCTL_CLOUD=ac onctl claude stays on this machine, in an Apple
+// ONCTL_CLOUD=ac onctl agent stays on this machine, in an Apple
 // container, and never touches the boxes service.
 func claudeProvider(flag, env string) string {
 	if flag == "" && env == "" {
@@ -272,7 +272,7 @@ func claudeProvider(flag, env string) string {
 	return flag
 }
 
-// isClaudeCommand reports whether cmd is onctl claude or one of its
+// isClaudeCommand reports whether cmd is onctl agent or one of its
 // subcommands.
 func isClaudeCommand(cmd *cobra.Command) bool {
 	for c := cmd; c != nil; c = c.Parent() {
@@ -296,7 +296,7 @@ func isBacklogCommand(cmd *cobra.Command) bool {
 
 // useSavedProvider makes the provider last picked in the tui the one a
 // command uses when neither -p nor ONCTL_CLOUD names one, ahead of
-// guessing one from credentials (tools.WhichCloudProvider). onctl claude
+// guessing one from credentials (tools.WhichCloudProvider). onctl agent
 // doesn't call it: it keeps boxes as its default (claudeProvider).
 func useSavedProvider() {
 	if providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" {

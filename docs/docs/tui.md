@@ -57,7 +57,7 @@ With the cursor on a VM:
 | | |
 |---|---|
 | `s` | open a terminal on it (`onctl ssh`) |
-| `a` | run Claude Code on it (`onctl claude --box <vm>`, see [Claude Code on a box](./claude)) |
+| `a` | run Claude Code on it (`onctl agent --box <vm>`, see [A coding agent on a box](./agent)) |
 | `d` or `enter` | describe it; `y` for its JSON |
 | `c` | create a VM: a form asks name, image and type, then runs `onctl create` |
 | `p` | pause it (`onctl pause`), after asking |
@@ -90,7 +90,7 @@ agents' home.
 ![The sizes view](/img/tui/sizes.png)
 
 - `:repos` lists the GitHub repositories `gh`'s account can reach, newest
-  push first. `enter` on one runs `onctl claude --repo owner/name`: a box on
+  push first. `enter` on one runs `onctl agent --repo owner/name`: a box on
   this provider with the repository cloned and Claude Code attached. It asks
   which box first: `n`, a new one (`<name>-<word>-<word>-<id>`), so two
   pieces of work on a repository never share a box, kept when Claude exits
@@ -101,7 +101,7 @@ agents' home.
 
 - `:projects` lists your projects: the repositories named `<name>-project`
   that `gh`'s account can reach, each confirmed by its `project.yaml` (see
-  [Working on a project](./claude#working-on-a-project)). `enter` makes one
+  [Working on a project](./agent#working-on-a-project)). `enter` makes one
   the active project, marked `●` and shown on the header (`onctl project use`
   sets the same); `enter` on it again makes none active. With a project
   active, `:repos` lists only its repositories, and `0` there shows all of
@@ -130,7 +130,7 @@ agents' home.
   dispatch in a terminal, another tui): then it watches, and takes over once
   that one stops. The title says which (`dispatching here`, `dispatching
   elsewhere`), `l` shows what the passes did, and what they do is flashed as
-  they do it. They need Claude's login (`onctl claude login`) and the GitHub
+  they do it. They need Claude's login (`onctl agent login`) and the GitHub
   token runs keep on their boxes: `ONCTL_GITHUB_TOKEN`, else the one git
   pushes to github.com with (its credential helper's -- gh's, the macOS
   Keychain's, libsecret's, the store file's), so on macOS and Linux alike
@@ -157,14 +157,14 @@ agents' home.
 ctrl-t       switch between the VMs and the agents
 esc          back; on a side's home, up to the split
 :provider [name]      switch cloud provider (a list to pick from without a name)
-:claude [vm]          run Claude Code on a VM (onctl claude --box vm; the project's box without one)
+:claude [vm]          run Claude Code on a VM (onctl agent --box vm; the project's box without one)
 /text        filter the rows; esc clears
 j/k, arrows  move; g/G top/bottom; shift+letter sorts by that column
 enter, d     describe the VM; y its JSON
 s            open a terminal on the VM (onctl ssh)
-a            run Claude Code on the VM (onctl claude --box vm)
+a            run Claude Code on the VM (onctl agent --box vm)
 enter        in :repos (your GitHub repos, newest push first, from gh), start Claude
-             on a box of this provider with the repo cloned (onctl claude --repo)
+             on a box of this provider with the repo cloned (onctl agent --repo)
 in :backlog  n new task, enter details, m merge, c ask for changes, x cancel,
              r retry, o open the PR, l what dispatch did, t the GitHub token
              (the tui runs dispatch's passes while it's open on boxes)

@@ -15,7 +15,7 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
-// onctl claude --project owner/name-project: Claude works on a project --
+// onctl agent --project owner/name-project: Claude works on a project --
 // its project repository (pkg/project) and the code repositories its
 // project.yaml lists, cloned side by side on the same new branch. Alone
 // it's an attended session, on the project's own box; with --task or
@@ -205,7 +205,7 @@ func readProject(ctx context.Context, src projectSource, repo string) (*project.
 
 // projectAttachHint is the command that comes back to a --project box.
 func projectAttachHint(repos []string, box string) string {
-	hint := "onctl claude --project " + claudeProject
+	hint := "onctl agent --project " + claudeProject
 	if !claudeWholeProject {
 		hint += " --repo " + strings.Join(repos, ",")
 	}

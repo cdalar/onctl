@@ -137,7 +137,7 @@ func TestRootErrorsPrintOnce(t *testing.T) {
 	assert.True(t, rootCmd.SilenceUsage)
 	assert.True(t, rootCmd.SilenceErrors)
 	err := flagError(claudeCmd, errors.New("unknown flag: --kep"))
-	assert.EqualError(t, err, "unknown flag: --kep\nRun 'onctl claude --help' for usage.")
+	assert.EqualError(t, err, "unknown flag: --kep\nRun 'onctl agent --help' for usage.")
 }
 
 // TestBareRootIsTUI: `onctl` alone opens the tui, so it must be runnable

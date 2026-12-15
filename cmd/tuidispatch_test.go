@@ -156,12 +156,12 @@ func TestTUIDispatchWaitsForTheToken(t *testing.T) {
 
 	f = newFakeDispatch(t, path, "github_pat_0123456789abcdefghij")
 	f.start = func(string) (*backlog.Dispatcher, error) {
-		return nil, errors.New("no saved Claude token -- run onctl claude login first")
+		return nil, errors.New("no saved Claude token -- run onctl agent login first")
 	}
 	f.pass(t.Context())
 	events, state, _ := f.drain()
 	assert.Equal(t, dispatchCant, state)
-	assert.Contains(t, eventTexts(events), "can't run the backlog here: no saved Claude token -- run onctl claude login first")
+	assert.Contains(t, eventTexts(events), "can't run the backlog here: no saved Claude token -- run onctl agent login first")
 }
 
 // :backlog says who runs the passes, shows what they did as they do it,

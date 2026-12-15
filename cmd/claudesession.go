@@ -13,7 +13,7 @@ type workspace = boxrun.Workspace
 
 // workspaceAttachHint is the command that comes back to this workspace.
 func workspaceAttachHint(s workspace, box string) string {
-	hint := "onctl claude --box " + box
+	hint := "onctl agent --box " + box
 	if s.Name != "" {
 		hint += " --workspace " + s.Name
 	}
@@ -25,7 +25,7 @@ func workspaceAttachHint(s workspace, box string) string {
 // Claude auth modes, by --claude-auth.
 const (
 	claudeAuthAuto   = "auto"    // token if one is saved, else login
-	claudeAuthToken  = "token"   // the token `onctl claude login` saved
+	claudeAuthToken  = "token"   // the token `onctl agent login` saved
 	claudeAuthLogin  = "login"   // Claude's own /login on the box
 	claudeAuthAPIKey = "api-key" // ANTHROPIC_API_KEY from here
 )
@@ -40,7 +40,7 @@ func claudeEnv(mode string) (env, apiKey string, err error) {
 	}
 	if name == "" {
 		if mode == claudeAuthAuto {
-			fmt.Fprintln(os.Stderr, "No saved Claude token, so log in on the box with /login. Run onctl claude login once to skip that on every box.")
+			fmt.Fprintln(os.Stderr, "No saved Claude token, so log in on the box with /login. Run onctl agent login once to skip that on every box.")
 		}
 		return "", "", nil
 	}
@@ -67,7 +67,7 @@ func claudeCredential(mode string) (name, value string, err error) {
 		}
 		if token == "" {
 			if mode == claudeAuthToken {
-				return "", "", errors.New("no saved Claude token -- run onctl claude login first")
+				return "", "", errors.New("no saved Claude token -- run onctl agent login first")
 			}
 			return "", "", nil
 		}

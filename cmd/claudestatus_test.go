@@ -41,7 +41,7 @@ func taskVM(name, state, status string) boxesapi.VM {
 	return vm
 }
 
-// runClaudeStatus runs `onctl claude status <box>` and returns what it
+// runClaudeStatus runs `onctl agent status <box>` and returns what it
 // printed.
 func runClaudeStatus(t *testing.T, name string, wait bool) (string, error) {
 	t.Helper()

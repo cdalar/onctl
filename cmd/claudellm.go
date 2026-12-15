@@ -24,7 +24,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// onctl claude --agent and --llm-base-url: which coding agent runs on the
+// onctl agent --agent and --llm-base-url: which coding agent runs on the
 // box, and a model of your own for it in place of Anthropic's API -- an
 // LLM server (vLLM, llama-server, ...) on your network. Claude Code talks
 // to its Anthropic Messages API (/v1/messages), OpenCode to its OpenAI one
@@ -66,7 +66,7 @@ type llmServer struct {
 	Key   string // "" when it wants none
 }
 
-// The tui starts `onctl claude` itself, so it has no flags to give it: the
+// The tui starts `onctl agent` itself, so it has no flags to give it: the
 // agent, LLM server and egress a tui run uses come from the environment the
 // tui was started in.
 const (

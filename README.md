@@ -19,7 +19,7 @@ Check 🌍 https://onctl.sh for detailed documentation
 - 🌍 Simple intuitive CLI to run VMs in seconds.  
 - ⛅️ Supports multi cloud providers (aws, azure, gcp, hetzner, ovh, more coming soon...)
 - 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run -- `onctl login` once (it opens your browser for approval at [boxctl.io](https://boxctl.io)), then `onctl create -p boxes`. Boxes have no public address; `onctl ssh` (and plain ssh via `onctl ssh-proxy`) reach them through the service. `onctl exec` runs one command in a new box and deletes it, `onctl cp` copies files, `onctl expose` gives a port a public URL, and `onctl runs` lists every run. See [Hosted boxes](https://onctl.sh/docs/boxes).
-- 🤖 `onctl claude`: run Claude Code on a box instead of your laptop -- a hosted box, or your own VM on any provider (`onctl -p hetzner claude`; on a Mac, `onctl -p ac claude` runs it in an Apple container from the prebuilt claude-agent image) -- a fresh box per run with your project cloned (or copied) there, its work fetched back as `box/*` and the box deleted when Claude exits (`--keep` for a long-lived project box; `--repo owner/name` clones a GitHub repository with no local copy), Claude in herdr so it keeps going when you detach, several workspaces at once (`--workspace`), and the work back as git (`onctl claude fetch`/`push`). `--task`, `--issue` and `--pr` start a run with nobody attached that ends in a pull request; `onctl claude status`, `logs` and `evidence` follow it. `--harness`, `--model` and `--effort` set the run's rules, model and effort. `--llm-base-url` uses an LLM server of your own (vLLM, llama-server) instead of Anthropic's API, and `--agent opencode` runs OpenCode on it.
+- 🤖 `onctl agent`: run a coding agent -- Claude Code, or OpenCode -- on a box instead of your laptop -- a hosted box, or your own VM on any provider (`onctl -p hetzner agent`; on a Mac, `onctl -p ac agent` runs it in an Apple container from the prebuilt claude-agent image) -- a fresh box per run with your project cloned (or copied) there, its work fetched back as `box/*` and the box deleted when Claude exits (`--keep` for a long-lived project box; `--repo owner/name` clones a GitHub repository with no local copy), Claude in herdr so it keeps going when you detach, several workspaces at once (`--workspace`), and the work back as git (`onctl agent fetch`/`push`). `--task`, `--issue` and `--pr` start a run with nobody attached that ends in a pull request; `onctl agent status`, `logs` and `evidence` follow it. `--harness`, `--model` and `--effort` set the run's rules, model and effort. `--llm-base-url` uses an LLM server of your own (vLLM, llama-server) instead of Anthropic's API, and `--agent opencode` runs OpenCode on it.
 - 🔥 Run local microVMs with the `fc` (Firecracker) provider (Linux + KVM, no cloud account needed). No bare-metal Linux box? Create a nested-virtualization-enabled GCP VM (`gcp.vm.nestedVirtualization: true`) with `onctl create -n fc-host -a firecracker/firecracker-host-setup.sh`, then SSH in and run `ONCTL_CLOUD=fc onctl create -n my-microvm`.
 - 🍎 Run local sandboxes on a Mac with the `ac` ([Apple container](https://github.com/apple/container)) provider: each one is a lightweight Linux VM on Virtualization.framework (macOS 26+, no cloud account needed). Install the `container` CLI, run `container system start`, then `ONCTL_CLOUD=ac onctl create -n my-sandbox` (any OCI image via `--image`; sshd is set up on first boot). `pause`/`resume` map to `container stop`/`start`.
 - 🛡️ Run policy-enforced sandboxes on an [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateway with the `openshell` provider: outbound connections are denied by default and credentials stay out of the sandbox. Set up a gateway on any VM with `onctl create --image ubuntu-24.04 -a openshell/openshell.sh`, register it with `openshell gateway add` (the template prints how), then `onctl create -p openshell -n my-sandbox`. Sandboxes are unprivileged, so their software comes from `--image`, not `-a`.
@@ -72,7 +72,7 @@ Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-89-generic x86_64)
 root@onctl-test:~# 
 ```
 
-Or browse and manage your VMs and agents in a k9s-style terminal UI. It opens on a home screen with two sides, the VMs and the agents (Claude's runs and your repos); `ctrl-t` switches between them. On the VMs: `s` opens a shell, `a` runs Claude Code on the VM (`onctl claude`), `c` creates, `p`/`r` pause and resume, `ctrl-d` destroys, `:images` and `:sizes` show what the provider offers, `:repos` lists your GitHub repositories and `enter` starts Claude on a box with one cloned (`onctl claude --repo`), `:provider` switches clouds, `?` lists every key.
+Or browse and manage your VMs and agents in a k9s-style terminal UI. It opens on a home screen with two sides, the VMs and the agents (Claude's runs and your repos); `ctrl-t` switches between them. On the VMs: `s` opens a shell, `a` runs Claude Code on the VM (`onctl agent`), `c` creates, `p`/`r` pause and resume, `ctrl-d` destroys, `:images` and `:sizes` show what the provider offers, `:repos` lists your GitHub repositories and `enter` starts Claude on a box with one cloned (`onctl agent --repo`), `:provider` switches clouds, `?` lists every key.
 ```
 ❯ onctl        # or: onctl tui
 ```
@@ -92,7 +92,7 @@ Imported hosts only support `ssh`/`ls`/`destroy` — `destroy` just forgets the 
 
 ## Concepts: tasks, runs, workspaces, boxes
 
-`onctl claude` and `onctl backlog` use these words (see `docs/plans/shared-vocabulary.md`):
+`onctl agent` and `onctl backlog` use these words (see `docs/plans/shared-vocabulary.md`):
 
 ![The backlog queues tasks; a task has one or more runs; an agent carries out each run, in a workspace on a box; a run may open a pull request, whose CI failures and conflicts start follow-up runs, and merging it closes the task](docs/media/concepts.svg)
 
@@ -100,12 +100,12 @@ Imported hosts only support `ssh`/`ls`/`destroy` — `destroy` just forgets the 
 |---|---|---|
 | **Task** | One piece of work that ends in one pull request, in one repository | `onctl backlog add "..."` |
 | **Backlog** | Tasks waiting their turn, worked on a few at a time: `~/.onctl/backlog.json`, or the open issues labelled `onctl` once `onctl backlog repos` names repositories | `onctl backlog`, `:backlog` in the tui |
-| **Run** | One agent working once, attached (`interactive`, `onctl claude`) or not (`code`), or a follow-up on a task's pull request (`ci_fix`, `conflict_fix`, `change`) | `onctl runs`, `:runs` in the tui, `onctl claude ls` |
-| **Agent** | What does the work: Claude Code, with its model | `onctl backlog add --model`, `onctl claude --model` |
-| **Workspace** | Where a run's code is: the project's checkout on a box, or a git worktree beside it | `onctl claude --workspace <name>` |
+| **Run** | One agent working once, attached (`interactive`, `onctl agent`) or not (`code`), or a follow-up on a task's pull request (`ci_fix`, `conflict_fix`, `change`) | `onctl runs`, `:runs` in the tui, `onctl agent ls` |
+| **Agent** | What does the work: Claude Code or OpenCode, with its model | `onctl agent --agent`, `onctl agent --model`, `onctl backlog add --model` |
+| **Workspace** | Where a run's code is: the project's checkout on a box, or a git worktree beside it | `onctl agent --workspace <name>` |
 | **Box** | A VM, microVM or container: hosted (`-p boxes`) or on any provider. It holds one or more workspaces | `onctl create`, `ls`, `pause`, `destroy` |
 
-A run may open a pull request. If CI fails on it, or it conflicts with its base, a follow-up run fixes it. Nothing merges it but you, and merging it finishes the task. `onctl claude` runs on a box from any provider; the backlog's runs go on hosted boxes only.
+A run may open a pull request. If CI fails on it, or it conflicts with its base, a follow-up run fixes it. Nothing merges it but you, and merging it finishes the task. `onctl agent` runs on a box from any provider; the backlog's runs go on hosted boxes only.
 
 ## Provider capabilities
 
@@ -218,9 +218,9 @@ Examples:
 
 Available Commands:
   action       Execute a custom action from GitHub
+  agent        Run a coding agent on a box, with this project on it
   backlog      Tasks for Claude to turn into pull requests, a few at a time
   capabilities Show what each provider can do
-  claude       Run Claude Code on a box, with this project on it
   completion   Generate the autocompletion script for the specified shell
   cp           Copy files between a box and this machine
   create       Create a VM
@@ -228,7 +228,7 @@ Available Commands:
   destroy      Destroy VM(s)
   exec         Run a command in a fresh, disposable box and print the result as JSON
   expose       Give a port inside a box a public HTTPS URL
-  harness      List the harnesses `onctl claude --harness` can use
+  harness      List the harnesses `onctl agent --harness` can use
   help         Help about any command
   host-agent   Run this machine as a box host for a control plane (boxctl, onctl-runners)
   images       List available OS images for the current cloud provider

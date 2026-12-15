@@ -29,7 +29,7 @@ func setModelFlags(t *testing.T, model, effort string) {
 	t.Cleanup(func() { claudeModelFlag, claudeEffortFlag = "", "" })
 }
 
-// startedTask runs onctl claude --task with args after the separator
+// startedTask runs onctl agent --task with args after the separator
 // and returns the unattended start it asked for.
 func startedTask(t *testing.T, started *taskStart, args ...string) (boxrun.Options, boxrun.Task) {
 	t.Helper()
@@ -69,7 +69,7 @@ func TestRunModelPrecedence(t *testing.T) {
 	assert.Equal(t, map[string]string{boxrun.LabelModel: "opus", boxrun.LabelEffort: "low"}, o.ExtraLabels)
 }
 
-// onctl claude -- --model opus worked before there was a flag, and still
+// onctl agent -- --model opus worked before there was a flag, and still
 // chooses the model: nothing below it adds a second --model, and the box
 // is labelled with it.
 func TestModelPassedAfterTheSeparator(t *testing.T) {

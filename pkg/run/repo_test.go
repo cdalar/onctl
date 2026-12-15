@@ -67,7 +67,7 @@ func TestParseRepoAzureDevOps(t *testing.T) {
 }
 
 // The clone lands at /root/<name> and the box is named for it the way
-// every Claude box is, so `onctl claude --repo a/x` and `b/x` share one.
+// every Claude box is, so `onctl agent --repo a/x` and `b/x` share one.
 func TestRepoDirAndBox(t *testing.T) {
 	if got := RepoDir("cdalar/onctl"); got != "/root/onctl" {
 		t.Errorf("repoDir = %q", got)

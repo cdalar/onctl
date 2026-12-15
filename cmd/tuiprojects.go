@@ -18,7 +18,7 @@ import (
 // newest push first. enter makes one the active project (● in the list,
 // Project: on the header, kept in ~/.onctl/tui-project): :repos then
 // lists its repositories, 0 every one. a is Claude on a box on the whole
-// project, `onctl claude --project`, as a on :repos is on one repository.
+// project, `onctl agent --project`, as a on :repos is on one repository.
 
 var projectsView = &tableView{
 	name:     "projects",
@@ -27,7 +27,7 @@ var projectsView = &tableView{
 	resource: "projects",
 	columns:  []column{{"PROJECT", 'P'}, {"OWNER", 'O'}, {"REPOS", 0}, {"PUSHED", 'U'}, {"BACKLOG", 0}},
 	stateCol: -1,
-	empty:    "No projects: a project is a private repository named <name>-project, with a project.yaml (onctl claude --project owner/<name>-project --bootstrap --repo ...).",
+	empty:    "No projects: a project is a private repository named <name>-project, with a project.yaml (onctl agent --project owner/<name>-project --bootstrap --repo ...).",
 	hotkeys:  []hotkey{{"enter", "make active"}, {"a", "claude on a box"}, {"r", "run"}, {"b", "backlog task"}, {"x", "stop/resume dispatch"}, {"d", "describe"}, {"y", "json"}, {"R", "refresh"}},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
@@ -355,10 +355,10 @@ func describeProject(p foundProject, unconfirmed int) []string {
 }
 
 // claudeProjectArgs is the command line a on :projects runs, less the
-// binary: `onctl claude --project`, on the box named box, or with "" the
+// binary: `onctl agent --project`, on the box named box, or with "" the
 // project's own.
 func claudeProjectArgs(repo, box string) []string {
-	args := []string{"claude", "--project", repo}
+	args := []string{"agent", "--project", repo}
 	if box != "" {
 		args = append(args, "--box", box)
 	}

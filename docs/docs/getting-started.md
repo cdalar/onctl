@@ -65,7 +65,7 @@ picked in the [tui](tui.md) (saved in `~/.onctl/tui-provider`). Before
 you've picked one, it uses the first provider whose credentials it finds in
 the environment, in this order: aws, azure, gcp, hetzner, ovh. The local and
 hosted providers (`fc`, `ch`, `ac`, `boxes`, `openshell`, `static`) have to
-be named or picked. `onctl claude` is the exception: with nothing set it
+be named or picked. `onctl agent` is the exception: with nothing set it
 uses `boxes`.
 :::
 
@@ -246,8 +246,8 @@ the sandbox; `ch` has no pause/resume yet.
 - **[Terminal UI](./tui)**: `onctl tui` is all of the above as a k9s-style
   view: `s` shell, `a` Claude Code, `c` create, `p`/`r` pause and resume,
   `ctrl-d` destroy, `:images`, `:sizes`, `:repos`, `:provider`.
-- **[Claude Code on a box](./claude)**: `onctl claude` runs Claude Code on a
-  box with your project on it.
+- **[A coding agent on a box](./agent)**: `onctl agent` runs a coding agent
+  (Claude Code, or OpenCode) on a box with your project on it.
 - **[Hosted boxes](./boxes)**: `onctl login`, and the commands only hosted
   boxes have: `onctl exec`, `onctl expose` and `onctl runs`. `onctl cp` copies
   files to and from a box.

@@ -14,7 +14,7 @@ import (
 // The Claude token every box's Claude is started with, so nobody logs in
 // on a box: a one-year subscription token from `claude setup-token`
 // (Claude Code reads it as CLAUDE_CODE_OAUTH_TOKEN), saved here once by
-// `onctl claude login` (SaveClaudeToken) in a 0600 file, on macOS and
+// `onctl agent login` (SaveClaudeToken) in a 0600 file, on macOS and
 // Linux alike. Not your normal Claude login copied around: that one's
 // refresh token rotates, so several machines sharing it would log each
 // other (and this one) out.

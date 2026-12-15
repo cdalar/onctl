@@ -21,7 +21,7 @@ import (
 // once that one stops. Runs already on boxes carry on whatever happens
 // here; quitting waits only for runs still being started.
 //
-// The passes need what a run can't ask for: Claude's login (onctl claude
+// The passes need what a run can't ask for: Claude's login (onctl agent
 // login) and the GitHub token runs keep on their boxes --
 // ONCTL_GITHUB_TOKEN, git's for github.com, or the saved one; without
 // any, :backlog asks for it once.

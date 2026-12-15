@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// onctl claude --task "..." (or --issue N): an unattended run. A new box
+// onctl agent --task "..." (or --issue N): an unattended run. A new box
 // of the run's own, the repositories cloned onto a new branch, and
 // `claude -p` started there detached under a runner script
 // (boxrun.TaskRunner), which records how the run went and opens the pull

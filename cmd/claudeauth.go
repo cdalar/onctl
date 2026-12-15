@@ -36,7 +36,7 @@ box that needs them.`,
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "Saved (%s). Claude on every box onctl claude starts is now logged in.\n", where)
+		fmt.Fprintf(os.Stderr, "Saved (%s). Claude on every box onctl agent starts is now logged in.\n", where)
 		return nil
 	},
 }

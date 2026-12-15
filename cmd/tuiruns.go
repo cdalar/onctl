@@ -193,7 +193,7 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// startRun runs `onctl claude` for the run in the foreground (its
+// startRun runs `onctl agent` for the run in the foreground (its
 // progress and the GitHub token prompt show), on a new box named after
 // the repo and the task, and goes back to the runs view.
 func (m tuiModel) startRun(repo, task string) (tea.Model, tea.Cmd) {

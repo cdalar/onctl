@@ -15,14 +15,14 @@ func TestWorkspace(t *testing.T) {
 	if main.Dir != "/w/app" || main.Session != "claude" || main.GHSocket != boxrun.GitHubSocket {
 		t.Errorf("main: %+v", main)
 	}
-	if workspaceAttachHint(main, "claude-app") != "onctl claude --box claude-app" {
+	if workspaceAttachHint(main, "claude-app") != "onctl agent --box claude-app" {
 		t.Error(workspaceAttachHint(main, "claude-app"))
 	}
 	auth := boxrun.NewWorkspace("/w/app", "auth")
 	if auth.Dir != "/w/app@auth" || auth.Session != "claude-auth" || auth.GHSocket != "/root/.boxctl/gh-auth.sock" {
 		t.Errorf("workspace: %+v", auth)
 	}
-	if workspaceAttachHint(auth, "claude-app") != "onctl claude --box claude-app --workspace auth" {
+	if workspaceAttachHint(auth, "claude-app") != "onctl agent --box claude-app --workspace auth" {
 		t.Error(workspaceAttachHint(auth, "claude-app"))
 	}
 	if auth.EnvFile() == main.EnvFile() || !strings.HasPrefix(auth.EnvFile(), "/run/") {
@@ -86,7 +86,7 @@ func TestWorkspaceFlag(t *testing.T) {
 		t.Fatalf("--workspace/-w missing: %+v", f)
 	}
 	if claudeCmd.PersistentFlags().Lookup("task") != nil || claudeCmd.PersistentFlags().ShorthandLookup("t") != nil {
-		t.Error("--task/-t is still a flag of onctl claude")
+		t.Error("--task/-t is still a flag of onctl agent")
 	}
 }
 
@@ -112,7 +112,7 @@ func noSavedClaudeToken(t *testing.T) string {
 // allowed to fall back to /login (no env, no error).
 func TestClaudeEnvWithoutSavedToken(t *testing.T) {
 	noSavedClaudeToken(t)
-	if env, _, err := claudeEnv(claudeAuthToken); err == nil || env != "" || !strings.Contains(err.Error(), "onctl claude login") {
+	if env, _, err := claudeEnv(claudeAuthToken); err == nil || env != "" || !strings.Contains(err.Error(), "onctl agent login") {
 		t.Errorf("token mode with no token: env %q err %v", env, err)
 	}
 	if env, key, err := claudeEnv(claudeAuthAuto); err != nil || env != "" || key != "" {
@@ -120,7 +120,7 @@ func TestClaudeEnvWithoutSavedToken(t *testing.T) {
 	}
 }
 
-// The token `onctl claude login` saved (here: its file) is what token
+// The token `onctl agent login` saved (here: its file) is what token
 // mode hands the box -- not only one in the environment.
 func TestClaudeEnvUsesSavedToken(t *testing.T) {
 	noSavedClaudeToken(t)

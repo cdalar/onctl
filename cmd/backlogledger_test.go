@@ -29,7 +29,7 @@ func TestBacklogLedgerCommand(t *testing.T) {
 	assert.Contains(t, out, "isn't a project's ledger")
 }
 
-// On a ledger, a backlog code run is the same run as onctl claude --task
+// On a ledger, a backlog code run is the same run as onctl agent --task
 // --project: the project's notes cloned beside the code, and the task
 // told which notes to read, which are stale, and what to record.
 func TestBacklogRunOnALedgerGetsTheNotes(t *testing.T) {

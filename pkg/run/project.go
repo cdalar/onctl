@@ -66,7 +66,7 @@ elif [ -e ` + d + ` ]; then mkdir -p "$(dirname "$m")" && printf '%s' ` + d + ` 
 printf '%s\n' "$s"; cat ` + ShellQuote(MuxMarker) + ` 2>/dev/null || true`
 }
 
-// MarkProject records dir as the box's project, and lets onctl claude
+// MarkProject records dir as the box's project, and lets onctl agent
 // push update the branch checked out there (receive.denyCurrentBranch
 // updateInstead: the working tree follows the push, and git refuses it if
 // Claude has uncommitted changes, rather than overwriting them).

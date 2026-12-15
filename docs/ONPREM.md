@@ -10,7 +10,7 @@
 
 ```mermaid
 flowchart LR
-  you["You: onctl claude --task"] --> box
+  you["You: onctl agent --task"] --> box
   subgraph host["Your KVM host"]
     box["Box (microVM)<br/>Claude Code or OpenCode<br/>no real credentials"] -->|only way out| proxy["sandbox-proxy<br/>adds the credentials"]
   end
@@ -65,7 +65,7 @@ sudo ./onctl offline-bundle install onctl-offline-x86_64.tar
 
 ```bash
 export ONCTL_ADO_PAT=...
-onctl -p fc claude --egress proxy --agent opencode \
+onctl -p fc agent --egress proxy --agent opencode \
   --llm-base-url http://<llm-host>:8080 \
   --repo https://<host>/<collection>/<project>/_git/<repo> \
   --task "Fix the login bug"

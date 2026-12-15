@@ -13,7 +13,7 @@ import (
 // is. Either way its box is new, its own, kept until the backlog deletes
 // it, labelled with its kind and item, and the CLI's part is kept.
 func TestStartOptions(t *testing.T) {
-	cli := run.Options{Env: "export T=1\n", Args: []string{"--verbose"}, Spec: run.BoxSpec{Image: "claude-agent-go", Size: "m"}, Command: "onctl claude"}
+	cli := run.Options{Env: "export T=1\n", Args: []string{"--verbose"}, Spec: run.BoxSpec{Image: "claude-agent-go", Size: "m"}, Command: "onctl agent"}
 
 	o, task := StartOptions(Action{Kind: Launch, Item: 3, Repo: "o/r", Box: "q3-code-1", Run: Code, Goal: "fix the bug", Model: "opus"}, cli, "")
 	assert.Equal(t, []string{"o/r"}, o.Repos)
@@ -24,7 +24,7 @@ func TestStartOptions(t *testing.T) {
 	assert.Equal(t, run.GitHubStore, o.GitHub, "the run outlives the CLI: it needs a token of its own on the box")
 	assert.False(t, o.Ephemeral)
 	assert.Equal(t, "claude-agent-go", o.Spec.Image)
-	assert.Equal(t, "onctl claude", o.Command)
+	assert.Equal(t, "onctl agent", o.Command)
 	assert.Equal(t, map[string]string{"boxctl.run": "code", "boxctl.agent": "claude", "boxctl.repo": "o/r", "boxctl.branch": o.Branch,
 		"boxctl.backlog": "3", "boxctl.pause-when-done": PauseWhenDone}, o.Spec.Labels)
 	assert.Equal(t, "q3-code-1", task.ID)

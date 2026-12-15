@@ -1,7 +1,7 @@
 // Package run is what onctl does to run an agent (Claude Code and the
 // other harnesses) on a box: reaching the box, copying a project, its
 // git and its credentials there, workspaces and their sessions, wip
-// refs and run status. The CLI's `onctl claude` and `onctl runs` are
+// refs and run status. The CLI's `onctl agent` and `onctl runs` are
 // flags and output over it.
 package run
 

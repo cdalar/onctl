@@ -20,14 +20,14 @@ box/wip: a commit of the box's uncommitted work (tracked changes and
 untracked files that aren't ignored) on top of whatever the box has
 checked out. Nothing on the box changes.
 
-  onctl claude fetch
+  onctl agent fetch
   git log box/fix-auth
   git diff main box/fix-auth
   git show --stat box/wip           # what Claude is in the middle of
   git checkout -b fix-auth box/fix-auth
 
 The box is a git remote named box (root@<box>.box:<project dir>);
-onctl claude fetch and push supply the ssh to reach it.`,
+onctl agent fetch and push supply the ssh to reach it.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return claudeFetch(cmd.Context())
@@ -46,8 +46,8 @@ long as Claude has no uncommitted changes there; with some, git refuses
 rather than overwrite them. Push to another branch then, or have Claude
 commit first.
 
-  onctl claude push                 # the current branch
-  onctl claude push main:main`,
+  onctl agent push                 # the current branch
+  onctl agent push main:main`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return claudePush(cmd.Context(), args)
 	},
@@ -92,7 +92,7 @@ func openClaudeGit(ctx context.Context) (*boxrun.Session, error) {
 	}
 	if t.NeedsCopy {
 		t.Box.Close()
-		return nil, fmt.Errorf("%s doesn't have %s yet -- run onctl claude first", t.Name, t.Dir)
+		return nil, fmt.Errorf("%s doesn't have %s yet -- run onctl agent first", t.Name, t.Dir)
 	}
 	if err := boxrun.EnsureRemote(ctx, t.Box, t.Dir); err != nil {
 		t.Box.Close()

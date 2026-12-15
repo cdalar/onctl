@@ -21,7 +21,7 @@ func TestClaudeSubcommands(t *testing.T) {
 	for _, name := range []string{"fetch", "push"} {
 		c, _, err := rootCmd.Find([]string{"claude", name})
 		if err != nil || c.Name() != name {
-			t.Errorf("onctl claude %s: %v %v", name, c, err)
+			t.Errorf("onctl agent %s: %v %v", name, c, err)
 		}
 	}
 }

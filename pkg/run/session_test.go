@@ -12,12 +12,12 @@ import (
 // --repo's replaces it, as --box from a directory here would be another
 // project.
 func TestSessionAttachHint(t *testing.T) {
-	s := &Session{o: Options{Command: "onctl -p ac claude"}, Name: "b1", Workspace: Workspace{Name: "fix-ci"}}
-	assert.Equal(t, "onctl -p ac claude --box b1 --workspace fix-ci", s.attachHint())
+	s := &Session{o: Options{Command: "onctl -p ac agent"}, Name: "b1", Workspace: Workspace{Name: "fix-ci"}}
+	assert.Equal(t, "onctl -p ac agent --box b1 --workspace fix-ci", s.attachHint())
 	s.Workspace = Workspace{}
-	assert.Equal(t, "onctl -p ac claude --box b1", s.attachHint())
-	s.o.AttachHint = "onctl claude --repo o/r"
-	assert.Equal(t, "onctl claude --repo o/r", s.attachHint())
+	assert.Equal(t, "onctl -p ac agent --box b1", s.attachHint())
+	s.o.AttachHint = "onctl agent --repo o/r"
+	assert.Equal(t, "onctl agent --repo o/r", s.attachHint())
 }
 
 // A box the project never reached, or a project that isn't a repository,
