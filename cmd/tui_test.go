@@ -274,7 +274,7 @@ func TestTUIListAndKeys(t *testing.T) {
 
 	view := m.View()
 	for _, want := range []string{"web", "db", "booting", "powered-off", "old-paused", "1.2.3.4", "cpx21", "0.0084EUR",
-		"VMs(all)[5]", "<vms>", "3 running, 2 paused", "hetzner", "<s>", "shell", `\___/`} {
+		"VMs(all)[5]", "<vms>", "3 running, 2 paused", "hetzner", "<enter/s>", "shell", `\___/`} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}
@@ -315,6 +315,12 @@ func TestTUIListAndKeys(t *testing.T) {
 	m, cmd = press(t, m, "s")
 	if cmd == nil || !strings.Contains(m.flash, "resume it first") {
 		t.Errorf("s on a paused VM: cmd=%v flash=%q", cmd, m.flash)
+	}
+	m = ack(t, m)
+	// enter on a VM is its shell too (d describes it): it refuses the same way.
+	m, cmd = press(t, m, "enter")
+	if cmd == nil || !strings.Contains(m.flash, "resume it first") {
+		t.Errorf("enter on a paused VM: cmd=%v flash=%q", cmd, m.flash)
 	}
 	m = ack(t, m)
 	// Resuming is sent, the way resume.go does it (the SSH key first),
@@ -434,9 +440,9 @@ func TestTUIListAndKeys(t *testing.T) {
 	m, _ = press(t, m, "g")
 	m, _ = press(t, m, "j")
 	m, _ = press(t, m, "j") // web
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "d")
 	if len(m.pages) != 3 || m.top().kind != pageText || !strings.Contains(m.View(), "Public IP:      1.2.3.4") || !strings.Contains(m.View(), "<web>") {
-		t.Errorf("enter didn't describe web:\n%s", m.View())
+		t.Errorf("d didn't describe web:\n%s", m.View())
 	}
 	m, _ = press(t, m, "y")
 	if len(m.pages) != 4 || !strings.Contains(m.View(), `"Name": "web"`) || !strings.Contains(m.View(), "<web.json>") {

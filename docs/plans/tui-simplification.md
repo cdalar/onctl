@@ -64,7 +64,7 @@ Rows: a key does its meaning, or nothing.
 
 | Key | Means | Repos | Board | VMs |
 |---|---|---|---|---|
-| `enter` | open | details | attach to a session, or open a task | details |
+| `enter` | open | details | attach to a session, or open a task | shell (ssh), as `s` |
 | `→ ←` | open / close | a project's group | | |
 | `n` | new | task on it | task | VM (the create form) |
 | `a` | agent | new or own box (asks): one repo, or a project's all | session on the task, or a new one | on the VM |
@@ -78,7 +78,9 @@ Rows: a key does its meaning, or nothing.
 | `y` | JSON | raw | raw | raw |
 | `ctrl-d` | delete | | close a task, or destroy a session's box (asks) | destroy (asks) |
 
-Removed: `d` (same as `enter`), `c` (`n`), VMs' `r` (`p` toggles), `t`
+`d` stays on VMs: describe (enter is the shell there, since 2026-12-15).
+
+Removed: `d` elsewhere (same as `enter`), `c` (`n`), VMs' `r` (`p` toggles), `t`
 restart and `b` build (fc only; the CLI has them), `space` marks and
 multi-destroy, `0`/`1`/`2` and the `0` toggles (`/` filters), shift+letter
 sorts (fixed order: running first, newest first), backlog's `c`, `x`,
