@@ -177,43 +177,6 @@ func saveTUIProvider(name string) {
 	}
 }
 
-// tuiRepoPath, ~/.onctl/tui-repo, holds the tui's active repo: the one
-// :runs' and :backlog's n start work on, and :backlog shows. enter on
-// :repos sets it, as enter on :providers sets the provider. A variable
-// so tests don't read or write the real one.
-var tuiRepoPath = func() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".onctl", "tui-repo"), nil
-}
-
-// loadTUIRepo is the active repo saved last; "" when none is.
-func loadTUIRepo() string {
-	path, err := tuiRepoPath()
-	if err != nil {
-		return ""
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(b))
-}
-
-// saveTUIRepo remembers repo as the active repo for the next tui.
-func saveTUIRepo(repo string) error {
-	path, err := tuiRepoPath()
-	if err == nil {
-		err = os.MkdirAll(filepath.Dir(path), 0o755)
-	}
-	if err == nil {
-		err = os.WriteFile(path, []byte(repo+"\n"), 0o644)
-	}
-	return err
-}
-
 func init() {
 	rootCmd.RunE = runBareRoot
 }
@@ -391,17 +354,22 @@ type tuiModel struct {
 	task        textinput.Model
 	taskRepo    string
 	taskFor     taskKind // what the task prompt is for
-	taskProject string   // r and b on :projects: the project it is for
+	taskProject string   // n on a project in :repos: the project it is for
 	taskAsk     string   // the task prompt's question, shown in its dialog
 
-	activeRepo string // owner/name: what n on :runs and :backlog works on (tui-repo)
+	// groupsOpen is which of :repos' project groups → opened (true) or ←
+	// closed, by lower-case project repository; the rest are open only
+	// for the active project. pickRepo, when set, is what enter on a
+	// repository in :repos does next: n on :runs or :backlog sent you there.
+	groupsOpen map[string]bool
+	pickRepo   func(m tuiModel, repo string) (tea.Model, tea.Cmd)
 	// activeProject is the active project's repository (tui-project,
 	// tuiprojects.go).
 	activeProject       string
 	projects            []foundProject
 	projectsUnconfirmed map[string]string
 	projectsAt          time.Time
-	projectNotes        map[string][]string // d on :projects: which notes are out of date, by repository
+	projectNotes        map[string][]string // a project's details: which notes are out of date, by repository
 	taskItem            int                 // the backlog item a change request is for
 
 	backlog   []*backlog.Item // :backlog's open items (tuibacklog.go)
@@ -465,7 +433,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		listErr:       map[string]error{},
 		listErrShown:  map[string]string{},
 		pages:         []page{homePage(), {kind: pageTable, view: vmsView}},
-		activeRepo:    loadTUIRepo(),
+		groupsOpen:    map[string]bool{},
 		activeProject: loadActiveProject(),
 		filter:        f,
 		command:       cmd,
@@ -473,8 +441,8 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		pending:       map[string]string{},
 		spin:          sp,
 	}
-	// The projects found last, for the header and :repos' filter before
-	// :projects is opened.
+	// The projects found last, for the header and :repos' groups before
+	// they are looked for again.
 	if c := readProjectCache(); c != nil {
 		m.gotProjects(c)
 	}
@@ -506,13 +474,17 @@ func (m *tuiModel) pop() {
 	if len(m.pages) > 1 {
 		m.pages = m.pages[:len(m.pages)-1]
 	}
+	m.pickRepo = nil // leaving the :repos n sent you to, without a pick
 }
 
 // list fetches one resource; "" (a view made of what's known) is
 // nothing to fetch.
 func (m *tuiModel) list(resource string) tea.Cmd {
 	if resource == "repos" {
-		return m.listRepos(false)
+		if cmd := m.listRepos(false); cmd != nil {
+			return cmd // the projects follow the listing
+		}
+		return m.listProjects(false)
 	}
 	if resource == "projects" {
 		return m.listProjects(false)
@@ -735,6 +707,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "repos":
 			m.repos = msg.repos
 			m.reposAt = time.Now()
+			cmd = tea.Batch(cmd, m.listProjects(true)) // from the new listing
 		case "projects":
 			m.gotProjects(msg.projects)
 		case "runs":
@@ -892,7 +865,10 @@ func (m *tuiModel) rows() []tableRow {
 	if t.kind != pageTable {
 		return nil
 	}
-	rows := filterRows(t.view.rows(m), m.filter.Value())
+	rows := t.view.rows(m)
+	if !t.view.ownFilter {
+		rows = filterRows(rows, m.filter.Value())
+	}
 	t.cursor = 0
 	for i, r := range rows {
 		if r.key == t.selected {

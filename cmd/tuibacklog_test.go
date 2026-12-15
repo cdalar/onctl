@@ -45,7 +45,6 @@ func deliver(t *testing.T, m tuiModel, cmd tea.Cmd) tuiModel {
 // openBacklog is a model on :backlog, listed.
 func openBacklog(t *testing.T) tuiModel {
 	t.Helper()
-	withTUIRepo(t, "")
 	old := tuiFlashFor
 	tuiFlashFor = time.Millisecond
 	t.Cleanup(func() { tuiFlashFor = old })
@@ -126,16 +125,18 @@ func TestTUIBacklogDelete(t *testing.T) {
 	}
 }
 
-// n asks for a task on the active repo straight away -- you work on one
-// repo for a while, so it isn't picked again for every task.
+// n with no active project picks the repo on :repos (enter), asks for
+// the task there and comes back to :backlog with it queued.
 func TestTUIBacklogAdd(t *testing.T) {
 	path := stubBacklogHere(t, &mergeForge{})
 	m := openBacklog(t)
 	assert.Contains(t, m.View(), "Press n to add a task")
-	m.activeRepo = "o/r"
+	m.repos = []ghRepo{{FullName: "o/r"}}
+	m.loaded["repos"] = true
 
 	m, _ = press(t, m, "n")
-	require.Equal(t, backlogView, m.top().view, "no :repos detour")
+	require.Equal(t, reposView, m.top().view)
+	m, _ = press(t, m, "enter")
 	require.True(t, m.tasking)
 	assert.Equal(t, taskForBacklog, m.taskFor)
 	m = typeIn(t, m, "add a README")
@@ -153,12 +154,11 @@ func TestTUIBacklogAdd(t *testing.T) {
 	assert.Equal(t, "1", keys(m.rows()))
 }
 
-// :backlog lists every repo's items, the active repo's or not: nothing
-// hides behind a toggle; / narrows it.
+// :backlog lists every repo's items: nothing hides behind a toggle; /
+// narrows it.
 func TestTUIBacklogEveryRepo(t *testing.T) {
 	seedBacklog(t, stubBacklogHere(t, &mergeForge{}))
 	m := openBacklog(t)
-	m.activeRepo = "o/r"
 	assert.Equal(t, "2 3 1", keys(m.rows()))
 	m.filter.SetValue("o/web")
 	assert.Equal(t, "3", keys(m.rows()))

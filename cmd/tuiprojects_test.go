@@ -9,11 +9,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// :projects lists the projects found; u makes one active, which the
-// header shows, and u on it again makes none active. :repos still lists
-// every repository: nothing is hidden behind a toggle (until projects
-// become its groups). a asks which box, offering the project's own.
-func TestTUIProjects(t *testing.T) {
+// Projects are :repos' groups: a project's row heads its repositories,
+// the <name>-project repository being that heading, not a row; the
+// repositories in no project come after. Only the active project's group
+// is open at the start; → opens one, ← closes it (from a repository
+// too, landing on the heading). / finds a repository inside a closed
+// group and shows it under its heading. u on a heading makes the
+// project active, and again none; a asks which box, offering the
+// project's own; enter shows its details.
+func TestTUIReposGroups(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	now := time.Now()
@@ -27,41 +31,62 @@ func TestTUIProjects(t *testing.T) {
 
 	m := listed(t, tuiFixture(), 140, 40)
 	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "projects")
+	m = typeIn(t, m, "repos")
 	m, cmd := press(t, m, "enter")
-	require.Equal(t, projectsView, m.top().view)
-	for _, msg := range runCmd(cmd) {
-		if lm, ok := msg.(tuiListMsg); ok && lm.resource == "projects" {
-			require.NoError(t, lm.err)
-			next, _ := m.Update(lm)
-			m = next.(tuiModel)
-		}
-	}
-	assert.Equal(t, "acme/shop-project", keys(m.rows()))
-	assert.Contains(t, m.View(), "Projects[1]")
+	m = deliver(t, m, cmd)
+	require.Equal(t, reposView, m.top().view)
+	const head = "project:acme/shop-project"
+	closed := head + " cdalar/onctl acme/draft-project"
+	open := head + " acme/shop-project|acme/web acme/shop-project|acme/api cdalar/onctl acme/draft-project"
+	assert.Equal(t, closed, keys(m.rows()), "closed: no project is active")
+	assert.Contains(t, m.View(), "▸   shop (2 repos)")
+
+	m, _ = press(t, m, "right")
+	assert.Equal(t, open, keys(m.rows()))
+	assert.Contains(t, m.View(), "▾   shop (2 repos)")
+	m, _ = press(t, m, "j")
+	m, _ = press(t, m, "left")
+	assert.Equal(t, closed, keys(m.rows()))
+	assert.Equal(t, head, m.currentRow().key, "← from a repository lands on its heading")
+
+	m.filter.SetValue("api")
+	assert.Equal(t, head+" acme/shop-project|acme/api", keys(m.rows()), "/ looks inside a closed group")
+	m.filter.SetValue("shop")
+	assert.Equal(t, head, keys(m.rows()), "the heading matches by its own name")
+	m.filter.SetValue("")
 
 	m, _ = press(t, m, "u")
 	assert.Equal(t, "acme/shop-project", loadActiveProject())
 	assert.Regexp(t, `Project:\s+shop`, m.View())
-	assert.Contains(t, m.View(), "● shop")
+	assert.Contains(t, m.View(), "▾ ● shop")
+	assert.Equal(t, open, keys(m.rows()), "the active project's group opens")
 
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "repos")
-	m, _ = press(t, m, "enter")
-	assert.Equal(t, "acme/web acme/api cdalar/onctl acme/shop-project acme/draft-project", keys(m.rows()), "every repository, from the cached list")
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "projects")
-	m, _ = press(t, m, "enter")
-	require.Equal(t, projectsView, m.top().view)
+	// A new tui opens on the active project's group, the others closed.
+	m2 := listed(t, tuiFixture(), 140, 40)
+	_ = m2.openView(reposView)
+	m2 = deliver(t, m2, m2.list("repos"))
+	assert.Equal(t, open, keys(m2.rows()))
 
 	m, _ = press(t, m, "a")
 	require.NotNil(t, m.dialog)
-	assert.True(t, strings.Contains(m.View(), "claude-shop-project"), m.View())
+	assert.Contains(t, m.View(), "claude-shop-project")
 	m, _ = press(t, m, "esc")
 
+	m, _ = press(t, m, "enter")
+	assert.Equal(t, "shop", m.top().title)
+	assert.Contains(t, m.View(), "acme/api")
+	m, _ = press(t, m, "esc")
+
+	// u on one of its repositories is u on the project: none active now.
+	m, _ = press(t, m, "j")
 	m, _ = press(t, m, "u")
 	assert.Empty(t, loadActiveProject(), "u on the active project makes none active")
-	assert.Contains(t, m.View(), "u on :projects")
+	assert.Contains(t, m.View(), "u on :repos")
+}
+
+// :projects is gone: Repos holds them.
+func TestTUINoProjectsView(t *testing.T) {
+	assert.Nil(t, findView("projects"))
 }
 
 // a on an Azure DevOps project starts its session with --egress proxy:

@@ -190,33 +190,115 @@ func ghAPI(ctx context.Context, path string) ([]byte, error) {
 	return out, nil
 }
 
+// :repos is the repositories with the projects as their groups: a
+// project's row heads its repositories (→ opens it, ← closes it; only
+// the active project is open at the start), and the repositories in no
+// project come last, newest push first. The <name>-project repository
+// is its heading, not a row of its own. With no projects it is a flat
+// list. / looks inside closed groups too, opening the ones it matches.
 var reposView = &tableView{
-	name:     "repos",
-	title:    "GitHub Repos",
-	resource: "repos",
-	columns:  []string{"REPO", "PUSHED", "LANGUAGE", "VISIBILITY", "DESCRIPTION"},
-	stateCol: 3,
-	empty:    "No repositories: gh lists the ones its account can reach (gh auth login).",
-	hotkeys:  []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"u", "use"}, {"y", "json"}},
+	name:      "repos",
+	title:     "Repos",
+	resource:  "repos",
+	columns:   []string{"REPO", "PUSHED", "LANGUAGE", "VISIBILITY", "DESCRIPTION"},
+	stateCol:  3,
+	ownFilter: true,
+	empty:     "No repositories: gh lists the ones its account can reach (gh auth login).",
+	hotkeys:   []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"u", "use"}, {"y", "json"}},
 	rows: func(m *tuiModel) []tableRow {
+		filter := m.filter.Value()
+		grouped := map[string]bool{}
 		var rows []tableRow
-		for _, r := range m.repos {
-			state := repoVisibility(r)
-			if r.Archived {
-				state = "archived"
+		for _, p := range m.projects {
+			grouped[strings.ToLower(p.Repo)] = true
+			var repos []tableRow
+			for _, r := range p.Repos {
+				grouped[strings.ToLower(r)] = true
+				repos = append(repos, m.repoRow(r, p.Repo))
 			}
-			name := "  " + r.FullName
-			if r.FullName == m.activeRepo {
-				name = "● " + r.FullName
+			head := m.projectRow(p)
+			open := m.groupOpen(p.Repo)
+			if strings.TrimSpace(filter) != "" {
+				matched := filterRows(repos, filter)
+				if len(matched) > 0 {
+					open, repos = true, matched
+				} else if len(filterRows([]tableRow{head}, filter)) == 0 {
+					continue
+				}
 			}
-			rows = append(rows, tableRow{
-				key:   r.FullName,
-				state: state,
-				cells: []string{name, vmAge(r.PushedAt), orDash(r.Language), repoKind(r), r.Description},
-			})
+			if open {
+				head.cells[0] = "▾" + head.cells[0][len("▸"):]
+			}
+			rows = append(rows, head)
+			if open {
+				rows = append(rows, repos...)
+			}
 		}
-		return rows
+		var loose []tableRow
+		for _, r := range m.repos {
+			if !grouped[strings.ToLower(r.FullName)] {
+				loose = append(loose, m.repoRow(r.FullName, ""))
+			}
+		}
+		return append(rows, filterRows(loose, filter)...)
 	},
+}
+
+// A :repos row's key says what it is: a project's heading
+// (projectRowPrefix + the project's repository), a repository in a
+// project (project + "|" + repository), or one in none (the repository).
+const projectRowPrefix = "project:"
+
+// repoRowParts reads a :repos row key: the repository ("" on a heading)
+// and the project it is under ("" for none).
+func repoRowParts(key string) (repo, project string) {
+	if p, ok := strings.CutPrefix(key, projectRowPrefix); ok {
+		return "", p
+	}
+	if p, r, ok := strings.Cut(key, "|"); ok {
+		return r, p
+	}
+	return key, ""
+}
+
+// projectRow is p's heading in :repos.
+func (m *tuiModel) projectRow(p foundProject) tableRow {
+	mark := "  "
+	if strings.EqualFold(p.Repo, m.activeProject) {
+		mark = "● "
+	}
+	name := fmt.Sprintf("▸ %s%s (%s)", mark, projectShortName(m.projects, p.Repo), plural(len(p.Repos), "repo"))
+	return tableRow{key: projectRowPrefix + p.Repo, state: "project",
+		cells: []string{name, vmAge(p.PushedAt), "", "project", p.Description}}
+}
+
+// repoRow is repo's row in :repos, under project ("" for none). A
+// repository gh doesn't list -- on Azure DevOps, or out of reach -- is
+// its name alone.
+func (m *tuiModel) repoRow(repo, project string) tableRow {
+	indent, key := "  ", repo
+	if project != "" {
+		indent, key = "      ", project+"|"+repo
+	}
+	r := m.repo(repo)
+	if r == nil {
+		return tableRow{key: key, cells: []string{indent + repo, "", "", "", ""}}
+	}
+	state := repoVisibility(*r)
+	if r.Archived {
+		state = "archived"
+	}
+	return tableRow{key: key, state: state,
+		cells: []string{indent + r.FullName, vmAge(r.PushedAt), orDash(r.Language), repoKind(*r), r.Description}}
+}
+
+// groupOpen reports whether project's group is open in :repos: as → or
+// ← left it, else only the active project's.
+func (m *tuiModel) groupOpen(project string) bool {
+	if open, ok := m.groupsOpen[strings.ToLower(project)]; ok {
+		return open
+	}
+	return strings.EqualFold(project, m.activeProject)
 }
 
 func repoVisibility(r ghRepo) string {
@@ -240,7 +322,7 @@ func repoKind(r ghRepo) string {
 	return strings.Join(parts, " ")
 }
 
-// describeRepo is the repos view's `d` page.
+// describeRepo is a repository's details page in :repos.
 func describeRepo(r ghRepo) []string {
 	kv := func(k, v string) string { return fmt.Sprintf("%-16s%s", k+":", v) }
 	push := "no"
@@ -260,7 +342,7 @@ func describeRepo(r ghRepo) []string {
 		lines = append(lines, kv("Pushed", stamp(r.PushedAt)+" ("+vmAge(r.PushedAt)+" ago)"))
 	}
 	lines = append(lines, "",
-		"enter starts Claude on a box with it cloned (`"+strings.Join(append([]string{"onctl"}, claudeRepoArgs(r.FullName, "")...), " ")+"`),",
+		"a starts the agent on a box with it cloned (`"+strings.Join(append([]string{"onctl"}, claudeRepoArgs(r.FullName, "")...), " ")+"`),",
 		"asking which: a new box, "+repoBoxPrefix(r.FullName)+"-<word>-<word>-<id> (--box), or the repo's own, "+boxrun.BoxName(boxrun.RepoDir(r.FullName))+".")
 	if r.Private {
 		lines = append(lines, "A private repository needs a token on the box: `onctl agent --repo "+r.FullName+" --github store`.")
@@ -281,7 +363,7 @@ func (m *tuiModel) repo(name string) *ghRepo {
 	return nil
 }
 
-// claudeRepoArgs is the command line `enter` runs for repo, less the
+// claudeRepoArgs is the command line a runs for repo, less the
 // binary: `onctl agent --repo` on the tui's provider, with --box when
 // box names one (else the repo's own box, claude-<name>).
 func claudeRepoArgs(repo, box string) []string {
@@ -291,7 +373,7 @@ func claudeRepoArgs(repo, box string) []string {
 	return tuiChildArgs("agent", "--repo", repo, "--box", box)
 }
 
-// askRepoBox is enter on a repository: which box Claude works on it
+// askRepoBox is a on a repository: which box Claude works on it
 // in -- a new one, or the repository's own -- then claudeRepo on it.
 func (m tuiModel) askRepoBox(repo string) (tea.Model, tea.Cmd) {
 	own := boxrun.BoxName(boxrun.RepoDir(repo))
@@ -319,35 +401,16 @@ func (m tuiModel) askRepoBox(repo string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// setActiveRepo is u on :repos: repo becomes the active repo, saved
-// for the next tui as the provider is.
-func (m tuiModel) setActiveRepo(repo string) (tea.Model, tea.Cmd) {
-	if err := saveTUIRepo(repo); err != nil {
-		return m, m.fail("saving the active repo: %v", err)
+// newOnRepo is n on :runs and :backlog: ask on a repository -- one of
+// the active project's, asking which when it has several, or with none
+// active the one picked on :repos (enter there).
+func (m tuiModel) newOnRepo(what string, ask func(m tuiModel, repo string) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
+	if p := m.project(m.activeProject); p != nil {
+		return m.askProjectRepo(*p, what, ask)
 	}
-	m.activeRepo = repo
-	return m, m.say("%s is the active repo: n on :runs and :backlog works on it", repo)
-}
-
-// repoLabel is the header's Repo line.
-func (m tuiModel) repoLabel() string {
-	if repoInPage != nil {
-		return "-" // enter on :repos starts a session in the page, not an active repo
-	}
-	if m.activeRepo == "" {
-		return "- (u on :repos)"
-	}
-	return m.activeRepo
-}
-
-// newOnActiveRepo is n on :runs and :backlog: ask's dialog on the active
-// repo, or :repos to pick one when there is none.
-func (m tuiModel) newOnActiveRepo(ask func(m tuiModel, repo string) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
-	if m.activeRepo == "" {
-		m.push(page{kind: pageTable, view: reposView})
-		return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("no active repo: u on one makes it active"))
-	}
-	return ask(m, m.activeRepo)
+	m.push(page{kind: pageTable, view: reposView})
+	m.pickRepo = ask
+	return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("which repo is %s on? enter picks it, esc cancels", what))
 }
 
 // askBacklogTask asks for a backlog task on repo.
@@ -355,40 +418,93 @@ func (m tuiModel) askBacklogTask(repo string) (tea.Model, tea.Cmd) {
 	return m.askText(taskForBacklog, repo, 0, "what should Claude do on "+repo+"? (a backlog task)")
 }
 
-// handleReposKey is :repos' own keys, the same however it was opened:
-// a is the agent on a box, you driving it in herdr; n a backlog task; u
-// makes the repo active. ok is false for the keys every table has.
+// handleReposKey is :repos' own keys, the same however it was opened.
+// On a project's heading they are the project's: enter its details, n a
+// task on its backlog, a the agent on all of its repositories, u makes
+// it the active project. On a repository: enter its details (or, when
+// n on :runs or :backlog sent you here, picks it), n a task on it, a
+// the agent on it, u its project active. → and ← open and close a
+// group. ok is false for the keys every table has.
 func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
 	r := m.currentRow()
-	if repoInPage != nil && (key == "enter" || key == "a") {
-		if r == nil {
+	if r == nil {
+		switch key {
+		case "enter", "a", "n", "u", "y", "right", "left", "l", "h":
 			return m, nil, true
 		}
-		next, cmd = repoInPage(m, r.key)
+		return m, nil, false
+	}
+	repo, project := repoRowParts(r.key)
+	if repoInPage != nil && repo != "" && (key == "enter" || key == "a") {
+		next, cmd = repoInPage(m, repo)
 		return next, cmd, true
 	}
 	switch key {
-	case "a", "n", "u":
-	default:
-		return m, nil, false
-	}
-	if r == nil {
+	case "right", "l", "left", "h":
+		if project == "" {
+			return m, nil, true
+		}
+		open := key == "right" || key == "l"
+		m.groupsOpen[strings.ToLower(project)] = open
+		if !open {
+			m.top().selected = projectRowPrefix + project
+		}
 		return m, nil, true
+	case "u":
+		if project == "" {
+			return m, m.fail("u makes a project active; %s is in none", repo), true
+		}
+		next, cmd = m.setActiveProject(project)
+		return next, cmd, true
+	}
+	if repo == "" {
+		next, cmd, ok = m.handleProjectKey(key, project)
+		return next, cmd, ok
 	}
 	switch key {
+	case "enter":
+		if pick := m.pickRepo; pick != nil {
+			m.pickRepo = nil
+			next, cmd = pick(m, repo)
+			return next, cmd, true
+		}
+		return m, m.describeRepoRow(repo), true
 	case "a":
-		next, cmd = m.askRepoBox(r.key)
+		next, cmd = m.askRepoBox(repo)
+		return next, cmd, true
 	case "n":
-		next, cmd = m.askBacklogTask(r.key)
-	case "u":
-		next, cmd = m.setActiveRepo(r.key)
+		if strings.Contains(repo, "://") {
+			return m, m.fail("%s is on Azure DevOps: a (a session) works there; backlog tasks don't yet", repo), true
+		}
+		next, cmd = m.askBacklogTask(repo)
+		if project != "" {
+			nm := next.(tuiModel)
+			nm.taskProject = project
+			next = nm
+		}
+		return next, cmd, true
+	case "y":
+		if gr := m.repo(repo); gr != nil {
+			m.push(page{kind: pageText, title: gr.FullName + ".json", lines: jsonLines(*gr)})
+		}
+		return m, nil, true
 	}
-	return next, cmd, true
+	return m, nil, false
 }
 
-// repoInPage, when set, is enter and a on :repos instead: the browser
-// build (browserrepos_js.go), which can't run `onctl agent` and has no
-// ~/.onctl to keep an active repo in, starts a local LLM session there.
+// describeRepoRow pushes repo's details page, when gh listed it.
+func (m *tuiModel) describeRepoRow(repo string) tea.Cmd {
+	if gr := m.repo(repo); gr != nil {
+		m.push(page{kind: pageText, title: gr.FullName, lines: describeRepo(*gr)})
+		return nil
+	}
+	m.push(page{kind: pageText, title: repo, lines: []string{"Repo:           " + repo, "", "Not in gh's list: on another forge, or out of this account's reach."}})
+	return nil
+}
+
+// repoInPage, when set, is enter and a on a repository in :repos
+// instead: the browser build (browserrepos_js.go), which can't run
+// `onctl agent`, starts a local LLM session there.
 var repoInPage func(m tuiModel, repo string) (tea.Model, tea.Cmd)
 
 // repoBoxPrefix is the first part of a box name for repo: its name,

@@ -14,38 +14,17 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// `:projects`: the projects your GitHub account can reach (project.go),
-// newest push first. enter makes one the active project (● in the list,
+// The projects your GitHub account can reach (project.go) are :repos'
+// groups (tuirepos.go). u makes one the active project (● on its row,
 // Project: on the header, kept in ~/.onctl/tui-project): :backlog is
-// then its backlog. a is Claude on a box on the whole
-// project, `onctl agent --project`, as a on :repos is on one repository.
+// then its backlog, and n on :runs and :backlog asks which of its
+// repositories. a is the agent on a box on the whole project, `onctl
+// agent --project`, as a on a repository is on that one.
 
-var projectsView = &tableView{
-	name:     "projects",
-	title:    "Projects",
-	resource: "projects",
-	columns:  []string{"PROJECT", "OWNER", "REPOS", "PUSHED"},
-	stateCol: -1,
-	empty:    "No projects: a project is a private repository named <name>-project, with a project.yaml (onctl agent --project owner/<name>-project --bootstrap --repo ...).",
-	hotkeys:  []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"u", "use"}, {"y", "json"}},
-	rows: func(m *tuiModel) []tableRow {
-		var rows []tableRow
-		for _, p := range m.projects {
-			name := "  " + projectShortName(m.projects, p.Repo)
-			if strings.EqualFold(p.Repo, m.activeProject) {
-				name = "● " + projectShortName(m.projects, p.Repo)
-			}
-			rows = append(rows, tableRow{
-				key:   p.Repo,
-				cells: []string{name, p.Owner(), fmt.Sprint(len(p.Repos)), vmAge(p.PushedAt)},
-			})
-		}
-		return rows
-	},
-}
-
-// listProjects is list("projects"): the cache at once, then GitHub in the
-// background when it is an hour old, or always with force (R).
+// listProjects is the projects for :repos: the cache at once, then looked
+// for again in the background when it is an hour old, or always with
+// force -- in gh's listing as cached, so :repos lists the repositories
+// first (listRepos) and the projects follow, not each asking gh.
 func (m *tuiModel) listProjects(force bool) tea.Cmd {
 	if m.loading["projects"] {
 		return nil
@@ -61,14 +40,13 @@ func (m *tuiModel) listProjects(force bool) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		msg := tuiListMsg{resource: "projects"}
-		msg.projects, msg.err = loadProjects(ctx, true)
+		msg.projects, msg.err = refreshProjects(ctx, false)
 		return msg
 	}
 }
 
-// askProjectTask is n on :projects: which of the project's
-// repositories, when it has several, then the task, on the project's
-// backlog.
+// askProjectTask is n on a project's heading: which of its
+// repositories, when it has several, then the task, on its backlog.
 func (m tuiModel) askProjectTask(repo string) (tea.Model, tea.Cmd) {
 	p := m.project(repo)
 	if p == nil {
@@ -77,12 +55,17 @@ func (m tuiModel) askProjectTask(repo string) (tea.Model, tea.Cmd) {
 	if boxrun.IsAzureDevOps(p.Repo) {
 		return m, m.fail("%s is on Azure DevOps: a (a session) works there; backlog tasks don't yet", p.Name)
 	}
-	ask := func(m tuiModel, code string) (tea.Model, tea.Cmd) {
+	return m.askProjectRepo(*p, "the task", func(m tuiModel, code string) (tea.Model, tea.Cmd) {
 		next, cmd := m.askText(taskForBacklog, code, 0, "what should Claude do on "+code+"? (a task on "+p.Name+"'s backlog)")
 		nm := next.(tuiModel)
 		nm.taskProject = p.Repo
 		return nm, cmd
-	}
+	})
+}
+
+// askProjectRepo asks which of p's GitHub repositories what is on, when
+// it has several, then ask on it.
+func (m tuiModel) askProjectRepo(p foundProject, what string, ask func(m tuiModel, repo string) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
 	var code []string
 	for _, r := range p.Repos {
 		if !strings.Contains(r, "://") { // GitHub only, for now
@@ -95,11 +78,11 @@ func (m tuiModel) askProjectTask(repo string) (tea.Model, tea.Cmd) {
 	case len(code) == 1:
 		return ask(m, code[0])
 	}
-	body := []string{"Which of " + p.Name + "'s repositories is the task on?", ""}
+	body := []string{"Which of " + p.Name + "'s repositories is " + what + " on?", ""}
 	var choices []tuiChoice
 	for i, c := range code {
 		if i == 9 {
-			body = append(body, fmt.Sprintf("(and %d more: use n on :repos)", len(code)-9))
+			body = append(body, fmt.Sprintf("(and %d more: n on the repo in :repos)", len(code)-9))
 			break
 		}
 		c := c
@@ -107,7 +90,7 @@ func (m tuiModel) askProjectTask(repo string) (tea.Model, tea.Cmd) {
 		body = append(body, key+"  "+c)
 		choices = append(choices, tuiChoice{key: key, label: repoBoxPrefix(c), do: func(m tuiModel) (tea.Model, tea.Cmd) { return ask(m, c) }})
 	}
-	m.choose("a task on "+p.Name, body, choices...)
+	m.choose(what+" on "+p.Name, body, choices...)
 	return m, nil
 }
 
@@ -127,35 +110,31 @@ func (m *tuiModel) project(repo string) *foundProject {
 	return nil
 }
 
-// setActiveProject is u on :projects: repo becomes the active project,
-// or, already the active one, none does.
+// setActiveProject is u on :repos: repo becomes the active project, its
+// group opened, or, already the active one, none does.
 func (m tuiModel) setActiveProject(repo string) (tea.Model, tea.Cmd) {
 	p := m.project(repo)
 	if p == nil || strings.EqualFold(repo, m.activeProject) {
-		if _, err := useProject(nil); err != nil {
+		if err := useProject(nil); err != nil {
 			return m, m.fail("%v", err)
 		}
 		m.activeProject = ""
 		m.switchBacklog()
 		return m, m.say("no project is active: :backlog is this machine's own")
 	}
-	cleared, err := useProject(p)
-	if err != nil {
+	if err := useProject(p); err != nil {
 		return m, m.fail("%v", err)
 	}
 	m.activeProject = p.Repo
+	m.groupsOpen[strings.ToLower(p.Repo)] = true
 	m.switchBacklog()
-	if cleared {
-		m.activeRepo = ""
-		return m, m.say("%s is the active project; the active repo wasn't one of its repositories, so none is", p.Name)
-	}
 	return m, m.say("%s is the active project", p.Name)
 }
 
 // projectLabel is the header's Project line.
 func (m tuiModel) projectLabel() string {
 	if m.activeProject == "" {
-		return "- (u on :projects)"
+		return "- (u on :repos)"
 	}
 	return projectShortName(m.projects, m.activeProject)
 }
@@ -185,7 +164,7 @@ func checkProjectNotes(p foundProject) tea.Cmd {
 	}
 }
 
-// projectNotesLines is the Notes part of :projects' d page.
+// projectNotesLines is the Notes part of a project's details page.
 func projectNotesLines(ctx context.Context, src projectSource, p foundProject) ([]string, error) {
 	// The repositories on the project's own forge: one elsewhere is
 	// refused when a session starts.
@@ -220,7 +199,7 @@ func projectNotesLines(ctx context.Context, src projectSource, p foundProject) (
 	return append(lines, "a session on the project is told the same, and asked to check them."), nil
 }
 
-// describeProject is :projects' d page.
+// describeProject is a project's details page (enter on its heading).
 func describeProject(p foundProject, unconfirmed int) []string {
 	kv := func(k, v string) string { return fmt.Sprintf("%-16s%s", k+":", v) }
 	lines := []string{
@@ -246,7 +225,7 @@ func describeProject(p foundProject, unconfirmed int) []string {
 	return lines
 }
 
-// claudeProjectArgs is the command line a on :projects runs, less the
+// claudeProjectArgs is the command line a on a project runs, less the
 // binary: `onctl agent --project`, on the box named box, or with "" the
 // project's own.
 func claudeProjectArgs(repo, box string) []string {
@@ -261,7 +240,7 @@ func claudeProjectArgs(repo, box string) []string {
 	return tuiChildArgs(args...)
 }
 
-// askProjectBox is a on :projects: which box Claude works on the project
+// askProjectBox is a on a project: which box Claude works on the project
 // in -- a new one, or the project's own -- then claudeProject on it.
 func (m tuiModel) askProjectBox(repo string) (tea.Model, tea.Cmd) {
 	own := projectBox(repo)
@@ -304,37 +283,21 @@ func (m tuiModel) claudeChild(what, box string, args []string) (tea.Model, tea.C
 	})
 }
 
-// handleProjectsKey is :projects' own keys; ok is false for the ones
-// every table has.
-func (m tuiModel) handleProjectsKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
-	r := m.currentRow()
+// handleProjectKey is :repos' keys on project's heading; ok is false
+// for the ones every table has.
+func (m tuiModel) handleProjectKey(key, project string) (next tea.Model, cmd tea.Cmd, ok bool) {
+	p := m.project(project)
+	if p == nil {
+		return m, nil, false
+	}
 	switch key {
-	case "u":
-		if r == nil {
-			return m, nil, true
-		}
-		next, cmd = m.setActiveProject(r.key)
-		return next, cmd, true
 	case "a":
-		if r == nil {
-			return m, nil, true
-		}
-		next, cmd = m.askProjectBox(r.key)
+		next, cmd = m.askProjectBox(p.Repo)
 		return next, cmd, true
 	case "n":
-		if r == nil {
-			return m, nil, true
-		}
-		next, cmd = m.askProjectTask(r.key)
+		next, cmd = m.askProjectTask(p.Repo)
 		return next, cmd, true
 	case "enter":
-		if r == nil {
-			return m, nil, true
-		}
-		p := m.project(r.key)
-		if p == nil {
-			return m, nil, true
-		}
 		key, unconfirmed := strings.ToLower(p.Repo), len(m.projectsUnconfirmed)
 		describe := func(m *tuiModel) []string {
 			notes, ok := m.projectNotes[key]
@@ -346,14 +309,8 @@ func (m tuiModel) handleProjectsKey(key string) (next tea.Model, cmd tea.Cmd, ok
 		m.push(page{kind: pageText, title: p.Name, lines: describe(&m), refresh: describe})
 		return m, checkProjectNotes(*p), true
 	case "y":
-		if r != nil {
-			if p := m.project(r.key); p != nil {
-				m.push(page{kind: pageText, title: p.Name + ".json", lines: jsonLines(*p)})
-			}
-		}
+		m.push(page{kind: pageText, title: p.Name + ".json", lines: jsonLines(*p)})
 		return m, nil, true
-	case "R", "ctrl+r", "f5":
-		return m, tea.Batch(m.list("vms"), m.listProjects(true), m.spinIfBusy()), true
 	}
 	return m, nil, false
 }

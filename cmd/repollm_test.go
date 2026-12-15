@@ -186,8 +186,8 @@ func TestLLMSessionImage(t *testing.T) {
 	assert.Equal(t, "claude-agent", llmSessionImage(""))
 }
 
-// In the page, enter on :repos is a local LLM session, not "make
-// active": there is no ~/.onctl to keep an active repo in.
+// In the page, enter on a repository in :repos is a local LLM session:
+// `onctl agent` can't run there.
 func TestReposEnterInPageStartsASession(t *testing.T) {
 	var got string
 	old := repoInPage

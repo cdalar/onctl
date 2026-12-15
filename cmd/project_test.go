@@ -19,14 +19,13 @@ import (
 func withProjects(t *testing.T, repos []ghRepo, files map[string]string) *int {
 	t.Helper()
 	dir := t.TempDir()
-	origRepos, origList, origProjects, origFiles, origActive, origRepo := repoCachePath, listGitHubRepos, projectCachePath, projectFiles, tuiProjectPath, tuiRepoPath
+	origRepos, origList, origProjects, origFiles, origActive := repoCachePath, listGitHubRepos, projectCachePath, projectFiles, tuiProjectPath
 	t.Cleanup(func() {
-		repoCachePath, listGitHubRepos, projectCachePath, projectFiles, tuiProjectPath, tuiRepoPath = origRepos, origList, origProjects, origFiles, origActive, origRepo
+		repoCachePath, listGitHubRepos, projectCachePath, projectFiles, tuiProjectPath = origRepos, origList, origProjects, origFiles, origActive
 	})
 	repoCachePath = func() (string, error) { return filepath.Join(dir, "repos.json"), nil }
 	projectCachePath = func() (string, error) { return filepath.Join(dir, "projects.json"), nil }
 	tuiProjectPath = func() (string, error) { return filepath.Join(dir, "tui-project"), nil }
-	tuiRepoPath = func() (string, error) { return filepath.Join(dir, "tui-repo"), nil }
 	listed := 0
 	listGitHubRepos = func(context.Context) ([]ghRepo, error) {
 		listed++
@@ -132,28 +131,15 @@ func TestLookupProject(t *testing.T) {
 	require.NoError(t, err, "owner/name not found is taken as it is, as an overlay named otherwise was")
 }
 
-// Changing project leaves the active repo only when it is one of the new
-// project's: :backlog and n on :runs would otherwise work on a repository
-// of another project.
+// useProject saves the active project, for the next tui and project use;
+// nil makes none active.
 func TestUseProject(t *testing.T) {
 	withProjects(t, nil, nil)
 	shop := &foundProject{Repo: "acme/shop-project", Name: "shop", Repos: []string{"acme/web"}}
 
-	require.NoError(t, saveTUIRepo("acme/web"))
-	cleared, err := useProject(shop)
-	require.NoError(t, err)
-	assert.False(t, cleared)
-	assert.Equal(t, "acme/web", loadTUIRepo())
+	require.NoError(t, useProject(shop))
 	assert.Equal(t, "acme/shop-project", loadActiveProject())
-
-	require.NoError(t, saveTUIRepo("cdalar/onctl"))
-	cleared, err = useProject(shop)
-	require.NoError(t, err)
-	assert.True(t, cleared)
-	assert.Empty(t, loadTUIRepo())
-
-	_, err = useProject(nil)
-	require.NoError(t, err)
+	require.NoError(t, useProject(nil))
 	assert.Empty(t, loadActiveProject())
 }
 
@@ -244,7 +230,7 @@ func TestAzureDevOpsProjects(t *testing.T) {
 	assert.ErrorContains(t, err, "isn't a project yet")
 
 	// Using it makes it active; it has no backlog.
-	_, err = useProject(&p)
+	err = useProject(&p)
 	require.NoError(t, err)
 	assert.Equal(t, adoProject, loadActiveProject())
 	_, err = backlogLocalFor(adoProject).Tasks(t.Context())

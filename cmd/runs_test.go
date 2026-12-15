@@ -70,7 +70,6 @@ func TestTUIRuns(t *testing.T) {
 		return []ghRepo{{FullName: "acme/web", PushedAt: time.Now()}}, nil
 	}
 	boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
-	withTUIRepo(t, "")
 	var notified []string
 	var mu sync.Mutex
 	notifyDesktop = func(title, _ string) { mu.Lock(); notified = append(notified, title); mu.Unlock() }
@@ -98,28 +97,22 @@ func TestTUIRuns(t *testing.T) {
 	// :runs on screen.
 	assert.True(t, m.loaded["runs"])
 
-	// n with no active repo: :repos, to pick one; u there makes it
-	// active, and esc goes back.
+	// n with no active project: :repos, to pick the repo; esc goes back
+	// without one, and enter there picks it and asks for the task.
 	m, cmd := press(t, m, "n")
 	assert.Equal(t, reposView, m.top().view)
-	assert.Contains(t, m.flash, "no active repo")
+	assert.Contains(t, m.flash, "which repo is the run on")
 	for _, msg := range runCmd(cmd) {
 		if lm, ok := msg.(tuiListMsg); ok {
 			next, _ := m.Update(lm)
 			m = next.(tuiModel)
 		}
 	}
-	m, _ = press(t, m, "u")
-	assert.Equal(t, "acme/web", m.activeRepo)
-	assert.False(t, m.tasking)
-	assert.Nil(t, m.dialog)
 	m, _ = press(t, m, "esc")
 	require.Equal(t, runsView, m.top().view)
-
-	// With an active repo, n asks for the task on it straight away: no
-	// picking the repo for every run.
+	assert.Nil(t, m.pickRepo, "esc drops the pick")
 	m, _ = press(t, m, "n")
-	assert.Equal(t, runsView, m.top().view, "no :repos detour")
+	m, _ = press(t, m, "enter")
 	assert.True(t, m.tasking, "n asks for the run's task")
 	assert.Nil(t, m.dialog)
 	m = typeIn(t, m, "fix login")
@@ -403,7 +396,7 @@ func TestTUIRunsKeys(t *testing.T) {
 
 	// The help page explains the view.
 	m, _ = press(t, m, "?")
-	assert.Contains(t, strings.Join(m.top().lines, "\n"), "n asks for the task's description on the active repo")
+	assert.Contains(t, strings.Join(m.top().lines, "\n"), "n asks which repo (the active project's, or one picked in :repos)")
 	m.pop()
 
 	// A run's start coming back says what happens next.

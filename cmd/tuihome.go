@@ -24,8 +24,7 @@ type homeTile struct {
 
 // homeTiles are Home's tiles, in order.
 var homeTiles = []homeTile{
-	{reposView, "GitHub repos to start an agent on", "repo"},
-	{projectsView, "Projects: their repos, notes and backlog", "project"},
+	{reposView, "Repos, grouped by project, to start an agent on", "repo"},
 	{runsView, "Agents' runs: status and PRs", "run"},
 	{backlogView, "Tasks, a PR each", "item"},
 	{vmsView, "Your VMs, running and paused", "VM"},
@@ -76,10 +75,12 @@ func (m tuiModel) tileCount(ht homeTile) string {
 			return "open to list"
 		}
 		return m.backlogCount()
-	case projectsView:
-		if !m.loaded["projects"] {
-			return "open to list"
+	case reposView:
+		s := plural(len(m.repos), "repo")
+		if len(m.projects) > 0 {
+			s += ", " + plural(len(m.projects), "project")
 		}
+		return s
 	}
 	return plural(len(ht.view.rows(&m)), ht.noun)
 }

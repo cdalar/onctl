@@ -32,7 +32,7 @@ import (
 // repositories are the ones :repos lists (gh api user/repos, cached in
 // repos.json); what was found is cached in ~/.onctl/projects.json, asked
 // of GitHub again when an hour old, as :repos is. `onctl project ls`,
-// `project use` and :projects (tuiprojects.go) show it, and `claude
+// `project use` and :repos (tuiprojects.go) show it, and `claude
 // --project shop` looks a short name up in it.
 
 // readProjectConfig reads onctl.yaml for azureDevOps.collections: no
@@ -161,7 +161,14 @@ func loadProjects(ctx context.Context, force bool) (*projectCache, error) {
 	if c := readProjectCache(); c != nil && !force && time.Since(c.FetchedAt) < repoCacheMaxAge {
 		return c, nil
 	}
-	c, err := findGitHubProjects(ctx, force)
+	return refreshProjects(ctx, force)
+}
+
+// refreshProjects looks for the projects again, past the projects cache:
+// in the repositories cached (gh's listing again when it is an hour old,
+// or always with forceRepos), and in the Azure DevOps collections.
+func refreshProjects(ctx context.Context, forceRepos bool) (*projectCache, error) {
+	c, err := findGitHubProjects(ctx, forceRepos)
 	collections := azureCollections()
 	if err != nil {
 		if len(collections) == 0 {
@@ -419,8 +426,8 @@ func projectShortName(ps []foundProject, repo string) string {
 }
 
 // tuiProjectPath, ~/.onctl/tui-project, holds the active project's
-// repository (owner/name-project): set by `onctl project use` and enter
-// on :projects. A variable for tests.
+// repository (owner/name-project): set by `onctl project use` and u on
+// a project in :repos. A variable for tests.
 var tuiProjectPath = func() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -454,24 +461,17 @@ func saveActiveProject(repo string) error {
 	return err
 }
 
-// useProject makes p the active project ("" none), and the active repo
-// none unless it is one of p's: what both `project use` and the tui do.
-// It says whether the active repo was cleared.
-func useProject(p *foundProject) (clearedRepo bool, err error) {
+// useProject makes p the active project (nil: none), what both
+// `project use` and the tui do.
+func useProject(p *foundProject) error {
 	repo := ""
 	if p != nil {
 		repo = p.Repo
 	}
 	if err := saveActiveProject(repo); err != nil {
-		return false, fmt.Errorf("saving the active project: %w", err)
+		return fmt.Errorf("saving the active project: %w", err)
 	}
-	if active := loadTUIRepo(); active != "" && p != nil && !p.Has(active) {
-		if err := saveTUIRepo(""); err != nil {
-			return false, fmt.Errorf("clearing the active repo: %w", err)
-		}
-		return true, nil
-	}
-	return false, nil
+	return nil
 }
 
 // find is repo among c's projects, nil when it isn't one.
@@ -550,9 +550,9 @@ func printProjects(out io.Writer, c *projectCache, active string) {
 var projectUseCmd = &cobra.Command{
 	Use:   "use [name]",
 	Short: "Make a project the active one (:backlog and the tui follow it), or show which is",
-	Long: `Makes a project the active one, as u on :projects does: the tui's
-header shows it, :repos lists its repositories. The active repo stays only
-if it is one of the project's. Without a name it says which is active;
+	Long: `Makes a project the active one, as u on :repos does: the tui's
+header shows it, :repos opens its group, :backlog is its backlog. Without
+a name it says which is active;
 --none makes none active. onctl agent doesn't follow it: name the project
 with --project.`,
 	Args: cobra.MaximumNArgs(1),
@@ -561,7 +561,7 @@ with --project.`,
 			if len(args) > 0 {
 				return errors.New("give a project or --none, not both")
 			}
-			if _, err := useProject(nil); err != nil {
+			if err := useProject(nil); err != nil {
 				return err
 			}
 			fmt.Println("No project is active.")
@@ -587,14 +587,10 @@ with --project.`,
 		if p == nil {
 			return fmt.Errorf("%s isn't among the projects found (onctl project ls --refresh)", repo)
 		}
-		cleared, err := useProject(p)
-		if err != nil {
+		if err := useProject(p); err != nil {
 			return err
 		}
 		fmt.Printf("%s (%s) is the active project.\n", p.Name, p.Repo)
-		if cleared {
-			fmt.Println("The active repo wasn't one of its repositories, so none is active now.")
-		}
 		return nil
 	},
 }

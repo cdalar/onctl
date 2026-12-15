@@ -36,6 +36,9 @@ type tableView struct {
 	hotkeys  []hotkey // the view's own, before the common ones
 	stateCol int      // the column coloured by row.state, -1 for none
 	empty    string   // what to say with no rows at all
+	// ownFilter: rows applies the / filter itself (:repos keeps a
+	// group's heading over the repositories that match).
+	ownFilter bool
 }
 
 // commonHotkeys apply in every table view.
@@ -65,7 +68,7 @@ var rowKeys = map[string]string{
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is
 // the provider pick, which `:provider` opens.
-var tuiViews = []*tableView{reposView, projectsView, runsView, backlogView, vmsView}
+var tuiViews = []*tableView{reposView, runsView, backlogView, vmsView}
 
 // findView is the view `:name` means, nil for none.
 func findView(name string) *tableView {
