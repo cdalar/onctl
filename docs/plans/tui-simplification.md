@@ -140,6 +140,32 @@ with an ITEM column), and each PR's state and checks (`pkg/forge`).
 - A box onctl didn't make for an agent never shows (`runKind` is "").
 - Home's Board tile and a project row's counts share one cached tally.
 
+### Sessions on the command line
+
+Today two commands list agent work, and neither matches the Board:
+
+- `onctl runs` (`cmd/runs.go`): account-wide, the backlog's runs from
+  its file (ended ones too, with ITEM and the follow-up kinds `ci_fix`,
+  `conflict_fix`, `change`) plus every other box `onctl claude` made.
+  It reads only the boxes service, so a session on a Hetzner VM or an fc
+  microVM never shows.
+- `onctl claude ls` (`cmd/claudels.go`): this directory's project only,
+  its workspaces on the project's box (the checkout and each
+  `--workspace` worktree, with branch and activity).
+
+With dispatching gone (step 4), what is left of `runs` is the sessions
+that exist now: the Board's WORKING list. So:
+
+- **`onctl agent ls`** lists every live session, one row each: REPO,
+  BOX, TASK (`#14`, or `-` for none), STATE, AGE; going first, then
+  newest. It reads the current provider's boxes as well as the boxes
+  service, through the same listing as the Board, so the two never
+  disagree. `-o json` as `runs` has now.
+- **`onctl agent ls --workspaces`** is today's `claude ls`, unchanged.
+- **`onctl runs`** goes.
+- Ended runs and how they ended (`done`, `failed`, `lost`, `killed`)
+  are the dispatcher's record; its project lists them, not onctl.
+
 ## 5. Settings and `onctl agent`
 
 ### `onctl agent`
@@ -236,10 +262,11 @@ The words after the last step, for the Concepts section,
 | **Agent** | The program doing the work, Claude Code or OpenCode, and the model it talks to | Settings, `onctl agent` |
 | **Box** | A VM, microVM or container on any provider | VMs in the tui, `onctl create`, `ls`, `destroy` |
 
-- **Run** goes: a session is what you attach to. `onctl runs` folds
-  into `onctl agent ls` (step 7), its ITEM column becoming TASK.
+- **Run** goes: a session is what you attach to. `onctl runs` goes in
+  step 7; `onctl agent ls` lists the sessions (§4).
 - **Workspace** leaves the Concepts: `--workspace` stays an
-  `onctl agent` flag, described with it, not a word everyone needs.
+  `onctl agent` flag, described with it, not a word everyone needs; its
+  list is `onctl agent ls --workspaces`.
 - **Backlog** stays as the CLI's name for the tasks (`onctl backlog`);
   the tui calls the screen the Board.
 - Follow-up runs (`ci_fix`, `conflict_fix`, `change`) and "a few at a
@@ -276,9 +303,9 @@ Each step is one PR off `main`, with README.md (as above),
 5. **Repos with projects as groups.** §3; the active repo goes.
 6. **Settings.** §5's screen, the `agent:` section, the provider row and
    picker moved in.
-7. **Board.** §4; `:runs` and `:backlog` go, and `onctl runs` folds
-   into `onctl agent ls`. The largest step: the tally, interactive
-   pick-up and the merge rules.
+7. **Board.** §4; `:runs` and `:backlog` go, and so does
+   `onctl runs` (§4, "Sessions on the command line"). The largest step:
+   the tally, interactive pick-up and the merge rules.
 
 Steps 1, 4 and 6 don't depend on each other; 3 needs 2; 7 needs 4.
 
