@@ -299,7 +299,7 @@ func runBrowserTUI(env map[string]string) error {
 		m := newTUI(provider)
 		if provider == nil {
 			m.picking = true
-			m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
+			m.pages = []page{{kind: pageTable, view: providersView}}
 		} else if start == startHome {
 			m.goHome()
 		}

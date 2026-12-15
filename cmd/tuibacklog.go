@@ -32,24 +32,22 @@ const backlogRefreshEvery = time.Minute
 
 var backlogView = &tableView{
 	name:     "backlog",
-	aliases:  []string{"bl", "tasks", "issues"},
 	title:    "Backlog",
 	resource: "backlog",
-	columns: []column{
-		{"ID", 'I'}, {"PRI", 'P'}, {"REPO", 'O'}, {"STATE", 'S'}, {"RUN", 0}, {"PR", 0}, {"NOTE", 0}, {"TASK", 'T'},
+	columns: []string{
+		"ID", "PRI", "REPO", "STATE", "RUN", "PR", "NOTE", "TASK",
 	},
 	stateCol: 3,
 	empty:    "The backlog is empty. Press n to add a task.",
 	hotkeys: []hotkey{
-		{"n", "new task"}, {"enter", "details"}, {"m", "merge"}, {"c", "ask for changes"},
-		{"x", "cancel"}, {"r", "retry"}, {"o", "open PR"}, {"l", "dispatch log"}, {"t", "GitHub token"}, {"0", "all repos"},
+		{"enter", "details"}, {"n", "new"}, {"m", "merge"}, {"r", "redo"}, {"o", "open PR"},
+		{"y", "json"}, {"ctrl-d", "delete"},
+		// Dispatch's own: they go with it (the plan's step 4).
+		{"l", "dispatch log"}, {"t", "GitHub token"},
 	},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
 		for _, it := range m.backlog {
-			if !m.backlogShows(it) {
-				continue
-			}
 			state, colour := string(it.State), ""
 			switch {
 			case it.ReadySHA != "":
@@ -61,28 +59,13 @@ var backlogView = &tableView{
 			}
 			id := strconv.Itoa(it.ID)
 			rows = append(rows, tableRow{
-				key:      id,
-				state:    colour,
-				cells:    []string{id, strconv.Itoa(it.Priority), it.Repo, state, backlogRunText(it), backlogPRText(it), orDash(it.Note), firstLine(it.Goal)},
-				sortKeys: []string{fmt.Sprintf("%08d", it.ID), fmt.Sprintf("%08d", 1<<20-it.Priority)},
+				key:   id,
+				state: colour,
+				cells: []string{id, strconv.Itoa(it.Priority), it.Repo, state, backlogRunText(it), backlogPRText(it), orDash(it.Note), firstLine(it.Goal)},
 			})
 		}
 		return rows
 	},
-}
-
-// backlogShows reports whether :backlog lists it: the active repo's
-// items, or every repo's with none active or after 0.
-func (m *tuiModel) backlogShows(it *backlog.Item) bool {
-	return m.activeRepo == "" || m.backlogAllRepo || it.Repo == m.activeRepo
-}
-
-// backlogScope is :backlog's title note: whose items it lists.
-func (m tuiModel) backlogScope() string {
-	if m.activeRepo == "" || m.backlogAllRepo {
-		return "all repos"
-	}
-	return m.activeRepo
 }
 
 // listBacklog is the backlog's open items, as `onctl backlog` lists
@@ -118,7 +101,7 @@ func (m *tuiModel) backlogLocal() *backlog.Local {
 // running (it is made active, so it is dispatched from now on) unless x
 // stopped it.
 func (m *tuiModel) switchBacklog() {
-	m.bl, m.backlog, m.backlogAt, m.backlogAllRepo = nil, nil, time.Time{}, false
+	m.bl, m.backlog, m.backlogAt = nil, nil, time.Time{}
 	delete(m.loaded, "backlog")
 	delete(m.listErr, "backlog")
 	if m.activeProject != "" && !boxrun.IsAzureDevOps(m.activeProject) && !dispatchStopped(m.activeProject) {
@@ -273,12 +256,7 @@ func (m tuiModel) handleBacklogKey(key string) (next tea.Model, cmd tea.Cmd, ok 
 	case "n":
 		next, cmd := m.newOnActiveRepo(tuiModel.askBacklogTask)
 		return next, cmd, true
-	case "0":
-		if m.activeRepo != "" {
-			m.backlogAllRepo = !m.backlogAllRepo
-		}
-		return m, nil, true
-	case "enter", "d":
+	case "enter":
 		if it != nil {
 			m.describeBacklogItem(it.ID)
 		}
@@ -325,16 +303,7 @@ func (m tuiModel) handleBacklogKey(key string) (next tea.Model, cmd tea.Cmd, ok 
 			})
 		})
 		return m, nil, true
-	case "c":
-		if it == nil {
-			return m, nil, true
-		}
-		if it.PR == 0 {
-			return m, m.fail("#%d has no pull request yet", it.ID), true
-		}
-		next, cmd := m.askText(taskForChange, it.Repo, it.ID, fmt.Sprintf("what should change on %s#%d? (a run makes it on the PR's branch)", it.Repo, it.PR))
-		return next, cmd, true
-	case "x":
+	case "ctrl+d":
 		if it == nil {
 			return m, nil, true
 		}
@@ -364,10 +333,11 @@ func (m tuiModel) handleBacklogKey(key string) (next tea.Model, cmd tea.Cmd, ok 
 		if it == nil {
 			return m, nil, true
 		}
-		id := it.ID
-		return m, m.backlogAct(id, "retry", func(ctx context.Context, l *backlog.Local) (string, error) {
-			return fmt.Sprintf("#%d is active again", id), l.Retry(ctx, id)
-		}), true
+		if it.PR == 0 {
+			return m, m.fail("#%d has no pull request yet", it.ID), true
+		}
+		next, cmd := m.askText(taskForChange, it.Repo, it.ID, fmt.Sprintf("what should change on %s#%d? (a run makes it on the PR's branch)", it.Repo, it.PR))
+		return next, cmd, true
 	}
 	return m, nil, false
 }

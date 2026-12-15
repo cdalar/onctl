@@ -556,7 +556,7 @@ func printProjects(out io.Writer, c *projectCache, active string) {
 var projectUseCmd = &cobra.Command{
 	Use:   "use [name]",
 	Short: "Make a project the active one (:backlog and the tui follow it), or show which is",
-	Long: `Makes a project the active one, as enter on :projects does: the tui's
+	Long: `Makes a project the active one, as u on :projects does: the tui's
 header shows it, :repos lists its repositories. The active repo stays only
 if it is one of the project's. Without a name it says which is active;
 --none makes none active. onctl agent doesn't follow it: name the project

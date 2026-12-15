@@ -20,7 +20,7 @@ import (
 // black-on-aqua crumbs with the active one orange.
 var k9s = struct {
 	logo, infoKey, infoVal, hotKey, hotLabel, border, title, count,
-	header, sortHeader, selected, crumb, crumbActive, flash, flashErr,
+	header, selected, crumb, crumbActive, flash, flashErr,
 	dim, prompt, dialogBorder, dialogTitle, text lipgloss.Style
 	state map[string]lipgloss.Style
 }{
@@ -33,7 +33,6 @@ var k9s = struct {
 	title:        lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
 	count:        lipgloss.NewStyle().Foreground(lipgloss.Color("214")),
 	header:       lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Bold(true),
-	sortHeader:   lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
 	selected:     lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("51")),
 	crumb:        lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("51")),
 	crumbActive:  lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("214")),
@@ -234,20 +233,6 @@ func (m tuiModel) infoBlock() []string {
 	}
 }
 
-// hotkeys is v's own hotkeys on this provider: the vms view's have
-// restart after resume where the provider can (cloud.Restarter).
-func (m tuiModel) hotkeys(v *tableView) []hotkey {
-	var keys []hotkey
-	restarts := m.c.CanRestart()
-	for _, k := range v.hotkeys {
-		keys = append(keys, k)
-		if v == vmsView && k.label == "resume" && restarts {
-			keys = append(keys, hotkey{"t", "restart"})
-		}
-	}
-	return keys
-}
-
 // hotkeyBlock is the header's middle column: the view's hotkeys then
 // the common ones, in as many columns of tuiHeaderHeight as fit.
 func (m tuiModel) hotkeyBlock(width int) []string {
@@ -256,7 +241,7 @@ func (m tuiModel) hotkeyBlock(width int) []string {
 	if t.kind == pageTable {
 		v = t.view
 	}
-	keys := m.hotkeys(v)
+	keys := v.hotkeys
 	switch t.kind {
 	case pageHome:
 		keys = append([]hotkey{}, homeHotkeys...)
@@ -346,16 +331,13 @@ func fitPlain(s string, w int) string {
 }
 
 // table renders the top table view: its title with the count, the
-// column header (sorted column marked) and the rows around the cursor.
+// column header and the rows around the cursor.
 func (m tuiModel) table(w, inner int) (string, []string) {
 	t := m.top()
 	rows := m.rows()
 	title := k9s.title.Render(t.view.title)
-	if t.view == vmsView {
-		title += k9s.title.Render("(" + m.stateFilter.String() + ")")
-	}
 	if t.view == backlogView {
-		title += k9s.title.Render("(" + m.backlogScope() + ", " + m.dispatchLabel() + ")")
+		title += k9s.title.Render("(" + m.dispatchLabel() + ")")
 	}
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
@@ -369,18 +351,12 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			msg = "Loading…"
 		} else if m.filter.Value() != "" {
 			msg = "No rows match the filter."
-		} else if t.view == vmsView && len(m.vms) > 0 {
-			msg = "No " + m.stateFilter.String() + " VMs. Press 0 for all of them."
-		} else if t.view == reposView && len(m.repos) > 0 && m.activeProject != "" {
-			msg = "None of the active project's repositories is listed. Press 0 for all of them."
-		} else if t.view == backlogView && len(m.backlog) > 0 {
-			msg = "No tasks on " + m.activeRepo + ". Press n to add one, 0 for every repo's."
 		}
 		return title, []string{"", " " + k9s.dim.Render(msg)}
 	}
 	widths := make([]int, len(t.view.columns))
 	for i, col := range t.view.columns {
-		widths[i] = lipgloss.Width(col.title) + 1 // room for the sort arrow
+		widths[i] = lipgloss.Width(col)
 	}
 	for _, r := range rows {
 		for i, c := range r.cells {
@@ -391,17 +367,7 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	}
 	var header []string
 	for i, col := range t.view.columns {
-		title := col.title
-		style := k9s.header
-		if t.sortCol == i {
-			style = k9s.sortHeader
-			if t.sortDesc {
-				title += "↓"
-			} else {
-				title += "↑"
-			}
-		}
-		header = append(header, style.Render(padRight(title, widths[i])))
+		header = append(header, k9s.header.Render(padRight(col, widths[i])))
 	}
 	lines := []string{" " + strings.Join(header, "  ")}
 
@@ -421,11 +387,7 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			}
 			cells = append(cells, padRight(c, widths[i]))
 		}
-		lead := " "
-		if t.view == vmsView && m.marked[row.key] {
-			lead = "*"
-		}
-		plain := lead + strings.Join(cells, "  ")
+		plain := " " + strings.Join(cells, "  ")
 		if r == t.cursor {
 			lines = append(lines, k9s.selected.Render(padRight(fit(plain, w), w)))
 			continue
@@ -437,7 +399,7 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 				cells[i] = st.Render(cells[i])
 			}
 		}
-		lines = append(lines, lead+strings.Join(cells, "  "))
+		lines = append(lines, " "+strings.Join(cells, "  "))
 	}
 	return title, lines
 }

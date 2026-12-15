@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -130,24 +129,14 @@ func listed(t *testing.T, f *tuiFakeProvider, w, h int) tuiModel {
 }
 
 // The vms view is ls's two sections in one table: live VMs first (the
-// stopped one List returned filed as paused), newest first, and 0/1/2,
-// the filter and shift+letter narrow or reorder it without touching
-// the data.
-func TestTUIRowsSortAndFilter(t *testing.T) {
+// stopped one List returned filed as paused), newest first, a fixed
+// order no key changes; / narrows it without touching the data.
+func TestTUIRowsOrderAndFilter(t *testing.T) {
 	withCloudProvider(t, "hetzner") // the fixture's provider: its "off" is paused
 	m := listed(t, tuiFixture(), 120, 40)
 	if got, want := keys(m.rows()), "booting db web powered-off old-paused"; got != want {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
-	m.stateFilter = showLiveVMs
-	if got, want := keys(m.rows()), "booting db web"; got != want {
-		t.Errorf("running = %q, want %q", got, want)
-	}
-	m.stateFilter = showPausedVMs
-	if got, want := keys(m.rows()), "powered-off old-paused"; got != want {
-		t.Errorf("paused = %q, want %q", got, want)
-	}
-	m.stateFilter = showAllVMs
 	for filter, want := range map[string]string{
 		"WEB":     "web", // name, case-insensitively
 		"nbg1":    "db",  // location
@@ -161,24 +150,11 @@ func TestTUIRowsSortAndFilter(t *testing.T) {
 		}
 	}
 	m.filter.SetValue("")
-	// shift-n sorts by name, again the other way; shift-a by age keeps
-	// newest first.
-	m.top().sortCol, m.top().sortDesc = 0, false
-	if got, want := keys(m.rows()), "booting db old-paused powered-off web"; got != want {
-		t.Errorf("by name = %q, want %q", got, want)
-	}
-	m.top().sortDesc = true
-	if got, want := keys(m.rows()), "web powered-off old-paused db booting"; got != want {
-		t.Errorf("by name desc = %q, want %q", got, want)
-	}
-	m.top().sortCol, m.top().sortDesc = 6, false
-	if got, want := keys(m.rows()), "booting db web powered-off old-paused"; got != want {
-		t.Errorf("by age = %q, want %q", got, want)
-	}
-	// shift-c: the VM with a price sorts after the ones without.
-	m.top().sortCol = 7
-	if got := keys(m.rows()); !strings.HasSuffix(got, " web") {
-		t.Errorf("by cost = %q, want web last", got)
+	for _, key := range []string{"N", "A", "C", "0", "1", "2"} {
+		m, _ = press(t, m, key)
+		if got, want := keys(m.rows()), "booting db web powered-off old-paused"; got != want {
+			t.Errorf("after %s: rows = %q, want the fixed order %q", key, got, want)
+		}
 	}
 }
 
@@ -274,18 +250,12 @@ func TestTUIListAndKeys(t *testing.T) {
 
 	view := m.View()
 	for _, want := range []string{"web", "db", "booting", "powered-off", "old-paused", "1.2.3.4", "cpx21", "0.0084EUR",
-		"VMs(all)[5]", "<vms>", "3 running, 2 paused", "hetzner", "<enter/s>", "shell", `\___/`} {
+		"VMs[5]", "<vms>", "3 running, 2 paused", "hetzner", "<enter>", "shell", "<p>", "pause/resume", `\___/`} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}
 	}
 
-	// 1 shows the running ones; the cursor stays on the first VM.
-	m, _ = press(t, m, "1")
-	if strings.Contains(m.View(), "old-paused") || !strings.Contains(m.View(), "VMs(running)[3]") {
-		t.Errorf("1 didn't narrow to running VMs:\n%s", m.View())
-	}
-	m, _ = press(t, m, "0")
 	if m.currentRow().key != "booting" {
 		t.Errorf("cursor on %s, want booting", m.currentRow().key)
 	}
@@ -305,14 +275,8 @@ func TestTUIListAndKeys(t *testing.T) {
 		t.Errorf("cursor on %s after G, want old-paused", m.currentRow().key)
 	}
 
-	// Pausing a paused VM is refused here, not sent.
-	m, cmd := press(t, m, "p")
-	if hasAction(cmd) != nil || !m.flashErr || !strings.Contains(m.flash, "not running") {
-		t.Errorf("p on a paused VM: flash=%q", m.flash)
-	}
-	m = ack(t, m)
-	// So is ssh.
-	m, cmd = press(t, m, "s")
+	// ssh on a paused VM is refused here, not sent.
+	m, cmd := press(t, m, "s")
 	if cmd == nil || !strings.Contains(m.flash, "resume it first") {
 		t.Errorf("s on a paused VM: cmd=%v flash=%q", cmd, m.flash)
 	}
@@ -323,11 +287,11 @@ func TestTUIListAndKeys(t *testing.T) {
 		t.Errorf("enter on a paused VM: cmd=%v flash=%q", cmd, m.flash)
 	}
 	m = ack(t, m)
-	// Resuming is sent, the way resume.go does it (the SSH key first),
-	// and the VM is pending meanwhile.
-	m, cmd = press(t, m, "r")
+	// p on a paused VM resumes it, at once, the way resume.go does it
+	// (the SSH key first), and the VM is pending meanwhile.
+	m, cmd = press(t, m, "p")
 	if m.pending["old-paused"] != "resume" {
-		t.Fatalf("r on a paused VM: pending=%v", m.pending)
+		t.Fatalf("p on a paused VM: pending=%v", m.pending)
 	}
 	if !strings.Contains(m.View(), "resuming") {
 		t.Error("pending VM's row doesn't say resuming")
@@ -512,7 +476,7 @@ func TestTUIListError(t *testing.T) {
 	m := newTUI(nil)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = next.(tuiModel)
-	m.pages = []page{{kind: pageTable, view: vmsView, sortCol: -1}}
+	m.pages = []page{{kind: pageTable, view: vmsView}}
 	next, _ = m.Update(tuiListMsg{resource: "vms", err: errors.New("no api token")})
 	m = next.(tuiModel)
 	// The popup says so now, and the table says so after it's closed: a
@@ -605,9 +569,8 @@ func TestTUIChildArgs(t *testing.T) {
 	}
 }
 
-// a and :claude hand the terminal to `onctl agent --box <vm>`; with
-// no VM named, the box is the project's own (claude-<dir>), as the CLI
-// would pick -- a child process, never a provider call from here.
+// a hands the terminal to `onctl agent --box <vm>` -- a child process,
+// never a provider call from here.
 func TestTUIClaudeKeys(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
@@ -620,12 +583,6 @@ func TestTUIClaudeKeys(t *testing.T) {
 	m, cmd := press(t, m, "a")
 	if cmd == nil || m.flash != "" {
 		t.Errorf("a: cmd=%v flash=%q", cmd, m.flash)
-	}
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "claude")
-	m, cmd = press(t, m, "enter")
-	if cmd == nil || m.flash != "" {
-		t.Errorf(":claude: cmd=%v flash=%q", cmd, m.flash)
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("provider saw %v, want nothing", f.calls)
@@ -748,37 +705,39 @@ func TestTUICommandComplete(t *testing.T) {
 
 	// Typing after a completion starts afresh from what's typed.
 	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "S")
+	m = typeIn(t, m, "R")
 	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "ssh " {
-		t.Errorf(":S<tab> = %q, want %q", got, "ssh ")
+	if got := m.command.Value(); got != "repos " {
+		t.Errorf(":R<tab> = %q, want %q", got, "repos ")
 	}
-	m, _ = press(t, m, "backspace")
-	m, _ = press(t, m, "backspace")
-	m, _ = press(t, m, "backspace")
-	m = typeIn(t, m, "sh")
+	for range 5 {
+		m, _ = press(t, m, "backspace")
+	}
+	m = typeIn(t, m, "u")
 	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "ssh " {
-		t.Errorf(":sh<tab> = %q, want %q", got, "ssh ")
+	if got := m.command.Value(); got != "runs " {
+		t.Errorf(":ru<tab> = %q, want %q", got, "runs ")
 	}
 	m, _ = press(t, m, "esc")
 
 	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "ssh we")
+	m = typeIn(t, m, "vms we")
 	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "ssh we" {
-		t.Errorf(":ssh we<tab> = %q, want it unchanged", got)
+	if got := m.command.Value(); got != "vms we" {
+		t.Errorf(":vms we<tab> = %q, want it unchanged", got)
 	}
 	m, _ = press(t, m, "esc")
 
-	// The completed word runs as typed: `:providers hetzner` switches
-	// like `:provider hetzner`, so completion needs one spelling only.
-	withCloudProvider(t, "hetzner")
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "providers nope")
-	m, _ = press(t, m, "enter")
-	if !m.flashErr || !strings.Contains(m.flash, "unknown provider") {
-		t.Errorf(":providers nope: flash=%q", m.flash)
+	// Each command has one spelling, the one tab completes to: the
+	// old aliases and the commands that went are unknown.
+	for _, line := range []string{"providers", "ctx", "vm", "repo", "home", "create", "ssh web", "claude"} {
+		m, _ = press(t, m, ":")
+		m = typeIn(t, m, line)
+		m, _ = press(t, m, "enter")
+		if !m.flashErr || !strings.Contains(m.flash, "unknown command") {
+			t.Errorf(":%s: flash=%q, want unknown", line, m.flash)
+		}
+		m = ack(t, m)
 	}
 }
 
@@ -833,9 +792,9 @@ func TestTUICreateForm(t *testing.T) {
 	withCloudProvider(t, "test")
 	f := tuiFixture()
 	m := listed(t, f, 100, 24)
-	m, cmd := press(t, m, "c")
+	m, cmd := press(t, m, "n")
 	if m.create == nil {
-		t.Fatal("c opened no form")
+		t.Fatal("n opened no form")
 	}
 	// Enter before the catalog is in is refused.
 	m, _ = press(t, m, "enter")
@@ -891,9 +850,9 @@ func TestTUICreateForm(t *testing.T) {
 		t.Errorf("create args = %q", got)
 	}
 
-	m, _ = press(t, m, "c")
+	m, _ = press(t, m, "n")
 	if m.create == nil {
-		t.Fatal("c didn't open the form again")
+		t.Fatal("n didn't open the form again")
 	}
 	m, _ = press(t, m, "esc")
 	if m.create != nil {
@@ -903,8 +862,8 @@ func TestTUICreateForm(t *testing.T) {
 
 // :repos is gh's listing, not the provider's: the rows come from the
 // cache when there is one and from GitHub otherwise (or when stale, or
-// on R), never on the tick; enter hands the terminal to `onctl agent
-// --repo` on the tui's provider, and d says so.
+// on R), never on the tick; a hands the terminal to `onctl agent
+// --repo` on the tui's provider, and enter's details say so.
 func TestTUIRepos(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
@@ -948,7 +907,7 @@ func TestTUIRepos(t *testing.T) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
 	view := m.View()
-	for _, want := range []string{"GitHub Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<a>", "claude on a box", "<r>", "run", "<b>", "backlog task"} {
+	for _, want := range []string{"GitHub Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<a>", "agent", "<n>", "new", "<u>", "use"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}
@@ -959,16 +918,6 @@ func TestTUIRepos(t *testing.T) {
 	if m.loading["repos"] || fetched != 1 {
 		t.Errorf("the tick asked GitHub: loading=%v fetches=%d", m.loading, fetched)
 	}
-	// shift-p by PUSHED keeps newest first; the other way round reverses it.
-	m, _ = press(t, m, "P")
-	if got, want := keys(m.rows()), "cdalar/onctl acme/web acme/old"; got != want {
-		t.Errorf("by pushed = %q, want %q", got, want)
-	}
-	m, _ = press(t, m, "P")
-	if got, want := keys(m.rows()), "acme/old acme/web cdalar/onctl"; got != want {
-		t.Errorf("by pushed desc = %q, want %q", got, want)
-	}
-	m, _ = press(t, m, "P")
 	m.filter.SetValue("acme")
 	if got, want := keys(m.rows()), "acme/web acme/old"; got != want {
 		t.Errorf("filtered = %q, want %q", got, want)
@@ -976,9 +925,9 @@ func TestTUIRepos(t *testing.T) {
 	m.filter.SetValue("")
 	m, _ = press(t, m, "g")
 
-	// d describes the row; the page names the command enter runs, on
-	// this provider.
-	m, _ = press(t, m, "d")
+	// enter shows the row's details; the page names the command a runs,
+	// on this provider.
+	m, _ = press(t, m, "enter")
 	if m.top().kind != pageText || !strings.Contains(m.View(), "onctl agent --repo cdalar/onctl --provider hetzner") || !strings.Contains(m.View(), "claude-onctl") {
 		t.Errorf("describe page:\n%s", m.View())
 	}
@@ -989,15 +938,15 @@ func TestTUIRepos(t *testing.T) {
 		t.Errorf("json page: title=%q\n%s", m.top().title, m.View())
 	}
 	m, _ = press(t, m, "esc")
-	// enter makes the row the active repo: marked in the list, on the
+	// u makes the row the active repo: marked in the list, on the
 	// header of every page, and saved for the next tui, as a provider is.
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "u")
 	if m.dialog != nil || m.activeRepo != "cdalar/onctl" {
-		t.Fatalf("enter: dialog=%v active=%q", m.dialog != nil, m.activeRepo)
+		t.Fatalf("u: dialog=%v active=%q", m.dialog != nil, m.activeRepo)
 	}
 	for _, want := range []string{"Repo:      cdalar/onctl", "● cdalar/onctl", "is the active repo"} {
 		if !strings.Contains(m.View(), want) {
-			t.Errorf("after enter, view lacks %q:\n%s", want, m.View())
+			t.Errorf("after u, view lacks %q:\n%s", want, m.View())
 		}
 	}
 	if got := newTUI(tuiFixture()).activeRepo; got != "cdalar/onctl" {
@@ -1050,8 +999,8 @@ func TestTUIRepos(t *testing.T) {
 	}
 	m, _ = press(t, m, "esc")
 	m.vms = nil
-	// The VMs' keys do nothing here (r is :repos' run, tested with :runs).
-	for _, k := range []string{"p", "s", "ctrl+d"} {
+	// The VMs' keys, and the ones that went, do nothing here.
+	for _, k := range []string{"p", "s", "ctrl+d", "r", "b", "d", "0", "c"} {
 		m, cmd = press(t, m, k)
 		if cmd != nil || m.dialog != nil {
 			t.Errorf("%s in :repos: cmd=%v dialog=%v", k, cmd != nil, m.dialog != nil)
@@ -1229,7 +1178,7 @@ func TestTUIPickProvider(t *testing.T) {
 	withInitNeeded(t, false)
 	m := newTUI(nil)
 	m.picking = true
-	m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
+	m.pages = []page{{kind: pageTable, view: providersView}}
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = next.(tuiModel)
 	if cmd := m.Init(); cmd != nil && len(runCmd(cmd)) != 0 {
@@ -1247,9 +1196,9 @@ func TestTUIPickProvider(t *testing.T) {
 		t.Error("refresh while picking listed something")
 	}
 
-	m, _ = press(t, m, "c")
+	m, _ = press(t, m, "n")
 	if m.create != nil {
-		t.Error("c opened the create form before a provider was picked")
+		t.Error("n opened the create form before a provider was picked")
 	}
 	m, _ = press(t, m, ":")
 	m = typeIn(t, m, "vms")
@@ -1279,7 +1228,7 @@ func TestTUIInitBeforeSwitch(t *testing.T) {
 	withInitNeeded(t, true)
 	m := newTUI(nil)
 	m.picking = true
-	m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
+	m.pages = []page{{kind: pageTable, view: providersView}}
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = next.(tuiModel)
 
@@ -1396,55 +1345,12 @@ func TestTUIErrorPopup(t *testing.T) {
 	}
 }
 
-// space marks VMs in :vms so one ctrl-d destroys them all: the question
-// names every one (a wrong mark costs a VM), n keeps the marks, y
-// destroys exactly the marked VMs, and a VM marked twice isn't marked.
-func TestTUIDestroyMarked(t *testing.T) {
-	f := tuiFixture()
-	m := listed(t, f, 140, 40)
-	for _, name := range []string{"web", "db", "booting", "booting"} {
-		m.top().selected = name
-		m, _ = press(t, m, " ")
-	}
-	if got := strings.Join(m.markedVMs(), ","); got != "db,web" {
-		t.Fatalf("marked %q, want db and web (booting unmarked by its second space)", got)
-	}
-	if !strings.Contains(m.View(), "*db") || !strings.Contains(m.View(), "*web") {
-		t.Errorf("marked rows don't show it:\n%s", m.View())
-	}
-
-	m, _ = press(t, m, "ctrl+d")
-	v := m.View()
-	if m.dialog == nil || !strings.Contains(v, "Destroy 2 VMs?") || !strings.Contains(v, "  db") || !strings.Contains(v, "  web") {
-		t.Fatalf("ctrl+d with marks: view:\n%s", v)
-	}
-	m, cmd := press(t, m, "n")
-	if hasAction(cmd) != nil || len(f.calls) != 0 || len(m.markedVMs()) != 2 {
-		t.Fatalf("n: calls=%v marked=%v", f.calls, m.markedVMs())
-	}
-
-	m, _ = press(t, m, "ctrl+d")
-	m, cmd = press(t, m, "y")
-	if m.pending["db"] != "destroy" || m.pending["web"] != "destroy" || len(m.pending) != 2 {
-		t.Errorf("y: pending=%v", m.pending)
-	}
-	runCmd(cmd)
-	sort.Strings(f.calls)
-	if got := strings.Join(f.calls, ", "); got != "destroy db, destroy web" {
-		t.Errorf("provider saw %q", got)
-	}
-	if len(m.marked) != 0 {
-		t.Errorf("marks kept after destroying: %v", m.marked)
-	}
-}
-
 // A VM created from anywhere (:create on Home) is shown where VMs are: the tui
-// goes to :vms with the new VM under the cursor, whatever filter was on.
+// goes to :vms with the new VM under the cursor.
 // A create that failed leaves you where you were, to try again.
 func TestTUICreateGoesToVMs(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	m := listed(t, tuiFixture(), 140, 40)
-	m.stateFilter = 2 // paused only: would hide a new, running VM
 	_ = m.openView(reposView)
 
 	next, _ := m.Update(tuiChildDoneMsg{verb: "create", name: "db", err: errors.New("exit status 1")})
@@ -1502,20 +1408,15 @@ func TestTUIDestroySnapshot(t *testing.T) {
 	next, _ = m.Update(*am)
 	m = next.(tuiModel)
 
-	// Marked together: the question counts and names the snapshot.
-	for _, name := range []string{"web", "old-paused", "powered-off"} {
-		m.top().selected = name
-		m, _ = press(t, m, " ")
-	}
+	// A powered-off server is destroyed as one.
+	m.top().selected = "powered-off"
 	m, _ = press(t, m, "ctrl+d")
-	v = m.View()
-	if !strings.Contains(v, "Destroy 3 VMs, 1 of them snapshots?") || !strings.Contains(v, "old-paused  (paused: only a snapshot)") || strings.Contains(v, "powered-off  (paused") {
-		t.Fatalf("ctrl+d with marks:\n%s", v)
+	if v = m.View(); !strings.Contains(v, "Destroy powered-off?") || strings.Contains(v, "never be resumed") {
+		t.Fatalf("ctrl+d on a powered-off server:\n%s", v)
 	}
 	m, cmd = press(t, m, "y")
 	runCmd(cmd)
-	sort.Strings(f.calls)
-	if got := strings.Join(f.calls, ", "); got != "delete snapshot old-paused, destroy powered-off, destroy web" {
+	if got := strings.Join(f.calls, ", "); got != "destroy powered-off" {
 		t.Errorf("provider saw %q", got)
 	}
 }
@@ -1545,133 +1446,9 @@ func TestTUIProviderRemembered(t *testing.T) {
 	}
 }
 
-// tuiRestartProvider is a provider that can restart (cloud.Restarter),
-// as fc is.
-type tuiRestartProvider struct{ *tuiFakeProvider }
-
-func (f tuiRestartProvider) Restart(v cloud.Vm, opts cloud.RestartOptions) (cloud.Vm, error) {
-	f.calls = append(f.calls, "restart "+v.Name+" kernel="+opts.KernelImage)
-	return cloud.Vm{Name: v.Name, IP: "10.0.0.7"}, nil
-}
-
-// t is `onctl restart`: a reboot loses what's only in the VM's memory,
-// so, as the subcommand does, it asks first and restarts only on yes --
-// on the VM's current kernel. Where the provider can't restart the key
-// isn't offered, and pressing it says why instead of doing nothing.
-func TestTUIRestart(t *testing.T) {
-	f := tuiFixture()
-	m := newTUI(tuiRestartProvider{f})
-	next, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
-	m = next.(tuiModel)
-	next, _ = m.Update(m.list("vms")())
-	m = next.(tuiModel)
-	if !strings.Contains(m.View(), "restart") {
-		t.Errorf("no restart hotkey on a provider that restarts:\n%s", m.View())
-	}
-
-	m.top().selected = "web"
-	m, cmd := press(t, m, "t")
-	if v := m.View(); hasAction(cmd) != nil || !strings.Contains(v, "Restart web?") || !strings.Contains(v, "memory is lost") {
-		t.Fatalf("t didn't ask first:\n%s", v)
-	}
-	m, _ = press(t, m, "esc")
-	if m.dialog != nil || len(f.calls) != 0 {
-		t.Fatalf("esc on the question: dialog=%v calls=%v", m.dialog, f.calls)
-	}
-
-	m, _ = press(t, m, "t")
-	m, cmd = press(t, m, "y")
-	if m.pending["web"] != "restart" || !strings.Contains(m.View(), "restarting") {
-		t.Fatalf("y on the question: pending=%v", m.pending)
-	}
-	am := hasAction(cmd)
-	if am == nil || am.err != nil || am.result != "restarted web (IP 10.0.0.7)" {
-		t.Fatalf("restart's result: %#v", am)
-	}
-	if got := strings.Join(f.calls, ", "); got != "restart web kernel=" {
-		t.Errorf("provider saw %q", got)
-	}
-
-	// A provider that can't restart: no hotkey, and the key says so.
-	f = tuiFixture()
-	m = listed(t, f, 140, 40)
-	if strings.Contains(m.View(), "restart") {
-		t.Errorf("restart hotkey on a provider that can't:\n%s", m.View())
-	}
-	m, cmd = press(t, m, "t")
-	if hasAction(cmd) != nil || !strings.Contains(m.flash, "does not support restart") {
-		t.Errorf("t on a provider that can't restart: flash=%q", m.flash)
-	}
-}
-
-// tuiFailingRestartProvider is a provider whose restart fails, as a VM
-// whose disk is gone would.
-type tuiFailingRestartProvider struct{ *tuiFakeProvider }
-
-func (f tuiFailingRestartProvider) Restart(v cloud.Vm, _ cloud.RestartOptions) (cloud.Vm, error) {
-	f.calls = append(f.calls, "restart "+v.Name)
-	return cloud.Vm{}, errors.New("no disk")
-}
-
-// Restart's edges: a VM with a call already in flight isn't rebooted
-// under it (nothing asked, nothing sent); one that's gone by the time
-// the question is answered isn't restarted blind; and a failed restart
-// is shown as an error, not a success with an empty IP.
-func TestTUIRestartEdges(t *testing.T) {
-	newModel := func(p cloud.CloudProviderInterface) tuiModel {
-		m := newTUI(p)
-		next, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
-		m = next.(tuiModel)
-		next, _ = m.Update(m.list("vms")())
-		m = next.(tuiModel)
-		m.top().selected = "web"
-		return m
-	}
-
-	// In flight: refused, with why.
-	f := tuiFixture()
-	m := newModel(tuiRestartProvider{f})
-	m.pending["web"] = "pause"
-	m, _ = press(t, m, "t")
-	if !strings.Contains(m.flash, "web is being paused") {
-		t.Errorf("t on a VM being paused: flash=%q", m.flash)
-	}
-	m = ack(t, m)
-	if strings.Contains(m.View(), "Restart web?") || len(f.calls) != 0 {
-		t.Errorf("t on a VM being paused asked or called: calls=%v", f.calls)
-	}
-
-	// Gone before yes: no restart of a VM that's no longer listed.
-	f = tuiFixture()
-	m = newModel(tuiRestartProvider{f})
-	m, _ = press(t, m, "t")
-	f.vms = f.vms[1:] // web is deleted elsewhere while the question is up
-	next, _ := m.Update(m.list("vms")())
-	m = next.(tuiModel)
-	m, cmd := press(t, m, "y")
-	if hasAction(cmd) != nil || len(f.calls) != 0 || m.pending["web"] != "" {
-		t.Errorf("y after web vanished: calls=%v pending=%v", f.calls, m.pending)
-	}
-
-	// The provider fails: the error comes back, and is shown as one.
-	f = tuiFixture()
-	m = newModel(tuiFailingRestartProvider{f})
-	m, _ = press(t, m, "t")
-	m, cmd = press(t, m, "y")
-	am := hasAction(cmd)
-	if am == nil || am.err == nil || am.result != "" {
-		t.Fatalf("failed restart's result: %#v", am)
-	}
-	next, _ = m.Update(*am)
-	m = next.(tuiModel)
-	if !strings.Contains(m.flash, "no disk") || m.dialog == nil || !m.dialog.alert {
-		t.Errorf("failed restart not shown as an error: flash=%q", m.flash)
-	}
-}
-
 // The tests' tuis keep their active repo (and project, and the projects
 // found) in a directory of their own, not in ~/.onctl/tui-repo: a developer's saved repo would otherwise
-// filter :backlog in every test, and enter on :repos would overwrite it.
+// filter :backlog in every test, and u on :repos would overwrite it.
 func init() {
 	dir, err := os.MkdirTemp("", "onctl-tui-repo-")
 	if err != nil {
@@ -1746,7 +1523,7 @@ func TestTUIPickProviderHostCantRun(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := newTUI(nil)
 	m.picking = true
-	m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
+	m.pages = []page{{kind: pageTable, view: providersView}}
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = next.(tuiModel)
 

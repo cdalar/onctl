@@ -98,7 +98,7 @@ func TestTUIRuns(t *testing.T) {
 	// :runs on screen.
 	assert.True(t, m.loaded["runs"])
 
-	// n with no active repo: :repos, to pick one; enter there makes it
+	// n with no active repo: :repos, to pick one; u there makes it
 	// active, and esc goes back.
 	m, cmd := press(t, m, "n")
 	assert.Equal(t, reposView, m.top().view)
@@ -109,7 +109,7 @@ func TestTUIRuns(t *testing.T) {
 			m = next.(tuiModel)
 		}
 	}
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "u")
 	assert.Equal(t, "acme/web", m.activeRepo)
 	assert.False(t, m.tasking)
 	assert.Nil(t, m.dialog)
@@ -146,19 +146,11 @@ func TestTUIRuns(t *testing.T) {
 	assert.NotNil(t, m.dialog)
 	m.dialog = nil
 
-	// :repos opened by itself: a asks which box, and r starts a run on
-	// the row's repo, landing on :runs, which it wasn't opened from.
+	// :repos opened by itself: a asks which box.
 	_ = m.openView(reposView)
 	m, _ = press(t, m, "a")
 	assert.False(t, m.tasking)
 	assert.NotNil(t, m.dialog)
-	m, _ = press(t, m, "esc")
-	m, _ = press(t, m, "r")
-	require.True(t, m.tasking, "r is a run whoever opened :repos")
-	m = typeIn(t, m, "add tests")
-	m, _ = press(t, m, "enter")
-	assert.Equal(t, runsView, m.top().view, "the run shows in :runs")
-	assert.Len(t, boxrun.ReadRegistry(), 2)
 }
 
 // --- the box side, run for real against a fake box -------------------------

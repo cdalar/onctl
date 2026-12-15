@@ -128,7 +128,7 @@ func TestStartTUIDispatches(t *testing.T) {
 	assert.Nil(t, ds.of("acme/old-project"))
 }
 
-// Making a project active on :projects shows its backlog and dispatches
+// Making a project active on :projects (u) shows its backlog and dispatches
 // it from then on; x stops that, remembered, and x again resumes it. The
 // BACKLOG column says which.
 func TestTUIProjectBacklog(t *testing.T) {
@@ -142,12 +142,12 @@ func TestTUIProjectBacklog(t *testing.T) {
 	m.disps = startTUIDispatches()
 	t.Cleanup(func() { m.disps.stopAll(&bytes.Buffer{}) })
 	m.disp = m.disps.of("")
-	m.push(page{kind: pageTable, view: projectsView, sortCol: -1})
+	m.push(page{kind: pageTable, view: projectsView})
 	m = deliver(t, m, m.list("projects"))
 	require.Equal(t, "acme/shop-project", keys(m.rows()))
 	assert.Equal(t, "not active here yet", m.rows()[0].cells[4])
 
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "u")
 	assert.Equal(t, []string{"", "acme/shop-project"}, *started)
 	assert.Same(t, m.disps.of("acme/shop-project"), m.disp, ":backlog's dispatcher is the project's")
 	assert.Equal(t, "acme/shop-project", m.backlogLocal().Project)
@@ -164,9 +164,9 @@ func TestTUIProjectBacklog(t *testing.T) {
 	assert.NotNil(t, m.disps.of("acme/shop-project"))
 	assert.Same(t, m.disps.of("acme/shop-project"), m.disp)
 
-	// enter again: no project, :backlog is this machine's own again, and
+	// u again: no project, :backlog is this machine's own again, and
 	// shop is still dispatched.
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "u")
 	assert.Empty(t, m.backlogLocal().Project)
 	assert.Same(t, m.disps.of(""), m.disp)
 	assert.NotNil(t, m.disps.of("acme/shop-project"), "switching doesn't stop a project")
@@ -269,9 +269,10 @@ func TestProjectNotesLines(t *testing.T) {
 	assert.Equal(t, []string{"Notes: all up to date with their code."}, lines)
 }
 
-// r and b on :projects ask which repository when the project has several,
-// then for the task -- for that project: a b task goes on its backlog
-// even when another project is the active one, without leaving :projects.
+// n on :projects asks which repository when the project has several,
+// then for the task -- for that project: it goes on its backlog even
+// when another project is the active one, without leaving :projects.
+// r, the run it once also offered, is no key here: r means redo.
 func TestTUIProjectTasks(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withProjectsDir(t)
@@ -279,11 +280,11 @@ func TestTUIProjectTasks(t *testing.T) {
 	withProjects(t, []ghRepo{{FullName: "acme/shop-project"}}, map[string]string{"acme/shop-project:project.yaml": shopYAML("shop")})
 
 	m := listed(t, tuiFixture(), 160, 40)
-	m.push(page{kind: pageTable, view: projectsView, sortCol: -1})
+	m.push(page{kind: pageTable, view: projectsView})
 	m = deliver(t, m, m.list("projects"))
 	require.Equal(t, "acme/shop-project", keys(m.rows()))
 
-	m, _ = press(t, m, "b")
+	m, _ = press(t, m, "n")
 	require.NotNil(t, m.dialog)
 	assert.Contains(t, m.View(), "acme/api")
 	m, _ = press(t, m, "2")
@@ -300,8 +301,6 @@ func TestTUIProjectTasks(t *testing.T) {
 
 	m.tasking = false
 	m, _ = press(t, m, "r")
-	m, _ = press(t, m, "1")
-	assert.Equal(t, taskForRun, m.taskFor)
-	assert.Equal(t, "acme/web", m.taskRepo)
-	assert.Equal(t, "acme/shop-project", m.taskProject)
+	assert.Nil(t, m.dialog)
+	assert.False(t, m.tasking)
 }

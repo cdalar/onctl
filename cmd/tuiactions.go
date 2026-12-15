@@ -84,9 +84,9 @@ func (m tuiModel) handleCommandKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // tuiCommands is what tab completes at the `:` prompt: the views' names
-// and the other commands. Aliases (`:vm`, `:ctx`) are typed out.
+// and the other commands.
 func tuiCommands() []string {
-	names := []string{"create", "ssh", "claude", "help", "home", "provider", "q"}
+	names := []string{"help", "provider", "q"}
 	for _, v := range tuiViews {
 		names = append(names, v.name)
 	}
@@ -137,8 +137,8 @@ func (m tuiModel) completeCommand(step int) (tea.Model, tea.Cmd) {
 	return m, m.say("%s  (tab: next)", strings.Join(shown, "  "))
 }
 
-// runCommand is a `:` command: a view's name, q, help, create, ssh,
-// claude or provider.
+// runCommand is a `:` command: a view's name (words after it filter
+// it), provider [name], help or q.
 func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 	words := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), ":"))
 	if len(words) == 0 {
@@ -146,33 +146,18 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 	}
 	if m.picking {
 		switch words[0] {
-		case "q", "quit", "exit", "help", "h", "?", "provider", "providers", "pv", "ctx":
+		case "q", "quit", "help", "provider":
 		default:
 			return m, m.fail("pick a provider first (enter on one)")
 		}
 	}
 	switch words[0] {
-	case "q", "quit", "exit":
+	case "q", "quit":
 		return m, tea.Quit
-	case "help", "h", "?":
+	case "help":
 		m.pushHelp()
 		return m, nil
-	case "home", "main", "top":
-		m.goHome()
-		return m, nil
-	case "create", "new":
-		return m.openCreate("", "")
-	case "ssh", "shell":
-		if len(words) < 2 {
-			return m, m.fail("usage: :ssh <vm>")
-		}
-		return m.ssh(words[1])
-	case "claude":
-		if len(words) > 1 {
-			return m.claude(words[1])
-		}
-		return m.claude("")
-	case "provider", "providers", "ctx", "cloud":
+	case "provider":
 		if len(words) > 1 {
 			return m.switchProvider(words[1])
 		}
@@ -186,7 +171,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	return m, m.fail("unknown command %q (try :home, :repos, :projects, :runs, :backlog, :vms, :provider, :claude, :help, :q)", words[0])
+	return m, m.fail("unknown command %q (try :repos, :projects, :runs, :backlog, :vms, :provider, :help, :q)", words[0])
 }
 
 // --- the / filter ---------------------------------------------------------
@@ -354,67 +339,41 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.list("vms"), m.listRepos(true), m.spinIfBusy())
 		}
 		return m, m.refreshAll()
-	case "0", "1", "2":
-		if t.view == vmsView {
-			m.stateFilter = stateFilter(key[0] - '0')
-		}
-		return m, nil
-	case "c":
-		return m.openCreate("", "")
 	case "enter":
-		if r := m.currentRow(); r != nil {
-			switch t.view {
-			case providersView:
-				return m.switchProvider(r.key)
-			case reposView:
-				return m.setActiveRepo(r.key)
-			}
-		}
-		if t.view == providersView || t.view == reposView {
+		r := m.currentRow()
+		switch {
+		case r == nil:
 			return m, nil
-		}
-		// On a VM, enter opens its shell, as s does; d describes it.
-		if t.view == vmsView {
-			if vm := m.currentVM(); vm != nil {
-				return m.ssh(vm.Name)
-			}
-			return m, nil
-		}
-		return m.describe()
-	case "d":
-		return m.describe()
-	case "y":
-		return m.showJSON()
-	case " ":
-		if r := m.currentRow(); r != nil && t.view == vmsView {
-			if m.marked[r.key] {
-				delete(m.marked, r.key)
-			} else {
-				m.marked[r.key] = true
-			}
-			m.move(1)
+		case t.view == providersView:
+			return m.switchProvider(r.key)
+		case t.view == reposView:
+			return m.describe()
+		case t.view == vmsView:
+			// On a VM, enter opens its shell, as s does; d describes it.
+			return m.ssh(r.key)
 		}
 		return m, nil
-	case "ctrl+d":
-		if t.view == vmsView && len(m.markedVMs()) > 0 {
-			return m.askDestroyMarked()
-		}
-		return m.askDestroy()
 	}
-	// shift+letter sorts by the column with that letter.
-	if len(key) == 1 && key[0] >= 'A' && key[0] <= 'Z' {
-		for i, col := range t.view.columns {
-			if col.sort == rune(key[0]) {
-				if t.sortCol == i {
-					t.sortDesc = !t.sortDesc
-				} else {
-					t.sortCol, t.sortDesc = i, false
-				}
-				return m, nil
-			}
+	if t.view == vmsView {
+		switch key {
+		case "n":
+			return m.openCreate("", "")
+		case "d":
+			return m.describe()
+		case "y":
+			return m.showJSON()
+		case "ctrl+d":
+			return m.askDestroy()
+		}
+		return m.handleVMKey(msg)
+	}
+	if t.view == reposView {
+		switch key {
+		case "y":
+			return m.showJSON()
 		}
 	}
-	return m.handleVMKey(msg)
+	return m, nil
 }
 
 // handleVMKey is the keys that act on the page's VM: the row's in the
@@ -424,32 +383,40 @@ func (m tuiModel) handleVMKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if vm == nil {
 		return m, nil
 	}
-	c := m.c
 	switch msg.String() {
 	case "s":
 		return m.ssh(vm.Name)
 	case "a":
 		return m.claude(vm.Name)
 	case "p":
+		// One key for both ways: a running VM is paused, after asking;
+		// a paused one resumed.
+		if vmStateRank(vm.Status) == 1 {
+			return m.resume(vm)
+		}
 		return m.askPause(vm)
-	case "r":
-		// resume.go: make sure the onctl SSH key exists and attach it.
-		name := vm.Name
-		return m.act(vm, "resume", 1, func() (string, error) {
-			keyID, err := resumeKey(c)
-			if err != nil {
-				return "", err
-			}
-			resumed, err := c.Resume(name, keyID)
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprintf("resumed %s (IP %s)", name, orDash(resumed.IP)), nil
-		})
-	case "t":
-		return m.askRestart(vm)
 	}
 	return m, nil
+}
+
+// resume is resume.go: make sure the onctl SSH key exists and attach it.
+func (m tuiModel) resume(vm *cloud.Vm) (tea.Model, tea.Cmd) {
+	if v, ok := m.pending[vm.Name]; ok {
+		return m, m.fail("%s is being %s", vm.Name, pastTense(v))
+	}
+	c := m.c
+	name := vm.Name
+	return m.act(vm, "resume", 1, func() (string, error) {
+		keyID, err := resumeKey(c)
+		if err != nil {
+			return "", err
+		}
+		resumed, err := c.Resume(name, keyID)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("resumed %s (IP %s)", name, orDash(resumed.IP)), nil
+	})
 }
 
 // askPause is pause.go, after asking as pause.go does without -f: on a
@@ -467,7 +434,7 @@ func (m tuiModel) askPause(vm *cloud.Vm) (tea.Model, tea.Cmd) {
 	name := vm.Name
 	m.ask(fmt.Sprintf("Pause %s?", name), []string{
 		fmt.Sprintf("This will pause VM %q to stop its compute cost; it stops until resumed.", name),
-		fmt.Sprintf("Data is preserved; resume with r (onctl resume %s).", name),
+		fmt.Sprintf("Data is preserved; resume with p (onctl resume %s).", name),
 	}, func(m tuiModel) (tea.Model, tea.Cmd) {
 		vm := m.vm(name)
 		if vm == nil {
@@ -476,38 +443,6 @@ func (m tuiModel) askPause(vm *cloud.Vm) (tea.Model, tea.Cmd) {
 		// pause.go: the name is all the providers need.
 		return m.act(vm, "pause", 0, func() (string, error) {
 			return "", c.Pause(name, false)
-		})
-	})
-	return m, nil
-}
-
-// askRestart is restart.go: a cold boot from the VM's own disk, on the
-// providers that can (cloud.Restarter), after asking -- what's only in
-// the VM's memory is lost. Any state will do: restart also brings back
-// a paused VM and one whose process died.
-func (m tuiModel) askRestart(vm *cloud.Vm) (tea.Model, tea.Cmd) {
-	c := m.c
-	if !c.CanRestart() {
-		return m, m.fail("this provider does not support restart (only fc does)")
-	}
-	if v, ok := m.pending[vm.Name]; ok {
-		return m, m.fail("%s is being %s", vm.Name, pastTense(v))
-	}
-	name := vm.Name
-	m.ask(fmt.Sprintf("Restart %s?", name), []string{
-		fmt.Sprintf("This will reboot VM %q from its disk.", name),
-		"Anything only in its memory is lost.",
-	}, func(m tuiModel) (tea.Model, tea.Cmd) {
-		vm := m.vm(name)
-		if vm == nil {
-			return m, nil
-		}
-		return m.act(vm, "restart", -1, func() (string, error) {
-			restarted, err := c.Restart(name, cloud.RestartOptions{})
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprintf("restarted %s (IP %s)", name, orDash(restarted.IP)), nil
 		})
 	})
 	return m, nil
@@ -563,74 +498,63 @@ func (m *tuiModel) pushHelp() {
 	}
 	lines := []string{"General", ""}
 	general := [][2]string{
-		{":<view>", "switch view: repos, projects, runs, backlog, vms (`:vms web` filters too)"},
-		{":home", "Home (esc on a view too)"},
-		{":create", "create a VM"}, {":ssh <vm>", "open a terminal on a VM"},
-		{":claude [vm]", "run Claude Code on a VM (the project's box without one)"},
+		{":<view> [text]", "switch view: repos, projects, runs, backlog, vms (`:vms web` filters too)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
 		{":help", "this page"}, {":q", "quit (ctrl-c too)"},
 		{"tab", "complete the command; again for the next (`:pro` -> `:projects`, `:provider`)"},
 		{"/text", "filter the rows; esc clears"},
 		{"j/k ↑/↓", "move; ctrl-f/ctrl-b page; g/G top/bottom"},
-		{"shift+letter", "sort by that column (again: the other way)"},
 		{"esc", "back to the previous page, and from a view to Home"}, {"R", "refresh now (the VMs also every " + tuiRefreshEvery.String() + ")"},
+		{"q", "quit (on a page: back)"},
 	}
 	for _, g := range general {
 		lines = append(lines, fmt.Sprintf("  %-18s %s", g[0], g[1]))
 	}
 	lines = append(lines, "", v.title, "")
-	for _, h := range m.hotkeys(v) {
+	for _, h := range v.hotkeys {
 		lines = append(lines, fmt.Sprintf("  %-14s %s", h.key, h.label))
-	}
-	var sorts []string
-	for _, col := range v.columns {
-		if col.sort != 0 {
-			sorts = append(sorts, fmt.Sprintf("shift-%c %s", col.sort+'a'-'A', col.title))
-		}
-	}
-	if len(sorts) > 0 {
-		lines = append(lines, "", "  sort:          "+strings.Join(sorts, ", "))
 	}
 	if v == reposView {
 		lines = append(lines, "", "GitHub Repos",
-			"  The repositories gh's account can reach (gh api user/repos), newest push first.",
-			"  enter makes the row the active repo (● in the list, Repo: on the header, kept in ~/.onctl/tui-repo):",
-			"  n on :runs and :backlog works on it, and :backlog lists its items. On the row's repo, whichever is active:",
-			"  a, Claude on a box: `onctl agent --repo owner/name` on this provider, a box with the repo",
-			"  cloned on a new onctl/... branch and you attached to Claude in herdr. It asks which box: n, a new one",
-			"  (<name>-<word>-<word>-<id>, so two pieces of work never share a box; kept when Claude exits, for :vms",
+			"  The repositories gh's account can reach (gh api user/repos), newest push first. enter shows a row's details.",
+			"  u makes the row the active repo (● in the list, Repo: on the header, kept in ~/.onctl/tui-repo):",
+			"  n on :runs and :backlog works on it.",
+			"  a, an agent on a box: `onctl agent --repo owner/name` on this provider, a box with the repo",
+			"  cloned on a new onctl/... branch and you attached to the agent in herdr. It asks which box: n, a new one",
+			"  (<name>-<word>-<word>-<id>, so two pieces of work never share a box; kept when the agent exits, for :vms",
 			"  to pause or destroy), or r, the repo's own box, claude-<name>, which later a's come back to.",
-			"  r, a run: asks for the task; Claude works on it alone, detached on a new box, to a pull request (:runs).",
-			"  b, a backlog task: asks for the task and queues it; dispatch runs it to a pull request (:backlog).",
-			"  The list is cached (~/.onctl/repos.json) and asked of GitHub again when an hour old, or with R.",
-			"  With an active project (:projects) it lists the project's repositories; 0 shows every one.")
+			"  n, a new task: asks for it and queues it on the backlog; dispatch runs it to a pull request (:backlog).",
+			"  The list is cached (~/.onctl/repos.json) and asked of GitHub again when an hour old, or with R.")
 	}
 	if v == projectsView {
 		lines = append(lines, "", "Projects",
 			"  The repositories named <name>-project gh's account can reach, each confirmed by its project.yaml.",
-			"  enter makes the row the active project (● in the list, Project: on the header, kept in ~/.onctl/tui-project;",
-			"  `onctl project use` sets the same): :repos lists its repositories. enter on the active one makes none active.",
-			"  a, Claude on a box: `onctl agent --project`, all the project's repositories cloned and its notes there.",
+			"  enter shows a project's details. u makes it the active project (● in the list, Project: on the header,",
+			"  kept in ~/.onctl/tui-project; `onctl project use` sets the same): :backlog is then its backlog.",
+			"  u on the active one makes none active.",
+			"  a, an agent on a box: `onctl agent --project`, all the project's repositories cloned and its notes there.",
 			"  It asks which box: n, a new one, or r, the project's own, claude-<name>-project.",
+			"  n, a new task on the project's backlog, asking which repository when it has several.",
 			"  The list is cached (~/.onctl/projects.json) and looked for again when an hour old, or with R.")
 	}
 	if v == runsView {
 		lines = append(lines, "", "Runs",
 			"  The boxes running Claude, polled over ssh: CLAUDE is herdr's status (working, blocked, idle, done).",
-			"  n asks for the task's description on the active repo (enter on :repos sets it): `onctl agent --repo` runs detached on a new box,",
+			"  n asks for the task's description on the active repo (u on :repos sets it): `onctl agent --repo` runs detached on a new box,",
 			"  in herdr, with a GitHub token stored there (ONCTL_GITHUB_TOKEN, else asked), and Claude is asked",
 			"  to open a pull request when it's done. Once this view has been opened the boxes are polled on every",
 			"  refresh, and a desktop notification goes out when a Claude starts waiting for you.",
 			"  enter attaches (herdr: ctrl-b q comes back); o opens the PR; P pushes and runs gh pr create --fill;",
-			"  ctrl-d destroys the box. Off the boxes provider only the VMs onctl agent started a run on from this machine are polled (~/.onctl/agents.json).")
+			"  ctrl-d deletes the box, after asking. Off the boxes provider only the VMs onctl agent started a run on from this machine are polled (~/.onctl/agents.json).")
 	}
 	if v == vmsView {
 		lines = append(lines, "", "VMs",
-			"  s shell runs `onctl ssh <vm>`; a runs `onctl agent --box <vm>` (Claude Code on the VM, with this directory's project);",
-			"  c runs `onctl create` in the foreground with what the form asks;",
-			"  p is `onctl pause` (a snapshot, then the server is deleted, on Hetzner); r is `onctl resume`;",
-			"  t is `onctl restart` (a reboot from the VM's own disk; fc only), and asks first;",
-			"  ctrl-d is `onctl destroy`, and asks first.")
+			"  Running first, newest first. enter and s run `onctl ssh <vm>`; d describes the VM;",
+			"  a runs `onctl agent --box <vm>` (a coding agent on the VM, with this directory's project);",
+			"  n runs `onctl create` in the foreground with what the form asks;",
+			"  p pauses a running VM, after asking (`onctl pause`: a snapshot, then the server is deleted, on Hetzner),",
+			"  and resumes a paused one (`onctl resume`); ctrl-d is `onctl destroy`, and asks first.",
+			"  `onctl restart` is the CLI's.")
 	}
 	m.push(page{kind: pageText, title: "help", lines: lines})
 }
@@ -776,65 +700,12 @@ func destroyCall(c *box.Client, name string, snapshot bool) func() (string, erro
 	return func() (string, error) { return "", c.Destroy(name) }
 }
 
-// markedVMs is the names of the marked VMs still listed, in list order.
-func (m tuiModel) markedVMs() []string {
-	var names []string
-	for _, vm := range m.vms {
-		if m.marked[vm.Name] {
-			names = append(names, vm.Name)
-		}
-	}
-	return names
-}
-
-// askDestroyMarked is destroy's confirmation for the marked VMs, then a
-// destroy of each; one that's busy with something else is left alone.
-func (m tuiModel) askDestroyMarked() (tea.Model, tea.Cmd) {
-	names := m.markedVMs()
-	snapshots := map[string]bool{}
-	body := []string{fmt.Sprintf("This will permanently destroy these %d VMs and all their data:", len(names))}
-	for _, name := range names {
-		line := "  " + name
-		if vm := m.vm(name); vm != nil && m.isSnapshot(vm) {
-			snapshots[name] = true
-			line += "  (paused: only a snapshot)"
-		}
-		body = append(body, line)
-	}
-	title := fmt.Sprintf("Destroy %d VMs?", len(names))
-	switch len(snapshots) {
-	case 0:
-	case len(names):
-		title = fmt.Sprintf("Delete %d snapshots?", len(names))
-	default:
-		title = fmt.Sprintf("Destroy %d VMs, %d of them snapshots?", len(names), len(snapshots))
-	}
-	if len(snapshots) > 0 {
-		body = append(body, "A paused one is only a snapshot (and the public IP kept for it): deleted, it can never be resumed.")
-	}
-	m.ask(title, append(body, "This cannot be undone."),
-		func(m tuiModel) (tea.Model, tea.Cmd) {
-			m.marked = map[string]bool{}
-			var cmds []tea.Cmd
-			for _, name := range names {
-				vm := m.vm(name)
-				if vm == nil {
-					continue
-				}
-				next, cmd := m.act(vm, "destroy", -1, destroyCall(m.c, name, snapshots[name]))
-				m, cmds = next.(tuiModel), append(cmds, cmd)
-			}
-			return m, tea.Batch(cmds...)
-		})
-	return m, nil
-}
-
 // ssh hands the terminal to `onctl ssh <name>` -- a separate process,
 // so its terminal handling (raw mode, its own stdin reader) can't
 // interfere with this program's.
 func (m tuiModel) ssh(name string) (tea.Model, tea.Cmd) {
 	if vm := m.vm(name); vm != nil && vmStateRank(vm.Status) == 1 {
-		return m, m.fail("%s is %s; press r to resume it first", name, vm.Status)
+		return m, m.fail("%s is %s; press p to resume it first", name, vm.Status)
 	}
 	return m.runChild("ssh", name, tuiChildArgs("ssh", name))
 }
