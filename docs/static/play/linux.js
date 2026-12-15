@@ -58,7 +58,8 @@ export function open(term, name, done) {
     return;
   }
   term.write(
-    `\r\n\x1b[1mBooting Alpine Linux for ${name}\x1b[0m, in this tab: v86 emulates an x86 PC in WebAssembly.\r\n` +
+    `\r\n\x1b[1mBooting Alpine Linux for ${name} inside your web browser\x1b[0m: no server anywhere,\r\n` +
+      `v86 emulates an x86 PC in WebAssembly in this tab, and closing the tab ends it.\r\n` +
       `Starting takes a few seconds, or a minute without a snapshot. \x1b[1mCtrl-]\x1b[0m or \x1b[1mexit\x1b[0m takes you back to onctl.\r\n\r\n`,
   );
   boot(m).catch((e) => {
@@ -174,15 +175,21 @@ function output(m, b) {
   }
 }
 
+// BANNER, after the motd, says where this Linux runs: in the browser, not
+// on the demo VM's made-up address.
+const BANNER =
+  `printf '\\033[1m%s\\033[0m\\n%s\\n\\n' 'This Alpine Linux is running inside your web browser.' ` +
+  `'No server: v86 emulates the PC in WebAssembly, in this tab. Ctrl-] or exit goes back to onctl.'`;
+
 // shell is the machine at its shell prompt: named after the VM, sized to
 // the terminal (a serial line has no size of its own), and set to the time
 // (a restored snapshot has the time it was made). clear hides this line;
-// the motd comes back.
+// the motd and BANNER come back.
 function shell(m) {
   m.state = "shell";
   const host = m.name.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 63) || "demo";
   const now = Math.floor(Date.now() / 1000);
-  m.emu.serial0_send(`hostname ${host}; date -s @${now} >/dev/null; stty rows ${m.term.rows} cols ${m.term.cols}; clear; cat /etc/motd\n`);
+  m.emu.serial0_send(`hostname ${host}; date -s @${now} >/dev/null; stty rows ${m.term.rows} cols ${m.term.cols}; clear; cat /etc/motd; ${BANNER}\n`);
 }
 
 // login logs in as root, which the live ISO has without a password.
