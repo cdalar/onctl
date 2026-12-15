@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -41,6 +42,9 @@ type Boxes struct {
 // SSHPoll is how often a booting VM is tried. A variable so a test needn't
 // wait.
 var SSHPoll = 3 * time.Second
+
+// hostOS is this machine's OS; tests set it.
+var hostOS = runtime.GOOS
 
 // Open finds or creates the VM and returns root ssh to it, once it
 // answers.
@@ -140,6 +144,11 @@ func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm,
 	}
 	if !create {
 		return cloud.Vm{}, false, run.ErrNoBox
+	}
+	// -p fc on a Mac: refused here, as onctl create refuses it, not
+	// partway through making the VM.
+	if err := box.LocalVMMCheck(v.Client.ID(), hostOS); err != nil {
+		return cloud.Vm{}, false, err
 	}
 	// Where the provider reads them: on the Vm or in its config. One it
 	// can't take fails here, before anything is made.

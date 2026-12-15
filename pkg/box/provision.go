@@ -73,7 +73,7 @@ func (c *Client) CheckSetup(vm cloud.Vm, s Setup) error {
 			return fmt.Errorf("an image can only be chosen on the %s providers (this is %s)", strings.Join(imageProviders(), ", "), c.id)
 		}
 	}
-	if err := localVMMCheck(c.id, runtime.GOOS); err != nil {
+	if err := LocalVMMCheck(c.id, runtime.GOOS); err != nil {
 		return err
 	}
 	if c.id == "openshell" && (len(s.ApplyFiles) > 0 || len(s.Uploads) > 0 || len(s.Downloads) > 0 || vm.CloudInitFile != "") {
@@ -147,12 +147,13 @@ func (c *Client) Provision(conn *Conn, s Setup) error {
 	return errors.Join(errs...)
 }
 
-// localVMMCheck refuses an fc or ch VM on a host that can't run one.
+// LocalVMMCheck refuses an fc or ch VM on a host that can't run one;
+// the tui also asks it before fc or ch can be picked as the provider.
 // Firecracker and Cloud Hypervisor are KVM virtual machine monitors, so
 // they run on Linux only; without this a create on a Mac gets as far as
 // preparing the rootfs and fails on a missing debugfs, which reads as
 // "install e2fsprogs" when no package would make it work.
-func localVMMCheck(id, goos string) error {
+func LocalVMMCheck(id, goos string) error {
 	if (id != "fc" && id != "ch") || goos == "linux" {
 		return nil
 	}

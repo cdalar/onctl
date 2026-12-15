@@ -67,6 +67,7 @@ func TestBoxesUsesARunningVMAsIs(t *testing.T) {
 // reboot) can't be used or resumed: a new one is made in its place, as
 // onctl create does, rather than the name being refused as taken.
 func TestBoxesRecreatesADeadMicroVM(t *testing.T) {
+	withHostOS(t, "linux")
 	v, fake := vmBoxes("fc", cloud.Vm{Name: "claude-onctl", Status: "dead", Provider: "fc"})
 	_, created, err := v.ensure("claude-onctl", run.BoxSpec{}, true)
 	require.NoError(t, err)
@@ -119,6 +120,7 @@ func TestBoxesImageOnGCPIsUnsupported(t *testing.T) {
 
 // The egress proxy policy reaches the provider with the VM it's for.
 func TestBoxesCreatesWithEgressProxy(t *testing.T) {
+	withHostOS(t, "linux")
 	v, fake := vmBoxes("fc")
 	spec := run.BoxSpec{EgressProxy: true,
 		EgressAllow:   []map[string]any{{"host": "api.anthropic.com"}},
@@ -144,4 +146,22 @@ func TestBoxesRefusesUnconfinedVMForEgressProxy(t *testing.T) {
 		_, _, err = v.ensure("claude-onctl", run.BoxSpec{EgressProxy: true}, true)
 		require.NoError(t, err, status)
 	}
+}
+
+// fc needs KVM: on a Mac a box isn't made on it at all -- the reason
+// comes back before Create, not mkdir /opt/fc/vms/...: permission denied
+// from partway through.
+func TestBoxesWontCreateFCOffLinux(t *testing.T) {
+	withHostOS(t, "darwin")
+	v, fake := vmBoxes("fc")
+	_, _, err := v.ensure("claude-onctl", run.BoxSpec{}, true)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Linux")
+	assert.NotContains(t, fake.calls, "deploy claude-onctl")
+}
+
+func withHostOS(t *testing.T, name string) {
+	prev := hostOS
+	hostOS = name
+	t.Cleanup(func() { hostOS = prev })
 }
