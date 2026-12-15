@@ -138,6 +138,10 @@ func (t *tuiDispatch) pass(ctx context.Context) {
 	}
 	// Asked before the pass, which looks at every PR first.
 	if q, err := backlog.Load(t.path); err == nil && q.Loop != "" && q.Loop != t.owner && time.Since(q.LoopSeen) < backlog.LoopStale {
+		// Counted here all the same, for :projects' BACKLOG.
+		if items, err := d.Store.Load(ctx); err == nil {
+			d.SetTally(backlog.TallyOf(items))
+		}
 		t.set(dispatchElsewhere, q.Loop)
 		return
 	}
@@ -210,6 +214,17 @@ func (t *tuiDispatch) status() (dispatchState, string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.state, t.why
+}
+
+// tally is the backlog's items as last counted; Known is false before.
+func (t *tuiDispatch) tally() backlog.Tally {
+	t.mu.Lock()
+	d := t.d
+	t.mu.Unlock()
+	if d == nil {
+		return backlog.Tally{}
+	}
+	return d.Tally()
 }
 
 // lines is the log, oldest first.

@@ -98,7 +98,10 @@ onctl backlog --project shop dispatch  # run its passes here
 ```
 
 Without `--project` and no active project, `onctl backlog` is this machine's
-own backlog, as before projects. `onctl tui` dispatches every project made
+own backlog, as before projects. A backlog kept in a project repository with
+`onctl backlog ledger` before projects becomes that project's with `onctl
+project migrate`: the repository is renamed to `<name>-project` (asked
+first), and the project made active. `onctl tui` dispatches every project made
 active on this machine, not only the one it shows (`x` on `:projects` stops
 one).
 

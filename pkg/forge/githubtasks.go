@@ -215,3 +215,18 @@ func (g *GitHub) IssueState(ctx context.Context, repo string, n int) (state stri
 	}
 	return is.State, labels, nil
 }
+
+// RenameRepo renames repo to name, under the same owner. GitHub redirects
+// the old name to the new one, for clones and the API alike.
+func (g *GitHub) RenameRepo(ctx context.Context, repo, name string) error {
+	owner, _, err := splitRepo(repo)
+	if err != nil {
+		return err
+	}
+	if _, _, err := splitRepo(owner + "/" + name); err != nil {
+		return err
+	}
+	req, _ := json.Marshal(map[string]string{"name": name})
+	_, err = g.do(ctx, http.MethodPatch, fmt.Sprintf("%s/repos/%s", g.API, repo), req)
+	return err
+}

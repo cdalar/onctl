@@ -151,3 +151,13 @@ func TestCloseAndMe(t *testing.T) {
 	_, err = g.Me(t.Context())
 	assert.Error(t, err, "no login is no one")
 }
+
+// A repository is renamed under its owner; a name that would reach
+// another path is refused before any request.
+func TestRenameRepo(t *testing.T) {
+	g, seen, bodies := routedGitHub(t, map[string]func(int) (int, string){"PATCH /repos/acme/shop": answer(`{}`)})
+	require.NoError(t, g.RenameRepo(t.Context(), "acme/shop", "shop-project"))
+	assert.Equal(t, map[string]any{"name": "shop-project"}, (*bodies)[0])
+	assert.Error(t, g.RenameRepo(t.Context(), "acme/shop", "x/y"))
+	assert.Len(t, *seen, 1)
+}
