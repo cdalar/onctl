@@ -267,7 +267,7 @@ func (m tuiModel) hotkeyBlock(width int) []string {
 	case t.kind == pageHome:
 		keys = append(append([]hotkey{}, homeHotkeys...), hotkey{"ctrl-t", strings.ToLower(m.app.other().label)})
 	case t.kind == pageText:
-		keys = []hotkey{{"j/k", "scroll"}, {"g/G", "top/bottom"}, {"y", "json"}, {"s", "shell"}, {"a", "claude"}}
+		keys = []hotkey{{"j/k", "scroll"}, {"g/G", "top/bottom"}, {"y", "json"}, {"s", "shell"}, {"a", "agent"}}
 	case !m.picking:
 		keys = append(keys, hotkey{"ctrl-t", strings.ToLower(m.app.other().label)})
 	}

@@ -1,6 +1,6 @@
 // Package backlog is the work backlog behind `onctl backlog` and the tui's
 // :backlog view: goals waiting to become pull requests, each worked on by
-// one unattended `onctl claude --task` run at a time, with follow-up
+// one unattended `onctl agent --task` run at a time, with follow-up
 // runs on the pull request's branch (`--pr`) when its CI fails or it
 // conflicts with its base.
 //
@@ -68,16 +68,16 @@ const MaxLost = 3
 const RunTimeLimit = 3 * time.Hour
 
 // LaunchGrace is how long after its start a run's box may be missing, or
-// silent, before the run counts as lost: the launch (`onctl claude`
+// silent, before the run counts as lost: the launch (`onctl agent`
 // creating the box, cloning, installing Claude) takes a few minutes.
 const LaunchGrace = 20 * time.Minute
 
-// Run is one `onctl claude --task` on one box.
+// Run is one `onctl agent --task` on one box.
 type Run struct {
 	Kind     Kind       `json:"kind"`
 	Box      string     `json:"box"`
 	Started  time.Time  `json:"started"`
-	Launched bool       `json:"launched,omitempty"` // onctl claude returned with Claude started
+	Launched bool       `json:"launched,omitempty"` // onctl agent returned with Claude started
 	Ended    *time.Time `json:"ended,omitempty"`
 	Outcome  string     `json:"outcome,omitempty"`
 	Error    string     `json:"error,omitempty"`

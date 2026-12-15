@@ -375,7 +375,7 @@ func lookupProject(ctx context.Context, name string) (string, error) {
 	}
 	for repo, why := range c.Unconfirmed {
 		if strings.EqualFold(path.Base(repo), short+projectSuffix) {
-			return "", fmt.Errorf("%s isn't a project yet: %s (merge its bootstrap pull request, or run onctl claude --project %s --bootstrap --repo ...)", repo, why, repo)
+			return "", fmt.Errorf("%s isn't a project yet: %s (merge its bootstrap pull request, or run onctl agent --project %s --bootstrap --repo ...)", repo, why, repo)
 		}
 	}
 	return "", fmt.Errorf("no project called %s among those your GitHub account (and Azure DevOps collections) can reach (onctl project ls); a repository beyond the 500 most recently pushed needs naming in full, owner/%s%s", short, short, projectSuffix)
@@ -501,7 +501,7 @@ var projectCmd = &cobra.Command{
 	Long: `A project is a private repository named <name>-project, with a project.yaml
 listing its code repositories, notes for agents, and its backlog as issues.
 The ones your GitHub account (gh) can reach are found by that name and
-confirmed by their project.yaml. Work on one with onctl claude --project <name>.`,
+confirmed by their project.yaml. Work on one with onctl agent --project <name>.`,
 }
 
 var projectLsCmd = &cobra.Command{
@@ -559,7 +559,7 @@ var projectUseCmd = &cobra.Command{
 	Long: `Makes a project the active one, as enter on :projects does: the tui's
 header shows it, :repos lists its repositories. The active repo stays only
 if it is one of the project's. Without a name it says which is active;
---none makes none active. onctl claude doesn't follow it: name the project
+--none makes none active. onctl agent doesn't follow it: name the project
 with --project.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -636,7 +636,7 @@ var createProjectRepo = func(ctx context.Context, owner, name, description strin
 	return forge.NewGitHub("github.com", token).CreateRepo(ctx, owner, name, description)
 }
 
-// runBootstrap runs `onctl claude --project repo --bootstrap --repo ...`
+// runBootstrap runs `onctl agent --project repo --bootstrap --repo ...`
 // in this terminal. A variable for tests.
 var runBootstrap = func(args []string) error {
 	exe, err := os.Executable()
@@ -657,7 +657,7 @@ var projectInitCmd = &cobra.Command{
 	Short: "Start a project: create its repository and have its first notes written",
 	Long: `Creates the private repository <name>-project (under --owner, else the
 first --repo's owner), with a README, unless it exists already, then runs
-onctl claude --project <owner>/<name>-project --bootstrap --repo ...: a
+onctl agent --project <owner>/<name>-project --bootstrap --repo ...: a
 run that reads the repositories' code and opens a pull request on the new
 repository with its project.yaml and first notes for agents. Once you
 merge that, <name> is a project (onctl project ls).
@@ -671,9 +671,9 @@ merge that, <name> is a project (onctl project ls).
 		if err != nil {
 			return err
 		}
-		boot := append([]string{"claude", "--project", repo, "--bootstrap"}, repoArgs(projectInitRepos)...)
+		boot := append([]string{"agent", "--project", repo, "--bootstrap"}, repoArgs(projectInitRepos)...)
 		// The root flags given (-p ...): the run picks its provider as
-		// onctl claude does.
+		// onctl agent does.
 		rootCmd.PersistentFlags().VisitAll(func(f *pflag.Flag) {
 			if f.Changed {
 				boot = append(boot, "--"+f.Name, f.Value.String())

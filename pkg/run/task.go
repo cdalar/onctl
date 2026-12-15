@@ -225,7 +225,7 @@ cd ` + ShellQuote(g.Dir) + ` || { status failed "no project directory"; exit 1; 
 # leave the status at running for good.
 trap 'trap - INT TERM HUP; status failed "interrupted before it finished"; wait; exit 130' INT TERM HUP
 status running ""
-` + screen + start + `# The log is claude.log whichever agent runs: onctl claude logs reads it.
+` + screen + start + `# The log is claude.log whichever agent runs: onctl agent logs reads it.
 ` + a.Task(strings.Join(extra, " ")) + ` >>"$d/claude.log" 2>&1
 rc=$?
 # pr_for dir file: the pull request on the branch in dir, opened from file

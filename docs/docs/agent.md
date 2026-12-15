@@ -1,16 +1,20 @@
 ---
 sidebar_position: 4
 ---
-# Claude Code on a box
+# A coding agent on a box
 
-`onctl claude` runs [Claude Code](https://claude.com/claude-code) on a box
+`onctl agent` runs a coding agent -- [Claude Code](https://claude.com/claude-code),
+or OpenCode with `--agent opencode` -- on a box
 instead of on your laptop, with your project on it, attached to your terminal.
+This page says Claude throughout; `--agent`, `--llm-base-url` and
+`--llm-model` (see [Flags](#flags)) pick another agent and model server. `onctl claude`, the command's
+old name, still works.
 Claude's file tools and its shell both live on the box, so it can't touch
 anything on your machine, and it keeps working after you close the lid.
 
 ```bash
 cd my-project
-onctl claude
+onctl agent
 ```
 
 That creates a box of its own for the run, puts the project there, installs
@@ -25,9 +29,9 @@ account, no host to run; see [Hosted boxes](./boxes)). It can
 also be a VM of any other provider, or an Apple container on a Mac:
 
 ```bash
-onctl claude               # a hosted box
-onctl -p hetzner claude    # your own Hetzner VM (or aws, gcp, azure, ovh, fc, ch)
-onctl -p ac claude         # an Apple container, from the claude-agent image
+onctl agent               # a hosted box
+onctl -p hetzner agent    # your own Hetzner VM (or aws, gcp, azure, ovh, fc, ch)
+onctl -p ac agent         # an Apple container, from the claude-agent image
 ```
 
 On a cloud VM, `--size` and `--image` are the provider's type and image (unset,
@@ -53,8 +57,8 @@ repositories at once. They are cloned side by side on one box,
 `claude-workspace`, each on the same new branch:
 
 ```bash
-onctl claude --repo owner/api --repo owner/web
-onctl claude --repo owner/api,owner/web
+onctl agent --repo owner/api --repo owner/web
+onctl agent --repo owner/api,owner/web
 ```
 
 ## Working on a project
@@ -65,9 +69,9 @@ It holds a `project.yaml` listing the code repositories, and notes for agents
 (`AGENTS.md` files) beside it.
 
 ```bash
-onctl claude --project shop                    # a session on the whole project
-onctl claude --project shop --repo owner/web   # only this repository, and the notes
-onctl claude --project shop --task "..."       # unattended, to pull requests
+onctl agent --project shop                    # a session on the whole project
+onctl agent --project shop --repo owner/web   # only this repository, and the notes
+onctl agent --project shop --task "..."       # unattended, to pull requests
 ```
 
 `shop` is looked up among the projects your GitHub account (`gh`) can reach:
@@ -83,7 +87,7 @@ onctl project use shop       # make shop the active project; no name: show it, -
 The list is kept for an hour in `~/.onctl/projects.json` (`project ls
 --refresh` asks GitHub again). A repository named like a project that has no
 `project.yaml` yet is listed below the projects, with why. The active project
-is what the tui shows (`:projects`); `onctl claude` doesn't follow it.
+is what the tui shows (`:projects`); `onctl agent` doesn't follow it.
 
 A project's backlog is its repository's issues, labelled `onctl`, each for
 one of its repositories. Each project's backlog is kept apart: its own
@@ -124,7 +128,7 @@ first notes. Once you merge it, `shop` is a project. For a repository that
 exists already, with a commit and no `project.yaml`, the bootstrap alone is:
 
 ```bash
-onctl claude --project owner/shop-project --repo owner/web,owner/api --bootstrap
+onctl agent --project owner/shop-project --repo owner/web,owner/api --bootstrap
 ```
 
 A project can also be on Azure DevOps: its project repository and code in
@@ -153,7 +157,7 @@ stays on that box, and the next box asks again.
 To skip that on every new box, save a long-lived token once:
 
 ```bash
-onctl claude login
+onctl agent login
 ```
 
 It runs `claude setup-token`, which needs a Pro, Max, Team or Enterprise plan
@@ -162,13 +166,13 @@ and opens the browser for approval, and asks you to paste the token it prints
 on any machine with Claude Code:
 
 ```bash
-echo "$TOKEN" | onctl claude login
+echo "$TOKEN" | onctl agent login
 ```
 
 The token is kept in `~/.onctl/claude/oauth-token` (mode 0600), on macOS
 and Linux alike; one an older onctl kept in the macOS Keychain moves there
 the first time it's used. Each box's Claude gets it in its
-environment when it starts, never on the box's disk. `onctl claude logout`
+environment when it starts, never on the box's disk. `onctl agent logout`
 forgets it.
 
 :::note
@@ -211,7 +215,7 @@ for coding agents: it shows every run on the box in one window, each marked
 working, blocked or idle. The message on detaching says how to come back:
 
 ```bash
-onctl claude --box <name>
+onctl agent --box <name>
 ```
 
 `--mux tmux` runs Claude in tmux instead (`Ctrl-b d` detaches).
@@ -223,8 +227,8 @@ were started in.
 A run's box is deleted when Claude exits. To keep one around:
 
 ```bash
-onctl claude --keep                      # the project's own box, claude-<project>
-onctl claude --detach --prompt "..."     # start Claude, don't attach; the box stays
+onctl agent --keep                      # the project's own box, claude-<project>
+onctl agent --detach --prompt "..."     # start Claude, don't attach; the box stays
 ```
 
 With `--keep`, the first run creates `claude-<project>` and puts the project
@@ -235,14 +239,14 @@ the box. `--box`, `--detach`, `--workspace` and `--repo` keep their box too.
 ## Several workspaces at once
 
 ```bash
-onctl claude --workspace auth            # a worktree <project>@auth on branch auth
-onctl claude --workspace docs --own-box  # a box of its own, claude-<project>-docs
-onctl claude ls                          # the workspaces and their runs
+onctl agent --workspace auth            # a worktree <project>@auth on branch auth
+onctl agent --workspace docs --own-box  # a box of its own, claude-<project>-docs
+onctl agent ls                          # the workspaces and their runs
 ```
 
 Each `--workspace` gets a git worktree of its own beside the project on the box,
 with a Claude of its own and its own GitHub forwarding, so several Claudes
-can work on one project without touching each other's files. `onctl claude ls`
+can work on one project without touching each other's files. `onctl agent ls`
 lists them with their branch, whether Claude is running and when it last showed
 activity.
 
@@ -251,8 +255,8 @@ activity.
 With `--task`, Claude carries out a task with nobody attached:
 
 ```bash
-onctl claude --task "fix the flaky auth test"
-onctl claude --repo owner/name --task "fix the flaky auth test"
+onctl agent --task "fix the flaky auth test"
+onctl agent --repo owner/name --task "fix the flaky auth test"
 ```
 
 - The run gets a new box of its own.
@@ -269,8 +273,8 @@ The task's description needs at least three words.
 pull request closes it. Add `--task` to give instructions on top:
 
 ```bash
-onctl claude --repo owner/name --issue 12
-onctl claude --repo owner/name --issue 12 --task "keep the public API as it is"
+onctl agent --repo owner/name --issue 12
+onctl agent --repo owner/name --issue 12 --task "keep the public API as it is"
 ```
 
 `--pr N` works on an open pull request's own branch instead of a new one, and
@@ -278,8 +282,8 @@ opens no new pull request. With `--task` the run is unattended, for example to
 fix its CI or address a review. Without `--task` you are attached:
 
 ```bash
-onctl claude --repo owner/name --pr 7 --task "make CI pass"
-onctl claude --repo owner/name --pr 7
+onctl agent --repo owner/name --pr 7 --task "make CI pass"
+onctl agent --repo owner/name --pr 7
 ```
 
 `--issue` and `--pr` take one repository.
@@ -288,21 +292,21 @@ These runs need two things:
 
 - A GitHub token kept on the box (`--github store`): `ONCTL_GITHUB_TOKEN`, or
   one onctl asks you for.
-- For an unattended run, the Claude token that `onctl claude login` saves
+- For an unattended run, the Claude token that `onctl agent login` saves
   ([Logging in](#logging-in)).
 
 ### Following a run
 
 ```bash
-onctl claude status <box>            # how the task is going
-onctl claude status --wait <box>     # wait for it to finish
-onctl claude logs <box>              # what Claude said and did
-onctl claude logs -f <box>           # keep following until the run ends
-onctl claude evidence <box>          # fetch the run's screenshots and recordings
+onctl agent status <box>            # how the task is going
+onctl agent status --wait <box>     # wait for it to finish
+onctl agent logs <box>              # what Claude said and did
+onctl agent logs -f <box>           # keep following until the run ends
+onctl agent evidence <box>          # fetch the run's screenshots and recordings
 onctl runs                           # every run, going and ended
 ```
 
-`onctl claude status <box>` prints the box's state, how its task is going, when
+`onctl agent status <box>` prints the box's state, how its task is going, when
 that last changed, its branch and its pull request. It reads what the box
 reports to the service, so it works on a paused box too. A VM of another
 provider is asked over ssh, so it has to be running. With `--wait` it waits for
@@ -311,15 +315,15 @@ exits 1, without waiting further, when the box is paused or stopped before the
 task finished:
 
 ```bash
-onctl claude status --wait goal-web-fix-login-a1b2 && echo done
+onctl agent status --wait goal-web-fix-login-a1b2 && echo done
 ```
 
-`onctl claude logs <box>` prints the status of the box's latest unattended run
+`onctl agent logs <box>` prints the status of the box's latest unattended run
 (running, done or failed, and the pull request's URL), then its log, one step
 per line. `--raw` prints Claude's JSON lines instead. `-f` keeps following the
 log until the run ends.
 
-`onctl claude evidence <box> [dir]` copies the box's `/root/evidence/` (the
+`onctl agent evidence <box> [dir]` copies the box's `/root/evidence/` (the
 screenshots and recordings a run leaves there) into `./evidence/<box>/`, or
 into `dir`, and lists the files with their sizes. A box with no
 `/root/evidence` says so and the command exits non-zero. Symbolic links and
@@ -333,10 +337,10 @@ A harness is a directory of rules for Claude on the box. `--harness` gives a
 run one:
 
 ```bash
-onctl claude --harness ./my-rules           # a directory
-onctl claude --harness docs-only            # yours: ~/.onctl/harness/docs-only
-onctl claude --task "..." --harness pr-only # from the harness repository
-onctl claude --task "..." --harness none    # no harness
+onctl agent --harness ./my-rules           # a directory
+onctl agent --harness docs-only            # yours: ~/.onctl/harness/docs-only
+onctl agent --task "..." --harness pr-only # from the harness repository
+onctl agent --task "..." --harness none    # no harness
 onctl harness ls                            # the harnesses you can name
 ```
 
@@ -392,8 +396,8 @@ Without that file the description is the first line of the harness's
 `--model` and `--effort` choose the model and the effort for a run:
 
 ```bash
-onctl claude --model opus --effort high
-onctl claude --task "fix the flaky auth test" --model sonnet
+onctl agent --model opus --effort high
+onctl agent --task "fix the flaky auth test" --model sonnet
 ```
 
 The efforts are `low`, `medium`, `high`, `xhigh` and `max`. Any other value is
@@ -429,14 +433,14 @@ claude:
 ## Getting the work back
 
 ```bash
-onctl claude fetch                       # every branch on the box, as box/<branch>
+onctl agent fetch                       # every branch on the box, as box/<branch>
 git log box/fix-auth
 git diff main box/fix-auth
 git show --stat box/wip                  # what Claude is in the middle of
 git checkout -b fix-auth box/fix-auth
 
-onctl claude push                        # the current branch, to the box
-onctl claude push main:main
+onctl agent push                        # the current branch, to the box
+onctl agent push main:main
 ```
 
 `fetch` brings every branch of the project on its box into this repository as
@@ -451,8 +455,13 @@ too, as long as Claude has no uncommitted changes there.
 ## Flags
 
 ```
-onctl claude [flags] [-- claude-args...]
+onctl agent [flags] [-- agent-args...]
 
+      --agent string       coding agent to run on the box: claude-code (default) or opencode
+      --llm-base-url string  use this LLM server instead of Anthropic's API, without a Claude login
+      --llm-model string   the --llm-base-url server's model to use
+      --agent-bin string   the agent's Linux binary here, put on the box instead of one downloaded
+      --egress string      proxy: the box reaches only the host's sandbox-proxy (-p fc)
   -k, --keep               use the project's own box, claude-<project>, and keep it
       --box string         box to use, kept after the run
       --dir string         project directory (default: the git repository, or directory, you're in)
@@ -478,29 +487,29 @@ onctl claude [flags] [-- claude-args...]
       --mux string         herdr or tmux (default herdr, or $ONCTL_MUX)
 ```
 
-Everything after `--` goes to `claude` itself:
+Everything after `--` goes to the agent itself:
 
 ```bash
-onctl claude -- --verbose
+onctl agent -- --verbose
 ```
 
 ## Subcommands
 
 | | |
 |---|---|
-| `onctl claude login` | save a Claude token here, so Claude on every box is logged in ([Logging in](#logging-in)) |
-| `onctl claude logout` | forget the saved token |
-| `onctl claude ls` | list this project's workspaces and their runs ([Several workspaces at once](#several-workspaces-at-once)) |
-| `onctl claude fetch` | fetch the box's branches and uncommitted work as `box/*` ([Getting the work back](#getting-the-work-back)) |
-| `onctl claude push [refspec...]` | push local commits to the project on its box |
-| `onctl claude status <box>` | show how an unattended run is going ([Following a run](#following-a-run)) |
-| `onctl claude logs <box>` | show the log of an unattended run |
-| `onctl claude evidence <box> [dir]` | fetch a run's `/root/evidence/` from its box |
+| `onctl agent login` | save a Claude token here, so Claude on every box is logged in ([Logging in](#logging-in)) |
+| `onctl agent logout` | forget the saved token |
+| `onctl agent ls` | list this project's workspaces and their runs ([Several workspaces at once](#several-workspaces-at-once)) |
+| `onctl agent fetch` | fetch the box's branches and uncommitted work as `box/*` ([Getting the work back](#getting-the-work-back)) |
+| `onctl agent push [refspec...]` | push local commits to the project on its box |
+| `onctl agent status <box>` | show how an unattended run is going ([Following a run](#following-a-run)) |
+| `onctl agent logs <box>` | show the log of an unattended run |
+| `onctl agent evidence <box> [dir]` | fetch a run's `/root/evidence/` from its box |
 
 :::tip From the TUI
 In `onctl tui`, `a` runs Claude Code on the VM under the cursor, and `:repos`
 lists your GitHub repositories so `enter` starts Claude on a box with one
-cloned (`onctl claude --repo`), asking for a new box or the repository's own.
+cloned (`onctl agent --repo`), asking for a new box or the repository's own.
 `:projects` lists your projects: `enter` makes one active, and `a` starts
-Claude on all its repositories (`onctl claude --project`).
+Claude on all its repositories (`onctl agent --project`).
 :::

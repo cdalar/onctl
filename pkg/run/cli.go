@@ -21,4 +21,4 @@ type Names struct {
 
 // CLI is the names in use: onctl's, unless the CLI sets its own before
 // using the package.
-var CLI = Names{Dir: ".onctl", Command: "onctl claude", Keychain: "onctl-claude-oauth-token", Branch: "onctl"}
+var CLI = Names{Dir: ".onctl", Command: "onctl agent", Keychain: "onctl-claude-oauth-token", Branch: "onctl"}

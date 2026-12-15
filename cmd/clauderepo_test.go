@@ -28,13 +28,13 @@ func TestRepoConflicts(t *testing.T) {
 // claude-<name>.
 func TestRepoAttachHint(t *testing.T) {
 	withCloudProvider(t, "hetzner")
-	if got := repoAttachHint([]string{"cdalar/onctl"}, ""); got != "onctl -p hetzner claude --repo cdalar/onctl" {
+	if got := repoAttachHint([]string{"cdalar/onctl"}, ""); got != "onctl -p hetzner agent --repo cdalar/onctl" {
 		t.Errorf("hint = %q", got)
 	}
-	if got := repoAttachHint([]string{"cdalar/onctl"}, "onctl-quiet-otter-1a2b"); got != "onctl -p hetzner claude --repo cdalar/onctl --box onctl-quiet-otter-1a2b" {
+	if got := repoAttachHint([]string{"cdalar/onctl"}, "onctl-quiet-otter-1a2b"); got != "onctl -p hetzner agent --repo cdalar/onctl --box onctl-quiet-otter-1a2b" {
 		t.Errorf("hint = %q", got)
 	}
-	if got := repoAttachHint([]string{"acme/web", "acme/api"}, ""); got != "onctl -p hetzner claude --repo acme/web,acme/api" {
+	if got := repoAttachHint([]string{"acme/web", "acme/api"}, ""); got != "onctl -p hetzner agent --repo acme/web,acme/api" {
 		t.Errorf("hint for several = %q", got)
 	}
 }
@@ -97,7 +97,7 @@ func TestRepoAloneIsTheAttendedRun(t *testing.T) {
 	assert.Equal(t, boxrun.GitHubForward, o.GitHub)
 	assert.False(t, o.GitHubSet)
 	assert.Nil(t, o.Spec.Labels)
-	assert.Equal(t, "onctl claude --repo acme/web", o.AttachHint)
+	assert.Equal(t, "onctl agent --repo acme/web", o.AttachHint)
 	assert.Equal(t, []string{"--model", "opus"}, o.Args)
 
 	// Several are the same run, side by side on one box.
@@ -106,5 +106,5 @@ func TestRepoAloneIsTheAttendedRun(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, task)
 	assert.Equal(t, []string{"acme/web", "acme/api"}, o.Repos)
-	assert.Equal(t, "onctl claude --repo acme/web,acme/api", o.AttachHint)
+	assert.Equal(t, "onctl agent --repo acme/web,acme/api", o.AttachHint)
 }

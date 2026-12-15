@@ -19,7 +19,7 @@ import (
 // `:repos`: the GitHub repositories you have access to -- the ones you
 // own, collaborate on or reach through an organization, as `gh api
 // user/repos` lists them for the account gh is logged in as here --
-// newest push first. Enter on one runs `onctl claude --repo owner/name`
+// newest push first. Enter on one runs `onctl agent --repo owner/name`
 // on the tui's provider as a child process, the way `s` runs `onctl
 // ssh`: a box with the repository cloned on a new branch and Claude
 // attached (clauderepo.go). Which box is asked first: a new one --
@@ -269,7 +269,7 @@ func describeRepo(r ghRepo) []string {
 		"enter starts Claude on a box with it cloned (`"+strings.Join(append([]string{"onctl"}, claudeRepoArgs(r.FullName, "")...), " ")+"`),",
 		"asking which: a new box, "+repoBoxPrefix(r.FullName)+"-<word>-<word>-<id> (--box), or the repo's own, "+boxrun.BoxName(boxrun.RepoDir(r.FullName))+".")
 	if r.Private {
-		lines = append(lines, "A private repository needs a token on the box: `onctl claude --repo "+r.FullName+" --github store`.")
+		lines = append(lines, "A private repository needs a token on the box: `onctl agent --repo "+r.FullName+" --github store`.")
 	}
 	if !r.Permissions.Push {
 		lines = append(lines, "Without push access Claude can't push its branch or open a pull request there.")
@@ -288,13 +288,13 @@ func (m *tuiModel) repo(name string) *ghRepo {
 }
 
 // claudeRepoArgs is the command line `enter` runs for repo, less the
-// binary: `onctl claude --repo` on the tui's provider, with --box when
+// binary: `onctl agent --repo` on the tui's provider, with --box when
 // box names one (else the repo's own box, claude-<name>).
 func claudeRepoArgs(repo, box string) []string {
 	if box == "" {
-		return tuiChildArgs("claude", "--repo", repo)
+		return tuiChildArgs("agent", "--repo", repo)
 	}
-	return tuiChildArgs("claude", "--repo", repo, "--box", box)
+	return tuiChildArgs("agent", "--repo", repo, "--box", box)
 }
 
 // askRepoBox is enter on a repository: which box Claude works on it
@@ -399,7 +399,7 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 }
 
 // repoInPage, when set, is enter and a on :repos instead: the browser
-// build (browserrepos_js.go), which can't run `onctl claude` and has no
+// build (browserrepos_js.go), which can't run `onctl agent` and has no
 // ~/.onctl to keep an active repo in, starts a local LLM session there.
 var repoInPage func(m tuiModel, repo string) (tea.Model, tea.Cmd)
 
@@ -424,7 +424,7 @@ func (m *tuiModel) repoBoxName(repo string) (string, error) {
 	return n.box(), nil
 }
 
-// claudeRepo hands the terminal to `onctl claude --repo <repo>`, on
+// claudeRepo hands the terminal to `onctl agent --repo <repo>`, on
 // the box named box or, with "", the repo's own (a child process, as
 // ssh is: its output -- the progress lines, then Claude itself over
 // ssh -- goes to the terminal the alternate screen gives back). The
@@ -457,7 +457,7 @@ func (t *tailBuffer) String() string {
 	return string(t.buf)
 }
 
-// claudeFailure is why `onctl claude` failed, from its stderr: the
+// claudeFailure is why `onctl agent` failed, from its stderr: the
 // "Error: ..." line cobra wrote (the last one; usage and main's log
 // line follow it), else the last line there is, else err itself.
 func claudeFailure(stderr string, err error) string {

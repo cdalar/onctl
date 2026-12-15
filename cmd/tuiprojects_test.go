@@ -70,6 +70,6 @@ func TestTUIProjects(t *testing.T) {
 // without it the session is refused, its PAT never going to the box.
 func TestClaudeProjectArgsAzureDevOps(t *testing.T) {
 	args := claudeProjectArgs(adoProject, "")
-	assert.Contains(t, strings.Join(args, " "), "claude --project "+adoProject+" --egress proxy")
+	assert.Contains(t, strings.Join(args, " "), "agent --project "+adoProject+" --egress proxy")
 	assert.NotContains(t, strings.Join(claudeProjectArgs("acme/shop-project", ""), " "), "--egress")
 }

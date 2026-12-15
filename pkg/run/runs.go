@@ -8,20 +8,20 @@ import (
 )
 
 // ProjectMarker on the box records which project it holds, so a box is
-// never handed a second one by running onctl claude --box from another
+// never handed a second one by running onctl agent --box from another
 // directory.
 const ProjectMarker = "/root/.boxctl/project"
 
 // Claude's runs on boxes, as the tui's :runs view lists them: a
 // proof of concept of working the way herdr does, each run a box of
-// its own. A new run is `onctl claude --repo` detached on a new box,
+// its own. A new run is `onctl agent --repo` detached on a new box,
 // in herdr (whose agent status says when Claude is waiting) with a
 // GitHub token stored there (so Claude can open the PR it's asked to
 // open when it's done). The view polls every box over ssh, and a desktop
 // notification goes out when a Claude starts waiting for you. On a
-// provider other than boxes only the VMs onctl claude started a run on
+// provider other than boxes only the VMs onctl agent started a run on
 // from here (the registry) are polled: connecting to a VM gives root ssh
-// on it (connectClaudeVM), which isn't for VMs onctl claude never touched.
+// on it (connectClaudeVM), which isn't for VMs onctl agent never touched.
 
 // PRInstruction is added to every task's description: making the PR
 // is the point of the run, and writing its title and body is Claude's to do.
@@ -134,7 +134,7 @@ func originRepo(url string) string {
 	return url
 }
 
-// RegistryPath, ~/<CLI.Dir>/agents.json, lists the boxes onctl claude
+// RegistryPath, ~/<CLI.Dir>/agents.json, lists the boxes onctl agent
 // started a run on from here (box name -> its repositories,
 // comma-separated). A variable for tests.
 var RegistryPath = func() (string, error) {

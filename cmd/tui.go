@@ -31,7 +31,7 @@ import (
 // into with esc to come back; breadcrumbs and flash messages at the
 // bottom. It is a front end to the provider calls the subcommands make
 // -- List/ListPaused, Pause, Resume, Destroy, ListImages, ListSizes --
-// and runs `onctl ssh`, `onctl create` and `onctl claude` as child
+// and runs `onctl ssh`, `onctl create` and `onctl agent` as child
 // processes for a terminal, a new VM and Claude Code on a VM (or, from
 // `:repos`, on a box with a GitHub repository cloned -- tuirepos.go), so
 // nothing here changes how those commands behave. `:provider` switches clouds
@@ -48,16 +48,16 @@ var tuiCmd = &cobra.Command{
   :vms :runs :backlog :images :sizes :repos     switch view (also :home, :agents, :q, :help, :create)
   ctrl-t       switch between the VMs and the agents (each stays where you left it)
   :provider [name]      switch cloud provider (a list to pick from without a name)
-  :claude [vm]          run Claude Code on a VM (onctl claude --box vm; the project's box without one)
+  :claude [vm]          run Claude Code on a VM (onctl agent --box vm; the project's box without one)
   /text        filter the rows; esc clears
   Runs the tui starts take their agent from its environment: ONCTL_AGENT (opencode),
   ONCTL_LLM_BASE_URL, ONCTL_LLM_MODEL, ONCTL_AGENT_BIN, ONCTL_EGRESS (proxy).
   j/k, arrows  move; g/G top/bottom; shift+letter sorts by that column
   enter, d     describe the VM; y its JSON
   s            open a terminal on the VM (onctl ssh)
-  a            run Claude Code on the VM (onctl claude --box vm)
+  a            run Claude Code on the VM (onctl agent --box vm)
   enter        in :repos (your GitHub repos, newest push first, from gh), start Claude
-               on a box of this provider with the repo cloned (onctl claude --repo):
+               on a box of this provider with the repo cloned (onctl agent --repo):
                a new box, or the repo's own box, is asked
   :runs        Claude's runs on boxes, with herdr's status and their PRs; n starts
                one (pick a repo, describe the task), enter attaches, P pushes and opens
@@ -338,13 +338,13 @@ type (
 		result     string // what to flash on success, "" for the default
 		relist     string // a resource to list again after it, success or not
 	}
-	tuiChildDoneMsg struct { // `onctl ssh`/`onctl create`/`onctl claude` exited
+	tuiChildDoneMsg struct { // `onctl ssh`/`onctl create`/`onctl agent` exited
 		verb   string // ssh, create, claude
 		name   string
 		err    error
 		stderr string
 	}
-	tuiClaudeDoneMsg struct { // `onctl claude --repo` from :repos ended
+	tuiClaudeDoneMsg struct { // `onctl agent --repo` from :repos ended
 		repo   string
 		box    string // the box it ran on; "" for the repo's own
 		err    error
@@ -861,7 +861,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			reason = strings.TrimPrefix(reason, "Error: ")
 			if reason == "" && (msg.verb == "ssh" || msg.verb == "claude") {
 				// `onctl ssh` exits with the remote shell's status, and
-				// `onctl claude` with the attach's; a non-zero one with
+				// `onctl agent` with the attach's; a non-zero one with
 				// nothing said is the remote's, not a connection that
 				// failed.
 				return m, m.refresh()

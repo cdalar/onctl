@@ -130,7 +130,7 @@ func TestTUIRuns(t *testing.T) {
 	assert.Contains(t, view, "fix login")
 	assert.Contains(t, view, "<esc> cancel")
 	m, cmd = press(t, m, "enter")
-	assert.NotNil(t, cmd, "onctl claude runs")
+	assert.NotNil(t, cmd, "onctl agent runs")
 	assert.False(t, m.tasking)
 	assert.Equal(t, runsView, m.top().view, "back to the runs")
 	reg := boxrun.ReadRegistry()
@@ -442,7 +442,7 @@ func TestTUIRunsKeys(t *testing.T) {
 	assert.Contains(t, m.flash, "remembering web-fix-login-")
 	for _, msg := range runCmd(cmd) {
 		_, isExec := msg.(tuiChildDoneMsg)
-		assert.False(t, isExec, "no onctl claude ran")
+		assert.False(t, isExec, "no onctl agent ran")
 	}
 }
 
@@ -654,7 +654,7 @@ func TestRunsDefaultsToBoxes(t *testing.T) {
 	}
 }
 
-// The tui has no flags for `onctl claude`, so a run's agent, LLM and egress
+// The tui has no flags for `onctl agent`, so a run's agent, LLM and egress
 // come from its environment -- and --egress proxy refuses the --github store
 // a run otherwise gets, so the two can't both be there.
 func TestRunStartArgsAgentEnv(t *testing.T) {

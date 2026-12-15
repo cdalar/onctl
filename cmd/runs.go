@@ -26,7 +26,7 @@ import (
 // `onctl runs`: every run, the backlog's and the rest, one row each. A
 // backlog run's row comes from the backlog file (each item keeps its
 // runs), joined to the box listing for how a run that's going is doing.
-// Every other run is a box onctl claude made outside the backlog, told
+// Every other run is a box onctl agent made outside the backlog, told
 // from its labels and run_status alone.
 //
 // A run has a kind. An unattended run's box is labeled with it (code,
@@ -36,7 +36,7 @@ import (
 // runInteractive is the kind of a run someone is attached to.
 const runInteractive = "interactive"
 
-// runKind is the kind of vm's run, "" for a box onctl claude didn't make.
+// runKind is the kind of vm's run, "" for a box onctl agent didn't make.
 func runKind(vm boxesapi.VM) string {
 	switch run := vm.Labels[boxrun.LabelRun]; backlog.Kind(run) {
 	case "":
@@ -51,7 +51,7 @@ var runsCmd = &cobra.Command{
 	Use:   "runs",
 	Short: "List every run, going and ended",
 	Long: `Every run, one row each: the backlog's (ITEM is the backlog item) and
-every other run onctl claude started -- an unattended --task, --issue or
+every other run onctl agent started -- an unattended --task, --issue or
 --pr run, or an interactive one -- going first, then the newest first.
 KIND is interactive, code (a new branch, ending in a pull request), or a
 follow-up on a pull request's branch: ci_fix, conflict_fix or change.
@@ -131,7 +131,7 @@ func projectText(vm boxesapi.VM) string {
 }
 
 // allRuns are onctl runs' rows: q's runs, and the run of every box in vms
-// that onctl claude made outside the backlog; going first, then the
+// that onctl agent made outside the backlog; going first, then the
 // newest first. vms is nil when the boxes couldn't be listed.
 func allRuns(q *backlog.Backlog, vms []boxesapi.VM) []runsRow {
 	var boxes map[string]backlog.Box
@@ -203,7 +203,7 @@ func runRuns(cmd *cobra.Command, args []string) error {
 		return printJSON(out)
 	}
 	if len(rows) == 0 {
-		fmt.Fprintln(os.Stderr, `No runs yet: onctl claude --task "..." starts one, and so does onctl backlog dispatch for the backlog's tasks.`)
+		fmt.Fprintln(os.Stderr, `No runs yet: onctl agent --task "..." starts one, and so does onctl backlog dispatch for the backlog's tasks.`)
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -246,7 +246,7 @@ var agentConn = func(ctx context.Context, name string) *boxSSH {
 
 // pollRuns lists the runs: on boxes, what the server knows of its
 // labelled boxes (a running one that reports nothing asked over ssh);
-// elsewhere, the provider's running VMs that onctl claude started runs on,
+// elsewhere, the provider's running VMs that onctl agent started runs on,
 // asked over ssh.
 func pollRuns() ([]boxrun.Run, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -285,12 +285,12 @@ var notifyDesktop = func(title, body string) {
 	}
 }
 
-// runStartArgs is the `onctl claude` command line that starts a
+// runStartArgs is the `onctl agent` command line that starts a
 // run: repo cloned on the new box, Claude in herdr (for its status),
 // the GitHub token stored there (a detached Claude has no forwarding to
 // open its PR with), and the task's description as the first message.
 func runStartArgs(repo, box, task string) []string {
-	args := tuiChildArgs("claude", "--repo", repo, "--box", box, "--mux", "herdr")
+	args := tuiChildArgs("agent", "--repo", repo, "--box", box, "--mux", "herdr")
 	// Under --egress proxy the token stays on this host, for the proxy:
 	// --github store would be refused.
 	if os.Getenv(envTUIEgress) == "" {

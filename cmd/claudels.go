@@ -66,7 +66,7 @@ func claudeList(ctx context.Context) error {
 		}
 	}
 	if rows == 0 {
-		fmt.Fprintf(os.Stderr, "No workspaces for %s -- start one with onctl claude.\n", dir)
+		fmt.Fprintf(os.Stderr, "No workspaces for %s -- start one with onctl agent.\n", dir)
 		return nil
 	}
 	return tw.Flush()

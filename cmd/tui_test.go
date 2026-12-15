@@ -603,7 +603,7 @@ func TestTUIChildDone(t *testing.T) {
 	if m.flashErr || m.flash != "created my-vm" {
 		t.Errorf("flash = %q", m.flash)
 	}
-	// `onctl claude` exits with the attach's status, like ssh: quiet
+	// `onctl agent` exits with the attach's status, like ssh: quiet
 	// when nothing was said, its own last word otherwise.
 	m.flash = ""
 	next, _ = m.Update(tuiChildDoneMsg{verb: "claude", name: "claude-app", err: errors.New("exit status 1")})
@@ -612,7 +612,7 @@ func TestTUIChildDone(t *testing.T) {
 		t.Errorf("flash = %q, want none", m.flash)
 	}
 	next, _ = m.Update(tuiChildDoneMsg{verb: "claude", name: "claude-app", err: errors.New("exit status 1"),
-		stderr: "Error: claude-app holds /x, not /y -- run onctl claude from there, or pick another box with --box\n"})
+		stderr: "Error: claude-app holds /x, not /y -- run onctl agent from there, or pick another box with --box\n"})
 	m = next.(tuiModel)
 	if !m.flashErr || !strings.HasPrefix(m.flash, "claude on claude-app: claude-app holds /x") {
 		t.Errorf("flash = %q", m.flash)
@@ -637,14 +637,14 @@ func TestTUIChildArgs(t *testing.T) {
 	if got != "create --image debian-12 --provider gcp --gcp-project my-proj" {
 		t.Errorf("create args = %q", got)
 	}
-	// a / :claude <vm> is `onctl claude --box <vm>` on the same cloud.
+	// a / :claude <vm> is `onctl agent --box <vm>` on the same cloud.
 	got = strings.Join(claudeArgs("web"), " ")
-	if got != "claude --box web --provider gcp --gcp-project my-proj" {
+	if got != "agent --box web --provider gcp --gcp-project my-proj" {
 		t.Errorf("claude args = %q", got)
 	}
 }
 
-// a and :claude hand the terminal to `onctl claude --box <vm>`; with
+// a and :claude hand the terminal to `onctl agent --box <vm>`; with
 // no VM named, the box is the project's own (claude-<dir>), as the CLI
 // would pick -- a child process, never a provider call from here.
 func TestTUIClaudeKeys(t *testing.T) {
@@ -652,10 +652,10 @@ func TestTUIClaudeKeys(t *testing.T) {
 	withCloudProvider(t, "hetzner")
 	f := tuiFixture()
 	m := listed(t, f, 140, 40)
-	if !strings.Contains(m.View(), "<a>") || !strings.Contains(m.View(), "claude") {
-		t.Errorf("header lacks the a/claude hotkey:\n%s", m.View())
+	if !strings.Contains(m.View(), "<a>") || !strings.Contains(m.View(), "agent") {
+		t.Errorf("header lacks the a/agent hotkey:\n%s", m.View())
 	}
-	m, _ = press(t, m, "G") // old-paused: onctl claude resumes it itself
+	m, _ = press(t, m, "G") // old-paused: onctl agent resumes it itself
 	m, cmd := press(t, m, "a")
 	if cmd == nil || m.flash != "" {
 		t.Errorf("a: cmd=%v flash=%q", cmd, m.flash)
@@ -949,7 +949,7 @@ func TestTUICreateForm(t *testing.T) {
 
 // :repos is gh's listing, not the provider's: the rows come from the
 // cache when there is one and from GitHub otherwise (or when stale, or
-// on R), never on the tick; enter hands the terminal to `onctl claude
+// on R), never on the tick; enter hands the terminal to `onctl agent
 // --repo` on the tui's provider, and d says so.
 func TestTUIRepos(t *testing.T) {
 	tuiFlashFor = time.Millisecond
@@ -1025,7 +1025,7 @@ func TestTUIRepos(t *testing.T) {
 	// d describes the row; the page names the command enter runs, on
 	// this provider.
 	m, _ = press(t, m, "d")
-	if m.top().kind != pageText || !strings.Contains(m.View(), "onctl claude --repo cdalar/onctl --provider hetzner") || !strings.Contains(m.View(), "claude-onctl") {
+	if m.top().kind != pageText || !strings.Contains(m.View(), "onctl agent --repo cdalar/onctl --provider hetzner") || !strings.Contains(m.View(), "claude-onctl") {
 		t.Errorf("describe page:\n%s", m.View())
 	}
 	m, _ = press(t, m, "esc")
@@ -1052,7 +1052,7 @@ func TestTUIRepos(t *testing.T) {
 	m.flash = ""
 	// a asks which box -- a new one, or the repo's own, claude-onctl,
 	// not made yet here -- and esc cancels; n or r hands the terminal to
-	// onctl claude --repo. The VM keys do nothing here (there's no VM
+	// onctl agent --repo. The VM keys do nothing here (there's no VM
 	// under the cursor).
 	m, cmd = press(t, m, "a")
 	if cmd != nil || m.dialog == nil || len(m.dialog.choices) != 2 {
@@ -1158,14 +1158,14 @@ func TestTUIRepos(t *testing.T) {
 	}
 }
 
-// The flash after `onctl claude --repo` ends is cobra's Error line --
+// The flash after `onctl agent --repo` ends is cobra's Error line --
 // usage and main's log line come after it on stderr -- or, failing
 // that, whatever was said last.
 func TestTUIClaudeDone(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	m := newTUI(nil)
 	next, _ := m.Update(tuiClaudeDoneMsg{repo: "cdalar/onctl", err: errors.New("exit status 1"),
-		stderr: "Cloning cdalar/onctl on claude-onctl...\nfatal: repository not found\nError: cloning cdalar/onctl on claude-onctl: exit status 128\nUsage:\n  onctl claude [-- claude-args...] [flags]\n\n2026/10/23 10:00:00 cloning cdalar/onctl on claude-onctl: exit status 128\n"})
+		stderr: "Cloning cdalar/onctl on claude-onctl...\nfatal: repository not found\nError: cloning cdalar/onctl on claude-onctl: exit status 128\nUsage:\n  onctl agent [-- claude-args...] [flags]\n\n2026/10/23 10:00:00 cloning cdalar/onctl on claude-onctl: exit status 128\n"})
 	m = next.(tuiModel)
 	if !m.flashErr || m.flash != "claude on cdalar/onctl: cloning cdalar/onctl on claude-onctl: exit status 128" {
 		t.Errorf("flash = %q", m.flash)
@@ -1215,11 +1215,11 @@ func TestTUIRepoBoxName(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	if got := claudeRepoArgs("cdalar/onctl", "onctl-quiet-otter-1a2b"); strings.Join(got, " ") != "claude --repo cdalar/onctl --box onctl-quiet-otter-1a2b --provider hetzner" {
+	if got := claudeRepoArgs("cdalar/onctl", "onctl-quiet-otter-1a2b"); strings.Join(got, " ") != "agent --repo cdalar/onctl --box onctl-quiet-otter-1a2b --provider hetzner" {
 		t.Errorf("args = %q", got)
 	}
 	// "" is the repo's own box: --repo alone comes back to claude-<name>.
-	if got := claudeRepoArgs("cdalar/onctl", ""); strings.Join(got, " ") != "claude --repo cdalar/onctl --provider hetzner" {
+	if got := claudeRepoArgs("cdalar/onctl", ""); strings.Join(got, " ") != "agent --repo cdalar/onctl --provider hetzner" {
 		t.Errorf("args = %q", got)
 	}
 }

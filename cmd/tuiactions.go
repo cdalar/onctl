@@ -626,7 +626,7 @@ func (m *tuiModel) pushHelp() {
 			"  The repositories gh's account can reach (gh api user/repos), newest push first.",
 			"  enter makes the row the active repo (● in the list, Repo: on the header, kept in ~/.onctl/tui-repo):",
 			"  n on :runs and :backlog works on it, and :backlog lists its items. On the row's repo, whichever is active:",
-			"  a, Claude on a box: `onctl claude --repo owner/name` on this provider, a box with the repo",
+			"  a, Claude on a box: `onctl agent --repo owner/name` on this provider, a box with the repo",
 			"  cloned on a new onctl/... branch and you attached to Claude in herdr. It asks which box: n, a new one",
 			"  (<name>-<word>-<word>-<id>, so two pieces of work never share a box; kept when Claude exits, for :vms",
 			"  to pause or destroy), or r, the repo's own box, claude-<name>, which later a's come back to.",
@@ -640,23 +640,23 @@ func (m *tuiModel) pushHelp() {
 			"  The repositories named <name>-project gh's account can reach, each confirmed by its project.yaml.",
 			"  enter makes the row the active project (● in the list, Project: on the header, kept in ~/.onctl/tui-project;",
 			"  `onctl project use` sets the same): :repos lists its repositories. enter on the active one makes none active.",
-			"  a, Claude on a box: `onctl claude --project`, all the project's repositories cloned and its notes there.",
+			"  a, Claude on a box: `onctl agent --project`, all the project's repositories cloned and its notes there.",
 			"  It asks which box: n, a new one, or r, the project's own, claude-<name>-project.",
 			"  The list is cached (~/.onctl/projects.json) and looked for again when an hour old, or with R.")
 	}
 	if v == runsView {
 		lines = append(lines, "", "Runs",
 			"  The boxes running Claude, polled over ssh: CLAUDE is herdr's status (working, blocked, idle, done).",
-			"  n asks for the task's description on the active repo (enter on :repos sets it): `onctl claude --repo` runs detached on a new box,",
+			"  n asks for the task's description on the active repo (enter on :repos sets it): `onctl agent --repo` runs detached on a new box,",
 			"  in herdr, with a GitHub token stored there (ONCTL_GITHUB_TOKEN, else asked), and Claude is asked",
 			"  to open a pull request when it's done. Once this view has been opened the boxes are polled on every",
 			"  refresh, and a desktop notification goes out when a Claude starts waiting for you.",
 			"  enter attaches (herdr: ctrl-b q comes back); o opens the PR; P pushes and runs gh pr create --fill;",
-			"  ctrl-d destroys the box. Off the boxes provider only the VMs onctl claude started a run on from this machine are polled (~/.onctl/agents.json).")
+			"  ctrl-d destroys the box. Off the boxes provider only the VMs onctl agent started a run on from this machine are polled (~/.onctl/agents.json).")
 	}
 	if v == vmsView {
 		lines = append(lines, "", "VMs",
-			"  s shell runs `onctl ssh <vm>`; a runs `onctl claude --box <vm>` (Claude Code on the VM, with this directory's project);",
+			"  s shell runs `onctl ssh <vm>`; a runs `onctl agent --box <vm>` (Claude Code on the VM, with this directory's project);",
 			"  c runs `onctl create` in the foreground with what the form asks;",
 			"  p is `onctl pause` (a snapshot, then the server is deleted, on Hetzner); r is `onctl resume`;",
 			"  t is `onctl restart` (a reboot from the VM's own disk; fc only), and asks first;",
@@ -869,10 +869,10 @@ func (m tuiModel) ssh(name string) (tea.Model, tea.Cmd) {
 	return m.runChild("ssh", name, tuiChildArgs("ssh", name))
 }
 
-// claude hands the terminal to `onctl claude`: on the VM named name
+// claude hands the terminal to `onctl agent`: on the VM named name
 // (--box), or, with none, on the project's own box, created if need
 // be. As on the command line, the project is the directory the tui
-// was started in. A paused VM is resumed by onctl claude itself.
+// was started in. A paused VM is resumed by onctl agent itself.
 func (m tuiModel) claude(name string) (tea.Model, tea.Cmd) {
 	if name == "" {
 		dir, err := projectDir()
@@ -884,9 +884,9 @@ func (m tuiModel) claude(name string) (tea.Model, tea.Cmd) {
 	return m.runChild("claude", name, claudeArgs(name))
 }
 
-// claudeArgs is the `onctl claude` command line for the box named name.
+// claudeArgs is the `onctl agent` command line for the box named name.
 func claudeArgs(name string) []string {
-	return append(tuiChildArgs("claude", "--box", name), tuiAgentArgs()...)
+	return append(tuiChildArgs("agent", "--box", name), tuiAgentArgs()...)
 }
 
 // switchProvider is `:provider name`: the tui quits, and tuiCmd starts

@@ -26,7 +26,7 @@ asked over ssh, so it has to be running.
 --wait waits for the task to finish, then exits 0 if it's done and 1 if
 it failed, so a script can wait for a run:
 
-  onctl claude status --wait goal-web-fix-login-a1b2 && echo done`,
+  onctl agent status --wait goal-web-fix-login-a1b2 && echo done`,
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: completeVMName,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -137,7 +137,7 @@ func taskStatus(ctx context.Context, list func(context.Context) ([]boxesapi.VM, 
 			printTaskStatus(vm, st)
 			return fmt.Errorf("%s is %s with its task unfinished", name, vm.State)
 		case st == nil:
-			return fmt.Errorf("%s reports no run status\nonctl claude logs -f %s follows it on the box", name, name)
+			return fmt.Errorf("%s reports no run status\nonctl agent logs -f %s follows it on the box", name, name)
 		}
 		msg := fmt.Sprintf(" Waiting for %s's task (%s)", name, st.Status)
 		if sp == nil {

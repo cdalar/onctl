@@ -18,7 +18,7 @@ import (
 
 // Harnesses: rules for the Claude on a box (pkg/harness). This is where
 // they're kept on this machine, which repository the named ones come
-// from, onctl claude --harness, and onctl harness ls.
+// from, onctl agent --harness, and onctl harness ls.
 
 // envHarnessRepo names the harness repository, ahead of onctl.yaml's
 // claude.harnessRepo.
@@ -90,7 +90,7 @@ func useHarness(ctx context.Context, arg string, unattended bool, o *boxrun.Opti
 var harnessCmd = &cobra.Command{
 	Use:     "harness",
 	Aliases: []string{"harnesses"},
-	Short:   "List the harnesses `onctl claude --harness` can use",
+	Short:   "List the harnesses `onctl agent --harness` can use",
 	Long: `A harness is a directory of rules for the Claude on a box (CLAUDE.md,
 managed-settings.json, agents/, skills/, commands/). Every directory under
 ~/.onctl/harness is listed by name, then those of the harness repository

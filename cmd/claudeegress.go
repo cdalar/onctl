@@ -92,7 +92,7 @@ func applyEgress(o *boxrun.Options, repos []string, token string) error {
 			"inject": map[string]any{"header": "x-api-key", "from_secret": "anthropic"}})
 		o.Env, o.APIKey = "export "+claudeAPIKeyVar+"="+egressAPIKeyPlaceholder+"\n", egressAPIKeyPlaceholder
 	default:
-		return errors.New("--egress proxy needs Claude's login here, not /login on the box: run onctl claude login once, or use --claude-auth api-key")
+		return errors.New("--egress proxy needs Claude's login here, not /login on the box: run onctl agent login once, or use --claude-auth api-key")
 	}
 	if claudeLLM == nil {
 		secrets["anthropic"] = value

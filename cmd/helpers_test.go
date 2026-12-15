@@ -56,13 +56,13 @@ func TestClaudeOptionsHintsNameTheProvider(t *testing.T) {
 
 	withProvider(t, &cloud.ProviderBoxes{})
 	o := claudeOptions(claudeCmd, "", "", nil)
-	assert.Equal(t, "onctl claude", o.Command)
+	assert.Equal(t, "onctl agent", o.Command)
 	assert.Equal(t, "onctl destroy", o.Destroy)
 
 	withProvider(t, &cloud.ProviderStatic{})
 	cloudProvider = "ac"
 	o = claudeOptions(claudeCmd, "", "", nil)
-	assert.Equal(t, "onctl -p ac claude", o.Command)
+	assert.Equal(t, "onctl -p ac agent", o.Command)
 	assert.Equal(t, "onctl -p ac destroy", o.Destroy)
 }
 

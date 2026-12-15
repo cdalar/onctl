@@ -26,7 +26,7 @@ const BoxRemote = "box"
 const WipRef = "refs/boxctl/wip"
 
 // Fetch brings box's branches and uncommitted work here as box/*
-// and lists what came -- onctl claude fetch, and what an ephemeral run
+// and lists what came -- onctl agent fetch, and what an ephemeral run
 // does before deleting its box.
 func Fetch(ctx context.Context, box *SSH, dir string, out io.Writer) error {
 	// Snapshot the uncommitted work of the main checkout and of every

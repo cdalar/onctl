@@ -118,7 +118,7 @@ func TestPRWithoutTaskIsAttended(t *testing.T) {
 	assert.Regexp(t, `^r-pr-1-[0-9a-f]{4}$`, o.Box)
 	assert.Equal(t, boxrun.GitHubStore, o.GitHub)
 	assert.Equal(t, "repo", o.Spec.Labels[boxrun.LabelRun])
-	assert.Equal(t, "onctl claude --repo o/r --box "+o.Box, o.AttachHint)
+	assert.Equal(t, "onctl agent --repo o/r --box "+o.Box, o.AttachHint)
 }
 
 // GitHub names a repository in the case it was created with, whatever

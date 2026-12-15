@@ -23,7 +23,7 @@ type taskStart struct {
 	count int
 }
 
-// withTaskRun sets up onctl claude for a --repo, --task, --issue or --pr
+// withTaskRun sets up onctl agent for a --repo, --task, --issue or --pr
 // run without a service or a box: the boxes provider with no boxes on
 // it, a Claude token and a GitHub token in the environment, and the
 // unattended start recorded instead of made. The claude flags are put
@@ -143,8 +143,8 @@ func TestTaskStartsUnattended(t *testing.T) {
 
 	assert.Contains(t, out, "Box:    "+o.Box+"\n")
 	assert.Contains(t, out, "Branch: "+o.Branch+"\n")
-	assert.Contains(t, out, "Logs:   onctl claude logs "+o.Box+" [-f]\n")
-	assert.Contains(t, out, "Status: onctl claude status "+o.Box+" [--wait]\n")
+	assert.Contains(t, out, "Logs:   onctl agent logs "+o.Box+" [-f]\n")
+	assert.Contains(t, out, "Status: onctl agent status "+o.Box+" [--wait]\n")
 }
 
 // Several repositories are one run: cloned side by side, the same
@@ -184,7 +184,7 @@ func TestTaskRefusals(t *testing.T) {
 	}{
 		"a task under three words": {func(*testing.T) { claudeTask = "fix it" }, "at least 3 words"},
 		// Nobody is there to type /login on the box.
-		"no saved Claude token": {func(*testing.T) { claudeAuth = claudeAuthLogin }, "onctl claude login"},
+		"no saved Claude token": {func(*testing.T) { claudeAuth = claudeAuthLogin }, "onctl agent login"},
 		// The test has no terminal to ask for one on.
 		"no GitHub token": {func(t *testing.T) { t.Setenv("ONCTL_GITHUB_TOKEN", "") }, "ONCTL_GITHUB_TOKEN"},
 		// A forwarded token is lent only while attached.
@@ -256,7 +256,7 @@ func TestIssueAndPRConflicts(t *testing.T) {
 // The commands that follow a run name the provider it's on: without it
 // they'd look for the box on the default one.
 func TestTaskStarted(t *testing.T) {
-	o := boxrun.Options{Box: "web-fix-a1b2", Branch: "onctl/fix-a1b2", Repos: []string{"acme/web"}, Command: "onctl -p hetzner claude"}
+	o := boxrun.Options{Box: "web-fix-a1b2", Branch: "onctl/fix-a1b2", Repos: []string{"acme/web"}, Command: "onctl -p hetzner agent"}
 	withProvider(t, &cloud.ProviderHetzner{})
-	assert.Equal(t, "Box:    web-fix-a1b2\nBranch: onctl/fix-a1b2\nLogs:   onctl -p hetzner claude logs web-fix-a1b2 [-f]\nStatus: onctl -p hetzner claude status web-fix-a1b2 [--wait]\n", taskStarted(o))
+	assert.Equal(t, "Box:    web-fix-a1b2\nBranch: onctl/fix-a1b2\nLogs:   onctl -p hetzner agent logs web-fix-a1b2 [-f]\nStatus: onctl -p hetzner agent status web-fix-a1b2 [--wait]\n", taskStarted(o))
 }

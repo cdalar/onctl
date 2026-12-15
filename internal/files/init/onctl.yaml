@@ -19,7 +19,7 @@ ssh:
 actions:
   githubOwner: cdalar             # used to resolve GitHub Action runner images
 
-# ---- Claude on a box (onctl claude, onctl backlog) ----
+# ---- Claude on a box (onctl agent, onctl backlog) ----
 # Each is overridden by its environment variable, then by its flag. For the
 # model and effort a harness's model.json ranks between the two.
 # claude:
@@ -141,7 +141,7 @@ ch:
 # boots fastest. Pause/resume are `container stop`/`start` (disk kept,
 # memory not).
 ac:
-  # onctl claude doesn't use this image: its sandboxes boot
+  # onctl agent doesn't use this image: its sandboxes boot
   # ghcr.io/boxctl-io/claude-agent (sshd, tmux, git, gh and Claude Code baked
   # in) unless --image says otherwise.
   image: docker.io/library/ubuntu:24.04  # OCI image to run (or --image)

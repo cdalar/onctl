@@ -92,7 +92,7 @@ var vmsView = &tableView{
 	stateCol: 1,
 	empty:    "No VMs yet. Press c to create one.",
 	hotkeys: []hotkey{
-		{"enter/s", "shell"}, {"a", "claude"}, {"d", "describe"}, {"y", "json"}, {"c", "create"},
+		{"enter/s", "shell"}, {"a", "agent"}, {"d", "describe"}, {"y", "json"}, {"c", "create"},
 		{"p", "pause"}, {"r", "resume"}, {"space", "mark"}, {"ctrl-d", "destroy"},
 		{"0", "all"}, {"1", "running"}, {"2", "paused"},
 	},

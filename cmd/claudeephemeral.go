@@ -6,12 +6,12 @@ import (
 	"strings"
 )
 
-// An ephemeral run -- onctl claude without --keep, --box, --detach or
+// An ephemeral run -- onctl agent without --keep, --box, --detach or
 // --workspace -- gets a box of its own, created for this run and deleted when
 // it ends: Claude exits, or setup fails. Not when you detach or the
 // connection drops with Claude still running: the box is kept, its
 // session going (see runClaude). Before the box goes, its branches and
-// uncommitted work are fetched here as box/* (the same as onctl claude
+// uncommitted work are fetched here as box/* (the same as onctl agent
 // fetch), so nothing Claude did is lost with it. After boxctl's.
 
 var (

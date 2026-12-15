@@ -149,7 +149,7 @@ runs the passes at a time. onctl tui runs them too, while it's open on
 boxes, so you need this only without it open.
 
 A run goes on without you, so it needs what it can't ask you for:
-Claude's login (onctl claude login once, or --claude-api-key with
+Claude's login (onctl agent login once, or --claude-api-key with
 ANTHROPIC_API_KEY set) and a GitHub token kept on its box, to push and
 open the pull request: ONCTL_GITHUB_TOKEN, else the one git pushes to
 github.com with (its credential helper's: gh's, the macOS Keychain's,
@@ -354,7 +354,7 @@ func backlogRun(ctx context.Context, l *backlog.Local, a backlog.Action, env, ap
 		Spec:        boxrun.BoxSpec{Image: image, Size: claudeDefaultSize, IdleTTL: claudeDefaultIdleTTL},
 		GitHubToken: func(string, string) (string, error) { return token, nil },
 		Env:         env, APIKey: apiKey,
-		Command: "onctl claude", Destroy: "onctl destroy",
+		Command: "onctl agent", Destroy: "onctl destroy",
 		Progress: log,
 	}
 	h, err := useHarness(ctx, a.Harness, true, &base)
@@ -573,7 +573,7 @@ var backlogLedgerCmd = &cobra.Command{
 	Short: "Keep the backlog in a project's repository, as its ledger",
 	Long: `Names the project repository whose issues are the backlog: the
 private repository that also holds the project's notes for agents and
-its project.yaml (onctl claude --project). An item's issue opens there,
+its project.yaml (onctl agent --project). An item's issue opens there,
 whichever of the project's repositories the task is on, with a
 repo:<name> label naming that repository as project.yaml does; label an
 issue there onctl and repo:<name> by hand and it's a task too. Each code
@@ -677,7 +677,7 @@ func init() {
 	backlogAddCmd.Flags().IntVar(&backlogPriority, "priority", 0, "higher starts first")
 	backlogAddCmd.Flags().StringVar(&backlogModel, "model", "", "model for its runs (claude --model)")
 	backlogAddCmd.Flags().StringVar(&backlogHarness, "harness", "", "harness for its runs (claude --harness: a directory, a name[@ref], or none; default pr-only)")
-	backlogDispatchCmd.Flags().BoolVar(&backlogClaudeKey, "claude-api-key", false, "log Claude in on run boxes with ANTHROPIC_API_KEY instead of the token onctl claude login saved")
+	backlogDispatchCmd.Flags().BoolVar(&backlogClaudeKey, "claude-api-key", false, "log Claude in on run boxes with ANTHROPIC_API_KEY instead of the token onctl agent login saved")
 	backlogImportCmd.Flags().StringVar(&backlogFrom, "from", "", "copy the open items of this backlog file into the backlog")
 	backlogMergeCmd.Flags().StringVar(&backlogMethod, "method", "squash", "merge, squash or rebase")
 	backlogLimitCmd.Flags().IntVar(&backlogGlobal, "global", 0, "runs at once in all")

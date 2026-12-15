@@ -232,7 +232,7 @@ func TestUseHarness(t *testing.T) {
 	assert.Nil(t, o.Configure)
 }
 
-// onctl claude --task runs with nobody to stop it merging its own work,
+// onctl agent --task runs with nobody to stop it merging its own work,
 // so it gets pr-only's rules unless told otherwise; --harness none is
 // how to say so. An attended run gets a harness only when one is named
 // or is your default.

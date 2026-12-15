@@ -28,7 +28,7 @@ const (
 	proxyUnit   = "/etc/systemd/system/sandbox-proxy.service"
 )
 
-// hostTools are the programs the fc provider and onctl claude run, and the
+// hostTools are the programs the fc provider and onctl agent run, and the
 // Debian package each comes in.
 var hostTools = []struct{ bin, pkg string }{
 	{"ip", "iproute2"},

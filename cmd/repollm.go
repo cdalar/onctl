@@ -25,7 +25,7 @@ const llmPort = 8080
 
 // llmSessionImage is the box's image for a repository whose GitHub
 // language is language: claude-agent, with Go for a Go repository, as
-// `onctl claude` picks for a project with a go.mod.
+// `onctl agent` picks for a project with a go.mod.
 func llmSessionImage(language string) string {
 	if language == "Go" {
 		return claudeGoImage

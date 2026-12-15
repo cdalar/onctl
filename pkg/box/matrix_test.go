@@ -62,7 +62,7 @@ func TestMatrix_InterfacesMatchTheProviders(t *testing.T) {
 	}
 }
 
-// onctl create checks an image with CheckSetup, and onctl claude and
+// onctl create checks an image with CheckSetup, and onctl agent and
 // pkg/run hand it over with WithSizeAndImage; if the two disagree, one
 // path refuses an image the other delivers (fc and ch once did: both take
 // one as the rootfs, but create refused it). CheckSetup's other checks

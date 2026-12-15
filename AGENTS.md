@@ -3,7 +3,7 @@
 - **Cloud Providers**: AWS, Azure, GCP, Hetzner Cloud, and OVH.
 - **Local & MicroVM Runtimes**: Firecracker (`fc`), Cloud Hypervisor (`ch`), macOS Apple container (`ac`), NVIDIA OpenShell (`openshell`), and hosted microVMs (`boxes`).
 - **Import / Static**: Support for importing existing servers (e.g., bare-metal or auction hosts) to manage with `ssh` and `ls`.
-- **AI Agent Sandbox (`onctl claude`)**: Orchestrates Claude Code sessions inside dedicated microVMs or containers, mounting/cloning projects and synchronizing git work trees.
+- **AI Agent Sandbox (`onctl agent`)**: Orchestrates Claude Code sessions inside dedicated microVMs or containers, mounting/cloning projects and synchronizing git work trees.
 
 These guidelines focus on Go best practices, CLI design patterns, and cloud integration approaches observed in the project.
 

@@ -14,11 +14,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// onctl claude --repo owner/name: no project here. A box of the selected
+// onctl agent --repo owner/name: no project here. A box of the selected
 // provider named claude-<name>, the repository's default branch cloned
 // from GitHub onto a new branch of its own (onctl/<id>), and Claude
 // started in it -- attached, or with --detach. The box is the project's
-// box like any other: run with the same --repo again, onctl claude comes
+// box like any other: run with the same --repo again, onctl agent comes
 // back to it (the clone isn't made again), and onctl pause/destroy apply.
 //
 // --repo can be given more than once (or comma-separated). The clones
@@ -199,7 +199,7 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	if task != "" {
 		if env == "" && claudeEgress == "" {
-			return none, nil, errors.New("a task runs without you, so Claude can't log in on the box with /login: run onctl claude login once, or use --claude-auth api-key")
+			return none, nil, errors.New("a task runs without you, so Claude can't log in on the box with /login: run onctl agent login once, or use --claude-auth api-key")
 		}
 		if claudePrompt != "" {
 			return none, nil, errors.New("--prompt is an attended run's first message: give an unattended run its instructions with --task")
@@ -329,7 +329,7 @@ func projectBox(repo string) string {
 	return box + "-" + hex.EncodeToString(sum[:2])
 }
 
-// runRepo is onctl claude --repo, --project, --task, --issue or --pr: runClaude's
+// runRepo is onctl agent --repo, --project, --task, --issue or --pr: runClaude's
 // shape, with a clone from GitHub on the box in place of a copy from
 // here -- or, for a task, an unattended start in place of the attach.
 func runRepo(cmd *cobra.Command, args []string) error {
@@ -357,7 +357,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 // each time; --repo alone would go to claude-<name>), naming the
 // provider when it isn't the default.
 func repoAttachHint(repos []string, box string) string {
-	hint := "onctl claude --repo " + strings.Join(repos, ",")
+	hint := "onctl agent --repo " + strings.Join(repos, ",")
 	if box != "" {
 		hint += " --box " + box
 	}

@@ -17,11 +17,11 @@ import (
 	"github.com/spf13/viper"
 )
 
-// onctl claude on a VM of any provider but boxes: `onctl -p hetzner
+// onctl agent on a VM of any provider but boxes: `onctl -p hetzner
 // claude` (aws, fc, ac, ...) creates the project's VM through the
 // provider, as onctl create does, and reaches it over plain ssh at its
 // address with the key onctl.yaml names (ssh.privateKey) -- the follow-up
-// docs/plans/boxes-provider.md ("onctl claude") describes. Boxes stay the
+// docs/plans/boxes-provider.md ("onctl agent") describes. Boxes stay the
 // default: they need nothing set up, and their image has the GitHub
 // helpers --github forward relies on. A VM gets tmux, git and curl from
 // apt on first use (boxrun.Agent.SetupScript) and Claude Code from its installer.
@@ -103,7 +103,7 @@ var repoHasGoMod = func(ctx context.Context, repo string) bool {
 	return err == nil
 }
 
-// claudeBoxes is where onctl claude's boxes come from: the boxes
+// claudeBoxes is where onctl agent's boxes come from: the boxes
 // service with -p boxes (the default), else the selected provider's VMs,
 // with the key pair onctl.yaml names (ssh.privateKey).
 func claudeBoxes() (boxrun.Boxes, error) {
@@ -146,7 +146,7 @@ func noBoxHint(err error, name, dir string) error {
 		name = boxrun.BoxName(dir)
 	}
 	if onBoxes() {
-		return fmt.Errorf("no box %s -- start one with onctl claude", name)
+		return fmt.Errorf("no box %s -- start one with onctl agent", name)
 	}
 	return fmt.Errorf("no VM %s on %s -- start one with onctl -p %s claude", name, cloudProvider, cloudProvider)
 }
@@ -161,7 +161,7 @@ func openBox(ctx context.Context, name string) (*boxSSH, error) {
 	return box, noBoxHint(err, name, "")
 }
 
-// claudeVM is a VM of the provider as onctl claude ls shows it.
+// claudeVM is a VM of the provider as onctl agent ls shows it.
 type claudeVM struct {
 	name, state string
 }

@@ -163,7 +163,7 @@ func TestBacklogDispatchNeeds(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
 	if _, err := backlogLauncher(backlogLocal()); err != nil {
-		assert.Contains(t, err.Error(), "onctl claude login")
+		assert.Contains(t, err.Error(), "onctl agent login")
 	} else {
 		t.Skip("a Claude token is saved in this machine's Keychain")
 	}

@@ -148,7 +148,7 @@ onctl runs -o json
 ```
 
 `onctl runs` lists every run, one row each: the backlog's runs and every other
-run `onctl claude` started. Runs that are going come first, then the newest.
+run `onctl agent` started. Runs that are going come first, then the newest.
 Runs are on the hosted service, so this command needs no `-p`.
 
 | Column | |
@@ -163,7 +163,7 @@ Runs are on the hosted service, so this command needs no `-p`.
 A run outside the backlog is listed while its box exists.
 
 To start runs, and to read one run's status and log, see
-[Claude Code on a box](./claude).
+[A coding agent on a box](./agent).
 
 ## The Claude Code plugin
 
@@ -185,7 +185,7 @@ Then:
 | `/onctl:on` | run Bash commands on a box from now on |
 | `/onctl:status` | say whether Bash commands run here or on a box |
 | `/onctl:off` | run Bash commands here again |
-| `/onctl:handoff [note]` | move the whole session to a box with `onctl claude --handoff`; Claude carries on there with this conversation |
+| `/onctl:handoff [note]` | move the whole session to a box with `onctl agent --handoff`; Claude carries on there with this conversation |
 
 `/onctl:on` takes `--mode` and `--workspace`:
 
