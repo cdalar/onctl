@@ -73,7 +73,7 @@ var newTUIDispatch = func(project string) *tuiDispatch {
 	host, _ := os.Hostname()
 	return &tuiDispatch{
 		path:  l.Path,
-		owner: fmt.Sprintf("%s:%d (onctl tui)", host, os.Getpid()),
+		owner: fmt.Sprintf("%s:%d (onctl's tui)", host, os.Getpid()),
 		every: backlog.PassEvery,
 		token: savedBacklogToken,
 		start: func(token string) (*backlog.Dispatcher, error) {

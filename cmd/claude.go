@@ -391,7 +391,7 @@ func rememberRun(box string, repos []string) {
 		return
 	}
 	if err := boxrun.AddToRegistry(box, strings.Join(repos, ",")); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: onctl tui won't list %s's run: %v\n", box, err)
+		fmt.Fprintf(os.Stderr, "warning: onctl's tui won't list %s's run: %v\n", box, err)
 	}
 }
 

@@ -22,7 +22,7 @@ Check 🌍 https://onctl.sh for detailed documentation
 - 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run. `onctl login` once, then `onctl create -p boxes`. See [Hosted boxes](./boxes).
 - 🛡️ Policy-enforced sandboxes with the `openshell` provider: `onctl create -p openshell` makes a sandbox on an [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateway registered with the `openshell` CLI, with outbound connections denied by default. The `openshell` template sets up a gateway on any VM.
 - 🤖 `onctl agent`: run a coding agent (Claude Code, or OpenCode) on a box instead of your laptop, with your project on it, and get the work back as git branches. See [A coding agent on a box](./agent).
-- 🖥️ `onctl tui`: your VMs in a k9s-style terminal UI -- shell, Claude, create, pause, resume, destroy, images, sizes, GitHub repos. See [Terminal UI](./tui).
+- 🖥️ `onctl`: your VMs and agents in a k9s-style terminal UI -- shell, Claude, create, pause, resume, destroy, GitHub repos. See [Terminal UI](./tui).
 - 🚀 Sets your public key and gives you SSH access with `onctl ssh <vm-name>`; `onctl port-forward` brings the VM's ports here.
 - ⏸️ `onctl pause` snapshots a VM and deletes the server so it costs nothing, keeping its IP; `onctl resume` brings it back.
 - ✨ Cloud-init support: `onctl create -n qwe --cloud-init <cloud.init.file>`.

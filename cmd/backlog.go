@@ -145,7 +145,7 @@ var backlogDispatchCmd = &cobra.Command{
 	Short: "Run the backlog's passes here until interrupted",
 	Long: `Runs a pass every 30s -- start runs, follow them, watch their pull
 requests -- printing what each one does, until Ctrl-C. Only one process
-runs the passes at a time. onctl tui runs them too, while it's open on
+runs the passes at a time. onctl's tui runs them too, while it's open on
 boxes, so you need this only without it open.
 
 A run goes on without you, so it needs what it can't ask you for:

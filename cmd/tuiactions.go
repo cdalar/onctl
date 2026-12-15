@@ -37,8 +37,6 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleDialogKey(msg)
 	case m.create != nil:
 		return m.handleCreateKey(msg)
-	case m.build != nil:
-		return m.handleBuildKey(msg)
 	}
 	// Keys typed quickly (or held) can arrive as one message with
 	// several runes; each is a keypress of its own here.
@@ -51,12 +49,6 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, cmd)
 		}
 		return next, tea.Batch(cmds...)
-	}
-	if msg.String() == "ctrl+t" && !m.picking {
-		return m, m.enter(m.app.other())
-	}
-	if m.atTop {
-		return m.handleTopKey(msg)
 	}
 	switch m.top().kind {
 	case pageText:
@@ -94,7 +86,7 @@ func (m tuiModel) handleCommandKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // tuiCommands is what tab completes at the `:` prompt: the views' names
 // and the other commands. Aliases (`:vm`, `:ctx`) are typed out.
 func tuiCommands() []string {
-	names := []string{"create", "ssh", "claude", "help", "home", "agents", "q"}
+	names := []string{"create", "ssh", "claude", "help", "home", "provider", "q"}
 	for _, v := range tuiViews {
 		names = append(names, v.name)
 	}
@@ -163,20 +155,13 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 	case "q", "quit", "exit":
 		return m, tea.Quit
 	case "help", "h", "?":
-		m.atTop = false
 		m.pushHelp()
 		return m, nil
 	case "home", "main", "top":
-		m.goTop()
-		return m, nil
-	case "agents", "agent", "work":
-		cmd := m.enter(agentsApp)
 		m.goHome()
-		return m, cmd
+		return m, nil
 	case "create", "new":
-		cmd := m.enter(vmsApp)
-		next, more := m.openCreate("", "")
-		return next, tea.Batch(cmd, more)
+		return m.openCreate("", "")
 	case "ssh", "shell":
 		if len(words) < 2 {
 			return m, m.fail("usage: :ssh <vm>")
@@ -201,7 +186,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	return m, m.fail("unknown command %q (try :home, :vms, :runs, :images, :sizes, :repos, :agents, :provider, :claude, :help, :q)", words[0])
+	return m, m.fail("unknown command %q (try :home, :repos, :projects, :runs, :backlog, :vms, :provider, :claude, :help, :q)", words[0])
 }
 
 // --- the / filter ---------------------------------------------------------
@@ -375,21 +360,7 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "c":
-		switch t.view {
-		case imagesView:
-			if r := m.currentRow(); r != nil {
-				return m.openCreate(r.key, "")
-			}
-		case sizesView:
-			if r := m.currentRow(); r != nil {
-				return m.openCreate("", r.key)
-			}
-		}
 		return m.openCreate("", "")
-	case "b":
-		if t.view == imagesView {
-			return m.openBuild()
-		}
 	case "enter":
 		if r := m.currentRow(); r != nil {
 			switch t.view {
@@ -592,18 +563,17 @@ func (m *tuiModel) pushHelp() {
 	}
 	lines := []string{"General", ""}
 	general := [][2]string{
-		{":<view>", "switch view: vms, images, sizes, providers; runs, backlog, repos (`:vms web` filters too)"},
-		{":home", "the split above the VMs and the agents (esc on a side's home too)"},
-		{"ctrl-t", "switch between the VMs and the agents (each stays where you left it)"},
+		{":<view>", "switch view: repos, projects, runs, backlog, vms (`:vms web` filters too)"},
+		{":home", "Home (esc on a view too)"},
 		{":create", "create a VM"}, {":ssh <vm>", "open a terminal on a VM"},
 		{":claude [vm]", "run Claude Code on a VM (the project's box without one)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
 		{":help", "this page"}, {":q", "quit (ctrl-c too)"},
-		{"tab", "complete the command; again for the next (`:pro` -> `:projects`, `:providers`)"},
+		{"tab", "complete the command; again for the next (`:pro` -> `:projects`, `:provider`)"},
 		{"/text", "filter the rows; esc clears"},
 		{"j/k ↑/↓", "move; ctrl-f/ctrl-b page; g/G top/bottom"},
 		{"shift+letter", "sort by that column (again: the other way)"},
-		{"esc", "back to the previous page"}, {"R", "refresh now (the VMs also every " + tuiRefreshEvery.String() + ")"},
+		{"esc", "back to the previous page, and from a view to Home"}, {"R", "refresh now (the VMs also every " + tuiRefreshEvery.String() + ")"},
 	}
 	for _, g := range general {
 		lines = append(lines, fmt.Sprintf("  %-18s %s", g[0], g[1]))

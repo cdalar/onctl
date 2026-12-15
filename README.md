@@ -72,9 +72,9 @@ Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-89-generic x86_64)
 root@onctl-test:~# 
 ```
 
-Or browse and manage your VMs and agents in a k9s-style terminal UI. It opens on a home screen with two sides, the VMs and the agents (Claude's runs and your repos); `ctrl-t` switches between them. On the VMs: `s` opens a shell, `a` runs Claude Code on the VM (`onctl agent`), `c` creates, `p`/`r` pause and resume, `ctrl-d` destroys, `:images` and `:sizes` show what the provider offers, `:repos` lists your GitHub repositories and `enter` starts Claude on a box with one cloned (`onctl agent --repo`), `:provider` switches clouds, `?` lists every key.
+Or browse and manage your VMs and agents in a k9s-style terminal UI: bare `onctl`. It opens on Home, a tile each for your repos, projects, agents' runs, the backlog and your VMs; `esc` from any of them comes back. On the VMs: `s` opens a shell, `a` runs Claude Code on the VM (`onctl agent`), `c` creates, `p`/`r` pause and resume, `ctrl-d` destroys; `:repos` lists your GitHub repositories and `enter` starts Claude on a box with one cloned (`onctl agent --repo`), `:provider` switches clouds, `?` lists every key.
 ```
-❯ onctl        # or: onctl tui
+❯ onctl
 ```
 
 ## Import an existing server

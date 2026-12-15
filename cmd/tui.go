@@ -24,7 +24,7 @@ import (
 	"golang.org/x/term"
 )
 
-// `onctl tui`: your VMs the way k9s shows a cluster (Bubble Tea), after
+// onctl's tui (bare `onctl`): your VMs the way k9s shows a cluster (Bubble Tea), after
 // boxctl's tui. A header with an info block, the current view's hotkeys
 // and a logo; a bordered table per resource view (tuiviews.go), switched
 // with a `:` command and filtered with `/`; describe/json pages you drill
@@ -37,104 +37,60 @@ import (
 // nothing here changes how those commands behave. `:provider` switches clouds
 // like k9s's `:ctx`: the tui restarts on the other provider.
 
-var tuiCmd = &cobra.Command{
-	Use:   "tui",
-	Short: "Browse and manage your VMs in a k9s-style terminal UI",
-	Long: `Opens a live, full-screen view of your VMs, laid out like k9s.
-
-  onctl opens on the home screen: the VMs (:vms :images :sizes :providers)
-  and the agents (:runs :backlog :repos); enter opens a side, esc goes back up
-
-  :vms :runs :backlog :images :sizes :repos     switch view (also :home, :agents, :q, :help, :create)
-  ctrl-t       switch between the VMs and the agents (each stays where you left it)
-  :provider [name]      switch cloud provider (a list to pick from without a name)
-  :claude [vm]          run Claude Code on a VM (onctl agent --box vm; the project's box without one)
-  /text        filter the rows; esc clears
-  Runs the tui starts take their agent from its environment: ONCTL_AGENT (opencode),
-  ONCTL_LLM_BASE_URL, ONCTL_LLM_MODEL, ONCTL_AGENT_BIN, ONCTL_EGRESS (proxy).
-  j/k, arrows  move; g/G top/bottom; shift+letter sorts by that column
-  enter, d     describe the VM; y its JSON
-  s            open a terminal on the VM (onctl ssh)
-  a            run Claude Code on the VM (onctl agent --box vm)
-  enter        in :repos (your GitHub repos, newest push first, from gh), start Claude
-               on a box of this provider with the repo cloned (onctl agent --repo):
-               a new box, or the repo's own box, is asked
-  :runs        Claude's runs on boxes, with herdr's status and their PRs; n starts
-               one (pick a repo, describe the task), enter attaches, P pushes and opens
-               a PR, o opens it. You get a desktop notification when Claude waits
-  :backlog     onctl backlog: the open items and what dispatch is doing; n adds a
-               task (pick a repo), enter shows one, m merges a ready one, c asks for
-               changes, x cancels, r retries, o opens its PR, l shows what dispatch
-               did. The tui runs dispatch's passes while it's open on boxes, unless
-               another process does; t gives it the GitHub token its runs need
-  c            create a VM (name, image and type are asked; runs onctl create)
-  b            in :images, build one from a Dockerfile or a container image (fc only;
-               runs onctl images build)
-  p / r        pause (asks first) / resume
-  t            restart the VM from its disk (fc only; asks first)
-  space        mark the VM (again: unmark), for ctrl-d
-  ctrl-d       destroy the VM, or the marked ones (asks first)
-  0 / 1 / 2    all VMs / running only / paused only
-  esc          back; ctrl-c or :q quits`,
-	Args: cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if !term.IsTerminal(int(os.Stdout.Fd())) || !term.IsTerminal(int(os.Stdin.Fd())) {
-			return fmt.Errorf("onctl tui needs a terminal; use `onctl ls` on a pipe")
+// runTUI is the tui, until it quits, started again on the provider
+// `:provider` switched to.
+func runTUI() error {
+	if !term.IsTerminal(int(os.Stdout.Fd())) || !term.IsTerminal(int(os.Stdin.Fd())) {
+		return fmt.Errorf("onctl's tui needs a terminal; use `onctl ls` on a pipe")
+	}
+	var flash string
+	var flashErr bool
+	// Where it opens: Home; after a provider switch, on that
+	// provider's VMs (or, when the switch was the first pick, Home).
+	start := startHome
+	for {
+		m := newTUI(provider)
+		switch {
+		case provider == nil:
+			// No provider asked for (no -p or ONCTL_CLOUD): the tui opens
+			// on the providers list, and enter on one restarts it there.
+			m.picking = true
+			m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
+		case start == startHome:
+			m.goHome()
 		}
-		var flash string
-		var flashErr bool
-		// Where it opens: bare `onctl` on the split above both sides,
-		// `onctl tui` on the VMs side's home; after a provider switch, on
-		// that provider's VMs (or, when the switch was the first pick, where
-		// it would have opened).
-		start := tuiStart
-		for {
-			m := newTUI(provider)
-			switch {
-			case provider == nil:
-				// No provider asked for (no -p or ONCTL_CLOUD): the tui opens
-				// on the providers list, and enter on one restarts it there.
-				m.picking = true
-				m.pages = []page{{kind: pageTable, view: providersView, sortCol: -1}}
-			case start == startTop:
-				m.goHome() // enter from the split opens the side's home
-				m.goTop()
-			case start == startHome:
-				m.goHome()
-			}
-			m.startFlash, m.startFlashErr = flash, flashErr
-			if !m.picking {
-				m.disps = startTUIDispatches()
-				m.disp = m.disps.of(m.activeProject)
-			}
-			restore := quietLogs()
-			final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
-			restore()
-			m.disps.stopAll(os.Stderr)
-			if err != nil {
-				return err
-			}
-			name := final.(tuiModel).switchTo
-			if name == "" {
-				return nil
-			}
-			if !final.(tuiModel).picking {
-				start = startVMs
-			}
-			// `:provider name` quit the tui to switch: it starts again
-			// on the other provider, or on this one with the reason it
-			// couldn't.
-			flash, flashErr = "switched to "+name, false
-			if err := switchProvider(name); err != nil {
-				flash, flashErr = err.Error(), true
-			} else {
-				saveTUIProvider(name)
-				if userOnctlCloud != "" && userOnctlCloud != name {
-					flash += fmt.Sprintf(" (ONCTL_CLOUD=%s in your shell still wins next time; unset it to keep %s)", userOnctlCloud, name)
-				}
+		m.startFlash, m.startFlashErr = flash, flashErr
+		if !m.picking {
+			m.disps = startTUIDispatches()
+			m.disp = m.disps.of(m.activeProject)
+		}
+		restore := quietLogs()
+		final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
+		restore()
+		m.disps.stopAll(os.Stderr)
+		if err != nil {
+			return err
+		}
+		name := final.(tuiModel).switchTo
+		if name == "" {
+			return nil
+		}
+		if !final.(tuiModel).picking {
+			start = startVMs
+		}
+		// `:provider name` quit the tui to switch: it starts again
+		// on the other provider, or on this one with the reason it
+		// couldn't.
+		flash, flashErr = "switched to "+name, false
+		if err := switchProvider(name); err != nil {
+			flash, flashErr = err.Error(), true
+		} else {
+			saveTUIProvider(name)
+			if userOnctlCloud != "" && userOnctlCloud != name {
+				flash += fmt.Sprintf(" (ONCTL_CLOUD=%s in your shell still wins next time; unset it to keep %s)", userOnctlCloud, name)
 			}
 		}
-	},
+	}
 }
 
 // switchProvider makes name the provider the tui and its children use,
@@ -171,13 +127,9 @@ func switchProvider(name string) error {
 type tuiStartAt int
 
 const (
-	startHome tuiStartAt = iota // the VMs side's home: `onctl tui`
-	startTop                    // the split above both sides: bare `onctl`
+	startHome tuiStartAt = iota // Home
 	startVMs                    // the VMs table, after a provider switch
 )
-
-// tuiStart is where this run of the tui opens; runBareRoot sets the split.
-var tuiStart = startHome
 
 // userOnctlCloud is ONCTL_CLOUD as the shell set it, before -p or a
 // switch in the tui overwrites it: when set, it picks the provider over
@@ -267,23 +219,39 @@ func saveTUIRepo(repo string) error {
 }
 
 func init() {
-	rootCmd.AddCommand(tuiCmd)
 	rootCmd.RunE = runBareRoot
 }
 
-// runBareRoot is `onctl` with no subcommand: the tui, as `onctl tui`
-// (the provider is asked, or taken from -p/ONCTL_CLOUD). Off a terminal
-// -- a pipe, a script -- it prints the help, which `onctl --help`
-// always does.
+// runBareRoot is `onctl` with no subcommand: the tui (the provider is
+// asked, or taken from -p/ONCTL_CLOUD). Off a terminal -- a pipe, a
+// script -- it prints the help, which `onctl --help` always does.
 func runBareRoot(cmd *cobra.Command, args []string) error {
 	if !term.IsTerminal(int(os.Stdout.Fd())) || !term.IsTerminal(int(os.Stdin.Fd())) {
 		return cmd.Help()
 	}
-	tuiStart = startTop
-	if err := rootCmd.PersistentPreRunE(tuiCmd, args); err != nil {
+	if err := tuiProvider(); err != nil {
 		return err
 	}
-	return tuiCmd.RunE(tuiCmd, args)
+	return runTUI()
+}
+
+// tuiProvider sets the provider up as rootCmd's PersistentPreRunE does
+// for a subcommand, which it skips for the bare root. With none named
+// (-p, ONCTL_CLOUD) or picked before, it sets none: the tui asks for one
+// on its providers list (picking).
+func tuiProvider() error {
+	useSavedProvider()
+	if providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" {
+		return nil
+	}
+	if err := applyProviderFlag(); err != nil {
+		return err
+	}
+	if err := initState(); err != nil {
+		return err
+	}
+	initProvider(cloudProvider)
+	return nil
 }
 
 // quietLogs keeps the provider code's log lines (main.go sends them to
@@ -305,7 +273,7 @@ func quietLogs() func() {
 	return func() {
 		log.SetOutput(prev)
 		_ = f.Close()
-		fmt.Fprintln(os.Stderr, "onctl tui log:", f.Name())
+		fmt.Fprintln(os.Stderr, "onctl's tui log:", f.Name())
 	}
 }
 
@@ -457,14 +425,7 @@ type tuiModel struct {
 	dispWhy    string
 	tokenAsked bool // :backlog asked for the GitHub token the passes need
 
-	pages []page // the navigation stack; the last is shown
-	// app is the side shown (tuihome.go); atTop: the split above both is
-	// shown instead, topCursor its selected side. stacks keeps the other
-	// side's pages, so ctrl-t comes back to where it was left.
-	app         *tuiApp
-	atTop       bool
-	topCursor   int
-	stacks      map[*tuiApp][]page
+	pages       []page // the navigation stack; the last is shown
 	stateFilter stateFilter
 	filter      textinput.Model
 	filtering   bool // typing in the filter prompt
@@ -476,7 +437,6 @@ type tuiModel struct {
 	completeAt  int
 	dialog      *tuiDialog
 	create      *tuiCreateForm
-	build       *tuiBuildForm     // b on :images
 	pending     map[string]string // VM -> verb in flight
 	marked      map[string]bool   // VMs marked with space in :vms, for ctrl-d
 	spin        bspinner.Model
@@ -510,7 +470,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	f.CharLimit = 80
 	cmd := textinput.New()
 	cmd.Prompt = ""
-	cmd.Placeholder = "vms, runs, backlog, images, sizes, repos, create, claude, provider, help, q"
+	cmd.Placeholder = "repos, projects, runs, backlog, vms, create, claude, provider, help, q"
 	cmd.CharLimit = 80
 	task := textinput.New()
 	task.Prompt = ""
@@ -523,9 +483,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		loading:       map[string]bool{},
 		listErr:       map[string]error{},
 		listErrShown:  map[string]string{},
-		app:           vmsApp,
-		stacks:        map[*tuiApp][]page{},
-		pages:         []page{homePage(vmsApp), {kind: pageTable, view: vmsView, sortCol: -1}},
+		pages:         []page{homePage(), {kind: pageTable, view: vmsView, sortCol: -1}},
 		stateFilter:   showAllVMs,
 		activeRepo:    loadTUIRepo(),
 		activeProject: loadActiveProject(),
@@ -639,7 +597,7 @@ func (m *tuiModel) refresh() tea.Cmd {
 		return nil
 	}
 	var backlogCmd tea.Cmd
-	if t := m.top(); !m.atTop && t.kind == pageTable && t.view == backlogView && time.Since(m.backlogAt) >= backlogRefreshEvery {
+	if t := m.top(); t.kind == pageTable && t.view == backlogView && time.Since(m.backlogAt) >= backlogRefreshEvery {
 		backlogCmd = m.list("backlog")
 	}
 	if m.loaded["runs"] {
@@ -772,7 +730,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// that comes while a question or a form is open waits for the
 			// next refresh rather than replacing it.
 			text := fmt.Sprintf("listing %s: %v", msg.resource, msg.err)
-			if m.dialog == nil && m.create == nil && m.build == nil && m.listErrShown[msg.resource] != text {
+			if m.dialog == nil && m.create == nil && m.listErrShown[msg.resource] != text {
 				m.listErrShown[msg.resource] = text
 				cmd = m.fail("%s", text)
 			} else {
@@ -872,20 +830,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.fail("%s %s: %s", verb, what, reason), m.refresh())
 		}
 		if msg.verb == "create" {
-			// To :vms, wherever it was asked from (:images, :sizes), on the
+			// To :vms, wherever it was asked from, on the
 			// new VM: all of them shown, so no filter hides it.
 			list := m.openView(vmsView)
 			m.stateFilter = 0
 			m.top().selected = msg.name
 			return m, tea.Batch(m.say("created %s", what), list, m.refresh())
-		}
-		if msg.verb == "build" {
-			// The list from before the build would put the cursor, and so c,
-			// on another image.
-			m.images = nil
-			list := m.openView(imagesView)
-			m.top().selected = msg.name
-			return m, tea.Batch(m.say("built %s; c creates a VM from it", msg.name), list)
 		}
 		if msg.verb == "start" {
 			return m, tea.Batch(m.say("Claude is working on %s; you're notified when it waits for you", what), m.refresh(), m.list("runs"))
@@ -956,8 +906,6 @@ func (m *tuiModel) updateInputs(msg tea.Msg) tea.Cmd {
 		m.task, cmd = m.task.Update(msg)
 	case m.create != nil:
 		cmd = m.create.update(msg)
-	case m.build != nil:
-		cmd = m.build.update(msg)
 	}
 	return cmd
 }
@@ -1046,14 +994,12 @@ func (m *tuiModel) moveTo(last bool) {
 	t.selected = rows[t.cursor].key
 }
 
-// openView makes v the only page over its side's home (k9s's
-// `:resource`), listing what it needs. A view of the other side switches
-// to it first.
+// openView makes v the only page over Home (k9s's `:resource`), listing
+// what it needs.
 func (m *tuiModel) openView(v *tableView) tea.Cmd {
-	side := m.enter(appOf(v))
-	m.pages = []page{homePage(m.app), {kind: pageTable, view: v, sortCol: -1}}
+	m.pages = []page{homePage(), {kind: pageTable, view: v, sortCol: -1}}
 	m.filter.SetValue("")
-	return tea.Batch(side, m.list(v.resource), m.spinIfBusy())
+	return tea.Batch(m.list(v.resource), m.spinIfBusy())
 }
 
 // vmStateRank groups statuses the way `onctl ls` does: 0 live, 1 paused

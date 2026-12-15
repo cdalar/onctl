@@ -11,7 +11,7 @@ import (
 )
 
 // The tui's resource views, k9s-style: each is a table over one of the
-// listings the CLI has (`:vms`, `:images`, `:sizes`) or gh has (`:repos`,
+// listings the CLI has (`:vms`) or gh has (`:repos`,
 // tuirepos.go), with its own columns, hotkeys and sort keys. A view's rows are computed from the
 // model's data every render, so a refresh or a filter never has to
 // patch a table.
@@ -63,7 +63,9 @@ var commonHotkeys = []hotkey{
 	{":", "command"}, {"/", "filter"}, {"?", "help"}, {"esc", "back"}, {"ctrl-c", "quit"},
 }
 
-var tuiViews = []*tableView{vmsView, runsView, backlogView, imagesView, sizesView, providersView, projectsView, reposView}
+// tuiViews are the views `:name` opens. providersView isn't one: it is
+// the provider pick, which `:provider` opens.
+var tuiViews = []*tableView{reposView, projectsView, runsView, backlogView, vmsView}
 
 // findView is the view `:name` means, nil for none.
 func findView(name string) *tableView {
@@ -119,62 +121,8 @@ var vmsView = &tableView{
 	},
 }
 
-var imagesView = &tableView{
-	name:     "images",
-	aliases:  []string{"image", "img", "i"},
-	title:    "Images",
-	resource: "images",
-	columns:  []column{{"NAME", 'N'}, {"TYPE", 'T'}, {"OS FLAVOR", 'F'}, {"OS VERSION", 'V'}, {"DESCRIPTION", 'D'}},
-	stateCol: -1,
-	empty:    "No images available.",
-	hotkeys:  []hotkey{{"c", "create VM from image"}, {"b", "build image"}},
-	rows: func(m *tuiModel) []tableRow {
-		var rows []tableRow
-		for _, img := range m.images {
-			rows = append(rows, tableRow{key: img.Name,
-				cells: []string{img.Name, orDash(img.Type), orDash(img.OSFlavor), orDash(img.OSVersion), orDash(img.Description)}})
-		}
-		return rows
-	},
-}
-
-var sizesView = &tableView{
-	name:     "sizes",
-	aliases:  []string{"size", "sz", "types", "type"},
-	title:    "Sizes",
-	resource: "sizes",
-	columns:  []column{{"NAME", 'N'}, {"VCPU", 'V'}, {"MEMORY", 'M'}, {"DISK", 'D'}, {"ARCH", 'A'}, {"PRICE/HOUR", 'H'}, {"PRICE/MONTH", 'P'}, {"DEFAULT", 0}},
-	stateCol: -1,
-	empty:    "No sizes available.",
-	hotkeys:  []hotkey{{"c", "create VM of this size"}},
-	rows: func(m *tuiModel) []tableRow {
-		var rows []tableRow
-		for _, s := range m.sizes {
-			vcpu, mem, disk := "-", "-", "-"
-			if s.VCPU > 0 {
-				vcpu = strconv.Itoa(s.VCPU)
-			}
-			if s.MemoryMiB > 0 {
-				mem = formatMiB(s.MemoryMiB)
-			}
-			if s.DiskGiB > 0 {
-				disk = strconv.Itoa(s.DiskGiB) + " GiB"
-			}
-			def := ""
-			if s.Default {
-				def = "yes"
-			}
-			rows = append(rows, tableRow{
-				key:      s.Name,
-				cells:    []string{s.Name, vcpu, mem, disk, orDash(s.Arch), orDash(s.HourlyPrice), orDash(s.MonthlyPrice), def},
-				sortKeys: []string{"", fmt.Sprintf("%06d", s.VCPU), fmt.Sprintf("%08d", s.MemoryMiB), fmt.Sprintf("%08d", s.DiskGiB), "", "", "", ""},
-			})
-		}
-		return rows
-	},
-}
-
-// providersView is `:provider` with no name (k9s's `:ctx`): the clouds
+// providersView is the provider pick: `:provider` with no name (k9s's
+// `:ctx`), and the first page when no provider is set. The providers
 // onctl knows, the current one marked; enter switches to the row's.
 var providersView = &tableView{
 	name:     "providers",
@@ -192,8 +140,7 @@ var providersView = &tableView{
 			if name == cloudProvider {
 				current = "*"
 			}
-			// The full name and where it runs, as the pick onctl tui
-			// starts with shows them (providerChoices).
+			// The full name and where it runs (providerChoices).
 			p := providerPlaces[name]
 			rows = append(rows, tableRow{key: name, cells: []string{name, orDash(p.title), p.kind.offering(), current}})
 		}

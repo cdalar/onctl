@@ -105,7 +105,7 @@ Without `--project` and no active project, `onctl backlog` is this machine's
 own backlog, as before projects. A backlog kept in a project repository with
 `onctl backlog ledger` before projects becomes that project's with `onctl
 project migrate`: the repository is renamed to `<name>-project` (asked
-first), and the project made active. `onctl tui` dispatches every project made
+first), and the project made active. The terminal UI (bare `onctl`) dispatches every project made
 active on this machine, not only the one it shows (`x` on `:projects` stops
 one).
 
@@ -507,7 +507,7 @@ onctl agent -- --verbose
 | `onctl agent evidence <box> [dir]` | fetch a run's `/root/evidence/` from its box |
 
 :::tip From the TUI
-In `onctl tui`, `a` runs Claude Code on the VM under the cursor, and `:repos`
+In the terminal UI (bare `onctl`), `a` runs Claude Code on the VM under the cursor, and `:repos`
 lists your GitHub repositories so `enter` starts Claude on a box with one
 cloned (`onctl agent --repo`), asking for a new box or the repository's own.
 `:projects` lists your projects: `enter` makes one active, and `a` starts

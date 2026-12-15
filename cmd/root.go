@@ -15,7 +15,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"golang.org/x/term"
 )
 
 var (
@@ -90,11 +89,6 @@ var (
 				providerFlag = claudeProvider(providerFlag, os.Getenv("ONCTL_CLOUD"))
 			} else {
 				useSavedProvider()
-			}
-			// onctl tui with no provider named or picked before: it asks
-			// for one on its providers list (picking, in tui.go).
-			if cmd == tuiCmd && providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" && term.IsTerminal(int(os.Stdin.Fd())) {
-				return nil
 			}
 			if err := applyProviderFlag(); err != nil {
 				return err

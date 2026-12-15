@@ -475,49 +475,7 @@ func TestTUIListAndKeys(t *testing.T) {
 		t.Errorf("esc esc didn't come back: %d pages", len(m.pages))
 	}
 
-	// :images and :sizes are the other listings; `:vms web` filters.
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "images")
-	m, cmd = press(t, m, "enter")
-	for _, msg := range runCmd(cmd) {
-		next, _ = m.Update(msg)
-		m = next.(tuiModel)
-	}
-	if m.top().view != imagesView || !strings.Contains(m.View(), "Images[2]") || !strings.Contains(m.View(), "Debian 12") {
-		t.Errorf(":images: view:\n%s", m.View())
-	}
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "sizes")
-	m, cmd = press(t, m, "enter")
-	for _, msg := range runCmd(cmd) {
-		next, _ = m.Update(msg)
-		m = next.(tuiModel)
-	}
-	if m.top().view != sizesView || !strings.Contains(m.View(), "Sizes[2]") || !strings.Contains(m.View(), "16 GiB") {
-		t.Errorf(":sizes: view:\n%s", m.View())
-	}
-	// A sorts by ARCH (R is taken by refresh). A tick refreshes the VMs
-	// only -- the catalog was listed when the view opened and is a
-	// handful of API calls on some providers -- and R lists it again.
-	m, _ = press(t, m, "A")
-	if m.top().sortCol != 4 {
-		t.Errorf("A: sortCol=%d, want ARCH (4)", m.top().sortCol)
-	}
-	next, _ = m.Update(tuiTickMsg(time.Now()))
-	m = next.(tuiModel)
-	if m.loading["sizes"] || !m.loading["vms"] {
-		t.Errorf("tick: loading=%v, want vms only", m.loading)
-	}
-	next, _ = m.Update(tuiListMsg{resource: "vms", vms: m.vms})
-	m = next.(tuiModel)
-	m, _ = press(t, m, "R")
-	if !m.loading["sizes"] || !m.loading["vms"] {
-		t.Errorf("R: loading=%v, want sizes and vms", m.loading)
-	}
-	next, _ = m.Update(tuiListMsg{resource: "vms", vms: m.vms})
-	m = next.(tuiModel)
-	next, _ = m.Update(tuiListMsg{resource: "sizes", sizes: m.sizes})
-	m = next.(tuiModel)
+	// `:vms web` filters.
 	m, _ = press(t, m, ":")
 	m = typeIn(t, m, "vms web")
 	m, _ = press(t, m, "enter")
@@ -525,14 +483,17 @@ func TestTUIListAndKeys(t *testing.T) {
 		t.Errorf(":vms web: rows=%q", keys(m.rows()))
 	}
 
-	// An unknown command is refused; :q quits.
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "pods")
-	m, _ = press(t, m, "enter")
-	if !m.flashErr || !strings.Contains(m.flash, "unknown command") {
-		t.Errorf(":pods: flash=%q", m.flash)
+	// An unknown command is refused -- :images and :sizes too, gone with
+	// one Home (`onctl images` and `onctl sizes` list them); :q quits.
+	for _, c := range []string{"pods", "images", "sizes"} {
+		m, _ = press(t, m, ":")
+		m = typeIn(t, m, c)
+		m, _ = press(t, m, "enter")
+		if !m.flashErr || !strings.Contains(m.flash, "unknown command") {
+			t.Errorf(":%s: flash=%q", c, m.flash)
+		}
+		m = ack(t, m)
 	}
-	m = ack(t, m)
 	m, _ = press(t, m, ":")
 	m = typeIn(t, m, "q")
 	_, cmd = press(t, m, "enter")
@@ -551,20 +512,20 @@ func TestTUIListError(t *testing.T) {
 	m := newTUI(nil)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = next.(tuiModel)
-	m.pages = []page{{kind: pageTable, view: imagesView, sortCol: -1}}
-	next, _ = m.Update(tuiListMsg{resource: "images", err: errors.New("no api token")})
+	m.pages = []page{{kind: pageTable, view: vmsView, sortCol: -1}}
+	next, _ = m.Update(tuiListMsg{resource: "vms", err: errors.New("no api token")})
 	m = next.(tuiModel)
 	// The popup says so now, and the table says so after it's closed: a
 	// failed listing is not "Loading…" for ever.
 	m = ack(t, m)
-	if m.flash != "" || !m.loaded["images"] ||
-		!strings.Contains(m.View(), "Listing images failed: no api token") {
+	if m.flash != "" || !m.loaded["vms"] ||
+		!strings.Contains(m.View(), "Listing vms failed: no api token") {
 		t.Errorf("flash=%q loaded=%v view:\n%s", m.flash, m.loaded, m.View())
 	}
 	// A listing that works clears it.
-	next, _ = m.Update(tuiListMsg{resource: "images", images: []cloud.CloudImage{{Name: "debian-12"}}})
+	next, _ = m.Update(tuiListMsg{resource: "vms", vms: []cloud.Vm{{Name: "db", Status: "running"}}})
 	m = next.(tuiModel)
-	if m.listErr["images"] != nil || strings.Contains(m.View(), "failed") || !strings.Contains(m.View(), "debian-12") {
+	if m.listErr["vms"] != nil || strings.Contains(m.View(), "failed") || !strings.Contains(m.View(), "db") {
 		t.Errorf("after a good listing: listErr=%v view:\n%s", m.listErr, m.View())
 	}
 	next, _ = m.Update(tuiListMsg{resource: "vms", vms: []cloud.Vm{{Name: "web", Status: "running"}}, err: errors.New("snapshots: 403")})
@@ -749,9 +710,9 @@ func TestTUIProviderSwitch(t *testing.T) {
 // had, in the global and in ONCTL_CLOUD (which the children read), so
 // the tui comes back on it with the reason.
 // Tab at the `:` prompt completes the command: a unique prefix fills in
-// (the point: `:prov` means providers, not a typo to retype); with
+// (the point: `:prov` means provider, not a typo to retype); with
 // several candidates the first fills in, they are flashed, and tab again
-// goes round them (shift-tab back) -- `:pro` is projects, then providers;
+// goes round them (shift-tab back) -- `:pro` is projects, then provider;
 // an argument is left alone.
 func TestTUICommandComplete(t *testing.T) {
 	tuiFlashFor = time.Millisecond
@@ -759,8 +720,8 @@ func TestTUICommandComplete(t *testing.T) {
 	m, _ = press(t, m, ":")
 	m = typeIn(t, m, "prov")
 	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "providers " {
-		t.Errorf(":prov<tab> = %q, want %q", got, "providers ")
+	if got := m.command.Value(); got != "provider " {
+		t.Errorf(":prov<tab> = %q, want %q", got, "provider ")
 	}
 	m, _ = press(t, m, "esc")
 
@@ -770,10 +731,10 @@ func TestTUICommandComplete(t *testing.T) {
 	if got := m.command.Value(); got != "projects " {
 		t.Errorf(":pro<tab> = %q, want %q", got, "projects ")
 	}
-	if m.flashErr || !strings.Contains(m.flash, "[projects]") || !strings.Contains(m.flash, "providers") {
+	if m.flashErr || !strings.Contains(m.flash, "[projects]") || !strings.Contains(m.flash, "provider") {
 		t.Errorf(":pro<tab> flash=%q, want the candidates, projects marked", m.flash)
 	}
-	for _, want := range []string{"providers ", "projects ", "providers "} {
+	for _, want := range []string{"provider ", "projects ", "provider "} {
 		m, _ = press(t, m, "tab")
 		if got := m.command.Value(); got != want {
 			t.Errorf("tab again = %q, want %q", got, want)
@@ -789,11 +750,9 @@ func TestTUICommandComplete(t *testing.T) {
 	m, _ = press(t, m, ":")
 	m = typeIn(t, m, "S")
 	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "sizes " {
-		t.Errorf(":S<tab> = %q, want %q", got, "sizes ")
+	if got := m.command.Value(); got != "ssh " {
+		t.Errorf(":S<tab> = %q, want %q", got, "ssh ")
 	}
-	m, _ = press(t, m, "backspace")
-	m, _ = press(t, m, "backspace")
 	m, _ = press(t, m, "backspace")
 	m, _ = press(t, m, "backspace")
 	m, _ = press(t, m, "backspace")
@@ -932,14 +891,9 @@ func TestTUICreateForm(t *testing.T) {
 		t.Errorf("create args = %q", got)
 	}
 
-	// From the sizes view, c fills the row's size in.
-	m.sizes, _ = f.ListSizes()
-	m.loaded["sizes"] = true
-	m.pages = []page{{kind: pageTable, view: sizesView, sortCol: -1}}
-	m, _ = press(t, m, "G")
 	m, _ = press(t, m, "c")
-	if m.create == nil || m.create.typ.Value() != "large" {
-		t.Errorf("c from sizes: form=%v", m.create)
+	if m.create == nil {
+		t.Fatal("c didn't open the form again")
 	}
 	m, _ = press(t, m, "esc")
 	if m.create != nil {
@@ -1484,19 +1438,19 @@ func TestTUIDestroyMarked(t *testing.T) {
 	}
 }
 
-// A VM created from :images (or :sizes) is shown where VMs are: the tui
+// A VM created from anywhere (:create on Home) is shown where VMs are: the tui
 // goes to :vms with the new VM under the cursor, whatever filter was on.
 // A create that failed leaves you where you were, to try again.
 func TestTUICreateGoesToVMs(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	m := listed(t, tuiFixture(), 140, 40)
 	m.stateFilter = 2 // paused only: would hide a new, running VM
-	_ = m.openView(imagesView)
+	_ = m.openView(reposView)
 
 	next, _ := m.Update(tuiChildDoneMsg{verb: "create", name: "db", err: errors.New("exit status 1")})
 	m = ack(t, next.(tuiModel))
-	if m.top().view != imagesView {
-		t.Fatalf("a failed create left :images for %s", m.top().view.name)
+	if m.top().view != reposView {
+		t.Fatalf("a failed create left :repos for %s", m.top().view.name)
 	}
 
 	next, _ = m.Update(tuiChildDoneMsg{verb: "create", name: "db"})
@@ -1818,4 +1772,11 @@ func TestTUIPickProviderHostCantRun(t *testing.T) {
 	if got := loadTUIProvider(); got != "fc" {
 		t.Errorf("fc saved on linux: loaded %q", got)
 	}
+}
+
+// withHostOS makes the tui believe it runs on name (darwin, linux).
+func withHostOS(t *testing.T, name string) {
+	prev := hostOS
+	hostOS = name
+	t.Cleanup(func() { hostOS = prev })
 }

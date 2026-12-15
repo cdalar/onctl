@@ -235,15 +235,11 @@ func (m tuiModel) infoBlock() []string {
 }
 
 // hotkeys is v's own hotkeys on this provider: the vms view's have
-// restart after resume where the provider can (cloud.Restarter), and the
-// images view's build only where images can be built.
+// restart after resume where the provider can (cloud.Restarter).
 func (m tuiModel) hotkeys(v *tableView) []hotkey {
 	var keys []hotkey
 	restarts := m.c.CanRestart()
 	for _, k := range v.hotkeys {
-		if v == imagesView && k.key == "b" && canBuildImages() != nil {
-			continue
-		}
 		keys = append(keys, k)
 		if v == vmsView && k.label == "resume" && restarts {
 			keys = append(keys, hotkey{"t", "restart"})
@@ -261,15 +257,11 @@ func (m tuiModel) hotkeyBlock(width int) []string {
 		v = t.view
 	}
 	keys := m.hotkeys(v)
-	switch {
-	case m.atTop:
-		keys = append([]hotkey{}, topHotkeys...)
-	case t.kind == pageHome:
-		keys = append(append([]hotkey{}, homeHotkeys...), hotkey{"ctrl-t", strings.ToLower(m.app.other().label)})
-	case t.kind == pageText:
+	switch t.kind {
+	case pageHome:
+		keys = append([]hotkey{}, homeHotkeys...)
+	case pageText:
 		keys = []hotkey{{"j/k", "scroll"}, {"g/G", "top/bottom"}, {"y", "json"}, {"s", "shell"}, {"a", "agent"}}
-	case !m.picking:
-		keys = append(keys, hotkey{"ctrl-t", strings.ToLower(m.app.other().label)})
 	}
 	keys = append(keys, commonHotkeys...)
 	// Column width from the widest entry.
@@ -323,11 +315,6 @@ func (m tuiModel) boxView() string {
 	case m.create != nil:
 		title = "Create a VM"
 		lines = m.create.lines(w)
-	case m.build != nil:
-		title = "Build an image"
-		lines = m.build.lines(w)
-	case m.atTop:
-		title, lines = m.topView(w, inner)
 	case m.top().kind == pageText:
 		title, lines = m.textPage(w, inner)
 	case m.top().kind == pageHome:
@@ -590,15 +577,12 @@ func dialogKeys(d *tuiDialog) string {
 
 // pageTitle is the top page's own title, for a dialog over it.
 func (m tuiModel) pageTitle() string {
-	if m.atTop {
-		return "Home"
-	}
 	t := m.top()
 	switch t.kind {
 	case pageText:
 		return t.title
 	case pageHome:
-		return m.app.label
+		return "Home"
 	}
 	return t.view.title
 }
@@ -607,20 +591,7 @@ func (m tuiModel) pageTitle() string {
 // orange, and the flash at the right.
 func (m tuiModel) crumbsView() string {
 	var chips []string
-	switch {
-	case m.atTop:
-		chips = append(chips, k9s.crumbActive.Render(" <home> "))
-	case !m.picking:
-		chips = append(chips, k9s.crumb.Render(" <home> "))
-	}
 	for i, p := range m.pages {
-		if m.atTop {
-			break
-		}
-		// The VMs side's home under :vms would read <vms> <vms>.
-		if p.kind == pageHome && i+1 < len(m.pages) && m.pages[i+1].kind == pageTable && m.pages[i+1].view.name == p.title {
-			continue
-		}
 		name := p.title
 		if p.kind == pageTable {
 			name = p.view.name
@@ -633,9 +604,6 @@ func (m tuiModel) crumbsView() string {
 	}
 	if m.create != nil {
 		chips = append(chips, k9s.crumbActive.Render(" <create> "))
-	}
-	if m.build != nil {
-		chips = append(chips, k9s.crumbActive.Render(" <build> "))
 	}
 	left := strings.Join(chips, " ")
 	// An error popup already says it; the flash below would repeat it.
