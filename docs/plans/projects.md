@@ -1,7 +1,10 @@
 # Projects: pick one, then work on it
 
-Status: steps 1 and 2 built (`claude --project`, the renames); the main
-choices are decided (at the end). Builds on
+Status: steps 1 to 3 built (`claude --project`, the renames; `project ls`,
+`project use`, `:projects` with enter, a, d, the header, `:repos` following
+the project, short names). Left from step 3 for step 4: `r` and `b` on
+`:projects`, and which notes are stale on `d`. The main choices are decided
+(at the end). Builds on
 `2026-12-09-1200-feat-overlay-knowledge-plan.md` (notes, `project.yaml`,
 ledger), which stays true except for the names: "overlay" goes.
 

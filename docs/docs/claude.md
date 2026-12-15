@@ -65,10 +65,25 @@ It holds a `project.yaml` listing the code repositories, and notes for agents
 (`AGENTS.md` files) beside it.
 
 ```bash
-onctl claude --project owner/shop-project                    # a session on the whole project
-onctl claude --project owner/shop-project --repo owner/web   # only this repository, and the notes
-onctl claude --project owner/shop-project --task "..."       # unattended, to pull requests
+onctl claude --project shop                    # a session on the whole project
+onctl claude --project shop --repo owner/web   # only this repository, and the notes
+onctl claude --project shop --task "..."       # unattended, to pull requests
 ```
+
+`shop` is looked up among the projects your GitHub account (`gh`) can reach:
+the repositories named `<name>-project` whose `project.yaml` names the same
+project. When two owners each have one, say which with `owner/shop`. The
+repository in full, `owner/shop-project`, always works.
+
+```bash
+onctl project ls             # the projects found, the active one marked
+onctl project use shop       # make shop the active project; no name: show it, --none: none
+```
+
+The list is kept for an hour in `~/.onctl/projects.json` (`project ls
+--refresh` asks GitHub again). A repository named like a project that has no
+`project.yaml` yet is listed below the projects, with why. The active project
+is what the tui shows (`:projects`); `onctl claude` doesn't follow it.
 
 All of the project's repositories are cloned side by side on the project's own
 box, `claude-shop-project`, on the same new branch. The same command comes back
@@ -443,4 +458,6 @@ onctl claude -- --verbose
 In `onctl tui`, `a` runs Claude Code on the VM under the cursor, and `:repos`
 lists your GitHub repositories so `enter` starts Claude on a box with one
 cloned (`onctl claude --repo`), asking for a new box or the repository's own.
+`:projects` lists your projects: `enter` makes one active, and `a` starts
+Claude on all its repositories (`onctl claude --project`).
 :::

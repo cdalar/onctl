@@ -74,8 +74,12 @@ func projectPathFlag() error {
 // project.yaml's repositories the ones to work on.
 func resolveProject(ctx context.Context) error {
 	claudeWholeProject = false
-	if !strings.Contains(claudeProject, "/") {
-		return fmt.Errorf("--project %s: name the project's repository in full, owner/%s-project (a directory is --dir)", claudeProject, strings.TrimSuffix(claudeProject, "-project"))
+	if !boxrun.IsAzureDevOps(claudeProject) {
+		full, err := lookupProject(ctx, claudeProject)
+		if err != nil {
+			return fmt.Errorf("--project %s: %w", claudeProject, err)
+		}
+		claudeProject = full
 	}
 	repo, err := boxrun.ParseRepo(claudeProject)
 	if err != nil {

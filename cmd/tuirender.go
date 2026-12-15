@@ -228,7 +228,7 @@ func (m tuiModel) infoBlock() []string {
 		kv("Provider", orDash(cloudProvider)),
 		kv("Repo", m.repoLabel()),
 		kv("VMs", vms),
-		kv("Showing", m.stateFilter.String()),
+		kv("Project", m.projectLabel()),
 		kv("Refreshed", status),
 		kv("Rev", Version),
 	}
@@ -384,6 +384,8 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			msg = "No rows match the filter."
 		} else if t.view == vmsView && len(m.vms) > 0 {
 			msg = "No " + m.stateFilter.String() + " VMs. Press 0 for all of them."
+		} else if t.view == reposView && len(m.repos) > 0 && m.activeProject != "" {
+			msg = "None of the active project's repositories is listed. Press 0 for all of them."
 		} else if t.view == backlogView && len(m.backlog) > 0 {
 			msg = "No tasks on " + m.activeRepo + ". Press n to add one, 0 for every repo's."
 		}

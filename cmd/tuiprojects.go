@@ -1,0 +1,239 @@
+package cmd
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// `:projects`: the projects your GitHub account can reach (project.go),
+// newest push first. enter makes one the active project (● in the list,
+// Project: on the header, kept in ~/.onctl/tui-project): :repos then
+// lists its repositories, 0 every one. a is Claude on a box on the whole
+// project, `onctl claude --project`, as a on :repos is on one repository.
+
+var projectsView = &tableView{
+	name:     "projects",
+	aliases:  []string{"project", "proj"},
+	title:    "Projects",
+	resource: "projects",
+	columns:  []column{{"PROJECT", 'P'}, {"OWNER", 'O'}, {"REPOS", 0}, {"PUSHED", 'U'}},
+	stateCol: -1,
+	empty:    "No projects: a project is a private repository named <name>-project, with a project.yaml (onctl claude --project owner/<name>-project --bootstrap --repo ...).",
+	hotkeys:  []hotkey{{"enter", "make active"}, {"a", "claude on a box"}, {"d", "describe"}, {"y", "json"}, {"R", "refresh"}},
+	rows: func(m *tuiModel) []tableRow {
+		var rows []tableRow
+		for _, p := range m.projects {
+			name := "  " + projectShortName(m.projects, p.Repo)
+			if strings.EqualFold(p.Repo, m.activeProject) {
+				name = "● " + projectShortName(m.projects, p.Repo)
+			}
+			rows = append(rows, tableRow{
+				key:      p.Repo,
+				cells:    []string{name, p.Owner(), fmt.Sprint(len(p.Repos)), vmAge(p.PushedAt)},
+				sortKeys: []string{p.Name, p.Owner(), "", newestFirstKey(p.PushedAt)},
+			})
+		}
+		return rows
+	},
+}
+
+// listProjects is list("projects"): the cache at once, then GitHub in the
+// background when it is an hour old, or always with force (R).
+func (m *tuiModel) listProjects(force bool) tea.Cmd {
+	if m.loading["projects"] {
+		return nil
+	}
+	if c := readProjectCache(); c != nil && !m.loaded["projects"] {
+		m.gotProjects(c)
+	}
+	if !force && !m.projectsAt.IsZero() && time.Since(m.projectsAt) < repoCacheMaxAge {
+		return nil
+	}
+	m.loading["projects"] = true
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		msg := tuiListMsg{resource: "projects"}
+		msg.projects, msg.err = loadProjects(ctx, true)
+		return msg
+	}
+}
+
+// gotProjects shows c.
+func (m *tuiModel) gotProjects(c *projectCache) {
+	m.projects, m.projectsUnconfirmed, m.projectsAt = c.Projects, c.Unconfirmed, c.FetchedAt
+	m.loaded["projects"] = true
+}
+
+// project finds repo among the projects listed, nil when it isn't there.
+func (m *tuiModel) project(repo string) *foundProject {
+	for i := range m.projects {
+		if strings.EqualFold(m.projects[i].Repo, repo) {
+			return &m.projects[i]
+		}
+	}
+	return nil
+}
+
+// setActiveProject is enter on :projects: repo becomes the active project,
+// or, already the active one, none does.
+func (m tuiModel) setActiveProject(repo string) (tea.Model, tea.Cmd) {
+	p := m.project(repo)
+	if p == nil || strings.EqualFold(repo, m.activeProject) {
+		if _, err := useProject(nil); err != nil {
+			return m, m.fail("%v", err)
+		}
+		m.activeProject = ""
+		return m, m.say("no project is active: :repos lists every repository")
+	}
+	cleared, err := useProject(p)
+	if err != nil {
+		return m, m.fail("%v", err)
+	}
+	m.activeProject, m.reposAll = p.Repo, false
+	if cleared {
+		m.activeRepo = ""
+		return m, m.say("%s is the active project; the active repo wasn't one of its repositories, so none is", p.Name)
+	}
+	return m, m.say("%s is the active project: :repos lists its repositories", p.Name)
+}
+
+// projectLabel is the header's Project line.
+func (m tuiModel) projectLabel() string {
+	if m.activeProject == "" {
+		return "- (enter on :projects)"
+	}
+	return projectShortName(m.projects, m.activeProject)
+}
+
+// activeProjectEntry is the active project as listed; nil when there is
+// none, or it hasn't been listed.
+func (m *tuiModel) activeProjectEntry() *foundProject {
+	if m.activeProject == "" {
+		return nil
+	}
+	return m.project(m.activeProject)
+}
+
+// describeProject is :projects' d page.
+func describeProject(p foundProject, unconfirmed int) []string {
+	kv := func(k, v string) string { return fmt.Sprintf("%-16s%s", k+":", v) }
+	lines := []string{
+		kv("Project", p.Name),
+		kv("Repository", p.Repo),
+		kv("URL", orDash(p.HTMLURL)),
+		kv("Description", orDash(p.Description)),
+		kv("Modules", fmt.Sprint(p.Modules)),
+	}
+	if !p.PushedAt.IsZero() {
+		lines = append(lines, kv("Pushed", stamp(p.PushedAt)+" ("+vmAge(p.PushedAt)+" ago)"))
+	}
+	lines = append(lines, "", "Repositories (project.yaml):")
+	for _, r := range p.Repos {
+		lines = append(lines, "  "+r)
+	}
+	lines = append(lines, "",
+		"a starts Claude on a box with all of them cloned and the notes there (`"+strings.Join(append([]string{"onctl"}, claudeProjectArgs(p.Repo, "")...), " ")+"`),",
+		"asking which: a new box, or the project's own, "+projectBox(p.Repo)+".")
+	if unconfirmed > 0 {
+		lines = append(lines, "", plural(unconfirmed, "repository")+" named like a project aren't one (no project.yaml, or not readable): onctl project ls lists them.")
+	}
+	return lines
+}
+
+// claudeProjectArgs is the command line a on :projects runs, less the
+// binary: `onctl claude --project`, on the box named box, or with "" the
+// project's own.
+func claudeProjectArgs(repo, box string) []string {
+	if box == "" {
+		return tuiChildArgs("claude", "--project", repo)
+	}
+	return tuiChildArgs("claude", "--project", repo, "--box", box)
+}
+
+// askProjectBox is a on :projects: which box Claude works on the project
+// in -- a new one, or the project's own -- then claudeProject on it.
+func (m tuiModel) askProjectBox(repo string) (tea.Model, tea.Cmd) {
+	own := projectBox(repo)
+	ownState := "not made yet: it is created"
+	if vm := m.vm(own); vm != nil {
+		ownState = vm.Status + ", with what was done on it"
+	}
+	m.choose("Claude on "+projectShortName(m.projects, repo), []string{
+		"Which box should Claude work on the project in?",
+		"",
+		"n  a new box, " + repoBoxPrefix(repo) + "-<word>-<word>-<id>: nothing of earlier work on it",
+		"r  the project's own box, " + own + " (" + ownState + ")",
+	},
+		tuiChoice{key: "n", label: "new box", do: func(m tuiModel) (tea.Model, tea.Cmd) {
+			box, err := m.repoBoxName(repo)
+			if err != nil {
+				return m, m.fail("naming a box for %s: %v", repo, err)
+			}
+			return m.claudeChild(repo, box, claudeProjectArgs(repo, box))
+		}},
+		tuiChoice{key: "r", label: "project's box", do: func(m tuiModel) (tea.Model, tea.Cmd) {
+			return m.claudeChild(repo, "", claudeProjectArgs(repo, ""))
+		}},
+	)
+	return m, nil
+}
+
+// claudeChild hands the terminal to `onctl <args>` (claude on what), on
+// box, "" for what's own; see claudeRepo.
+func (m tuiModel) claudeChild(what, box string, args []string) (tea.Model, tea.Cmd) {
+	exe, err := os.Executable()
+	if err != nil {
+		return m, m.fail("finding onctl: %v", err)
+	}
+	cmd := exec.Command(exe, args...)
+	tail := &tailBuffer{max: 4096}
+	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
+	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return tuiClaudeDoneMsg{repo: what, box: box, err: err, stderr: tail.String()}
+	})
+}
+
+// handleProjectsKey is :projects' own keys; ok is false for the ones
+// every table has.
+func (m tuiModel) handleProjectsKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
+	r := m.currentRow()
+	switch key {
+	case "enter":
+		if r == nil {
+			return m, nil, true
+		}
+		next, cmd = m.setActiveProject(r.key)
+		return next, cmd, true
+	case "a":
+		if r == nil {
+			return m, nil, true
+		}
+		next, cmd = m.askProjectBox(r.key)
+		return next, cmd, true
+	case "d":
+		if r != nil {
+			if p := m.project(r.key); p != nil {
+				m.push(page{kind: pageText, title: p.Name, lines: describeProject(*p, len(m.projectsUnconfirmed))})
+			}
+		}
+		return m, nil, true
+	case "y":
+		if r != nil {
+			if p := m.project(r.key); p != nil {
+				m.push(page{kind: pageText, title: p.Name + ".json", lines: jsonLines(*p)})
+			}
+		}
+		return m, nil, true
+	case "R", "ctrl+r", "f5":
+		return m, tea.Batch(m.list("vms"), m.listProjects(true), m.spinIfBusy()), true
+	}
+	return m, nil, false
+}

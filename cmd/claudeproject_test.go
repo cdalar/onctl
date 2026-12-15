@@ -113,7 +113,8 @@ func TestTaskWithProjectRepoNotes(t *testing.T) {
 }
 
 // --project is refused before a box exists when it can't work: no
-// project.yaml (the project repository isn't bootstrapped), a run with no new
+// project.yaml (the project repository isn't bootstrapped), a short name
+// no project found has, a run with no new
 // branch, or the project repository also being a target.
 func TestProjectRefusals(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -122,13 +123,14 @@ func TestProjectRefusals(t *testing.T) {
 	}{
 		"no project.yaml":     {func(f *fakeProject) { delete(f.files, "acme/web-project:project.yaml") }, "has no project.yaml"},
 		"bad project.yaml":    {func(f *fakeProject) { f.files["acme/web-project:project.yaml"] = "version: 9\n" }, "version 9"},
-		"short name":          {func(*fakeProject) { claudeProject = "web" }, "in full, owner/web-project"},
+		"unknown short name":  {func(*fakeProject) { claudeProject = "web" }, "no project called web"},
 		"on a PR's branch":    {func(*fakeProject) { claudePR = 7 }, "leave it out with --pr"},
 		"project is a repo":   {func(*fakeProject) { claudeProject = "acme/web" }, "is also a --repo"},
 		"target head unknown": {func(f *fakeProject) { delete(f.heads, "acme/web") }, "the commit acme/web starts from"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			started, f := withProject(t)
+			withProjects(t, nil, nil) // none found: a short name is looked up there
 			claudeRepos, claudeTask, claudeProject = []string{"acme/web"}, "fix the login bug", "acme/web-project"
 			c.set(f)
 			var err error

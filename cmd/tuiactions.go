@@ -306,6 +306,11 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return next, cmd
 		}
 	}
+	if t.view == projectsView {
+		if next, cmd, ok := m.handleProjectsKey(key); ok {
+			return next, cmd
+		}
+	}
 	switch key {
 	case "up", "k":
 		m.move(-1)
@@ -610,7 +615,17 @@ func (m *tuiModel) pushHelp() {
 			"  to pause or destroy), or r, the repo's own box, claude-<name>, which later a's come back to.",
 			"  r, a run: asks for the task; Claude works on it alone, detached on a new box, to a pull request (:runs).",
 			"  b, a backlog task: asks for the task and queues it; dispatch runs it to a pull request (:backlog).",
-			"  The list is cached (~/.onctl/repos.json) and asked of GitHub again when an hour old, or with R.")
+			"  The list is cached (~/.onctl/repos.json) and asked of GitHub again when an hour old, or with R.",
+			"  With an active project (:projects) it lists the project's repositories; 0 shows every one.")
+	}
+	if v == projectsView {
+		lines = append(lines, "", "Projects",
+			"  The repositories named <name>-project gh's account can reach, each confirmed by its project.yaml.",
+			"  enter makes the row the active project (● in the list, Project: on the header, kept in ~/.onctl/tui-project;",
+			"  `onctl project use` sets the same): :repos lists its repositories. enter on the active one makes none active.",
+			"  a, Claude on a box: `onctl claude --project`, all the project's repositories cloned and its notes there.",
+			"  It asks which box: n, a new one, or r, the project's own, claude-<name>-project.",
+			"  The list is cached (~/.onctl/projects.json) and looked for again when an hour old, or with R.")
 	}
 	if v == runsView {
 		lines = append(lines, "", "Runs",
