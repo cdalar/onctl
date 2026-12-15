@@ -82,7 +82,9 @@ func (m tuiModel) handleCommandKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.command.SetValue("")
 		return m.runCommand(line)
 	case tea.KeyTab:
-		return m.completeCommand()
+		return m.completeCommand(1)
+	case tea.KeyShiftTab:
+		return m.completeCommand(-1)
 	}
 	var cmd tea.Cmd
 	m.command, cmd = m.command.Update(msg)
@@ -100,39 +102,47 @@ func tuiCommands() []string {
 	return names
 }
 
-// completeCommand is tab at the `:` prompt: the first word grows to the
-// one command it starts (`:pro` -> `:providers `), or to what the several
-// it starts share, flashing them to pick from (`:s` -> sizes, ssh). Once
-// the command has an argument, tab does nothing.
-func (m tuiModel) completeCommand() (tea.Model, tea.Cmd) {
+// completeCommand is tab (step 1) and shift-tab (-1) at the `:` prompt:
+// the first word becomes the first command it starts (`:pro` ->
+// `:projects `), and while the line is still that completion, tab again
+// goes on to the next (`:providers `), round and round; the candidates
+// are flashed, the one filled in marked. Once the command has an
+// argument, tab does nothing.
+func (m tuiModel) completeCommand(step int) (tea.Model, tea.Cmd) {
 	line := m.command.Value()
-	if strings.ContainsAny(line, " \t") {
-		return m, nil
-	}
-	word := strings.ToLower(line)
-	var matches []string
-	for _, c := range tuiCommands() {
-		if strings.HasPrefix(c, word) {
-			matches = append(matches, c)
+	if n := len(m.completions); n > 0 && line == m.completions[m.completeAt]+" " {
+		m.completeAt = (m.completeAt + step + n) % n
+	} else {
+		if strings.ContainsAny(line, " \t") {
+			return m, nil
+		}
+		word := strings.ToLower(line)
+		m.completions, m.completeAt = nil, 0
+		for _, c := range tuiCommands() {
+			if strings.HasPrefix(c, word) {
+				m.completions = append(m.completions, c)
+			}
+		}
+		if len(m.completions) == 0 {
+			return m, nil
+		}
+		if step < 0 {
+			m.completeAt = len(m.completions) - 1
 		}
 	}
-	switch len(matches) {
-	case 0:
-		return m, nil
-	case 1:
-		m.command.SetValue(matches[0] + " ")
-		m.command.CursorEnd()
-		return m, nil
-	}
-	prefix := matches[0]
-	for _, c := range matches[1:] {
-		for !strings.HasPrefix(c, prefix) {
-			prefix = prefix[:len(prefix)-1]
-		}
-	}
-	m.command.SetValue(prefix)
+	m.command.SetValue(m.completions[m.completeAt] + " ")
 	m.command.CursorEnd()
-	return m, m.say("%s", strings.Join(matches, "  "))
+	if len(m.completions) == 1 {
+		return m, nil
+	}
+	shown := make([]string, len(m.completions))
+	for i, c := range m.completions {
+		shown[i] = c
+		if i == m.completeAt {
+			shown[i] = "[" + c + "]"
+		}
+	}
+	return m, m.say("%s  (tab: next)", strings.Join(shown, "  "))
 }
 
 // runCommand is a `:` command: a view's name, q, help, create, ssh,
@@ -144,7 +154,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 	}
 	if m.picking {
 		switch words[0] {
-		case "q", "quit", "exit", "help", "h", "?", "provider", "providers", "ctx", "cloud":
+		case "q", "quit", "exit", "help", "h", "?", "provider", "providers", "pv", "ctx":
 		default:
 			return m, m.fail("pick a provider first (enter on one)")
 		}
@@ -582,7 +592,7 @@ func (m *tuiModel) pushHelp() {
 		{":claude [vm]", "run Claude Code on a VM (the project's box without one)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
 		{":help", "this page"}, {":q", "quit (ctrl-c too)"},
-		{"tab", "complete the command (`:pro` -> `:providers`)"},
+		{"tab", "complete the command; again for the next (`:pro` -> `:projects`, `:providers`)"},
 		{"/text", "filter the rows; esc clears"},
 		{"j/k ↑/↓", "move; ctrl-f/ctrl-b page; g/G top/bottom"},
 		{"shift+letter", "sort by that column (again: the other way)"},

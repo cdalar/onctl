@@ -213,6 +213,10 @@ func press(t *testing.T, m tuiModel, key string) (tuiModel, tea.Cmd) {
 		msg = tea.KeyMsg{Type: tea.KeyCtrlD}
 	case "tab":
 		msg = tea.KeyMsg{Type: tea.KeyTab}
+	case "shift+tab":
+		msg = tea.KeyMsg{Type: tea.KeyShiftTab}
+	case "backspace":
+		msg = tea.KeyMsg{Type: tea.KeyBackspace}
 	case "left":
 		msg = tea.KeyMsg{Type: tea.KeyLeft}
 	case "right":
@@ -739,9 +743,10 @@ func TestTUIProviderSwitch(t *testing.T) {
 // had, in the global and in ONCTL_CLOUD (which the children read), so
 // the tui comes back on it with the reason.
 // Tab at the `:` prompt completes the command: a unique prefix fills in
-// (the point: `:prov` means providers, not a typo to retype), several
-// candidates grow to their shared prefix and are flashed, and an argument
-// is left alone.
+// (the point: `:prov` means providers, not a typo to retype); with
+// several candidates the first fills in, they are flashed, and tab again
+// goes round them (shift-tab back) -- `:pro` is projects, then providers;
+// an argument is left alone.
 func TestTUICommandComplete(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	m := listed(t, tuiFixture(), 120, 40)
@@ -754,13 +759,42 @@ func TestTUICommandComplete(t *testing.T) {
 	m, _ = press(t, m, "esc")
 
 	m, _ = press(t, m, ":")
+	m = typeIn(t, m, "pro")
+	m, _ = press(t, m, "tab")
+	if got := m.command.Value(); got != "projects " {
+		t.Errorf(":pro<tab> = %q, want %q", got, "projects ")
+	}
+	if m.flashErr || !strings.Contains(m.flash, "[projects]") || !strings.Contains(m.flash, "providers") {
+		t.Errorf(":pro<tab> flash=%q, want the candidates, projects marked", m.flash)
+	}
+	for _, want := range []string{"providers ", "projects ", "providers "} {
+		m, _ = press(t, m, "tab")
+		if got := m.command.Value(); got != want {
+			t.Errorf("tab again = %q, want %q", got, want)
+		}
+	}
+	m, _ = press(t, m, "shift+tab")
+	if got := m.command.Value(); got != "projects " {
+		t.Errorf("shift-tab = %q, want %q", got, "projects ")
+	}
+	m, _ = press(t, m, "esc")
+
+	// Typing after a completion starts afresh from what's typed.
+	m, _ = press(t, m, ":")
 	m = typeIn(t, m, "S")
 	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "s" {
-		t.Errorf(":S<tab> = %q, want the shared prefix %q", got, "s")
+	if got := m.command.Value(); got != "sizes " {
+		t.Errorf(":S<tab> = %q, want %q", got, "sizes ")
 	}
-	if m.flashErr || !strings.Contains(m.flash, "sizes") || !strings.Contains(m.flash, "ssh") {
-		t.Errorf(":S<tab> flash=%q, want the candidates", m.flash)
+	m, _ = press(t, m, "backspace")
+	m, _ = press(t, m, "backspace")
+	m, _ = press(t, m, "backspace")
+	m, _ = press(t, m, "backspace")
+	m, _ = press(t, m, "backspace")
+	m = typeIn(t, m, "sh")
+	m, _ = press(t, m, "tab")
+	if got := m.command.Value(); got != "ssh " {
+		t.Errorf(":sh<tab> = %q, want %q", got, "ssh ")
 	}
 	m, _ = press(t, m, "esc")
 
