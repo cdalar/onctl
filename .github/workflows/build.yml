@@ -60,19 +60,21 @@ jobs:
         # the AWS/Azure/GCP SDKs from scratch (~3 min a job on onctl-2).
         # restore-keys falls back to main's newest cache for an older
         # go.sum, which still covers nearly every dependency.
-        # Separate per job, so this one keeps the -race test objects.
+        # Separate per job, so this one keeps only the -race test objects:
+        # with the windows, darwin and wasm builds in it too, the cache was
+        # 2 GB and took ~80 s just to unpack. Those build in the cross job.
         # The key also hashes this file: main saves only on a key miss, so
-        # without it a step that compiles something new (the windows and
-        # darwin cross-compile) never gets its objects into the cache.
+        # without it a step that compiles something new never gets its
+        # objects into the cache.
         id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-build-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', '.github/workflows/build.yml') }}
+          key: go-test-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', '.github/workflows/build.yml') }}
           restore-keys: |
-            go-build-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
+            go-test-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
       - name: Go Format
         run: gofmt -s -w . && git diff --exit-code
@@ -94,21 +96,6 @@ jobs:
 
       - name: Go Build
         run: go build -o /dev/null ./...
-
-      # The edge and release builds also make macOS and Windows binaries, so
-      # a Linux-only import has to fail here, before it reaches main. Only
-      # compile: the full release build (scripts/release-build.sh, every
-      # target, archives) took ~9 minutes and runs on main in edge.yml.
-      - name: Cross-compile (windows, darwin)
-        run: |
-          GOOS=windows GOARCH=amd64 go build -o /dev/null ./...
-          GOOS=darwin GOARCH=arm64 go build -o /dev/null ./...
-
-      # onctl.sh/play runs onctl in the browser (GOOS=js, web/wasm), and
-      # docu-deploy.yml builds it on main: a change that doesn't compile
-      # there has to fail here, before it stops the docs from deploying.
-      - name: Browser build (wasm)
-        run: web/wasm/build.sh
 
       - name: Go Compile Tests
         if: ${{ inputs.skipTests }}
@@ -135,6 +122,74 @@ jobs:
       - name: Save Go cache
         # main only: a PR's cache is readable by that PR alone, and ~400MB
         # per PR pushed main's entries out of the repo's 10GB cache quota.
+        if: ${{ github.event_name != 'pull_request' && steps.go-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  cross:
+    # The edge and release builds also make macOS and Windows binaries, so
+    # a Linux-only import has to fail here, before it reaches main. Only
+    # compile: the full release build (scripts/release-build.sh, every
+    # target, archives) took ~9 minutes and runs on main in edge.yml.
+    # onctl.sh/play runs onctl in the browser (GOOS=js, web/wasm), and
+    # docu-deploy.yml builds it on main: a change that doesn't compile
+    # there has to fail here, before it stops the docs from deploying.
+    # One job per target, side by side with the tests, each with a cache
+    # of its own (~1 GB: a target's objects for every provider's SDK).
+    name: Cross-compile (${{ matrix.goos }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+          - goos: js
+            goarch: wasm
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+
+      - name: Restore Go cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-cross-${{ matrix.goos }}-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', '.github/workflows/build.yml') }}
+          restore-keys: |
+            go-cross-${{ matrix.goos }}-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
+
+      - name: Go Build
+        if: ${{ matrix.goos != 'js' }}
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -o /dev/null ./...
+
+      - name: Browser build (wasm)
+        if: ${{ matrix.goos == 'js' }}
+        run: web/wasm/build.sh
+
+      - name: Save Go cache
+        # main only, as in the Build job.
         if: ${{ github.event_name != 'pull_request' && steps.go-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

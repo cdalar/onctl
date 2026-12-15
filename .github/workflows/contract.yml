@@ -34,14 +34,28 @@ jobs:
           cache: false
 
       - name: Restore Go cache
+        # A cache of its own: it compiles only pkg/cloud's tests, so the
+        # Build job's (every package, -race) is far more than it needs and
+        # took longer to unpack than the suite takes to run.
+        id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-build-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          key: go-contract-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', '.github/workflows/contract.yml') }}
           restore-keys: |
-            go-build-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
+            go-contract-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
       - name: Contract suite
         run: go test -tags contract -count=1 -run TestContract -v ./pkg/cloud/
+
+      - name: Save Go cache
+        # main only: a PR's cache is readable by that PR alone.
+        if: ${{ github.event_name != 'pull_request' && steps.go-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
