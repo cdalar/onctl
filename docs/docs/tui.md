@@ -16,8 +16,8 @@ onctl --help             # the commands
 
 ## Home
 
-`onctl` opens on Home: a tile per view -- `:repos`, `:runs`, `:backlog`
-and `:vms` -- each with a live count. `enter` on a tile opens the
+`onctl` opens on Home: a tile per view -- `:repos`, `:runs`, `:backlog`,
+`:vms` and `:settings` -- each with a live count. `enter` on a tile opens the
 view; `esc` from a view comes back to Home, and `esc` on Home stays there;
 `q` quits. The runs aren't polled until `:runs` is
 opened, so a session that only looks at VMs never connects to a box.
@@ -137,9 +137,21 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   request. onctl keeps the list; nothing here works the tasks on its own.
   It's listed when it opens, after an action, on `R`, and every minute
   while it shows.
-- `:provider` lists the clouds onctl knows, the current one marked; `enter`
-  switches the tui to that one. `:provider hetzner` switches directly. The
-  pick sticks: the next `onctl`, and every command without `-p` or
+- `:settings` shows where boxes are made and what runs on them: the
+  provider, the agent (Claude Code or OpenCode), your own LLM server and
+  model, whether the API key (`ONCTL_LLM_API_KEY`) is set, the network
+  (direct, or `proxy` through the host's sandbox-proxy), the agent's binary
+  and the rules (harness). Each row says where its value comes from: a
+  flag beats an environment variable, which beats the `agent:` section of the
+  `onctl.yaml` on the File row (see
+  [Defaults in onctl.yaml](./agent#defaults-in-onctlyaml)). `enter` changes a
+  row and writes it to that file, its comments kept. On the Provider row it
+  opens the provider pick. The API key is never written.
+- `:provider` lists the providers onctl knows. The current one is marked
+  with where it came from (`-p`, `ONCTL_CLOUD`, or the saved pick), and the
+  ones this host can't run are greyed with why (fc and ch need Linux, ac a
+  Mac). `enter` switches the tui to that one. `:provider hetzner` switches
+  directly. The pick sticks: the next `onctl`, and every command without `-p` or
   `ONCTL_CLOUD` (`onctl ls`, `onctl ssh`, ...), uses it too. On a
   machine with no `.onctl` directory yet it first offers to run `onctl init`
   (not for `boxes`, which needs no config).

@@ -293,7 +293,7 @@ func runStartArgs(repo, box, task string) []string {
 	args := tuiChildArgs("agent", "--repo", repo, "--box", box, "--mux", "herdr")
 	// Under --egress proxy the token stays on this host, for the proxy:
 	// --github store would be refused.
-	if os.Getenv(envTUIEgress) == "" {
+	if v, _ := findAgentSetting("egress").value(agentFileSettings()); v == "" {
 		args = append(args, "--github", githubStore)
 	}
 	args = append(args, tuiAgentArgs()...)

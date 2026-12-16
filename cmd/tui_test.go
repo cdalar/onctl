@@ -1449,6 +1449,8 @@ func init() {
 	tuiProjectPath = func() (string, error) { return filepath.Join(dir, "tui-project"), nil }
 	projectCachePath = func() (string, error) { return filepath.Join(dir, "projects.json"), nil }
 	projectsDir = func() (string, error) { return filepath.Join(dir, "projects"), nil }
+	// No agent: settings but a test's own (withAgentConfig).
+	agentConfigPath = func() (string, error) { return filepath.Join(dir, "onctl.yaml"), nil }
 }
 
 // A task is a paragraph, not a one-liner: typed past the dialog's width

@@ -491,6 +491,27 @@ Everything after `--` goes to the agent itself:
 onctl agent -- --verbose
 ```
 
+### Defaults in onctl.yaml
+
+`--agent`, `--llm-base-url`, `--llm-model`, `--egress`, `--agent-bin` and
+`--harness` can be set once instead, in the `agent:` section of the
+`onctl.yaml` onctl reads (`./.onctl` before `~/.onctl`), or by an
+environment variable. A flag beats the variable, and the variable beats the
+file. The tui's Settings screen (`:settings`) shows each value and where it
+comes from, and writes this section for you.
+
+```yaml
+agent:
+  name: opencode                  # --agent, ONCTL_AGENT
+  llmBaseURL: http://10.0.0.5:8080 # --llm-base-url, ONCTL_LLM_BASE_URL
+  llmModel: qwen3-coder           # --llm-model, ONCTL_LLM_MODEL
+  egress: proxy                   # --egress, ONCTL_EGRESS
+  agentBin: /opt/agent/opencode   # --agent-bin, ONCTL_AGENT_BIN
+  harness: pr-only                # --harness
+```
+
+The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.
+
 ## Subcommands
 
 | | |

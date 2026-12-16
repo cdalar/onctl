@@ -32,7 +32,12 @@ func TestTUIHomeIsTheOnePlace(t *testing.T) {
 func TestTUIHome(t *testing.T) {
 	m := listed(t, tuiFixture(), 140, 40)
 	m.goHome()
-	m, _ = press(t, m, "G") // the last tile: :vms
+	m, _ = press(t, m, "G") // the last tile: Settings, the small one
+	m, _ = press(t, m, "enter")
+	assert.Equal(t, settingsView, m.top().view)
+	m, _ = press(t, m, "esc")
+	m, _ = press(t, m, "G")
+	m, _ = press(t, m, "left") // :vms
 	m, _ = press(t, m, "enter")
 	assert.Equal(t, vmsView, m.top().view)
 	assert.Contains(t, m.View(), "web")

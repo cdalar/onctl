@@ -28,6 +28,7 @@ var homeTiles = []homeTile{
 	{runsView, "Agents' runs: status and PRs", "run"},
 	{backlogView, "Tasks, a PR each", "item"},
 	{vmsView, "Your VMs, running and paused", "VM"},
+	{settingsView, "Provider, agent, model, network", "setting"},
 }
 
 // homePage is Home.
@@ -75,6 +76,8 @@ func (m tuiModel) tileCount(ht homeTile) string {
 			return "open to list"
 		}
 		return m.backlogCount()
+	case settingsView:
+		return m.settingsSummary()
 	case reposView:
 		s := plural(len(m.repos), "repo")
 		if len(m.projects) > 0 {

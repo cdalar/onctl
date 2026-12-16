@@ -72,7 +72,7 @@ Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-89-generic x86_64)
 root@onctl-test:~# 
 ```
 
-Or browse and manage your VMs and agents in a k9s-style terminal UI: bare `onctl`. It opens on Home, a tile each for your repos (grouped by project), agents' runs, the backlog and your VMs; `esc` from any of them comes back. A key means the same on every table: `n` new, `a` agent, `s` shell, `p` pause/resume, `ctrl-d` delete, `enter` opens. On the VMs `n` creates one and `a` runs a coding agent on it (`onctl agent`); on `:repos`, `a` starts one on a box with the repository cloned (`onctl agent --repo`). `:provider` switches clouds, `?` lists every key.
+Or browse and manage your VMs and agents in a k9s-style terminal UI: bare `onctl`. It opens on Home, a tile each for your repos (grouped by project), agents' runs, the backlog, your VMs and Settings (provider, agent, model, network); `esc` from any of them comes back. A key means the same on every table: `n` new, `a` agent, `s` shell, `p` pause/resume, `ctrl-d` delete, `enter` opens. On the VMs `n` creates one and `a` runs a coding agent on it (`onctl agent`); on `:repos`, `a` starts one on a box with the repository cloned (`onctl agent --repo`). `:provider` switches clouds, `?` lists every key.
 ```
 ❯ onctl
 ```

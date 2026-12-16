@@ -172,7 +172,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	return m, m.fail("unknown command %q (try :repos, :runs, :backlog, :vms, :provider, :help, :q)", words[0])
+	return m, m.fail("unknown command %q (try :repos, :runs, :backlog, :vms, :settings, :provider, :help, :q)", words[0])
 }
 
 // --- the / filter ---------------------------------------------------------
@@ -284,6 +284,11 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if t.view == reposView {
 		if next, cmd, ok := m.handleReposKey(key); ok {
+			return next, cmd
+		}
+	}
+	if t.view == settingsView {
+		if next, cmd, ok := m.handleSettingsKey(key); ok {
 			return next, cmd
 		}
 	}
@@ -486,7 +491,7 @@ func (m *tuiModel) pushHelp() {
 	}
 	lines := []string{"General", ""}
 	general := [][2]string{
-		{":<view> [text]", "switch view: repos, runs, backlog, vms (`:vms web` filters too)"},
+		{":<view> [text]", "switch view: repos, runs, backlog, vms, settings (`:vms web` filters too)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
 		{":help", "this page"}, {":q", "quit (ctrl-c too)"},
 		{"tab", "complete the command; again for the next (`:r` -> `:repos`, `:runs`)"},
@@ -526,6 +531,14 @@ func (m *tuiModel) pushHelp() {
 			"  refresh, and a desktop notification goes out when a Claude starts waiting for you.",
 			"  enter attaches (herdr: ctrl-b q comes back); o opens the PR; P pushes and runs gh pr create --fill;",
 			"  ctrl-d deletes the box, after asking. Off the boxes provider only the VMs onctl agent started a run on from this machine are polled (~/.onctl/agents.json).")
+	}
+	if v == settingsView {
+		lines = append(lines, "", "Settings",
+			"  Where boxes are made and what runs on them. FROM says where each value comes from: a flag of",
+			"  `onctl agent` beats an environment variable (ONCTL_AGENT, ONCTL_LLM_BASE_URL, ONCTL_LLM_MODEL,",
+			"  ONCTL_EGRESS, ONCTL_AGENT_BIN), which beats the agent: section of the onctl.yaml on the File row.",
+			"  enter changes a row: the Provider opens the provider pick (as :provider), the rest are written",
+			"  to onctl.yaml, its comments kept. The API key is ONCTL_LLM_API_KEY's only: never written to a file.")
 	}
 	if v == vmsView {
 		lines = append(lines, "", "VMs",
@@ -703,6 +716,9 @@ func (m tuiModel) switchProvider(name string) (tea.Model, tea.Cmd) {
 	// fc or ch on a Mac: say so now, not at the first create.
 	if err := box.LocalVMMCheck(name, hostOS); err != nil {
 		return m, m.fail("%s", err)
+	}
+	if why := providerUnavailable(name); why != "" {
+		return m, m.fail("%s %s", name, why)
 	}
 	if name == cloudProvider {
 		return m, m.say("already on %s", name)

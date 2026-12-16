@@ -27,6 +27,17 @@ actions:
 #   effort: high                    # effort of a run: low, medium, high, xhigh or max (--effort, ONCTL_CLAUDE_EFFORT)
 #   harnessRepo: boxctl-io/harnesses # repository harness names come from (ONCTL_HARNESS_REPO)
 
+# ---- The coding agent (onctl agent; the tui's Settings writes these) ----
+# Each is overridden by its environment variable, then by its flag. The LLM
+# server's API key is ONCTL_LLM_API_KEY only: never this file.
+# agent:
+#   name: claude-code               # or opencode (--agent, ONCTL_AGENT)
+#   llmBaseURL: http://host:8080    # your LLM server, in place of Anthropic's API (--llm-base-url, ONCTL_LLM_BASE_URL)
+#   llmModel: qwen3-coder           # one of the server's models (--llm-model, ONCTL_LLM_MODEL)
+#   egress: proxy                   # fc only: through the host's sandbox-proxy (--egress, ONCTL_EGRESS)
+#   agentBin: /opt/agent/claude     # the agent's binary, for boxes without internet (--agent-bin, ONCTL_AGENT_BIN)
+#   harness: pr-only                # the rules on the box: none, pr-only, a name or a directory (--harness)
+
 # ---- Hetzner Cloud ----
 hetzner:
   location: fsn1                  # datacenter location
