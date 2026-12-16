@@ -12,8 +12,8 @@ import (
 // enter opens a view; esc on a view comes back here (`:home` from
 // anywhere), and esc here does nothing -- q quits.
 //
-// The runs are polled over ssh, so they aren't listed until :runs is
-// opened: a session that only looks at VMs never connects to a box.
+// The sessions are polled over ssh, so they aren't listed until the
+// Board is opened: a session that only looks at VMs never connects to a box.
 
 // homeTile is one tile: the view it opens and the line saying what it is.
 type homeTile struct {

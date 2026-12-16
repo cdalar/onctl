@@ -1,7 +1,34 @@
 # Shared vocabulary: Task, Agent, Run, Workspace, Box
 
-Status: proposal, for review. The same file is in `cdalar/onctl` and
-`boxctl-io/boxctl-cli`. Keep the two copies identical.
+Status: superseded in onctl by the TUI simplification
+([tui-simplification.md](tui-simplification.md)). The words below are
+how they were before it; boxctl-cli, which kept a copy, is archived.
+
+## The words now
+
+| Word | Means | Where you meet it |
+|---|---|---|
+| **Project** | A group of repos: a `<name>-project` repo with `project.yaml`, notes for agents and its tasks | Repos in the tui, `onctl project` |
+| **Repo** | A repository the agent works in | Repos in the tui, `onctl agent --repo` |
+| **Task** | Something to do, ending in one pull request: an issue | the Board, `onctl backlog add` |
+| **Session** | An agent working on a box, which you can attach to | the Board, `onctl agent`, `onctl agent ls` |
+| **Agent** | The program doing the work, Claude Code or OpenCode, and the model it talks to | Settings, `onctl agent` |
+| **Box** | A VM, microVM or container on any provider | VMs in the tui, `onctl create`, `ls`, `destroy` |
+
+- **Run** went: a session is what you attach to. `onctl runs` went too;
+  `onctl agent ls` lists the sessions.
+- **Workspace** left the Concepts: `--workspace` stays an `onctl agent`
+  flag, and `onctl agent ls --workspaces` lists them.
+- **Backlog** stays as the CLI's name for the tasks (`onctl backlog`);
+  the tui calls the screen the Board.
+- Follow-up runs (`ci_fix`, `conflict_fix`, `change`) and "a few at a
+  time" left with the dispatcher.
+
+The figure is [concepts.svg](../media/concepts.svg).
+
+---
+
+The rest is the proposal as it was, before the TUI simplification.
 
 ## Why
 

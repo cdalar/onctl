@@ -106,6 +106,7 @@ func (s *Server) List(ctx context.Context) ([]run.Run, error) {
 		if r.Branch == "" {
 			asked[i].Branch = l.Branch
 		}
+		asked[i].Started = l.Started
 	}
 	runs = append(runs, asked...)
 	sortRuns(runs)
@@ -115,7 +116,7 @@ func (s *Server) List(ctx context.Context) ([]run.Run, error) {
 // fromLabels is a run as its box's labels have it.
 func fromLabels(vm boxesapi.VM) run.Run {
 	l := vm.Labels
-	r := run.Run{Box: vm.Name, Repo: l[run.LabelRepo], Dir: l[run.LabelProject], Branch: l[run.LabelBranch]}
+	r := run.Run{Box: vm.Name, Repo: l[run.LabelRepo], Dir: l[run.LabelProject], Branch: l[run.LabelBranch], Started: vm.CreatedAt}
 	if r.Dir == "" && r.Repo != "" {
 		repos := strings.Split(r.Repo, ",")
 		_, r.Dir = run.RepoDirs(repos)

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // ProjectMarker on the box records which project it holds, so a box is
@@ -31,6 +32,8 @@ const PRInstruction = "\n\nWhen the task is done: commit your work on the curren
 // it. (Not `run`: the package's tests have a run helper.)
 type Run struct {
 	Box, Repo, Dir, Branch, Mux, Status, PR, Err string
+	// Started is when its box was made; zero when the provider doesn't say.
+	Started time.Time
 }
 
 // Waiting reports whether Claude needs you: herdr's blocked (asking for
