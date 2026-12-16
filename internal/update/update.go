@@ -1,0 +1,301 @@
+// Package update finds onctl's latest release on GitHub, tells whether a
+// build is older, and installs a release over the running binary.
+//
+// It reads releases as scripts/release-build.sh publishes them, the same
+// layout docs/static/get.sh installs from:
+//
+//	onctl-<os>-<arch>.tar.gz   (.zip on windows) holding onctl(.exe)
+//	checksums.txt              sha256sum's format, one line per archive
+package update
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Where releases are looked up and downloaded from; tests point them at a
+// fake server.
+var (
+	APIURL      = "https://api.github.com/repos/cdalar/onctl/releases/latest"
+	DownloadURL = "https://github.com/cdalar/onctl/releases/download"
+)
+
+// maxArchive caps a download: a release archive is about 30 MB.
+const maxArchive = 256 << 20
+
+// reRelease is a published release's tag. GitHub's /releases/latest already
+// skips prereleases; this also keeps the rolling edge tag and any rc out.
+var reRelease = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+
+// reBuild is a build's Version as scripts/release-build.sh stamps it: the
+// tag (or the next patch with -edge) and the commit, v0.1.36-1348e0b.
+var reBuild = regexp.MustCompile(`^(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-[0-9a-f]{7}$`)
+
+// ReleaseVersion is the release part of a build's Version, without the
+// commit: v0.1.36-1348e0b is v0.1.36, v0.1.37-edge-1348e0b is
+// v0.1.37-edge. ok is false for builds that carry no release version
+// (make build, plain go build), which can't be compared with releases.
+func ReleaseVersion(build string) (version string, ok bool) {
+	m := reBuild.FindStringSubmatch(build)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// Newer reports whether release (vX.Y.Z) is newer than current, a
+// ReleaseVersion. A prerelease such as v0.1.37-edge is older than v0.1.37
+// and newer than v0.1.36.
+func Newer(release, current string) bool {
+	r, _, okR := parse(release)
+	c, pre, okC := parse(current)
+	if !okR || !okC {
+		return false
+	}
+	for i := range r {
+		if r[i] != c[i] {
+			return r[i] > c[i]
+		}
+	}
+	return pre
+}
+
+func parse(v string) (n [3]int, prerelease bool, ok bool) {
+	v, _, prerelease = strings.Cut(strings.TrimPrefix(v, "v"), "-")
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return n, false, false
+	}
+	for i, p := range parts {
+		x, err := strconv.Atoi(p)
+		if err != nil {
+			return n, false, false
+		}
+		n[i] = x
+	}
+	return n, prerelease, true
+}
+
+// Latest is the tag of onctl's latest release. GITHUB_TOKEN, when set,
+// lifts GitHub's anonymous rate limit.
+func Latest(ctx context.Context, client *http.Client) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, APIURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GitHub answered %s", resp.Status)
+	}
+	var release struct {
+		TagName string `json:"tag_name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&release); err != nil {
+		return "", err
+	}
+	if !reRelease.MatchString(release.TagName) {
+		return "", fmt.Errorf("latest release %q is not a vX.Y.Z tag", release.TagName)
+	}
+	return release.TagName, nil
+}
+
+// archiveName and binName are this platform's release archive and the
+// binary inside it.
+func archiveName() string {
+	if runtime.GOOS == "windows" {
+		return fmt.Sprintf("onctl-%s-%s.zip", runtime.GOOS, runtime.GOARCH)
+	}
+	return fmt.Sprintf("onctl-%s-%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+}
+
+func binName() string {
+	if runtime.GOOS == "windows" {
+		return "onctl.exe"
+	}
+	return "onctl"
+}
+
+// Install replaces the binary at exe with release tag's, once its archive
+// matches the release's checksums.txt. exe is left as it was on any error.
+func Install(ctx context.Context, client *http.Client, tag, exe string) error {
+	archive := archiveName()
+	sums, err := download(ctx, client, DownloadURL+"/"+tag+"/checksums.txt", 1<<20)
+	if err != nil {
+		return fmt.Errorf("checksums.txt: %w", err)
+	}
+	want := ""
+	for line := range strings.SplitSeq(string(sums), "\n") {
+		if f := strings.Fields(line); len(f) == 2 && f[1] == archive {
+			want = f[0]
+		}
+	}
+	if want == "" {
+		return fmt.Errorf("%s has no %s for this OS and architecture", tag, archive)
+	}
+	data, err := download(ctx, client, DownloadURL+"/"+tag+"/"+archive, maxArchive)
+	if err != nil {
+		return fmt.Errorf("%s: %w", archive, err)
+	}
+	if got := sha256.Sum256(data); hex.EncodeToString(got[:]) != want {
+		return fmt.Errorf("%s does not match checksums.txt", archive)
+	}
+	bin, err := extract(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", archive, err)
+	}
+	return replace(exe, bin)
+}
+
+func download(ctx context.Context, client *http.Client, url string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("download answered %s", resp.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errors.New("download is larger than expected")
+	}
+	return data, nil
+}
+
+// extract is the onctl binary from a release archive.
+func extract(data []byte) ([]byte, error) {
+	if runtime.GOOS == "windows" {
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range zr.File {
+			if f.Name == binName() {
+				rc, err := f.Open()
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = rc.Close() }()
+				return io.ReadAll(io.LimitReader(rc, maxArchive))
+			}
+		}
+		return nil, fmt.Errorf("no %s in the archive", binName())
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return nil, fmt.Errorf("no %s in the archive", binName())
+		}
+		if err != nil {
+			return nil, err
+		}
+		if h.Name == binName() {
+			return io.ReadAll(io.LimitReader(tr, maxArchive))
+		}
+	}
+}
+
+// replace swaps exe for bin: written beside it, then renamed over it, so
+// exe is either the old binary or the new one, never half of either.
+// Windows can't rename over a running binary but can rename it away.
+func replace(exe string, bin []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(exe), ".onctl-update-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(bin); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		old := exe + ".old"
+		_ = os.Remove(old)
+		if err := os.Rename(exe, old); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp.Name(), exe); err != nil {
+			_ = os.Rename(old, exe)
+			return err
+		}
+		return nil
+	}
+	return os.Rename(tmp.Name(), exe)
+}
+
+// checkEvery is how often Check asks GitHub; in between it answers from
+// its state file.
+const checkEvery = 24 * time.Hour
+
+type state struct {
+	CheckedAt time.Time `json:"checked_at"`
+	Latest    string    `json:"latest"`
+}
+
+// Check returns the latest release when it is newer than current (a
+// ReleaseVersion), else "". It asks GitHub at most once a day, keeping the
+// answer in stateFile.
+func Check(ctx context.Context, client *http.Client, stateFile, current string, now time.Time) (string, error) {
+	var s state
+	if data, err := os.ReadFile(stateFile); err == nil {
+		_ = json.Unmarshal(data, &s)
+	}
+	if s.Latest == "" || now.Sub(s.CheckedAt) >= checkEvery || now.Before(s.CheckedAt) {
+		latest, err := Latest(ctx, client)
+		if err != nil {
+			return "", err
+		}
+		s = state{CheckedAt: now, Latest: latest}
+		if data, err := json.Marshal(s); err == nil {
+			_ = os.MkdirAll(filepath.Dir(stateFile), 0o755)
+			_ = os.WriteFile(stateFile, data, 0o644)
+		}
+	}
+	if Newer(s.Latest, current) {
+		return s.Latest, nil
+	}
+	return "", nil
+}

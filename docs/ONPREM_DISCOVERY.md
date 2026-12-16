@@ -91,7 +91,7 @@ Parts of them are built. This document starts from what exists.
 
 ### (a) Installing onctl and setting up the host
 
-- **onctl install:** `docs/static/get.sh` asks the GitHub API for the latest release and downloads it from GitHub releases. onctl has no self-update.
+- **onctl install:** `docs/static/get.sh` asks the GitHub API for the latest release and downloads it from GitHub releases. `onctl update` does the same from the installed binary, only when it is run.
 - **Host setup scripts** (onctl-templates, fetched by name from `templates.onctl.com`):
   - packages from apt
   - Firecracker and Cloud Hypervisor (plus `CLOUDHV.fd`) from GitHub
