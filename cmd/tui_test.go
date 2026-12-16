@@ -1436,6 +1436,50 @@ func TestTUIProviderRemembered(t *testing.T) {
 	}
 }
 
+// A provider picked in the tui is what the next bare `onctl` opens on even
+// with ONCTL_CLOUD exported to another one: ONCTL_CLOUD stays the default
+// for the other commands, the tui keeps its own pick. -p, typed for this
+// run, still beats the pick, and with nothing picked ONCTL_CLOUD is used.
+// The providers list and Settings say which of the three won.
+func TestTUISavedProviderBeatsOnctlCloud(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	origFlag, origUserFlag, origUserEnv := providerFlag, userProviderFlag, userOnctlCloud
+	t.Cleanup(func() { providerFlag, userProviderFlag, userOnctlCloud = origFlag, origUserFlag, origUserEnv })
+	userOnctlCloud = "hetzner"
+
+	saveTUIProvider("aws")
+	providerFlag, userProviderFlag = "", ""
+	if got := tuiProviderOverEnv(); got != "aws" {
+		t.Errorf("saved aws, ONCTL_CLOUD=hetzner: tui on %q, want aws", got)
+	}
+	withCloudProvider(t, "aws")
+	if got := providerSource(); got != "saved pick" {
+		t.Errorf("source = %q, want saved pick", got)
+	}
+
+	providerFlag, userProviderFlag = "gcp", "gcp"
+	if got := tuiProviderOverEnv(); got != "gcp" {
+		t.Errorf("-p gcp, saved aws: tui on %q, want gcp", got)
+	}
+	cloudProvider = "gcp"
+	if got := providerSource(); got != "-p" {
+		t.Errorf("source = %q, want -p", got)
+	}
+
+	path, _ := tuiProviderPath()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	providerFlag, userProviderFlag = "", ""
+	if got := tuiProviderOverEnv(); got != "" {
+		t.Errorf("nothing saved or -p: got %q, want ONCTL_CLOUD left to decide", got)
+	}
+	cloudProvider = "hetzner"
+	if got := providerSource(); got != "ONCTL_CLOUD" {
+		t.Errorf("source = %q, want ONCTL_CLOUD", got)
+	}
+}
+
 // The tests' tuis keep their active project, and the projects found, in a
 // directory of their own, not in ~/.onctl: a developer's saved project
 // would otherwise change :backlog in every test, and u on :repos would

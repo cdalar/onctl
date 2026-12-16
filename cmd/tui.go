@@ -83,9 +83,6 @@ func runTUI() error {
 			flash, flashErr = err.Error(), true
 		} else {
 			saveTUIProvider(name)
-			if userOnctlCloud != "" && userOnctlCloud != name {
-				flash += fmt.Sprintf(" (ONCTL_CLOUD=%s in your shell still wins next time; unset it to keep %s)", userOnctlCloud, name)
-			}
 		}
 	}
 }
@@ -129,9 +126,13 @@ const (
 )
 
 // userOnctlCloud is ONCTL_CLOUD as the shell set it, before -p or a
-// switch in the tui overwrites it: when set, it picks the provider over
-// the one saved here.
+// switch in the tui overwrites it. Commands take it over the provider
+// saved here; the tui takes the saved one over it (tuiProvider).
 var userOnctlCloud = os.Getenv("ONCTL_CLOUD")
+
+// userProviderFlag is -p as given to the tui, before the saved pick or a
+// switch fills providerFlag in (providerSource).
+var userProviderFlag string
 
 // tuiProviderPath, ~/.onctl/tui-provider, holds the provider last
 // picked in the tui, which every later onctl command uses when neither
@@ -196,11 +197,14 @@ func runBareRoot(cmd *cobra.Command, args []string) error {
 }
 
 // tuiProvider sets the provider up as rootCmd's PersistentPreRunE does
-// for a subcommand, which it skips for the bare root. With none named
-// (-p, ONCTL_CLOUD) or picked before, it sets none: the tui asks for one
-// on its providers list (picking).
+// for a subcommand, which it skips for the bare root. -p wins, then the
+// provider picked in the tui before, then ONCTL_CLOUD: a pick made here
+// sticks even with ONCTL_CLOUD exported for the other commands. With none
+// of them, it sets none: the tui asks for one on its providers list
+// (picking).
 func tuiProvider() error {
-	useSavedProvider()
+	userProviderFlag = providerFlag
+	providerFlag = tuiProviderOverEnv()
 	if providerFlag == "" && os.Getenv("ONCTL_CLOUD") == "" {
 		return nil
 	}
@@ -212,6 +216,15 @@ func tuiProvider() error {
 	}
 	initProvider(cloudProvider)
 	return nil
+}
+
+// tuiProviderOverEnv is the provider the tui takes over ONCTL_CLOUD: -p,
+// else the one last picked in the tui; "" leaves it to ONCTL_CLOUD.
+func tuiProviderOverEnv() string {
+	if providerFlag != "" {
+		return providerFlag
+	}
+	return loadTUIProvider()
 }
 
 // quietLogs keeps the provider code's log lines (main.go sends them to
