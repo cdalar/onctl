@@ -16,11 +16,15 @@ onctl --help             # the commands
 
 ## Home
 
-`onctl` opens on Home: a tile per view -- `:repos`, `:board`, `:vms` and
-`:settings` -- each with a live count. `enter` on a tile opens the
+`onctl` opens on Home: a tile per view -- `:repos`, `:board` and `:vms`
+-- each with a live count. `enter` on a tile opens the
 view; `esc` from a view comes back to Home, and `esc` on Home stays there;
 `q` quits. The agent sessions aren't polled until the Board is
 opened, so a session of the tui that only looks at VMs never connects to a box.
+
+Settings isn't a tile: `,` opens it from anywhere (`:settings` too), over the
+page you're on, and `esc` comes back to that page. The header shows the
+provider and the agent, so you see what's set without opening it.
 
 ![onctl tui: the VMs view](/img/tui/vms.png)
 
@@ -154,7 +158,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   has been opened, and a desktop notification goes out when an agent
   starts waiting for you; the tasks and pull requests are listed when it
   opens, after an action, on `R`, and every minute while it shows.
-- `:settings` shows where boxes are made and what runs on them: the
+- Settings (`,`, or `:settings`) shows where boxes are made and what runs on them: the
   provider, the agent (Claude Code or OpenCode), your own LLM server and
   model, whether the API key (`ONCTL_LLM_API_KEY`) is set, the network
   (direct, or `proxy` through the host's sandbox-proxy), the agent's binary

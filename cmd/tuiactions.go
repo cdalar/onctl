@@ -164,7 +164,9 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, m.openView(providersView)
 	}
-	if v := findView(words[0]); v != nil {
+	if v := findView(words[0]); v == settingsView {
+		return m, m.openSettings()
+	} else if v != nil {
 		cmd := m.openView(v)
 		if len(words) > 1 {
 			// `:vms web` opens the view filtered, like k9s's `:pods nginx`.
@@ -316,6 +318,8 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		m.pushHelp()
 		return m, nil
+	case ",":
+		return m, m.openSettings()
 	case "esc":
 		switch {
 		case m.filter.Value() != "":
@@ -462,6 +466,8 @@ func (m tuiModel) handleTextKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.command.Focus()
 	case "?":
 		m.pushHelp()
+	case ",":
+		return m, m.openSettings()
 	case "y":
 		return m.showJSON()
 	case "d", "enter":
@@ -489,6 +495,7 @@ func (m *tuiModel) pushHelp() {
 		{":<view> [text]", "switch view: repos, board, vms, settings (`:vms web` filters too)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
 		{":help", "this page"}, {":q", "quit (ctrl-c too)"},
+		{", (comma)", "Settings, over the page you're on; esc comes back to it (:settings too)"},
 		{"tab", "complete the command; again for the next (`:se` -> `:settings `)"},
 		{"/text", "filter the rows; esc clears"},
 		{"j/k ↑/↓", "move; ctrl-f/ctrl-b page; g/G top/bottom"},

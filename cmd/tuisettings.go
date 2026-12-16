@@ -201,15 +201,22 @@ func providerUnavailable(name string) string {
 	return ""
 }
 
-// settingsSummary is the Settings tile's line: the provider and agent.
-func (m tuiModel) settingsSummary() string {
+// currentAgent is the agent onctl agent runs, for the header's Agent line.
+func currentAgent() string {
 	agent, _ := findAgentSetting("name").value(agentFileSettings())
 	if agent == "" {
 		agent = agentClaude
 	}
-	p := cloudProvider
-	if p == "" {
-		p = "no provider"
+	return agent
+}
+
+// openSettings is , (and :settings): Settings over the page you're on,
+// not a view of its own -- esc comes back to that page.
+func (m *tuiModel) openSettings() tea.Cmd {
+	if t := m.top(); t.kind == pageTable && t.view == settingsView {
+		return nil
 	}
-	return p + ", " + agent
+	m.push(page{kind: pageTable, view: settingsView})
+	m.filter.SetValue("")
+	return m.list(settingsView.resource)
 }

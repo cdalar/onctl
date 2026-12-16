@@ -27,7 +27,6 @@ var homeTiles = []homeTile{
 	{reposView, "Your repos, by project", "repo"},
 	{boardView, "Tasks and the sessions on them", "task"},
 	{vmsView, "Your VMs, running and paused", "VM"},
-	{settingsView, "Provider, agent, model, network", "setting"},
 }
 
 // homePage is Home.
@@ -60,8 +59,6 @@ func (m tuiModel) tileCount(ht homeTile) string {
 		return m.vmCounts()
 	case boardView:
 		return m.boardCount()
-	case settingsView:
-		return m.settingsSummary()
 	case reposView:
 		s := plural(len(m.repos), "repo")
 		if len(m.projects) > 0 {
@@ -194,6 +191,8 @@ func (m tuiModel) handleHomeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.command.Focus()
 	case "?":
 		m.pushHelp()
+	case ",":
+		return m, m.openSettings()
 	case "R", "ctrl+r", "f5":
 		return m, m.refresh()
 	case "q":

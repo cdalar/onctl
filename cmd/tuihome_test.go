@@ -32,12 +32,7 @@ func TestTUIHomeIsTheOnePlace(t *testing.T) {
 func TestTUIHome(t *testing.T) {
 	m := listed(t, tuiFixture(), 140, 40)
 	m.goHome()
-	m, _ = press(t, m, "G") // the last tile: Settings, the small one
-	m, _ = press(t, m, "enter")
-	assert.Equal(t, settingsView, m.top().view)
-	m, _ = press(t, m, "esc")
-	m, _ = press(t, m, "G")
-	m, _ = press(t, m, "left") // :vms
+	m, _ = press(t, m, "G") // the last tile: VMs
 	m, _ = press(t, m, "enter")
 	assert.Equal(t, vmsView, m.top().view)
 	assert.Contains(t, m.View(), "web")
@@ -56,6 +51,40 @@ func TestTUIHome(t *testing.T) {
 
 	_, cmd := press(t, m, "q")
 	assert.NotNil(t, cmd, "q on Home quits")
+}
+
+// Settings isn't a place like the others: no tile on Home, and , opens
+// it over whatever page you're on -- Home, a view, a text page -- with
+// esc coming back to that page, not to Home. :settings does the same. The
+// header carries what it sets that you want to see everywhere.
+func TestTUISettingsOverThePage(t *testing.T) {
+	m := listed(t, tuiFixture(), 140, 40)
+	m.goHome()
+	for _, ht := range homeTiles {
+		assert.NotEqual(t, settingsView, ht.view, "no Settings tile")
+	}
+	assert.Regexp(t, `Agent:\s+claude-code`, m.View())
+	assert.Contains(t, m.View(), "<,>")
+
+	m, _ = press(t, m, ",")
+	assert.Equal(t, settingsView, m.top().view)
+	m, _ = press(t, m, ",")
+	assert.Len(t, m.pages, 2, ", on Settings opens no second one")
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, pageHome, m.top().kind)
+
+	_ = m.openView(vmsView)
+	m, _ = press(t, m, ",")
+	assert.Equal(t, settingsView, m.top().view)
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, vmsView, m.top().view, "esc comes back to the view , was pressed on")
+
+	m, _ = press(t, m, ":")
+	m = typeIn(t, m, "settings")
+	m, _ = press(t, m, "enter")
+	assert.Equal(t, settingsView, m.top().view)
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, vmsView, m.top().view, ":settings is , too")
 }
 
 // ctrl-t did switch between the VMs and the agents; with one Home it

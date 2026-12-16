@@ -517,7 +517,7 @@ onctl agent -- --verbose
 `--harness` can be set once instead, in the `agent:` section of the
 `onctl.yaml` onctl reads (`./.onctl` before `~/.onctl`), or by an
 environment variable. A flag beats the variable, and the variable beats the
-file. The tui's Settings screen (`:settings`) shows each value and where it
+file. The tui's Settings screen (`,`, or `:settings`) shows each value and where it
 comes from, and writes this section for you.
 
 ```yaml

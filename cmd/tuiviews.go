@@ -43,7 +43,7 @@ type tableView struct {
 
 // commonHotkeys apply in every table view.
 var commonHotkeys = []hotkey{
-	{":", "command"}, {"/", "filter"}, {"?", "help"}, {"R", "refresh"}, {"esc", "back"}, {"q", "quit"},
+	{":", "command"}, {"/", "filter"}, {"?", "help"}, {",", "settings"}, {"R", "refresh"}, {"esc", "back"}, {"q", "quit"},
 }
 
 // rowKeys is what a key on a row means, in every view that has it
