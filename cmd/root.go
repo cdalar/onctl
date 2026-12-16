@@ -52,7 +52,7 @@ var (
 				return nil
 			}
 			switch cmd.Name() {
-			case "init", "version", "help", "import", "login", "logout", "host-agent", "capabilities", "__complete", "__completeNoDesc":
+			case "init", "version", "update", "help", "import", "login", "logout", "host-agent", "capabilities", "__complete", "__completeNoDesc":
 				return nil
 			}
 			// `onctl completion <shell>` only prints a script; the install
@@ -142,7 +142,10 @@ func InterruptHandled() bool { return interruptHandled.Load() }
 
 func Execute() error {
 	log.Println("[DEBUG] Args: " + strings.Join(os.Args, ","))
-	return rootCmd.Execute()
+	notice := startUpdateNotice(os.Args[1:])
+	err := rootCmd.Execute()
+	notice(os.Stderr)
+	return err
 }
 
 // flagError is cobra's error for a bad flag, with where the usage went
