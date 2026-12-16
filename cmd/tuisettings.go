@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/cdalar/onctl/pkg/box"
@@ -112,8 +113,39 @@ var settingRows = []settingRow{
 			return path, ""
 		},
 		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			return m, m.say("the settings above are this file's agent: section; a flag, then an environment variable, wins over it")
+			path, err := agentConfigPath()
+			if err != nil {
+				return m, m.fail("no onctl.yaml to edit: %v (onctl init makes one)", err)
+			}
+			return m, editFile(path)
 		}},
+}
+
+// editFile opens path in your editor -- $VISUAL, else $EDITOR, else vi --
+// with the terminal handed over, and comes back to the tui when it quits.
+// Settings read the file again as they show, so what you saved is what
+// they say.
+func editFile(path string) tea.Cmd {
+	c := editorCommand(path)
+	return tea.ExecProcess(c, func(err error) tea.Msg {
+		if err != nil {
+			return tuiFlashMsg{text: fmt.Sprintf("editing %s with %s: %v", path, c.Args[0], err), isErr: true}
+		}
+		return tuiFlashMsg{text: "edited " + path}
+	})
+}
+
+// editorCommand is your editor on path: $VISUAL, else $EDITOR (either
+// may carry flags, "code -w"), else vi.
+func editorCommand(path string) *exec.Cmd {
+	argv := strings.Fields(os.Getenv("VISUAL"))
+	if len(argv) == 0 {
+		argv = strings.Fields(os.Getenv("EDITOR"))
+	}
+	if len(argv) == 0 {
+		argv = []string{"vi"}
+	}
+	return exec.Command(argv[0], append(argv[1:], path)...)
 }
 
 var settingsView = &tableView{

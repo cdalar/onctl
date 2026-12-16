@@ -196,3 +196,34 @@ func TestTUIProviderPickSaysWhy(t *testing.T) {
 	withHostOS(t, "linux")
 	assert.Equal(t, "needs a Mac", providerUnavailable("ac"))
 }
+
+// enter on Settings' File row opens the file it shows in your editor --
+// $VISUAL, else $EDITOR, flags and all, else vi -- and what you save there
+// is what the rows say once you're back.
+func TestTUISettingsEditFile(t *testing.T) {
+	tuiFlashFor = 0
+	path := withAgentConfig(t)
+	m := listed(t, tuiFixture(), 160, 40)
+	m, _ = press(t, m, ":")
+	m = typeIn(t, m, "settings")
+	m, _ = press(t, m, "enter")
+	m.top().selected = "file"
+	m, cmd := press(t, m, "enter")
+	require.NotNil(t, cmd, "the editor, with the terminal handed over")
+	assert.False(t, m.flashErr)
+
+	editor := filepath.Join(t.TempDir(), "editor")
+	require.NoError(t, os.WriteFile(editor, []byte("#!/bin/sh\n[ \"$1\" = -w ] && shift\nprintf 'agent:\\n  name: opencode\\n' > \"$1\"\n"), 0o755))
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", editor+" -w")
+	c := editorCommand(path)
+	assert.Equal(t, []string{editor, "-w", path}, c.Args)
+	require.NoError(t, c.Run())
+	assert.Regexp(t, `Agent\s+opencode\s+onctl.yaml`, m.View())
+
+	t.Setenv("VISUAL", "nano")
+	assert.Equal(t, []string{"nano", path}, editorCommand(path).Args, "VISUAL first")
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "")
+	assert.Equal(t, []string{"vi", path}, editorCommand(path).Args, "vi with neither")
+}
