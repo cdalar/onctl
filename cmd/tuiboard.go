@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -190,7 +191,7 @@ var boardView = &tableView{
 			if n == 0 {
 				continue
 			}
-			rows = append(rows, tableRow{key: "g:" + grp.title, cells: []string{fmt.Sprintf("%s (%d)", grp.title, n), "", "", "", ""}})
+			rows = append(rows, tableRow{key: "g:" + grp.title, heading: true, cells: []string{fmt.Sprintf("%s (%d)", grp.title, n), "", "", "", ""}})
 			for _, e := range entries {
 				if int(e.group) != g {
 					continue
@@ -426,11 +427,15 @@ func (m tuiModel) pickUp(it *backlog.Item) (tea.Model, tea.Cmd) {
 	}); err != nil {
 		return m, m.fail("marking #%d as picked up: %v", id, err)
 	}
+	// The Board's copy too, until the next listing: a second a on the
+	// row would start a second session.
+	it.State = backlog.Active
+	it.Runs = append(it.Runs, backlog.Run{Kind: backlog.Code, Box: box, Started: time.Now(), Launched: true})
 	args := sessionArgs(it.Repo, box, it.Goal)
 	if m.activeProject != "" {
 		args = append(args, "--project", m.activeProject)
 	}
-	return m.claudeChild(fmt.Sprintf("#%d", id), box, args)
+	return m.claudeChildFor(id, fmt.Sprintf("#%d", id), box, args)
 }
 
 // sessionArgs is the `onctl agent` command line of a session the Board
@@ -466,7 +471,39 @@ func (m tuiModel) redo(repo string, pr int, ask string) (tea.Model, tea.Cmd) {
 			return m, m.fail("recording #%d's session: %v", id, err)
 		}
 	}
-	return m.claudeChild(fmt.Sprintf("%s#%d", repo, pr), box, sessionArgs(repo, box, ask, "--pr", strconv.Itoa(pr)))
+	return m.claudeChildFor(m.redoItem, fmt.Sprintf("%s#%d", repo, pr), box, sessionArgs(repo, box, ask, "--pr", strconv.Itoa(pr)))
+}
+
+// endFailedRun ends task item's run on box, whose `onctl agent` failed:
+// recorded as failed, with why, and a task with no other run going is
+// queued again -- not left waiting on a box that may never have been made.
+// Its flash is the failure: "starting #3: why; it's queued again".
+func (m *tuiModel) endFailedRun(item int, box, why string) tea.Cmd {
+	if item == 0 || box == "" {
+		return nil
+	}
+	return m.backlogAct(item, "start", func(ctx context.Context, l *backlog.Local) (string, error) {
+		queued := false
+		err := l.Change(ctx, item, func(it *backlog.Item) error {
+			now := time.Now()
+			for i := range it.Runs {
+				if r := &it.Runs[i]; r.Box == box && r.Ended == nil {
+					r.Ended, r.Outcome, r.Error = &now, backlog.OutcomeFailed, why
+				}
+			}
+			if it.State == backlog.Active && it.Current() == nil {
+				it.State, queued = backlog.Queued, true
+			}
+			return nil
+		})
+		switch {
+		case err != nil:
+			return "", fmt.Errorf("%s (and recording that on the task failed: %w)", why, err)
+		case queued:
+			return "", fmt.Errorf("%s; it's queued again", why)
+		}
+		return "", errors.New(why)
+	})
 }
 
 // askMerge is m on a READY row: squash-merge at the head CI passed on --

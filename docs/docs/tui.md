@@ -148,9 +148,14 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   onctl only reads here: the tasks, the sessions on their boxes, and each
   pull request's checks on GitHub. Nothing starts on its own. `n` queues a
   task on one of the active project's repositories (asking which), or with
-  no active project on the one you pick in `:repos` (`enter`). `a` on a
+  no active project on the one you pick in `:repos` (`enter`). A long
+  description gets a short title, which is all the Board and the task's
+  issue title show: the LLM server in Settings writes it, else
+  `claude -p` on this machine, else it is the description's first
+  sentence. The agent gets the title and the whole description. `a` on a
   queued task picks it up: a session on a new box with the task as its
-  first message, you attached. `enter` attaches to a session, or shows a
+  first message, you attached. If that session fails to start, its run is
+  recorded as failed with why, and the task goes back to QUEUED. `enter` attaches to a session, or shows a
   task. `m` squash-merges a READY pull request at the commit CI passed on
   (asking first). `r` asks what to change and starts a session on the pull
   request's branch. `ctrl-d` deletes a session's box, or closes a task

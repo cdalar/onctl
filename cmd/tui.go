@@ -288,6 +288,7 @@ type (
 	tuiClaudeDoneMsg struct { // `onctl agent --repo` from :repos ended
 		repo   string
 		box    string // the box it ran on; "" for the repo's own
+		item   int    // the Board's task the session is a run of; 0 for none
 		err    error
 		stderr string
 		said   string // what to say when it went well, instead of that it ended (the page's local LLM session)
@@ -358,6 +359,9 @@ type tuiModel struct {
 	loaded  map[string]bool  // resources listed at least once
 	loading map[string]bool  // listings in flight
 	listErr map[string]error // why a resource's last listing failed
+	// listAgain are the listings an action asked for while one was in
+	// flight, which may have read the list from before the action.
+	listAgain map[string]bool
 	// listErrShown is the error text of each resource's failing listing the
 	// popup has been opened for, so a refresh that fails the same way
 	// doesn't open it again every 15 seconds.
@@ -448,6 +452,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		c:             box.Wrap(cloudProvider, p),
 		loaded:        map[string]bool{},
 		loading:       map[string]bool{},
+		listAgain:     map[string]bool{},
 		listErr:       map[string]error{},
 		listErrShown:  map[string]string{},
 		pages:         []page{homePage(), {kind: pageTable, view: vmsView}},
@@ -493,6 +498,19 @@ func (m *tuiModel) pop() {
 		m.pages = m.pages[:len(m.pages)-1]
 	}
 	m.pickRepo = nil // leaving the :repos n sent you to, without a pick
+}
+
+// listAfterAction lists resource again now that an action changed it: at
+// once, or, with a listing already in flight, once that one is back.
+func (m *tuiModel) listAfterAction(resource string) tea.Cmd {
+	if m.loading[resource] {
+		if m.listAgain == nil {
+			m.listAgain = map[string]bool{}
+		}
+		m.listAgain[resource] = true
+		return nil
+	}
+	return m.list(resource)
 }
 
 // list fetches one resource; "" (a view made of what's known) is
@@ -686,6 +704,10 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tuiListMsg:
 		delete(m.loading, msg.resource)
+		if m.listAgain[msg.resource] {
+			delete(m.listAgain, msg.resource)
+			return m, m.list(msg.resource)
+		}
 		if msg.resource == "backlog" && msg.project != m.activeProject {
 			return m, nil // listed before the project changed: not this backlog
 		}
@@ -755,7 +777,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		delete(m.pending, msg.name)
 		var relist tea.Cmd
 		if msg.relist != "" {
-			relist = m.list(msg.relist)
+			relist = m.listAfterAction(msg.relist)
 		}
 		if msg.err != nil {
 			return m, tea.Batch(m.fail("%s %s: %v", presentTense(msg.verb), msg.name, msg.err), m.refresh(), relist)
@@ -815,7 +837,11 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tuiClaudeDoneMsg:
 		if msg.err != nil {
-			return m, tea.Batch(m.fail("claude on %s: %s", msg.repo, claudeFailure(msg.stderr, msg.err)), m.refresh())
+			why := claudeFailure(msg.stderr, msg.err)
+			if end := m.endFailedRun(msg.item, msg.box, why); end != nil {
+				return m, tea.Batch(m.refresh(), end) // it says why
+			}
+			return m, tea.Batch(m.fail("claude on %s: %s", msg.repo, why), m.refresh())
 		}
 		if msg.said != "" {
 			return m, tea.Batch(m.say("%s", msg.said), m.refresh())
@@ -900,9 +926,24 @@ func (m *tuiModel) rows() []tableRow {
 		}
 	}
 	if len(rows) > 0 {
+		t.cursor = rowAt(rows, t.cursor, 1)
 		t.selected = rows[t.cursor].key
 	}
 	return rows
+}
+
+// rowAt is the first row from i on, in direction dir (1 down, -1 up),
+// that isn't a heading; the nearest one the other way when there's none
+// that way, and i when every row is a heading.
+func rowAt(rows []tableRow, i, dir int) int {
+	for _, d := range []int{dir, -dir} {
+		for j := i; j >= 0 && j < len(rows); j += d {
+			if !rows[j].heading {
+				return j
+			}
+		}
+	}
+	return i
 }
 
 // currentRow is the row under the cursor, nil with none.
@@ -954,7 +995,11 @@ func (m *tuiModel) move(n int) {
 	if len(rows) == 0 {
 		return
 	}
-	t.cursor = min(max(t.cursor+n, 0), len(rows)-1)
+	dir := 1
+	if n < 0 {
+		dir = -1
+	}
+	t.cursor = rowAt(rows, min(max(t.cursor+n, 0), len(rows)-1), dir)
 	t.selected = rows[t.cursor].key
 }
 
@@ -965,9 +1010,9 @@ func (m *tuiModel) moveTo(last bool) {
 	if len(rows) == 0 {
 		return
 	}
-	t.cursor = 0
+	t.cursor = rowAt(rows, 0, 1)
 	if last {
-		t.cursor = len(rows) - 1
+		t.cursor = rowAt(rows, len(rows)-1, -1)
 	}
 	t.selected = rows[t.cursor].key
 }
