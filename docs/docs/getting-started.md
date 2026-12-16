@@ -245,7 +245,7 @@ the sandbox; `ch` has no pause/resume yet.
 
 - **[Terminal UI](./tui)**: bare `onctl` is all of the above as a k9s-style
   view, one key set on every table: `n` new, `a` agent, `s` shell,
-  `p` pause/resume, `ctrl-d` delete; `:repos`, `:runs`, `:provider`.
+  `p` pause/resume, `ctrl-d` delete; `:repos`, `:board`, `:provider`.
 - **[A coding agent on a box](./agent)**: `onctl agent` runs a coding agent
   (Claude Code, or OpenCode) on a box with your project on it.
 - **[Hosted boxes](./boxes)**: `onctl login`, and the commands only hosted

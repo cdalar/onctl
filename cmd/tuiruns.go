@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"errors"
 
 	"os"
@@ -15,49 +16,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// `:runs`: the boxes running Claude (runs.go), with what Claude is
-// doing -- herdr's status: working, blocked, idle, done -- and its pull
-// request. n asks for a task (on which repo: newOnRepo) and the run
-// starts on a new box. The boxes are polled on the tui's
-// tick once the view has been opened, in whichever view is showing, so a
-// desktop notification still goes out when a Claude starts waiting.
-
-var runsView = &tableView{
-	name:     "runs",
-	title:    "Runs",
-	resource: "runs",
-	columns:  []string{"BOX", "REPO", "BRANCH", "CLAUDE", "PULL REQUEST"},
-	stateCol: 3,
-	empty:    "No runs. Press n to start one.",
-	hotkeys: []hotkey{
-		{"enter", "attach"}, {"n", "new"}, {"o", "open PR"}, {"P", "push+PR"}, {"ctrl-d", "delete"},
-	},
-	rows: func(m *tuiModel) []tableRow {
-		var rows []tableRow
-		for _, s := range m.runs {
-			status, state := s.Status, s.Status
-			if s.Err != "" {
-				status, state = "error: "+s.Err, "dead"
-			}
-			rows = append(rows, tableRow{
-				key:   s.Box,
-				state: state,
-				cells: []string{s.Box, orDash(s.Repo), orDash(s.Branch), status, orDash(s.PR)},
-			})
-		}
-		return rows
-	},
-}
-
-// runOn is the run on the box named box, nil when there's none.
-func (m *tuiModel) runOn(box string) *boxrun.Run {
-	for i := range m.runs {
-		if m.runs[i].Box == box {
-			return &m.runs[i]
-		}
-	}
-	return nil
-}
+// The Board's sessions (tuiboard.go): the boxes running an agent
+// (runs.go), with what it is doing -- herdr's status: working, blocked,
+// idle, done -- and its pull request; and the task prompt the tui's n
+// and r ask in.
 
 // gotRuns takes a poll's runs, notifying for each that started
 // waiting since the last one.
@@ -70,45 +32,6 @@ func (m *tuiModel) gotRuns(runs []boxrun.Run) {
 		m.runStatuses[s.Box] = s.Status
 	}
 	m.runs = runs
-}
-
-// handleRunsKey is the runs view's own keys; ok is false for the
-// keys every table has.
-func (m tuiModel) handleRunsKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
-	r := m.currentRow()
-	var s *boxrun.Run
-	if r != nil {
-		s = m.runOn(r.key)
-	}
-	switch key {
-	case "n":
-		next, cmd := m.newOnRepo("the run", tuiModel.askTask)
-		return next, cmd, true
-	case "enter":
-		if s == nil {
-			return m, nil, true
-		}
-		next, cmd := m.attachRun(*s)
-		return next, cmd, true
-	case "o":
-		switch {
-		case s == nil:
-		case s.PR == "":
-			return m, m.fail("%s has no pull request yet", s.Box), true
-		default:
-			openbrowser(s.PR)
-		}
-		return m, nil, true
-	case "P":
-		if s == nil {
-			return m, nil, true
-		}
-		return m, tea.Batch(m.openPR(*s), m.say("pushing %s and opening a pull request…", s.Box)), true
-	case "ctrl+d":
-		next, cmd := m.askDestroy()
-		return next, cmd, true
-	}
-	return m, nil, false
 }
 
 // landOn shows view after :repos started something for it: back to it
@@ -125,15 +48,10 @@ func (m *tuiModel) landOn(view *tableView) tea.Cmd {
 type taskKind int
 
 const (
-	taskForRun     taskKind = iota // a new run (:runs)
-	taskForBacklog                 // a new backlog item (:backlog)
+	taskForBacklog taskKind = iota // a new task (the Board, :repos)
+	taskForRedo                    // r on the Board: what to change on the pull request taskItem
 	taskForSetting                 // an agent setting typed in (:settings); taskRepo is its key
 )
-
-// askTask opens the prompt for a task on repo: its description, for a new run.
-func (m tuiModel) askTask(repo string) (tea.Model, tea.Cmd) {
-	return m.askText(taskForRun, repo, 0, "what should Claude do on "+repo+"? (it opens a pull request when done)")
-}
 
 // askText opens the task prompt for kind, about repo (and item).
 func (m tuiModel) askText(kind taskKind, repo string, item int, ask string) (tea.Model, tea.Cmd) {
@@ -144,7 +62,7 @@ func (m tuiModel) askText(kind taskKind, repo string, item int, ask string) (tea
 // startTask readies the prompt for kind, asking ask; the caller focuses it.
 func (m *tuiModel) startTask(kind taskKind, repo string, item int, ask string) {
 	m.tasking, m.taskRepo, m.taskFor, m.taskItem, m.taskAsk = true, repo, kind, item, ask
-	m.taskProject = ""
+	m.taskProject, m.redoItem = "", 0
 	m.task.SetValue("")
 	m.task.EchoMode = textinput.EchoNormal
 }
@@ -152,12 +70,12 @@ func (m *tuiModel) startTask(kind taskKind, repo string, item int, ask string) {
 // taskTitle is the task dialog's title: what the text typed is for.
 func (m tuiModel) taskTitle() string {
 	switch m.taskFor {
-	case taskForBacklog:
-		return "New backlog task on " + m.taskRepo
+	case taskForRedo:
+		return fmt.Sprintf("Redo %s#%d", m.taskRepo, m.taskItem)
 	case taskForSetting:
 		return "Settings: " + m.taskRepo
 	}
-	return "New run on " + m.taskRepo
+	return "New task on " + m.taskRepo
 }
 
 func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -178,41 +96,14 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.tasking = false
 		m.task.Blur()
-		switch m.taskFor {
-		case taskForBacklog:
-			return m.addBacklogTask(m.taskRepo, task)
+		if m.taskFor == taskForRedo {
+			return m.redo(m.taskRepo, m.taskItem, task)
 		}
-		return m.startRun(m.taskRepo, task)
+		return m.addBacklogTask(m.taskRepo, task)
 	}
 	var cmd tea.Cmd
 	m.task, cmd = m.task.Update(msg)
 	return m, cmd
-}
-
-// startRun runs `onctl agent` for the run in the foreground (its
-// progress and the GitHub token prompt show), on a new box named after
-// the repo and the task, and goes back to the runs view.
-func (m tuiModel) startRun(repo, task string) (tea.Model, tea.Cmd) {
-	taken := map[string]bool{}
-	for _, vm := range m.vms {
-		taken[vm.Name] = true
-	}
-	n, err := generateName(repoBoxPrefix(repo), task, func(s string) bool { return taken[s] })
-	if err != nil {
-		return m, m.fail("naming a box for %s: %v", repo, err)
-	}
-	box := n.box()
-	if err := boxrun.AddToRegistry(box, repo); err != nil {
-		return m, m.fail("remembering %s: %v", box, err)
-	}
-	land := m.landOn(runsView)
-	args := runStartArgs(repo, box, task)
-	if m.taskProject != "" {
-		// A project's run: its notes on the box too.
-		args = append([]string{args[0], "--project", m.taskProject}, args[1:]...)
-	}
-	next, cmd := m.runChild("start", box, args)
-	return next, tea.Batch(land, cmd)
 }
 
 // attachRun hands the terminal to the run on its box.

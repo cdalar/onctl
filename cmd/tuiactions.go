@@ -96,9 +96,9 @@ func tuiCommands() []string {
 }
 
 // completeCommand is tab (step 1) and shift-tab (-1) at the `:` prompt:
-// the first word becomes the first command it starts (`:r` ->
-// `:repos `), and while the line is still that completion, tab again
-// goes on to the next (`:runs `), round and round; the candidates
+// the first word becomes the first command it starts (`:se` ->
+// `:settings `), and while the line is still that completion, tab again
+// goes on to the next one it starts, round and round; the candidates
 // are flashed, the one filled in marked. Once the command has an
 // argument, tab does nothing.
 func (m tuiModel) completeCommand(step int) (tea.Model, tea.Cmd) {
@@ -172,7 +172,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	return m, m.fail("unknown command %q (try :repos, :runs, :backlog, :vms, :settings, :provider, :help, :q)", words[0])
+	return m, m.fail("unknown command %q (try :repos, :board, :vms, :settings, :provider, :help, :q)", words[0])
 }
 
 // --- the / filter ---------------------------------------------------------
@@ -272,13 +272,8 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.picking && !pickingKeys[key] {
 		return m, nil
 	}
-	if t.view == runsView {
-		if next, cmd, ok := m.handleRunsKey(key); ok {
-			return next, cmd
-		}
-	}
-	if t.view == backlogView {
-		if next, cmd, ok := m.handleBacklogKey(key); ok {
+	if t.view == boardView {
+		if next, cmd, ok := m.handleBoardKey(key); ok {
 			return next, cmd
 		}
 	}
@@ -491,10 +486,10 @@ func (m *tuiModel) pushHelp() {
 	}
 	lines := []string{"General", ""}
 	general := [][2]string{
-		{":<view> [text]", "switch view: repos, runs, backlog, vms, settings (`:vms web` filters too)"},
+		{":<view> [text]", "switch view: repos, board, vms, settings (`:vms web` filters too)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
 		{":help", "this page"}, {":q", "quit (ctrl-c too)"},
-		{"tab", "complete the command; again for the next (`:r` -> `:repos`, `:runs`)"},
+		{"tab", "complete the command; again for the next (`:se` -> `:settings `)"},
 		{"/text", "filter the rows; esc clears"},
 		{"j/k ↑/↓", "move; ctrl-f/ctrl-b page; g/G top/bottom"},
 		{"esc", "back to the previous page, and from a view to Home"}, {"R", "refresh now (the VMs also every " + tuiRefreshEvery.String() + ")"},
@@ -522,15 +517,20 @@ func (m *tuiModel) pushHelp() {
 			"  to pause or destroy), or r, the repo's own box, claude-<name>, which later a's come back to.",
 			"  The lists are cached (~/.onctl/repos.json, projects.json) and asked of GitHub again when an hour old, or with R.")
 	}
-	if v == runsView {
-		lines = append(lines, "", "Runs",
-			"  The boxes running Claude, polled over ssh: CLAUDE is herdr's status (working, blocked, idle, done).",
-			"  n asks which repo (the active project's, or one picked in :repos) and the task: `onctl agent --repo` runs detached on a new box,",
-			"  in herdr, with a GitHub token stored there (ONCTL_GITHUB_TOKEN, else asked), and Claude is asked",
-			"  to open a pull request when it's done. Once this view has been opened the boxes are polled on every",
-			"  refresh, and a desktop notification goes out when a Claude starts waiting for you.",
-			"  enter attaches (herdr: ctrl-b q comes back); o opens the PR; P pushes and runs gh pr create --fill;",
-			"  ctrl-d deletes the box, after asking. Off the boxes provider only the VMs onctl agent started a run on from this machine are polled (~/.onctl/agents.json).")
+	if v == boardView {
+		lines = append(lines, "", "Board",
+			"  The tasks (the active project's backlog, `onctl backlog`) and the agent sessions working on them, grouped:",
+			"  NEEDS YOU (a session waiting for an answer, a pull request whose CI failed or that conflicts),",
+			"  READY (CI passed and no session at work), WORKING (sessions running, yours too), QUEUED (no session yet).",
+			"  onctl only reads here: the tasks, the sessions on their boxes (polled over ssh, herdr's status), and each",
+			"  pull request's checks on GitHub. Nothing starts on its own.",
+			"  n queues a task (which repo: the active project's, or one picked in :repos). a on a queued task starts",
+			"  a session on a new box with the task as its first message, you attached (herdr: ctrl-b q comes back).",
+			"  enter attaches to a session, or shows a task; m squash-merges a READY pull request at the commit CI",
+			"  passed on (asking first); r asks what to change and starts a session on the pull request's branch;",
+			"  P pushes a session's branch and runs gh pr create --fill; o opens the pull request; ctrl-d deletes a",
+			"  session's box, or closes a task (asking first). Once the Board has been opened the sessions are polled",
+			"  on every refresh, and a desktop notification goes out when an agent starts waiting for you.")
 	}
 	if v == settingsView {
 		lines = append(lines, "", "Settings",

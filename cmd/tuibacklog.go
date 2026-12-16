@@ -11,55 +11,17 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// `:backlog`: `onctl backlog` in the tui -- the open items, each a task
-// ending in one pull request, acted on as the backlog's commands do. It
-// lists every repo's items; n asks for a task (on which repo: newOnRepo)
-// and queues it; m merges a ready item, ctrl-d cancels one. Nothing here
-// works the tasks: onctl only reads them.
+// The backlog's open items, each a task ending in one pull request: the
+// Board's tasks (tuiboard.go). n queues one, as `onctl backlog add`
+// does. Nothing here works the tasks: onctl only reads them.
 //
 // With repositories named (onctl backlog repos) the backlog is their
 // issues, and listing it reads every item's issue and comments, so it is
-// listed when the view opens, after an action, on R, and otherwise only
-// every backlogRefreshEvery while the view is showing.
+// listed when the Board opens, after an action, on R, and otherwise only
+// every backlogRefreshEvery while the Board is showing.
 
-// backlogRefreshEvery paces the view's own refreshes.
+// backlogRefreshEvery paces the Board's own refreshes of the tasks.
 const backlogRefreshEvery = time.Minute
-
-var backlogView = &tableView{
-	name:     "backlog",
-	title:    "Backlog",
-	resource: "backlog",
-	columns: []string{
-		"ID", "PRI", "REPO", "STATE", "RUN", "PR", "NOTE", "TASK",
-	},
-	stateCol: 3,
-	empty:    "The backlog is empty. Press n to add a task.",
-	hotkeys: []hotkey{
-		{"enter", "details"}, {"n", "new"}, {"m", "merge"}, {"o", "open PR"},
-		{"y", "json"}, {"ctrl-d", "delete"},
-	},
-	rows: func(m *tuiModel) []tableRow {
-		var rows []tableRow
-		for _, it := range m.backlog {
-			state, colour := string(it.State), ""
-			switch {
-			case it.ReadySHA != "":
-				state, colour = "ready", "done" // yours to merge
-			case it.State == backlog.Active:
-				colour = "running"
-			case it.State == backlog.NeedsYou:
-				colour = "blocked"
-			}
-			id := strconv.Itoa(it.ID)
-			rows = append(rows, tableRow{
-				key:   id,
-				state: colour,
-				cells: []string{id, strconv.Itoa(it.Priority), it.Repo, state, backlogRunText(it), backlogPRText(it), orDash(it.Note), firstLine(it.Goal)},
-			})
-		}
-		return rows
-	},
-}
 
 // listBacklog is the backlog's open items, as `onctl backlog` lists
 // them.
@@ -89,7 +51,7 @@ func (m *tuiModel) backlogLocal() *backlog.Local {
 	return m.bl
 }
 
-// switchBacklog makes :backlog the active project's, now that it
+// switchBacklog makes the Board's tasks the active project's, now that it
 // changed: its own items.
 func (m *tuiModel) switchBacklog() {
 	m.bl, m.backlog, m.backlogAt = nil, nil, time.Time{}
@@ -105,102 +67,6 @@ func (m *tuiModel) backlogItem(key string) *backlog.Item {
 		}
 	}
 	return nil
-}
-
-// backlogCount is the backlog tile's line: "3 open, 1 ready, 1 needs you".
-func (m tuiModel) backlogCount() string {
-	ready, needs := 0, 0
-	for _, it := range m.backlog {
-		switch {
-		case it.ReadySHA != "":
-			ready++
-		case it.State == backlog.NeedsYou:
-			needs++
-		}
-	}
-	s := fmt.Sprintf("%d open", len(m.backlog))
-	if ready > 0 {
-		s += fmt.Sprintf(", %d ready", ready)
-	}
-	if needs > 0 {
-		s += fmt.Sprintf(", %d need you", needs)
-	}
-	return s
-}
-
-// handleBacklogKey is the backlog view's own keys; ok is false for the
-// keys every table has.
-func (m tuiModel) handleBacklogKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
-	var it *backlog.Item
-	if r := m.currentRow(); r != nil {
-		it = m.backlogItem(r.key)
-	}
-	switch key {
-	case "n":
-		next, cmd := m.newOnRepo("the task", tuiModel.askBacklogTask)
-		return next, cmd, true
-	case "enter":
-		if it != nil {
-			m.describeBacklogItem(it.ID)
-		}
-		return m, nil, true
-	case "y":
-		if it != nil {
-			id := it.ID
-			m.push(page{kind: pageText, title: fmt.Sprintf("#%d.json", id), lines: jsonLines(it),
-				refresh: func(m *tuiModel) []string {
-					if it := m.backlogItem(strconv.Itoa(id)); it != nil {
-						return jsonLines(it)
-					}
-					return nil
-				}})
-		}
-		return m, nil, true
-	case "o":
-		switch {
-		case it == nil:
-		case it.PR == 0:
-			return m, m.fail("#%d has no pull request yet", it.ID), true
-		default:
-			openbrowser(fmt.Sprintf("https://github.com/%s/pull/%d", it.Repo, it.PR))
-		}
-		return m, nil, true
-	case "m":
-		if it == nil {
-			return m, nil, true
-		}
-		if it.ReadySHA == "" {
-			return m, m.fail("#%d isn't ready to merge (%s)", it.ID, orDash(it.Note)), true
-		}
-		id, repo, pr := it.ID, it.Repo, it.PR
-		m.ask(fmt.Sprintf("Merge %s#%d?", repo, pr), []string{
-			fmt.Sprintf("Squash-merges #%d's pull request at the commit CI passed on (%s).", id, shortSHA(it.ReadySHA)),
-			"A push since then makes GitHub refuse it.",
-		}, func(m tuiModel) (tea.Model, tea.Cmd) {
-			return m, m.backlogAct(id, "merge", func(ctx context.Context, l *backlog.Local) (string, error) {
-				it, err := backlogMergeItem(ctx, l, id, "squash")
-				if err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("merged %s#%d; #%d is done", it.Repo, it.PR, id), nil
-			})
-		})
-		return m, nil, true
-	case "ctrl+d":
-		if it == nil {
-			return m, nil, true
-		}
-		id := it.ID
-		m.ask(fmt.Sprintf("Cancel #%d?", id), []string{
-			"Closes the task. Its pull request and branch stay.",
-		}, func(m tuiModel) (tea.Model, tea.Cmd) {
-			return m, m.backlogAct(id, "cancel", func(ctx context.Context, l *backlog.Local) (string, error) {
-				return fmt.Sprintf("cancelled #%d", id), l.Cancel(ctx, id)
-			})
-		})
-		return m, nil, true
-	}
-	return m, nil, false
 }
 
 // backlogAct does one thing to the backlog in the background, flashing
@@ -225,14 +91,14 @@ func (m *tuiModel) backlogActOn(l *backlog.Local, id int, verb string, do func(c
 }
 
 // addBacklogTask queues task on repo, as `onctl backlog add` does: on the
-// backlog shown, or the project's n on :repos was under.
+// Board's backlog, or the project's n on :repos was under.
 func (m tuiModel) addBacklogTask(repo, task string) (tea.Model, tea.Cmd) {
 	l := m.backlogLocal()
 	var land tea.Cmd
 	if m.taskProject != "" && !strings.EqualFold(m.taskProject, m.activeProject) {
-		l = backlogLocalFor(m.taskProject) // another project's: :backlog doesn't show it
+		l = backlogLocalFor(m.taskProject) // another project's: the Board doesn't show it
 	} else {
-		land = m.landOn(backlogView)
+		land = m.landOn(boardView)
 	}
 	return m, tea.Batch(land, m.backlogActOn(l, 0, "add", func(ctx context.Context, l *backlog.Local) (string, error) {
 		it, err := l.Add(ctx, repo, task, "", "", 0)

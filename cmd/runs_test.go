@@ -26,19 +26,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRunStartArgs(t *testing.T) {
-	args := strings.Join(runStartArgs("cdalar/onctl", "onctl-x-1a2b", "fix the bug"), " ")
-	// herdr is what reports blocked/done; with tmux nothing would notify.
-	assert.Contains(t, args, "--mux herdr")
-	// A detached Claude has no forwarded GitHub credentials, so without a
-	// stored token it couldn't push or open the PR it's asked for.
-	assert.Contains(t, args, "--github store")
-	assert.Contains(t, args, "--detach")
-	// A new box per run, never the repo's shared one.
-	assert.Contains(t, args, "--box onctl-x-1a2b")
-	assert.Contains(t, args, "fix the bug"+boxrun.PRInstruction)
-}
-
 func TestAgentsRegistry(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "agents.json")
 	prev := boxrun.RegistryPath
@@ -52,24 +39,17 @@ func TestAgentsRegistry(t *testing.T) {
 	assert.Equal(t, map[string]string{"a": "o/a", "b": "o/b"}, boxrun.ReadRegistry())
 }
 
-// :runs in the tui: the runs come in with each poll, a desktop
-// notification goes out only when a Claude starts waiting (not for what
-// was already waiting when the view opened), n -> repo -> task starts a
-// run on a new box and comes back to :runs, and :repos opened on
-// its own still asks which box, as before.
-func TestTUIRuns(t *testing.T) {
+// The Board's sessions come in with each poll: a waiting one needs you,
+// a working one is WORKING, a session with no task shows as one. A
+// desktop notification goes out only when an agent starts waiting (not
+// for what was already waiting when the Board opened), and from then on
+// the sessions are polled whichever view shows.
+func TestTUIBoardSessions(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
-	dir := t.TempDir()
-	origCache, origList, origReg, origNotify := repoCachePath, listGitHubRepos, boxrun.RegistryPath, notifyDesktop
-	t.Cleanup(func() {
-		repoCachePath, listGitHubRepos, boxrun.RegistryPath, notifyDesktop = origCache, origList, origReg, origNotify
-	})
-	repoCachePath = func() (string, error) { return filepath.Join(dir, "repos.json"), nil }
-	listGitHubRepos = func(context.Context) ([]ghRepo, error) {
-		return []ghRepo{{FullName: "acme/web", PushedAt: time.Now()}}, nil
-	}
-	boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
+	stubBacklogHere(t, &mergeForge{})
+	origNotify := notifyDesktop
+	t.Cleanup(func() { notifyDesktop = origNotify })
 	var notified []string
 	var mu sync.Mutex
 	notifyDesktop = func(title, _ string) { mu.Lock(); notified = append(notified, title); mu.Unlock() }
@@ -80,70 +60,39 @@ func TestTUIRuns(t *testing.T) {
 		return append([]string(nil), notified...)
 	}
 
-	m := listed(t, tuiFixture(), 140, 40)
-	_ = m.openView(runsView) // its poll is ssh; the test delivers the runs itself
+	m := openBoard(t)
+	m.runStatuses = nil // as if this were the first poll
 	poll := func(runs ...boxrun.Run) {
 		next, _ := m.Update(tuiListMsg{resource: "runs", runs: runs})
 		m = next.(tuiModel)
 	}
 	poll(boxrun.Run{Box: "db", Status: "working"}, boxrun.Run{Box: "web", Repo: "acme/web", Status: "blocked"})
-	assert.Equal(t, "db web", keys(m.rows()))
-	assert.Empty(t, notifications(), "already waiting when the view opened")
+	assert.Equal(t, "g:NEEDS YOU s:web g:WORKING s:db", keys(m.rows()))
+	assert.Contains(t, m.View(), "● a session, no task")
+	assert.Contains(t, m.View(), "waiting for you")
+	assert.Empty(t, notifications(), "already waiting when the Board opened")
 	poll(boxrun.Run{Box: "db", Status: "blocked"}, boxrun.Run{Box: "web", Repo: "acme/web", Status: "blocked"})
 	assert.Equal(t, []string{"Claude is waiting: db"}, notifications())
-	assert.Contains(t, m.View(), "blocked")
+	assert.Equal(t, "2 need you", m.tileCount(homeTile{view: boardView}))
 
-	// Polled from now on in any view, so the notification doesn't need
-	// :runs on screen.
-	assert.True(t, m.loaded["runs"])
+	// Polled from now on in any view.
+	m.openView(vmsView)
+	m.refresh()
+	assert.True(t, m.loading["runs"])
+	delete(m.loading, "runs")
+	_ = m.openView(boardView)
+	delete(m.loading, "runs")
 
-	// n with no active project: :repos, to pick the repo; esc goes back
-	// without one, and enter there picks it and asks for the task.
-	m, cmd := press(t, m, "n")
-	assert.Equal(t, reposView, m.top().view)
-	assert.Contains(t, m.flash, "which repo is the run on")
-	for _, msg := range runCmd(cmd) {
-		if lm, ok := msg.(tuiListMsg); ok {
-			next, _ := m.Update(lm)
-			m = next.(tuiModel)
-		}
-	}
-	m, _ = press(t, m, "esc")
-	require.Equal(t, runsView, m.top().view)
-	assert.Nil(t, m.pickRepo, "esc drops the pick")
-	m, _ = press(t, m, "n")
-	m, _ = press(t, m, "enter")
-	assert.True(t, m.tasking, "n asks for the run's task")
-	assert.Nil(t, m.dialog)
-	m = typeIn(t, m, "fix login")
-	view := m.View()
-	assert.Len(t, strings.Split(view, "\n"), 40, "the task dialog fits in the screen")
-	// Asked in a dialog, as a's which-box question is.
-	assert.Contains(t, view, "New run on acme/web")
-	assert.Contains(t, view, "fix login")
-	assert.Contains(t, view, "<esc> cancel")
-	m, cmd = press(t, m, "enter")
-	assert.NotNil(t, cmd, "onctl agent runs")
-	assert.False(t, m.tasking)
-	assert.Equal(t, runsView, m.top().view, "back to the runs")
-	reg := boxrun.ReadRegistry()
-	assert.Len(t, reg, 1)
-	for box, repo := range reg {
-		assert.True(t, strings.HasPrefix(box, "web-fix-login-"), box)
-		assert.Equal(t, "acme/web", repo)
-	}
-
-	// ctrl-d on a run is the VM's destroy, asked first.
-	m.top().selected = "web"
+	// ctrl-d on a session is its box's destroy, asked first.
+	m.top().selected = "s:web"
 	m, _ = press(t, m, "ctrl+d")
 	assert.NotNil(t, m.dialog)
 	m.dialog = nil
 
-	// :repos opened by itself: a asks which box.
-	_ = m.openView(reposView)
+	// a on a session: it has one; enter attaches.
 	m, _ = press(t, m, "a")
-	assert.False(t, m.tasking)
-	assert.NotNil(t, m.dialog)
+	assert.True(t, m.flashErr)
+	assert.Contains(t, m.flash, "enter attaches")
 }
 
 // --- the box side, run for real against a fake box -------------------------
@@ -320,13 +269,13 @@ func TestTUIRunsPushPR(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	root, log, _ := fakeRunBox(t)
 	dir, bare := boxProject(t, root)
-	m := listed(t, tuiFixture(), 140, 40)
-	_ = m.openView(runsView)
+	stubBacklogHere(t, &mergeForge{})
+	m := openBoard(t)
 	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "gone"}, {Box: "web", Dir: dir}}})
 	m = next.(tuiModel)
 
 	pressP := func(box string) tuiModel {
-		m.top().selected = box
+		m.top().selected = "s:" + box
 		mm, cmd := press(t, m, "P")
 		am := hasAction(cmd)
 		if !assert.NotNil(t, am) {
@@ -348,85 +297,85 @@ func TestTUIRunsPushPR(t *testing.T) {
 	assert.Contains(t, m.flash, "pushing gone: can't reach the box")
 }
 
-// The runs view's other keys, and what's around them.
-func TestTUIRunsKeys(t *testing.T) {
+// The Board's keys on a session: o without a pull request says so,
+// enter hands the terminal to the box (one that can't be reached says
+// so), r asks what to change on a session's pull request and starts a
+// session on its branch.
+func TestTUIBoardSessionKeys(t *testing.T) {
 	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	fakeRunBox(t)
+	stubBacklogHere(t, &mergeForge{})
 	dir := t.TempDir()
 	prevReg := boxrun.RegistryPath
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
 	boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
 
-	m := listed(t, tuiFixture(), 140, 40)
-	_ = m.openView(runsView)
-
-	// No runs: the keys that act on one do nothing.
-	for _, k := range []string{"enter", "o", "P"} {
+	m := openBoard(t)
+	// Nothing on the board: the keys that act on a row do nothing.
+	for _, k := range []string{"enter", "o", "P", "a", "m", "r"} {
 		mm, cmd := press(t, m, k)
 		assert.Nil(t, cmd, k)
 		assert.Empty(t, mm.flash, k)
 	}
 
-	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "gone"}, {Box: "web", Mux: "herdr"}}})
+	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "gone"}, {Box: "web", Repo: "acme/web", Mux: "herdr"}}})
 	m = next.(tuiModel)
 
-	// Polled on every refresh from now on, whichever view shows.
-	m.openView(vmsView)
-	m.refresh()
-	assert.True(t, m.loading["runs"])
-	delete(m.loading, "runs")
-	_ = m.openView(runsView)
-
-	// o with no pull request yet says so, rather than opening nothing.
-	m.top().selected = "web"
+	m.top().selected = "s:web"
 	m, _ = press(t, m, "o")
 	assert.True(t, m.flashErr)
-	assert.Equal(t, "web has no pull request yet", m.flash)
+	assert.Equal(t, "no pull request yet", m.flash)
+	m = ack(t, m)
+	m, _ = press(t, m, "r")
+	assert.True(t, m.flashErr, "r needs a pull request")
 	m = ack(t, m)
 
-	// enter hands the terminal to the box; one that can't be reached says so.
 	_, cmd := press(t, m, "enter")
 	assert.NotNil(t, cmd)
-	m.top().selected = "gone"
+	m.top().selected = "s:gone"
 	m, cmd = press(t, m, "enter")
 	assert.Equal(t, "can't reach gone", m.flash)
 	assert.NotNil(t, cmd, "the flash's timer")
 	m = ack(t, m)
 
-	// The help page explains the view.
+	// The help page explains the Board.
 	m, _ = press(t, m, "?")
-	assert.Contains(t, strings.Join(m.top().lines, "\n"), "n asks which repo (the active project's, or one picked in :repos)")
+	assert.Contains(t, strings.Join(m.top().lines, "\n"), "Nothing starts on its own.")
 	m.pop()
 
-	// A run's start coming back says what happens next.
-	next, _ = m.Update(tuiChildDoneMsg{verb: "start", name: "web-x-1a2b"})
+	// r on a session with a pull request: what to change, then a session
+	// on its branch (--pr), on a new box.
+	next, _ = m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "web", Repo: "acme/web", Status: "idle", PR: "https://github.com/acme/web/pull/7"}}})
 	m = next.(tuiModel)
-	assert.Contains(t, m.flash, "Claude is working on web-x-1a2b")
-
-	// The task prompt: esc cancels, an empty description starts nothing.
-	ask := func() {
-		next, _ := m.askTask("acme/web")
-		m = next.(tuiModel)
-	}
-	ask()
-	m, cmd = press(t, m, "enter")
-	assert.True(t, m.tasking)
-	assert.Nil(t, cmd)
+	m.top().selected = "s:web"
+	m, _ = press(t, m, "r")
+	require.True(t, m.tasking)
+	assert.Contains(t, m.View(), "Redo acme/web#7")
+	m, _ = press(t, m, "enter")
+	assert.True(t, m.tasking, "an empty change starts nothing")
 	m, _ = press(t, m, "esc")
 	assert.False(t, m.tasking)
+	m, _ = press(t, m, "r")
+	m = typeIn(t, m, "rename the flag")
+	m, cmd = press(t, m, "enter")
+	assert.NotNil(t, cmd, "onctl agent --pr 7, in the foreground")
+	reg := boxrun.ReadRegistry()
+	require.Len(t, reg, 1)
+	for box := range reg {
+		assert.True(t, strings.HasPrefix(box, "web-rename-flag-"), box)
+	}
 
 	// A box that couldn't be remembered isn't started: off the boxes
-	// provider it would never be polled, and nobody would be told when
-	// its Claude waits.
+	// provider it would never be polled.
 	boxrun.RegistryPath = func() (string, error) { return "", errors.New("no home") }
-	ask()
-	m = typeIn(t, m, "fix login")
+	m, _ = press(t, m, "r")
+	m = typeIn(t, m, "again")
 	m, cmd = press(t, m, "enter")
 	assert.True(t, m.flashErr)
-	assert.Contains(t, m.flash, "remembering web-fix-login-")
+	assert.Contains(t, m.flash, "remembering web-again-")
 	for _, msg := range runCmd(cmd) {
-		_, isExec := msg.(tuiChildDoneMsg)
+		_, isExec := msg.(tuiClaudeDoneMsg)
 		assert.False(t, isExec, "no onctl agent ran")
 	}
 }
@@ -637,27 +586,6 @@ func TestRunsDefaultsToBoxes(t *testing.T) {
 		require.NoError(t, rootCmd.PersistentPreRunE(tc.cmd, nil), tc.cmd.Name())
 		assert.Equal(t, tc.want, cloudProvider, tc.cmd.Name())
 	}
-}
-
-// The tui has no flags for `onctl agent`, so a run's agent, LLM and egress
-// come from its environment -- and --egress proxy refuses the --github store
-// a run otherwise gets, so the two can't both be there.
-func TestRunStartArgsAgentEnv(t *testing.T) {
-	for _, e := range []string{envTUIAgent, envTUILLM, envTUILLMName, envTUIAgBin, envTUIEgress} {
-		t.Setenv(e, "")
-	}
-	plain := strings.Join(runStartArgs("o/r", "b", "x"), " ")
-	assert.Contains(t, plain, "--github store")
-	assert.NotContains(t, plain, "--agent")
-	assert.NotContains(t, plain, "--egress")
-
-	t.Setenv(envTUIAgent, "opencode")
-	t.Setenv(envTUILLM, "http://10.0.0.1:8000")
-	t.Setenv(envTUIEgress, "proxy")
-	args := strings.Join(runStartArgs("o/r", "b", "x"), " ")
-	assert.Contains(t, args, "--agent opencode --llm-base-url http://10.0.0.1:8000 --egress proxy")
-	assert.NotContains(t, args, "--github")
-	assert.Contains(t, strings.Join(claudeArgs("web"), " "), "--agent opencode")
 }
 
 func TestRepoBoxPrefixAzureDevOps(t *testing.T) {
