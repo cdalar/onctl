@@ -270,6 +270,11 @@ func (m tuiModel) askProjectBox(repo string) (tea.Model, tea.Cmd) {
 // claudeChild hands the terminal to `onctl <args>` (claude on what), on
 // box, "" for what's own; see claudeRepo.
 func (m tuiModel) claudeChild(what, box string, args []string) (tea.Model, tea.Cmd) {
+	return m.claudeChildFor(0, what, box, args)
+}
+
+// claudeChildFor is claudeChild for a run of the Board's task item.
+func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea.Model, tea.Cmd) {
 	exe, err := os.Executable()
 	if err != nil {
 		return m, m.fail("finding onctl: %v", err)
@@ -278,7 +283,7 @@ func (m tuiModel) claudeChild(what, box string, args []string) (tea.Model, tea.C
 	tail := &tailBuffer{max: 4096}
 	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
 	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
-		return tuiClaudeDoneMsg{repo: what, box: box, err: err, stderr: tail.String()}
+		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String()}
 	})
 }
 

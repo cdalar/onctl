@@ -101,7 +101,12 @@ func (m tuiModel) addBacklogTask(repo, task string) (tea.Model, tea.Cmd) {
 		land = m.landOn(boardView)
 	}
 	return m, tea.Batch(land, m.backlogActOn(l, 0, "add", func(ctx context.Context, l *backlog.Local) (string, error) {
-		it, err := l.Add(ctx, repo, task, "", "", 0)
+		// The title goes first: the Board's row and the issue's title.
+		goal := strings.TrimSpace(task)
+		if title := taskTitle(ctx, goal); title != goal {
+			goal = title + "\n\n" + goal
+		}
+		it, err := l.Add(ctx, repo, goal, "", "", 0)
 		if err != nil {
 			return "", err
 		}

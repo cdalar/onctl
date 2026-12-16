@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -95,13 +96,27 @@ func TestTUIBoardTasks(t *testing.T) {
 	assert.Equal(t, "#2", m.top().title)
 	m.pop()
 
-	// A heading does nothing.
-	m.top().selected = "g:READY"
-	for _, k := range []string{"enter", "a", "m", "r", "o", "y", "ctrl+d"} {
-		mm, cmd := press(t, m, k)
-		assert.Nil(t, cmd, k)
-		assert.Nil(t, mm.dialog, k)
+	// The cursor never rests on a group's heading, which has nothing to
+	// act on: it opens on the first task and steps over the headings.
+	m.top().selected = ""
+	at := func(m tuiModel) string { return m.currentRow().key }
+	assert.Equal(t, "t:3", at(m), "opens on the first task, not NEEDS YOU")
+	for _, step := range []struct{ key, want string }{
+		{"j", "t:2"}, {"j", "t:1"}, {"j", "t:1"}, {"k", "t:2"}, {"k", "t:3"}, {"k", "t:3"},
+	} {
+		m, _ = press(t, m, step.key)
+		assert.Equal(t, step.want, at(m), step.key)
 	}
+	m.moveTo(true)
+	assert.Equal(t, "t:1", at(m), "end")
+	m.moveTo(false)
+	assert.Equal(t, "t:3", at(m), "home: not the NEEDS YOU above it")
+	m.move(3)
+	assert.Equal(t, "t:1", at(m), "page down")
+	m.move(-4)
+	assert.Equal(t, "t:3", at(m), "page up, past the top")
+	m.top().selected = "g:READY" // a heading's key, as from an old selection
+	assert.Equal(t, "t:2", at(m), "moved off the heading, to its first task")
 }
 
 // m merges only a READY pull request, asks first, and merges at the
@@ -189,6 +204,53 @@ func TestTUIBoardAdd(t *testing.T) {
 	assert.Equal(t, "t:1", keys(m.rows()), "/ narrows the rows")
 }
 
+// A long description gets a title, and the Board shows only that: the
+// goal is the title, a blank line, then the description as typed, which
+// is what the agent is given.
+func TestTUIBoardAddTitle(t *testing.T) {
+	path := stubBacklogHere(t, &mergeForge{})
+	withTitleModel(t, "Fix Escape in provider selection", nil)
+	m := openBoard(t)
+	m.repos = []ghRepo{{FullName: "o/r"}}
+	m.loaded["repos"] = true
+	desc := "after entering the settings. inside the provider selection, pressing escape should return me to the main settings page"
+
+	m, _ = press(t, m, "n")
+	m, _ = press(t, m, "enter")
+	m = typeIn(t, m, desc)
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+
+	q, _ := backlog.Load(path)
+	require.Len(t, q.Items, 1)
+	assert.Equal(t, "Fix Escape in provider selection\n\n"+desc, q.Items[0].Goal)
+	v := m.View()
+	assert.Contains(t, v, "#1 Fix Escape in provider selection")
+	assert.NotContains(t, v, "pressing escape", "the description isn't on the Board")
+}
+
+// A task added while the Board's first listing is still out shows up
+// when that listing is back, without R: the listing may have read the
+// tasks from before the add, so it's done again.
+func TestTUIBoardAddWhileListing(t *testing.T) {
+	stubBacklogHere(t, &mergeForge{})
+	m := openBoard(t)
+	m.repos = []ghRepo{{FullName: "o/r"}}
+	m.loaded["repos"] = true
+
+	m.loading["backlog"] = true // the Board's listing, from before the add
+	m, _ = press(t, m, "n")
+	m, _ = press(t, m, "enter")
+	m = typeIn(t, m, "add a README")
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.Contains(t, m.flash, "queued #1 on o/r")
+
+	next, more := m.Update(tuiListMsg{resource: "backlog"}) // read before the add: empty
+	m = deliver(t, next.(tuiModel), more)
+	assert.Equal(t, "g:QUEUED t:1", keys(m.rows()))
+}
+
 // a on a queued task starts a session you're attached to, with the task
 // as its first message -- never a detached -p -- on a new box the task
 // is marked working on, so the Board shows the two as one row. Nothing
@@ -219,12 +281,53 @@ func TestTUIBoardPickUp(t *testing.T) {
 	assert.True(t, strings.HasPrefix(box, "r-fix-bug-"), box)
 	assert.Equal(t, "o/r", boxrun.ReadRegistry()[box])
 
+	// The Board knows at once, before the next listing: a second a
+	// doesn't start a second session.
+	m, _ = press(t, m, "a")
+	assert.True(t, m.flashErr, "a again on a task just picked up")
+	m = ack(t, m)
+	q, _ = backlog.Load(path)
+	assert.Len(t, q.Item(1).Runs, 1)
+
 	// Its session shows up on the next poll: one row, the task's.
 	m = deliver(t, m, m.list("backlog"))
 	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: box, Repo: "o/r", Status: "working"}}})
 	m = next.(tuiModel)
 	assert.Equal(t, "g:NEEDS YOU t:3 g:READY t:2 g:WORKING t:1", keys(m.rows()))
 	assert.Contains(t, m.View(), box)
+}
+
+// When onctl agent fails to start a task's session -- no box made -- the
+// run is ended as failed with why, and the task is queued again: it isn't
+// left under NEEDS YOU with a session that never was ("its session is
+// gone"), and a picks it up again. The failure is said once, in red.
+func TestTUIBoardPickUpFails(t *testing.T) {
+	path := stubBacklogHere(t, boardForge())
+	seedBacklog(t, path)
+	withCloudProvider(t, "hetzner")
+	dir := t.TempDir()
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
+	m := openBoard(t)
+
+	m.top().selected = "t:1"
+	m, _ = press(t, m, "a")
+	q, _ := backlog.Load(path)
+	box := q.Item(1).Runs[0].Box
+
+	next, cmd := m.Update(tuiClaudeDoneMsg{repo: "#1", box: box, item: 1, err: errors.New("exit status 1"), stderr: "Error: HCLOUD_TOKEN is not set"})
+	m = deliver(t, next.(tuiModel), cmd)
+	q, _ = backlog.Load(path)
+	it := q.Item(1)
+	assert.Equal(t, backlog.Queued, it.State)
+	require.Len(t, it.Runs, 1)
+	assert.NotNil(t, it.Runs[0].Ended)
+	assert.Equal(t, backlog.OutcomeFailed, it.Runs[0].Outcome)
+	assert.Equal(t, "HCLOUD_TOKEN is not set", it.Runs[0].Error)
+	assert.Contains(t, m.View(), "starting #1: HCLOUD_TOKEN is not set; it's queued again")
+	m = ack(t, m)
+	assert.Contains(t, keys(m.rows()), "g:QUEUED t:1")
 }
 
 // The tasks are listed again on the tui's tick only while the Board

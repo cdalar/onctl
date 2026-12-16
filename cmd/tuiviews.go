@@ -19,9 +19,10 @@ import (
 // an image or size name), cells are the columns, and state colours the
 // STATE column.
 type tableRow struct {
-	key   string
-	cells []string
-	state string
+	key     string
+	cells   []string
+	state   string
+	heading bool // a group's title (the Board's NEEDS YOU, ...): the cursor passes over it
 }
 
 // hotkey is one entry of the header's legend and the help page.

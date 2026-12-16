@@ -354,7 +354,12 @@ func (s *Issues) gone(ctx context.Context, n int) (string, error) {
 
 // open opens the issue for an item fn added, returning its number.
 func (s *Issues) open(ctx context.Context, it *Item) (int, error) {
-	title, _, _ := strings.Cut(it.Goal, "\n")
+	// A goal's first line is its title (the tui asks a model for one);
+	// the rest is the body, so fold's title + body gives the goal back.
+	title, body, more := strings.Cut(it.Goal, "\n")
+	if body = strings.TrimSpace(body); !more || body == "" || len(title) > 120 {
+		body = it.Goal // the whole goal, when the title can't carry its first line
+	}
 	if len(title) > 120 {
 		title = title[:117] + "..."
 	}
@@ -366,7 +371,7 @@ func (s *Issues) open(ctx context.Context, it *Item) (int, error) {
 		}
 		labels = append(labels, RepoLabel+r.Name)
 	}
-	is, err := s.Tasks.NewIssue(ctx, home, title, it.Goal, labels)
+	is, err := s.Tasks.NewIssue(ctx, home, title, body, labels)
 	if err != nil {
 		return 0, fmt.Errorf("opening %s's issue: %w", home, err)
 	}

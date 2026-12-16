@@ -315,3 +315,24 @@ func TestImportCarriesTheFileOn(t *testing.T) {
 	}
 	assert.Equal(t, map[int]string{4: "cancelled moved to acme/api#1", 5: "done ", 6: "queued "}, states)
 }
+
+// A goal whose first line is a title (the tui asks a model for one) opens
+// an issue under that title with the rest as its body: the title isn't
+// said twice on GitHub, and the goal reads back whole.
+func TestGoalTitleIsTheIssueTitle(t *testing.T) {
+	f := newMemForge()
+	s := issueStore(t, f, "acme/api")
+	goal := "Fix Escape in provider selection\n\nafter entering the settings, escape in the provider list goes home"
+	require.NoError(t, s.Update(t.Context(), func(q *Backlog) error { q.Add("acme/api", goal, "", 0, s.now()); return nil }))
+	is := f.issue("acme/api", 1)
+	assert.Equal(t, "Fix Escape in provider selection", is.Title)
+	assert.Equal(t, "after entering the settings, escape in the provider list goes home", is.Body)
+	q, err := s.Load(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, goal, q.Items[0].Goal)
+
+	// One line, too long for a title: the body keeps all of it.
+	long := strings.Repeat("word ", 40)
+	require.NoError(t, s.Update(t.Context(), func(q *Backlog) error { q.Add("acme/api", long+"\nmore", "", 0, s.now()); return nil }))
+	assert.Equal(t, long+"\nmore", f.issue("acme/api", 2).Body)
+}
