@@ -9,7 +9,7 @@ current view's hotkeys, one table, and a crumbs line. It refreshes every 15
 seconds, and every action in it runs the matching `onctl` command.
 
 ```bash
-onctl                    # Home (the current provider: -p, ONCTL_CLOUD, or the one last picked; without one, pick from the providers list)
+onctl                    # Home (the current provider: -p, the one last picked, or ONCTL_CLOUD; without one, pick from the providers list)
 onctl -p hetzner
 onctl --help             # the commands
 ```
@@ -169,11 +169,12 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   row and writes it to that file, its comments kept. On the Provider row it
   opens the provider pick. The API key is never written.
 - `:provider` lists the providers onctl knows. The current one is marked
-  with where it came from (`-p`, `ONCTL_CLOUD`, or the saved pick), and the
+  with where it came from (`-p`, the saved pick, or `ONCTL_CLOUD`), and the
   ones this host can't run are greyed with why (fc and ch need Linux, ac a
   Mac). `enter` switches the tui to that one. `:provider hetzner` switches
-  directly. The pick sticks: the next `onctl`, and every command without `-p` or
-  `ONCTL_CLOUD` (`onctl ls`, `onctl ssh`, ...), uses it too. On a
+  directly. The pick sticks: the next `onctl` opens on it even with
+  `ONCTL_CLOUD` set to another one (only `-p` overrides it), and every command
+  without `-p` or `ONCTL_CLOUD` (`onctl ls`, `onctl ssh`, ...) uses it too. On a
   machine with no `.onctl` directory yet it first offers to run `onctl init`
   (not for `boxes`, which needs no config).
 - `R` refreshes now. VMs refresh on their own every 15 seconds; repos are

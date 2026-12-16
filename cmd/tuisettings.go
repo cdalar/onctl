@@ -175,16 +175,18 @@ func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
 	return m, m.say("%s: %s", key, shown)
 }
 
-// providerSource is where the provider came from: -p, ONCTL_CLOUD, or the
-// pick saved by the tui.
+// providerSource is where the tui's provider came from, in the order
+// tuiProvider takes them: -p, the pick saved by the tui, or ONCTL_CLOUD.
 func providerSource() string {
 	switch {
-	case providerFlag != "":
+	case cloudProvider == "":
+		return ""
+	case userProviderFlag == cloudProvider:
 		return "-p"
-	case userOnctlCloud != "":
-		return "ONCTL_CLOUD"
-	case loadTUIProvider() != "":
+	case loadTUIProvider() == cloudProvider:
 		return "saved pick"
+	case userOnctlCloud == cloudProvider:
+		return "ONCTL_CLOUD"
 	}
 	return ""
 }
