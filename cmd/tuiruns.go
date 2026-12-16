@@ -2,8 +2,8 @@ package cmd
 
 import (
 	"context"
-	"fmt"
 	"errors"
+	"fmt"
 
 	"os"
 	"os/exec"

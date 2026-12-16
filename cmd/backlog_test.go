@@ -27,8 +27,8 @@ type mergeForge struct {
 func (f *mergeForge) PR(_ context.Context, _ string, n int, _ string) (*forge.PR, error) {
 	return f.prs[n], nil
 }
-func (f *mergeForge) RerunFailed(context.Context, string, int64) error           { return nil }
-func (f *mergeForge) UpdateBranch(context.Context, string, int, string) error    { return nil }
+func (f *mergeForge) RerunFailed(context.Context, string, int64) error        { return nil }
+func (f *mergeForge) UpdateBranch(context.Context, string, int, string) error { return nil }
 func (f *mergeForge) Merge(_ context.Context, repo string, n int, method, head string) error {
 	f.merged = append(f.merged, fmt.Sprintf("%s#%d %s %s", repo, n, method, head))
 	return nil
