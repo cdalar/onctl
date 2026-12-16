@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -227,18 +228,26 @@ func (m tuiModel) boardCount() string {
 	if !m.loaded["backlog"] && !m.loaded["runs"] {
 		return "open to list"
 	}
+	if s := m.boardTally(nil); s != "" {
+		return s
+	}
+	return "empty"
+}
+
+// boardTally counts the Board's rows by group, "2 need you, 1 ready",
+// only those on repos when it isn't nil; "" for none.
+func (m tuiModel) boardTally(repos []string) string {
 	n := make([]int, len(boardGroups))
 	for _, e := range m.boardEntries() {
-		n[e.group]++
+		if repos == nil || slices.ContainsFunc(repos, func(r string) bool { return strings.EqualFold(r, e.repo) }) {
+			n[e.group]++
+		}
 	}
 	var parts []string
 	for g, word := range []string{"need you", "ready", "working", "queued"} {
 		if n[g] > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", n[g], word))
 		}
-	}
-	if len(parts) == 0 {
-		return "empty"
 	}
 	return strings.Join(parts, ", ")
 }
