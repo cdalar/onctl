@@ -1,0 +1,215 @@
+package cmd
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/cdalar/onctl/pkg/box"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// `:settings`: where onctl makes boxes and what runs on them -- the
+// provider, and the agent settings (agentsettings.go): the agent, its LLM
+// server and model, the API key, the network, the agent binary, the
+// rules. Each row says where its value comes from; enter changes it, in
+// onctl.yaml's agent: section (the provider as :provider does). The API
+// key is only ever the environment's.
+
+// settingRow is one of Settings' rows.
+type settingRow struct {
+	key, label string
+	value      func(m *tuiModel) (v, from string)
+	// change is enter on it.
+	change func(m tuiModel) (tea.Model, tea.Cmd)
+}
+
+// agentRow is a row for the agent setting key, showing def when unset,
+// changed by change.
+func agentRow(key, label, def string, change func(m tuiModel) (tea.Model, tea.Cmd)) settingRow {
+	return settingRow{key: key, label: label, change: change,
+		value: func(*tuiModel) (string, string) {
+			v, from := findAgentSetting(key).value(agentFileSettings())
+			if v == "" {
+				return def, "default"
+			}
+			return v, from
+		}}
+}
+
+// askSetting is enter on a row typed in: the value, the current one to
+// edit, empty for the default.
+func askSetting(key, ask string) func(m tuiModel) (tea.Model, tea.Cmd) {
+	return func(m tuiModel) (tea.Model, tea.Cmd) {
+		v, _ := findAgentSetting(key).value(agentFileSettings())
+		next, cmd := m.askText(taskForSetting, key, 0, ask+" (empty: the default)")
+		nm := next.(tuiModel)
+		nm.task.SetValue(v)
+		nm.task.CursorEnd()
+		return nm, cmd
+	}
+}
+
+// chooseSetting is enter on a row with a few values to pick from.
+func chooseSetting(key, title string, values ...string) func(m tuiModel) (tea.Model, tea.Cmd) {
+	return func(m tuiModel) (tea.Model, tea.Cmd) {
+		var choices []tuiChoice
+		body := []string{title, ""}
+		for i, v := range values {
+			v, k := v, fmt.Sprint(i+1)
+			body = append(body, k+"  "+v)
+			choices = append(choices, tuiChoice{key: k, label: v, do: func(m tuiModel) (tea.Model, tea.Cmd) {
+				if v == "direct" {
+					v = ""
+				}
+				return m.saveSetting(key, v)
+			}})
+		}
+		m.choose(title, body, choices...)
+		return m, nil
+	}
+}
+
+var settingRows = []settingRow{
+	{key: "provider", label: "Provider",
+		value: func(*tuiModel) (string, string) {
+			if cloudProvider == "" {
+				return "- (enter picks one)", ""
+			}
+			return cloudProvider, providerSource()
+		},
+		change: func(m tuiModel) (tea.Model, tea.Cmd) {
+			return m, m.openView(providersView)
+		}},
+	agentRow("name", "Agent", agentClaude,
+		chooseSetting("name", "Which coding agent runs on a box?", agentClaude, agentOpenCode)),
+	agentRow("llmBaseURL", "LLM server", "- (Anthropic, on Claude's login)",
+		askSetting("llmBaseURL", "Your LLM server, http://host:port (Claude Code and OpenCode use it in place of Anthropic's API)")),
+	agentRow("llmModel", "LLM model", "- (the server's only one)",
+		askSetting("llmModel", "Which of the LLM server's models?")),
+	{key: "apiKey", label: "API key",
+		value: func(*tuiModel) (string, string) {
+			if os.Getenv(envLLMAPIKey) != "" {
+				return "set", envLLMAPIKey
+			}
+			return "- (none: export " + envLLMAPIKey + " if the server wants one)", "default"
+		},
+		change: func(m tuiModel) (tea.Model, tea.Cmd) {
+			return m, m.say("the API key is %s in your shell: it is never written to onctl.yaml", envLLMAPIKey)
+		}},
+	agentRow("egress", "Network", "direct",
+		chooseSetting("egress", "How does a box reach the internet?", "direct", egressProxy+" (fc: only through the host's sandbox-proxy)")),
+	agentRow("agentBin", "Agent binary", "- (installed on the box)",
+		askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
+	agentRow("harness", "Rules", "default (~/.onctl/harness/default, else pr-only for a task)",
+		askSetting("harness", "The rules on the box: none, pr-only, a harness name or a directory")),
+	{key: "file", label: "File",
+		value: func(*tuiModel) (string, string) {
+			path, err := agentConfigPath()
+			if err != nil {
+				return "- (none: onctl init makes one)", ""
+			}
+			return path, ""
+		},
+		change: func(m tuiModel) (tea.Model, tea.Cmd) {
+			return m, m.say("the settings above are this file's agent: section; a flag, then an environment variable, wins over it")
+		}},
+}
+
+var settingsView = &tableView{
+	name:     "settings",
+	title:    "Settings",
+	resource: "",
+	columns:  []string{"SETTING", "VALUE", "FROM"},
+	stateCol: -1,
+	empty:    "No settings.",
+	hotkeys:  []hotkey{{"enter", "change"}},
+	rows: func(m *tuiModel) []tableRow {
+		var rows []tableRow
+		for _, r := range settingRows {
+			v, from := r.value(m)
+			rows = append(rows, tableRow{key: r.key, cells: []string{r.label, v, from}})
+		}
+		return rows
+	},
+}
+
+// handleSettingsKey is :settings' enter; ok is false for the other keys.
+func (m tuiModel) handleSettingsKey(key string) (tea.Model, tea.Cmd, bool) {
+	r := m.currentRow()
+	if key != "enter" || r == nil {
+		return m, nil, false
+	}
+	for _, s := range settingRows {
+		if s.key == r.key {
+			next, cmd := s.change(m)
+			return next, cmd, true
+		}
+	}
+	return m, nil, true
+}
+
+// saveSetting writes the agent setting key into onctl.yaml, and says so --
+// and when the environment's value still wins over it.
+func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
+	value = strings.TrimSpace(value)
+	if strings.HasPrefix(value, egressProxy+" ") {
+		value = egressProxy
+	}
+	if key == "llmBaseURL" && value != "" {
+		if _, err := parseLLMServer(value); err != nil {
+			return m, m.fail("%v", err)
+		}
+	}
+	if err := saveAgentSetting(key, value); err != nil {
+		return m, m.fail("saving the setting: %v", err)
+	}
+	s := findAgentSetting(key)
+	shown := value
+	if shown == "" {
+		shown = "the default"
+	}
+	if s.env != "" && os.Getenv(s.env) != "" {
+		return m, m.say("saved %s in onctl.yaml, but %s in your shell still wins", shown, s.env)
+	}
+	return m, m.say("%s: %s", key, shown)
+}
+
+// providerSource is where the provider came from: -p, ONCTL_CLOUD, or the
+// pick saved by the tui.
+func providerSource() string {
+	switch {
+	case providerFlag != "":
+		return "-p"
+	case userOnctlCloud != "":
+		return "ONCTL_CLOUD"
+	case loadTUIProvider() != "":
+		return "saved pick"
+	}
+	return ""
+}
+
+// providerUnavailable is why this host can't run the provider name, ""
+// when it can: fc and ch need Linux, ac a Mac.
+func providerUnavailable(name string) string {
+	if err := box.LocalVMMCheck(name, hostOS); err != nil {
+		return "needs a Linux host"
+	}
+	if name == "ac" && hostOS != "darwin" {
+		return "needs a Mac"
+	}
+	return ""
+}
+
+// settingsSummary is the Settings tile's line: the provider and agent.
+func (m tuiModel) settingsSummary() string {
+	agent, _ := findAgentSetting("name").value(agentFileSettings())
+	if agent == "" {
+		agent = agentClaude
+	}
+	p := cloudProvider
+	if p == "" {
+		p = "no provider"
+	}
+	return p + ", " + agent
+}

@@ -127,6 +127,7 @@ type taskKind int
 const (
 	taskForRun     taskKind = iota // a new run (:runs)
 	taskForBacklog                 // a new backlog item (:backlog)
+	taskForSetting                 // an agent setting typed in (:settings); taskRepo is its key
 )
 
 // askTask opens the prompt for a task on repo: its description, for a new run.
@@ -153,6 +154,8 @@ func (m tuiModel) taskTitle() string {
 	switch m.taskFor {
 	case taskForBacklog:
 		return "New backlog task on " + m.taskRepo
+	case taskForSetting:
+		return "Settings: " + m.taskRepo
 	}
 	return "New run on " + m.taskRepo
 }
@@ -165,6 +168,11 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyEnter:
 		task := strings.TrimSpace(m.task.Value())
+		if m.taskFor == taskForSetting { // empty is the default
+			m.tasking = false
+			m.task.Blur()
+			return m.saveSetting(m.taskRepo, task)
+		}
 		if task == "" {
 			return m, nil
 		}

@@ -68,7 +68,7 @@ var rowKeys = map[string]string{
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is
 // the provider pick, which `:provider` opens.
-var tuiViews = []*tableView{reposView, runsView, backlogView, vmsView}
+var tuiViews = []*tableView{reposView, runsView, backlogView, vmsView, settingsView}
 
 // findView is the view `:name` means, nil for none.
 func findView(name string) *tableView {
@@ -120,20 +120,27 @@ var providersView = &tableView{
 	name:     "providers",
 	title:    "Providers",
 	resource: "",
-	columns:  []string{"NAME", "PROVIDER", "WHERE", "CURRENT"},
-	stateCol: -1,
+	columns:  []string{"NAME", "PROVIDER", "WHERE", "CURRENT", "HERE"},
+	stateCol: 4,
 	empty:    "No providers.",
 	hotkeys:  []hotkey{{"enter", "switch to provider"}},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
 		for _, name := range cloudProviderList {
+			// The current one says which won: -p, ONCTL_CLOUD or the
+			// saved pick.
 			current := ""
 			if name == cloudProvider {
-				current = "*"
+				current = strings.TrimSpace("* " + providerSource())
 			}
-			// The full name and where it runs (providerChoices).
+			// The full name and where it runs (providerChoices); greyed
+			// with why when this host can't run it.
 			p := providerPlaces[name]
-			rows = append(rows, tableRow{key: name, cells: []string{name, orDash(p.title), p.kind.offering(), current}})
+			here, state := "", ""
+			if why := providerUnavailable(name); why != "" {
+				here, state = why, "unavailable"
+			}
+			rows = append(rows, tableRow{key: name, state: state, cells: []string{name, orDash(p.title), p.kind.offering(), current, here}})
 		}
 		return rows
 	},
