@@ -172,7 +172,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   `onctl.yaml` on the File row (see
   [Defaults in onctl.yaml](./agent#defaults-in-onctlyaml)). `enter` changes a
   row and writes it to that file, its comments kept. On the Provider row it
-  opens the provider pick. The API key is never written.
+  opens the provider pick. On the File row it opens that file in your editor
+  (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
+  you quit it. The API key is never written.
 - `:provider` lists the providers onctl knows. The current one is marked
   with where it came from (`-p`, the saved pick, or `ONCTL_CLOUD`), and the
   ones this host can't run are greyed with why (fc and ch need Linux, ac a
