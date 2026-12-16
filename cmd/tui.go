@@ -17,6 +17,7 @@ import (
 	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/cdalar/onctl/pkg/forge"
 	bspinner "github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -247,7 +248,7 @@ var tuiFlashFor = 5 * time.Second
 // Messages from the commands the model runs.
 type (
 	tuiListMsg struct {
-		resource string // vms, images, sizes, repos, runs
+		resource string // vms, repos, projects, runs, backlog, prs
 		vms      []cloud.Vm
 		images   []cloud.CloudImage
 		sizes    []cloud.CloudSize
@@ -256,6 +257,7 @@ type (
 		project  string // backlog: the project it is the backlog of ("" this machine's)
 		runs     []boxrun.Run
 		backlog  []*backlog.Item
+		prs      map[string]*forge.PR // the Board's pull requests, by prKey
 		err      error
 	}
 	tuiActionMsg struct {
@@ -372,9 +374,12 @@ type tuiModel struct {
 	projectNotes        map[string][]string // a project's details: which notes are out of date, by repository
 	taskItem            int                 // the backlog item a change request is for
 
-	backlog   []*backlog.Item // :backlog's open items (tuibacklog.go)
+	backlog   []*backlog.Item // the backlog's open items: the Board's tasks (tuibacklog.go)
 	backlogAt time.Time       // when they were listed
 	bl        *backlog.Local
+	prs       map[string]*forge.PR // the Board's pull requests, by prKey (tuiboard.go)
+	prsAt     time.Time            // when they were looked up
+	redoItem  int                  // the task r on the Board is for, 0 for none
 
 	pages      []page // the navigation stack; the last is shown
 	filter     textinput.Model
@@ -419,7 +424,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	f.CharLimit = 80
 	cmd := textinput.New()
 	cmd.Prompt = ""
-	cmd.Placeholder = "repos, projects, runs, backlog, vms, create, claude, provider, help, q"
+	cmd.Placeholder = "repos, board, vms, settings, provider, help, q"
 	cmd.CharLimit = 80
 	task := textinput.New()
 	task.Prompt = ""
@@ -489,6 +494,9 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 	if resource == "projects" {
 		return m.listProjects(false)
 	}
+	if resource == "board" {
+		return m.listBoard()
+	}
 	if resource == "" || m.loading[resource] {
 		return nil
 	}
@@ -548,12 +556,13 @@ func (m *tuiModel) refresh() tea.Cmd {
 		return nil
 	}
 	var backlogCmd tea.Cmd
-	if t := m.top(); t.kind == pageTable && t.view == backlogView && time.Since(m.backlogAt) >= backlogRefreshEvery {
-		backlogCmd = m.list("backlog")
+	if t := m.top(); t.kind == pageTable && t.view == boardView && time.Since(m.backlogAt) >= backlogRefreshEvery {
+		backlogCmd = m.list("backlog") // the pull requests follow
 	}
 	if m.loaded["runs"] {
-		// Once :runs has been opened its boxes are polled in every
-		// view, so a Claude waiting for you is noticed wherever you are.
+		// Once the Board has been opened its sessions are polled in
+		// every view, so an agent waiting for you is noticed wherever
+		// you are.
 		return tea.Batch(m.list("vms"), m.list("runs"), backlogCmd, m.spinIfBusy())
 	}
 	return tea.Batch(m.list("vms"), backlogCmd, m.spinIfBusy())
@@ -714,6 +723,10 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotRuns(msg.runs)
 		case "backlog":
 			m.backlog, m.backlogAt = msg.backlog, time.Now()
+			// The tasks' pull requests, looked up when the tasks are.
+			cmd = tea.Batch(cmd, m.listPRs())
+		case "prs":
+			m.prs, m.prsAt = msg.prs, time.Now()
 		}
 		// A describe/json page follows its VM.
 		for i := range m.pages {
@@ -784,9 +797,6 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			list := m.openView(vmsView)
 			m.top().selected = msg.name
 			return m, tea.Batch(m.say("created %s", what), list, m.refresh())
-		}
-		if msg.verb == "start" {
-			return m, tea.Batch(m.say("Claude is working on %s; you're notified when it waits for you", what), m.refresh(), m.list("runs"))
 		}
 		return m, m.refresh()
 
@@ -900,9 +910,15 @@ func (m *tuiModel) currentVM() *cloud.Vm {
 	switch {
 	case t.kind == pageText:
 		name = t.vm
-	case t.view == vmsView || t.view == runsView:
+	case t.view == vmsView:
 		if r := m.currentRow(); r != nil {
 			name = r.key
+		}
+	case t.view == boardView:
+		if r := m.currentRow(); r != nil {
+			if e := m.boardEntry(r.key); e != nil && e.s != nil {
+				name = e.s.Box
+			}
 		}
 	}
 	return m.vm(name)

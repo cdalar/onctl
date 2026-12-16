@@ -683,23 +683,22 @@ func TestTUICommandComplete(t *testing.T) {
 	m, _ = press(t, m, "esc")
 
 	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "r")
-	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "repos " {
-		t.Errorf(":r<tab> = %q, want %q", got, "repos ")
+	m, _ = press(t, m, "tab") // nothing typed: every command
+	if got := m.command.Value(); got != "board " {
+		t.Errorf(":<tab> = %q, want %q", got, "board ")
 	}
-	if m.flashErr || !strings.Contains(m.flash, "[repos]") || !strings.Contains(m.flash, "runs") {
-		t.Errorf(":r<tab> flash=%q, want the candidates, repos marked", m.flash)
+	if m.flashErr || !strings.Contains(m.flash, "[board]") || !strings.Contains(m.flash, "settings") {
+		t.Errorf(":<tab> flash=%q, want the candidates, board marked", m.flash)
 	}
-	for _, want := range []string{"runs ", "repos ", "runs "} {
+	for _, want := range []string{"help ", "provider ", "q "} {
 		m, _ = press(t, m, "tab")
 		if got := m.command.Value(); got != want {
 			t.Errorf("tab again = %q, want %q", got, want)
 		}
 	}
 	m, _ = press(t, m, "shift+tab")
-	if got := m.command.Value(); got != "repos " {
-		t.Errorf("shift-tab = %q, want %q", got, "repos ")
+	if got := m.command.Value(); got != "provider " {
+		t.Errorf("shift-tab = %q, want %q", got, "provider ")
 	}
 	m, _ = press(t, m, "esc")
 
@@ -713,10 +712,10 @@ func TestTUICommandComplete(t *testing.T) {
 	for range 5 {
 		m, _ = press(t, m, "backspace")
 	}
-	m = typeIn(t, m, "u")
+	m = typeIn(t, m, "e")
 	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "runs " {
-		t.Errorf(":ru<tab> = %q, want %q", got, "runs ")
+	if got := m.command.Value(); got != "repos " {
+		t.Errorf(":re<tab> = %q, want %q", got, "repos ")
 	}
 	m, _ = press(t, m, "esc")
 

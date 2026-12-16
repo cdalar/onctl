@@ -23,7 +23,7 @@ func TestTUIHomeIsTheOnePlace(t *testing.T) {
 	assert.Equal(t, homeTiles[0].view, reposView, "Repos comes first: an agent's work starts from a repo")
 
 	// Opening Home lists nothing over ssh: the runs are polled once
-	// :runs is opened.
+	// the Board is opened.
 	assert.False(t, m.loading["runs"])
 }
 
@@ -48,9 +48,9 @@ func TestTUIHome(t *testing.T) {
 	assert.Len(t, m.pages, 1)
 
 	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "runs")
+	m = typeIn(t, m, "board")
 	m, _ = press(t, m, "enter")
-	assert.Equal(t, runsView, m.top().view)
+	assert.Equal(t, boardView, m.top().view)
 	m, _ = press(t, m, "esc")
 	assert.Equal(t, pageHome, m.top().kind, "esc from any table reaches Home in one step")
 

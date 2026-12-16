@@ -18,11 +18,17 @@ import (
 )
 
 // mergeForge is the pull requests' forge, recording what it merges.
-type mergeForge struct{ merged []string }
+// mergeForge records merges; its pull requests are prs, by number.
+type mergeForge struct {
+	merged []string
+	prs    map[int]*forge.PR
+}
 
-func (f *mergeForge) PR(context.Context, string, int, string) (*forge.PR, error) { return nil, nil }
-func (f *mergeForge) RerunFailed(context.Context, string, int64) error           { return nil }
-func (f *mergeForge) UpdateBranch(context.Context, string, int, string) error    { return nil }
+func (f *mergeForge) PR(_ context.Context, _ string, n int, _ string) (*forge.PR, error) {
+	return f.prs[n], nil
+}
+func (f *mergeForge) RerunFailed(context.Context, string, int64) error        { return nil }
+func (f *mergeForge) UpdateBranch(context.Context, string, int, string) error { return nil }
 func (f *mergeForge) Merge(_ context.Context, repo string, n int, method, head string) error {
 	f.merged = append(f.merged, fmt.Sprintf("%s#%d %s %s", repo, n, method, head))
 	return nil

@@ -16,11 +16,11 @@ onctl --help             # the commands
 
 ## Home
 
-`onctl` opens on Home: a tile per view -- `:repos`, `:runs`, `:backlog`,
-`:vms` and `:settings` -- each with a live count. `enter` on a tile opens the
+`onctl` opens on Home: a tile per view -- `:repos`, `:board`, `:vms` and
+`:settings` -- each with a live count. `enter` on a tile opens the
 view; `esc` from a view comes back to Home, and `esc` on Home stays there;
-`q` quits. The runs aren't polled until `:runs` is
-opened, so a session that only looks at VMs never connects to a box.
+`q` quits. The agent sessions aren't polled until the Board is
+opened, so a session of the tui that only looks at VMs never connects to a box.
 
 ![onctl tui: the VMs view](/img/tui/vms.png)
 
@@ -42,19 +42,20 @@ back a page; `q` or `ctrl-c` quits.
 
 A key on a row means the same thing in every table, or nothing there:
 
-| Key | Means | Repos: a repo | Repos: a project | Runs | Backlog | VMs |
-|---|---|---|---|---|---|---|
-| `enter` | open | details | details | attach | details | shell, as `s` |
-| `n` | new | a task on it | a task on it | a run | a task | a VM (the create form) |
-| `a` | agent | on a box (asks which) | on a box, every repository | | | on the VM |
-| `s` | shell | | | | | `onctl ssh` |
-| `u` | use | its project active | make it the active project | | | |
-| `p` | pause / resume | | | | | pause a running VM (asks), resume a paused one |
-| `m` | merge | | | | a ready PR (asks) | |
-| `P` | push + PR | | | push, `gh pr create` | | |
-| `o` | open PR | | | in the browser | in the browser | |
-| `y` | JSON | raw | raw | | raw | raw |
-| `ctrl-d` | delete | | | the run's box (asks) | cancel the task (asks) | destroy (asks) |
+| Key | Means | Repos: a repo | Repos: a project | Board | VMs |
+|---|---|---|---|---|---|
+| `enter` | open | details | details | attach to a session; a task's details | shell, as `s` |
+| `n` | new | a task on it | a task on it | a task | a VM (the create form) |
+| `a` | agent | on a box (asks which) | on a box, every repository | pick up a queued task, attached | on the VM |
+| `s` | shell | | | | `onctl ssh` |
+| `u` | use | its project active | make it the active project | | |
+| `p` | pause / resume | | | | pause a running VM (asks), resume a paused one |
+| `m` | merge | | | a READY pull request (asks) | |
+| `r` | redo | | | a session on the pull request's branch, asked what to change | |
+| `P` | push + PR | | | push a session's branch, `gh pr create` | |
+| `o` | open PR | | | in the browser | |
+| `y` | JSON | raw | raw | raw | raw |
+| `ctrl-d` | delete | | | a session's box, or close the task (asks) | destroy (asks) |
 
 `→` and `←` open and close a project's group in Repos.
 
@@ -90,10 +91,10 @@ Destroy asks first:
 
 ## Views
 
-`:` opens a command prompt, with `tab` completion: `:r` becomes
-`:repos`, `tab` again `:runs`, and round (`shift-tab` back); the
-candidates show at the bottom right. `:repos`, `:runs`, `:backlog` and
-`:vms` switch view; words after one filter it (`:vms web`).
+`:` opens a command prompt, with `tab` completion: `:se` becomes
+`:settings`; when several commands start with what you typed, `tab` again
+goes to the next, and round (`shift-tab` back); the candidates show at the
+bottom right. `:repos`, `:board`, `:vms` and `:settings` switch view; words after one filter it (`:vms web`).
 `:provider` opens the list of providers to switch to; `:provider hetzner`
 switches without it. `:help` and `:q` are the rest.
 
@@ -120,7 +121,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   On a project, `enter` shows its repositories and which notes are out of
   date: code under them changed since they were checked, or there are none
   yet. `u` makes it the active project, marked `●` and shown on the header
-  (`onctl project use` sets the same), and `:backlog` the project's
+  (`onctl project use` sets the same), and the Board's tasks the project's
   backlog; `u` on it again makes none active. `a` starts the agent on a box
   with all of the project's repositories cloned, asking for a new box or
   the project's own, `claude-<name>-project`. `n` queues a task on the
@@ -128,15 +129,29 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
 
 ![The GitHub repos view](/img/tui/repos.png)
 
-- `:backlog` is `onctl backlog`: the open items of every repository, with
-  each one's state, last run, pull request and note. `n` asks for a task on
-  one of the active project's repositories (asking which), or with no
-  active project on the one you pick in `:repos` (`enter`); `enter` shows an item
-  with its runs, `m` merges a ready one at the commit CI passed on (asking
-  first), `ctrl-d` cancels it (asking first), and `o` opens its pull
-  request. onctl keeps the list; nothing here works the tasks on its own.
-  It's listed when it opens, after an action, on `R`, and every minute
-  while it shows.
+- `:board` is the tasks (`onctl backlog`'s open items) and the agent
+  sessions working on them, grouped by what they need:
+
+  | Group | What's in it |
+  |---|---|
+  | NEEDS YOU | a session waiting for an answer, a pull request whose CI failed or that conflicts, a task's note |
+  | READY | a pull request whose CI passed, with no session at work on it |
+  | WORKING | sessions running, yours with no task (`●`) too; pull requests whose CI is running |
+  | QUEUED | tasks no session has picked up |
+
+  onctl only reads here: the tasks, the sessions on their boxes, and each
+  pull request's checks on GitHub. Nothing starts on its own. `n` queues a
+  task on one of the active project's repositories (asking which), or with
+  no active project on the one you pick in `:repos` (`enter`). `a` on a
+  queued task picks it up: a session on a new box with the task as its
+  first message, you attached. `enter` attaches to a session, or shows a
+  task. `m` squash-merges a READY pull request at the commit CI passed on
+  (asking first). `r` asks what to change and starts a session on the pull
+  request's branch. `ctrl-d` deletes a session's box, or closes a task
+  (asking first). The sessions are polled on every refresh once the Board
+  has been opened, and a desktop notification goes out when an agent
+  starts waiting for you; the tasks and pull requests are listed when it
+  opens, after an action, on `R`, and every minute while it shows.
 - `:settings` shows where boxes are made and what runs on them: the
   provider, the agent (Claude Code or OpenCode), your own LLM server and
   model, whether the API key (`ONCTL_LLM_API_KEY`) is set, the network

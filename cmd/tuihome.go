@@ -25,8 +25,7 @@ type homeTile struct {
 // homeTiles are Home's tiles, in order.
 var homeTiles = []homeTile{
 	{reposView, "Repos, grouped by project, to start an agent on", "repo"},
-	{runsView, "Agents' runs: status and PRs", "run"},
-	{backlogView, "Tasks, a PR each", "item"},
+	{boardView, "Tasks and the sessions on them", "task"},
 	{vmsView, "Your VMs, running and paused", "VM"},
 	{settingsView, "Provider, agent, model, network", "setting"},
 }
@@ -59,23 +58,8 @@ func (m tuiModel) tileCount(ht homeTile) string {
 	switch ht.view {
 	case vmsView:
 		return m.vmCounts()
-	case runsView:
-		waiting := 0
-		for _, r := range m.runs {
-			if r.Waiting() {
-				waiting++
-			}
-		}
-		s := plural(len(m.runs), "run")
-		if waiting > 0 {
-			s += fmt.Sprintf(", %d waiting for you", waiting)
-		}
-		return s
-	case backlogView:
-		if !m.loaded["backlog"] {
-			return "open to list"
-		}
-		return m.backlogCount()
+	case boardView:
+		return m.boardCount()
 	case settingsView:
 		return m.settingsSummary()
 	case reposView:
