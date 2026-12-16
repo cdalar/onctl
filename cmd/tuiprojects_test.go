@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -95,4 +96,21 @@ func TestClaudeProjectArgsAzureDevOps(t *testing.T) {
 	args := claudeProjectArgs(adoProject, "")
 	assert.Contains(t, strings.Join(args, " "), "agent --project "+adoProject+" --egress proxy")
 	assert.NotContains(t, strings.Join(claudeProjectArgs("acme/shop-project", ""), " "), "--egress")
+}
+
+// A project's row says what of it is on the Board, from its repos'
+// sessions and tasks, so you see where you're needed without opening the
+// Board; a project with nothing there says nothing.
+func TestTUIProjectRowBoardTally(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	m := listed(t, tuiFixture(), 140, 40)
+	m.runs = []boxrun.Run{
+		{Box: "web-1", Repo: "acme/web", Status: "blocked"},
+		{Box: "api-1", Repo: "ACME/api", Status: "working"},
+		{Box: "other", Repo: "cdalar/onctl", Status: "blocked"},
+	}
+	shop := foundProject{Repo: "acme/shop-project", Repos: []string{"acme/web", "acme/api"}}
+	assert.True(t, strings.HasSuffix(m.projectRow(shop).cells[0], " (2 repos; 1 need you, 1 working)"), m.projectRow(shop).cells[0])
+	empty := foundProject{Repo: "acme/empty-project"}
+	assert.True(t, strings.HasSuffix(m.projectRow(empty).cells[0], " (0 repos)"), "no repos is not every repo: %s", m.projectRow(empty).cells[0])
 }

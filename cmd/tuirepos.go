@@ -267,7 +267,12 @@ func (m *tuiModel) projectRow(p foundProject) tableRow {
 	if strings.EqualFold(p.Repo, m.activeProject) {
 		mark = "● "
 	}
-	name := fmt.Sprintf("▸ %s%s (%s)", mark, projectShortName(m.projects, p.Repo), plural(len(p.Repos), "repo"))
+	what := plural(len(p.Repos), "repo")
+	// What of the project is on the Board, once the Board has been listed.
+	if t := m.boardTally(p.Repos); len(p.Repos) > 0 && t != "" {
+		what += "; " + t
+	}
+	name := fmt.Sprintf("▸ %s%s (%s)", mark, projectShortName(m.projects, p.Repo), what)
 	return tableRow{key: projectRowPrefix + p.Repo, state: "project",
 		cells: []string{name, vmAge(p.PushedAt), "", "project", p.Description}}
 }

@@ -107,8 +107,10 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   [Working on a project](./agent#working-on-a-project)); its row heads the
   repositories it names, and the repositories in no project come last,
   newest push first. `→` opens a group, `←` closes it; only the active
-  project's is open at the start. `/` looks inside closed groups too. With
-  no projects it's a flat list.
+  project's is open at the start. `/` looks inside closed groups too. Once
+  the Board has been listed, a project's row also says what of it is on the
+  Board: `onctl (1 repo; 1 need you, 2 working)`. With no projects it's a
+  flat list.
 
   On a repository, `enter` shows its details. `a` runs
   `onctl agent --repo owner/name`: a box on this provider with the

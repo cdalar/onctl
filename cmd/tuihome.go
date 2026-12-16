@@ -24,7 +24,7 @@ type homeTile struct {
 
 // homeTiles are Home's tiles, in order.
 var homeTiles = []homeTile{
-	{reposView, "Repos, grouped by project, to start an agent on", "repo"},
+	{reposView, "Your repos, by project", "repo"},
 	{boardView, "Tasks and the sessions on them", "task"},
 	{vmsView, "Your VMs, running and paused", "VM"},
 	{settingsView, "Provider, agent, model, network", "setting"},
