@@ -239,13 +239,13 @@ the box. `--box`, `--detach`, `--workspace` and `--repo` keep their box too.
 ```bash
 onctl agent --workspace auth            # a worktree <project>@auth on branch auth
 onctl agent --workspace docs --own-box  # a box of its own, claude-<project>-docs
-onctl agent ls                          # the workspaces and their runs
+onctl agent ls --workspaces             # this project's workspaces
 ```
 
 Each `--workspace` gets a git worktree of its own beside the project on the box,
 with a Claude of its own and its own GitHub forwarding, so several Claudes
-can work on one project without touching each other's files. `onctl agent ls`
-lists them with their branch, whether Claude is running and when it last showed
+can work on one project without touching each other's files. `onctl agent ls
+--workspaces` lists them with their branch, whether Claude is running and when it last showed
 activity.
 
 ## Unattended runs
@@ -301,7 +301,6 @@ onctl agent status --wait <box>     # wait for it to finish
 onctl agent logs <box>              # what Claude said and did
 onctl agent logs -f <box>           # keep following until the run ends
 onctl agent evidence <box>          # fetch the run's screenshots and recordings
-onctl runs                           # every run, going and ended
 ```
 
 `onctl agent status <box>` prints the box's state, how its task is going, when
@@ -327,7 +326,28 @@ into `dir`, and lists the files with their sizes. A box with no
 `/root/evidence` says so and the command exits non-zero. Symbolic links and
 other special files are skipped.
 
-[`onctl runs`](./boxes#list-runs) lists every run.
+[`onctl agent ls`](#listing-sessions) lists every session.
+
+## Listing sessions
+
+```bash
+onctl agent ls
+onctl agent ls -o json
+```
+
+A session is an agent working on a box, which you can attach to.
+`onctl agent ls` lists every live one, one row each: the same list as the
+Board's in the tui, so the two never disagree. Working sessions come first,
+then the newest. It reads the provider `onctl agent` uses: hosted boxes
+unless you give `-p` or set `ONCTL_CLOUD`.
+
+| Column | |
+|---|---|
+| `REPO` | the repository |
+| `BOX` | the session's box |
+| `TASK` | the Board task it works on (`#14`), or `-` for none |
+| `STATE` | what its agent is doing, as its box reports: `working`, `blocked` or `done` (both wait for you), or how an unattended run ended |
+| `AGE` | how long ago its box was made |
 
 ## Harnesses
 
@@ -518,7 +538,7 @@ The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.
 |---|---|
 | `onctl agent login` | save a Claude token here, so Claude on every box is logged in ([Logging in](#logging-in)) |
 | `onctl agent logout` | forget the saved token |
-| `onctl agent ls` | list this project's workspaces and their runs ([Several workspaces at once](#several-workspaces-at-once)) |
+| `onctl agent ls` | list every live session ([Listing sessions](#listing-sessions)); `--workspaces` lists this project's workspaces ([Several workspaces at once](#several-workspaces-at-once)) |
 | `onctl agent fetch` | fetch the box's branches and uncommitted work as `box/*` ([Getting the work back](#getting-the-work-back)) |
 | `onctl agent push [refspec...]` | push local commits to the project on its box |
 | `onctl agent status <box>` | show how an unattended run is going ([Following a run](#following-a-run)) |

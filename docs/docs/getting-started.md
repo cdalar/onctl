@@ -249,7 +249,7 @@ the sandbox; `ch` has no pause/resume yet.
 - **[A coding agent on a box](./agent)**: `onctl agent` runs a coding agent
   (Claude Code, or OpenCode) on a box with your project on it.
 - **[Hosted boxes](./boxes)**: `onctl login`, and the commands only hosted
-  boxes have: `onctl exec`, `onctl expose` and `onctl runs`. `onctl cp` copies
+  boxes have: `onctl exec` and `onctl expose`. `onctl cp` copies
   files to and from a box.
 - **Import a server onctl didn't create**, a Hetzner auction box say, so
   `ls` and `ssh` work on it too: `onctl import NAME --ip 1.2.3.4 --user root

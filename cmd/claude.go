@@ -385,7 +385,7 @@ func openSession(ctx context.Context, o boxrun.Options) (*boxrun.Session, error)
 }
 
 // rememberRun puts a VM a run was started on in the registry: no server
-// lists it, so that's how :runs finds it.
+// lists it, so that's how the Board and onctl agent ls find it.
 func rememberRun(box string, repos []string) {
 	if onBoxes() {
 		return

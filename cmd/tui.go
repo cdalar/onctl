@@ -350,7 +350,7 @@ type tuiModel struct {
 	// doesn't open it again every 15 seconds.
 	listErrShown map[string]string
 
-	runs        []boxrun.Run      // :runs (tuiruns.go)
+	runs        []boxrun.Run      // the Board's sessions (tuiruns.go)
 	runStatuses map[string]string // each box's status at the last poll; nil before the first
 	tasking     bool              // typing in the task prompt: a new run's task, or taskFor's
 	task        textinput.Model
@@ -362,7 +362,7 @@ type tuiModel struct {
 	// groupsOpen is which of :repos' project groups → opened (true) or ←
 	// closed, by lower-case project repository; the rest are open only
 	// for the active project. pickRepo, when set, is what enter on a
-	// repository in :repos does next: n on :runs or :backlog sent you there.
+	// repository in :repos does next: n on the Board sent you there.
 	groupsOpen map[string]bool
 	pickRepo   func(m tuiModel, repo string) (tea.Model, tea.Cmd)
 	// activeProject is the active project's repository (tui-project,

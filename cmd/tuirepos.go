@@ -401,7 +401,7 @@ func (m tuiModel) askRepoBox(repo string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// newOnRepo is n on :runs and :backlog: ask on a repository -- one of
+// newOnRepo is n on the Board: ask on a repository -- one of
 // the active project's, asking which when it has several, or with none
 // active the one picked on :repos (enter there).
 func (m tuiModel) newOnRepo(what string, ask func(m tuiModel, repo string) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {

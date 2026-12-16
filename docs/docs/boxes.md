@@ -140,31 +140,6 @@ command changes the username and password and the URL stays.
 The username is 1 to 64 characters from `A-Z a-z 0-9 . _ @ + -`. The password
 is 8 to 128 printable ASCII characters, with no spaces and no `{` or `}`.
 
-## List runs
-
-```bash
-onctl runs
-onctl runs -o json
-```
-
-`onctl runs` lists every run, one row each: the backlog's runs and every other
-run `onctl agent` started. Runs that are going come first, then the newest.
-Runs are on the hosted service, so this command needs no `-p`.
-
-| Column | |
-|---|---|
-| `ITEM` | the backlog item, for a backlog run |
-| `REPO` | the repository |
-| `KIND` | `interactive`, `code` (a new branch that ends in a pull request), or a follow-up on a pull request's branch: `ci_fix`, `conflict_fix` or `change` |
-| `BOX` | the run's box |
-| `STATE` | for a run that is going, what its box reports; for one that ended, how it ended: `done`, `failed`, `lost` or `killed` |
-| `AGE` | the run's age |
-
-A run outside the backlog is listed while its box exists.
-
-To start runs, and to read one run's status and log, see
-[A coding agent on a box](./agent).
-
 ## The Claude Code plugin
 
 The `onctl` plugin makes [Claude Code](https://claude.com/claude-code) on

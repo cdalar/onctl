@@ -78,7 +78,7 @@ var (
 			if cmd == harnessCmd || cmd.Parent() == harnessCmd {
 				return nil
 			}
-			if isClaudeCommand(cmd) || cmd == runsCmd {
+			if isClaudeCommand(cmd) {
 				providerFlag = claudeProvider(providerFlag, os.Getenv("ONCTL_CLOUD"))
 			} else {
 				useSavedProvider()

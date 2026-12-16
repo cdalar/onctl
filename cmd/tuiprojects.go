@@ -16,9 +16,8 @@ import (
 
 // The projects your GitHub account can reach (project.go) are :repos'
 // groups (tuirepos.go). u makes one the active project (● on its row,
-// Project: on the header, kept in ~/.onctl/tui-project): :backlog is
-// then its backlog, and n on :runs and :backlog asks which of its
-// repositories. a is the agent on a box on the whole project, `onctl
+// Project: on the header, kept in ~/.onctl/tui-project): the Board is
+// then its tasks, and n there asks which of its repositories. a is the agent on a box on the whole project, `onctl
 // agent --project`, as a on a repository is on that one.
 
 // listProjects is the projects for :repos: the cache at once, then looked

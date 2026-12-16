@@ -18,7 +18,7 @@ Check 🌍 https://onctl.sh for detailed documentation
 
 - 🌍 Simple intuitive CLI to run VMs in seconds.  
 - ⛅️ Supports multi cloud providers (aws, azure, gcp, hetzner, ovh, more coming soon...)
-- 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run -- `onctl login` once (it opens your browser for approval at [boxctl.io](https://boxctl.io)), then `onctl create -p boxes`. Boxes have no public address; `onctl ssh` (and plain ssh via `onctl ssh-proxy`) reach them through the service. `onctl exec` runs one command in a new box and deletes it, `onctl cp` copies files, `onctl expose` gives a port a public URL, and `onctl runs` lists every run. See [Hosted boxes](https://onctl.sh/docs/boxes).
+- 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run -- `onctl login` once (it opens your browser for approval at [boxctl.io](https://boxctl.io)), then `onctl create -p boxes`. Boxes have no public address; `onctl ssh` (and plain ssh via `onctl ssh-proxy`) reach them through the service. `onctl exec` runs one command in a new box and deletes it, `onctl cp` copies files, `onctl expose` gives a port a public URL. See [Hosted boxes](https://onctl.sh/docs/boxes).
 - 🤖 `onctl agent`: run a coding agent -- Claude Code, or OpenCode -- on a box instead of your laptop -- a hosted box, or your own VM on any provider (`onctl -p hetzner agent`; on a Mac, `onctl -p ac agent` runs it in an Apple container from the prebuilt claude-agent image) -- a fresh box per run with your project cloned (or copied) there, its work fetched back as `box/*` and the box deleted when Claude exits (`--keep` for a long-lived project box; `--repo owner/name` clones a GitHub repository with no local copy), Claude in herdr so it keeps going when you detach, several workspaces at once (`--workspace`), and the work back as git (`onctl agent fetch`/`push`). `--task`, `--issue` and `--pr` start a run with nobody attached that ends in a pull request; `onctl agent status`, `logs` and `evidence` follow it. `--harness`, `--model` and `--effort` set the run's rules, model and effort. `--llm-base-url` uses an LLM server of your own (vLLM, llama-server) instead of Anthropic's API, and `--agent opencode` runs OpenCode on it.
 - 🔥 Run local microVMs with the `fc` (Firecracker) provider (Linux + KVM, no cloud account needed). No bare-metal Linux box? Create a nested-virtualization-enabled GCP VM (`gcp.vm.nestedVirtualization: true`) with `onctl create -n fc-host -a firecracker/firecracker-host-setup.sh`, then SSH in and run `ONCTL_CLOUD=fc onctl create -n my-microvm`.
 - 🍎 Run local sandboxes on a Mac with the `ac` ([Apple container](https://github.com/apple/container)) provider: each one is a lightweight Linux VM on Virtualization.framework (macOS 26+, no cloud account needed). Install the `container` CLI, run `container system start`, then `ONCTL_CLOUD=ac onctl create -n my-sandbox` (any OCI image via `--image`; sshd is set up on first boot). `pause`/`resume` map to `container stop`/`start`.
@@ -90,22 +90,22 @@ Use it with: onctl --provider static ssh myauctionbox
 ```
 Imported hosts only support `ssh`/`ls`/`destroy` — `destroy` just forgets the host locally, it never touches the real machine, since onctl didn't create it and has no lifecycle API for it.
 
-## Concepts: tasks, runs, workspaces, boxes
+## Concepts: projects, tasks, sessions, boxes
 
-`onctl agent` and `onctl backlog` use these words (see `docs/plans/shared-vocabulary.md`):
+`onctl agent`, `onctl backlog` and the tui use these words (see `docs/plans/shared-vocabulary.md`):
 
-![The backlog queues tasks; a task has one or more runs; an agent carries out each run, in a workspace on a box; a run may open a pull request, and merging it closes the task](docs/media/concepts.svg)
+![A project holds tasks; a task is picked up in a session; an agent runs in each session, which works in a repo checked out on a box; a session may open a pull request, and merging it closes the task](docs/media/concepts.svg)
 
 | Word | Means | Where you meet it |
 |---|---|---|
-| **Task** | One piece of work that ends in one pull request, in one repository | `onctl backlog add "..."` |
-| **Backlog** | Tasks waiting their turn: `~/.onctl/backlog.json`, or the open issues labelled `onctl` once `onctl backlog repos` names repositories. onctl keeps the list; it doesn't work the tasks on its own | `onctl backlog`, `:backlog` in the tui |
-| **Run** | One agent working once, attached (`interactive`, `onctl agent`) or not (`code`), or a follow-up on a task's pull request (`ci_fix`, `conflict_fix`, `change`) | `onctl runs`, `:runs` in the tui, `onctl agent ls` |
-| **Agent** | What does the work: Claude Code or OpenCode, with its model | `onctl agent --agent`, `onctl agent --model`, `onctl backlog add --model` |
-| **Workspace** | Where a run's code is: the project's checkout on a box, or a git worktree beside it | `onctl agent --workspace <name>` |
-| **Box** | A VM, microVM or container: hosted (`-p boxes`) or on any provider. It holds one or more workspaces | `onctl create`, `ls`, `pause`, `destroy` |
+| **Project** | A group of repos: a `<name>-project` repo with `project.yaml`, notes for agents and its tasks | Repos in the tui, `onctl project` |
+| **Repo** | A repository the agent works in | Repos in the tui, `onctl agent --repo` |
+| **Task** | Something to do, ending in one pull request, in one repo: an issue, or a line in `~/.onctl/backlog.json` | the Board, `onctl backlog add` |
+| **Session** | An agent working on a box, which you can attach to | the Board, `onctl agent`, `onctl agent ls` |
+| **Agent** | The program doing the work, Claude Code or OpenCode, and the model it talks to | Settings in the tui, `onctl agent --agent` |
+| **Box** | A VM, microVM or container on any provider | VMs in the tui, `onctl create`, `ls`, `destroy` |
 
-A run may open a pull request. Nothing merges it but you, and merging it finishes the task. `onctl agent` runs on a box from any provider.
+A session may open a pull request. Nothing merges it but you, and merging it finishes the task. `onctl agent` runs on a box from any provider.
 
 ## Provider capabilities
 
@@ -217,39 +217,39 @@ Examples:
   onctl destroy test
 
 Available Commands:
-  action       Execute a custom action from GitHub
-  agent        Run a coding agent on a box, with this project on it
-  backlog      Tasks, each to end in one pull request
-  capabilities Show what each provider can do
-  completion   Generate the autocompletion script for the specified shell
-  cp           Copy files between a box and this machine
-  create       Create a VM
-  deploy       Deploy a Docker image to a remote VM
-  destroy      Destroy VM(s)
-  exec         Run a command in a fresh, disposable box and print the result as JSON
-  expose       Give a port inside a box a public HTTPS URL
-  harness      List the harnesses `onctl agent --harness` can use
-  help         Help about any command
-  host-agent   Run this machine as a box host for a control plane (boxctl, onctl-runners)
-  images       List available OS images for the current cloud provider
-  import       Import an existing server so it can be managed with ssh/ls
-  init         init onctl environment
-  login        Log in to hosted boxes (-p boxes) through your browser, or with a personal token
-  logout       Forget the saved boxes token
-  ls           List VMs
-  pause        Snapshot and delete a VM to stop compute cost (keeps its IP)
-  port-forward Forward local ports to ports on a VM, over ssh
-  restart      Cold-boot a VM again from its own disk, optionally on a new kernel (fc)
-  resume       Recreate a paused VM from its snapshot
-  runs         List every run, going and ended
-  sizes        List the VM sizes the current provider offers (what --type takes)
-  ssh          Spawn an SSH connection to a VM
-  ssh-proxy    Relay stdin/stdout to a VM's port through the provider (for ssh's ProxyCommand)
-  stack        Create, show and destroy several VMs from one file
-  templates    Manage onctl templates
-  tui          Browse and manage your VMs in a k9s-style terminal UI
-  unexpose     Take a box's public URL down
-  version      Print the version number of onctl
+  action         Execute a custom action from GitHub
+  agent          Run a coding agent on a box, with this project on it
+  backlog        Tasks, each to end in one pull request
+  capabilities   Show what each provider can do
+  completion     Generate the autocompletion script for the specified shell
+  cp             Copy files between a box and this machine
+  create         Create a VM
+  deploy         Deploy a Docker image to a remote VM
+  destroy        Destroy VM(s)
+  exec           Run a command in a fresh, disposable box and print the result as JSON
+  expose         Give a port inside a box a public HTTPS URL
+  harness        List the harnesses `onctl agent --harness` can use
+  help           Help about any command
+  host-agent     Run this machine as a box host for a control plane (boxctl, onctl-runners)
+  images         List available OS images for the current cloud provider
+  import         Import an existing server so it can be managed with ssh/ls
+  init           init onctl environment
+  login          Log in to hosted boxes (-p boxes) through your browser, or with a personal token
+  logout         Forget the saved boxes token
+  ls             List VMs
+  offline-bundle Set up a KVM host that has no internet access
+  pause          Snapshot and delete a VM to stop compute cost (keeps its IP)
+  port-forward   Forward local ports to ports on a VM, over ssh
+  project        List projects and pick the active one
+  restart        Cold-boot a VM again from its own disk, optionally on a new kernel (fc)
+  resume         Recreate a paused VM from its snapshot
+  sizes          List the VM sizes the current provider offers (what --type takes)
+  ssh            Spawn an SSH connection to a VM
+  ssh-proxy      Relay stdin/stdout to a VM's port through the provider (for ssh's ProxyCommand)
+  stack          Create, show and destroy several VMs from one file
+  templates      Manage onctl templates
+  unexpose       Take a box's public URL down
+  version        Print the version number of onctl
 
 Flags:
   -c, --config string                             Path to onctl.yaml configuration file (overrides the .onctl directory lookup)

@@ -59,7 +59,7 @@ var k9s = struct {
 		"archived": lipgloss.NewStyle().Foreground(lipgloss.Color("245")),
 		// a provider this host can't run, on the provider pick
 		"unavailable": lipgloss.NewStyle().Foreground(lipgloss.Color("245")),
-		// :runs' CLAUDE column: green at work, yellow waiting for you.
+		// a session's state on the Board: green at work, yellow waiting for you.
 		"working": lipgloss.NewStyle().Foreground(lipgloss.Color("46")),
 		"blocked": lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Bold(true),
 		"done":    lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Bold(true),
