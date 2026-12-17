@@ -125,8 +125,16 @@ func runTask(cmd *cobra.Command, o boxrun.Options, t boxrun.Task) error {
 	defer interruptHandled.Store(false)
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := startTask(ctx, o, t); err != nil {
+	run, err := auditRunStart(o, t.ID)
+	if err != nil {
 		return err
+	}
+	if err := startTask(ctx, o, t); err != nil {
+		endAudit(run, auditEvent{Event: auditEnd, Status: "failed", Error: "it didn't start: " + err.Error()})
+		return err
+	}
+	if err := openAudit(run); err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
 	}
 	rememberRun(o.Box, o.Repos)
 	fmt.Print(taskStarted(o))

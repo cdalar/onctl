@@ -349,6 +349,10 @@ func runRepo(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	defer s.End()
+	o.Box = s.Name
+	if _, err := auditRunStart(o, ""); err != nil {
+		return err
+	}
 	if err := s.Prepare(cmd.Context()); err != nil {
 		return err
 	}

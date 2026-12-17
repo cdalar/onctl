@@ -4,7 +4,7 @@
 
 **Goal:** coding agents on your own KVM host, with your own Git server and LLM, and no internet.
 
-**Status:** agent runs work end to end. A host without internet is set up from one file. The rest of wave 3 is next; waves 4 and 5 still need approval.
+**Status:** agent runs work end to end. A host without internet is set up from one file, and runs are recorded in an audit log. One piece of wave 3 is left; waves 4 and 5 still need approval.
 
 ## How a run works
 
@@ -30,13 +30,14 @@ flowchart LR
 
 | ✅ Works | ⬜ Missing |
 | :-- | :-- |
-| Task to pull request on Azure DevOps | Audit log of runs |
+| Task to pull request on Azure DevOps | Boxes under the proxy keep their network when the host reboots |
 | Claude Code or OpenCode on a local LLM | |
 | Credentials stay on the host | |
 | Box reaches only what the run needs | |
 | Offline install bundle (x86_64) | |
 | Own URLs for templates and images | |
 | DNS setting for boxes | |
+| Audit log of runs | |
 
 **Not tried yet:** vLLM, the pilot's LLM server. Tests used llama-server.
 
@@ -65,6 +66,7 @@ sudo ./onctl offline-bundle install onctl-offline-x86_64.tar
 - **Only onctl itself, from a mirror of Docker Hub (Artifactory)?** Set `ONCTL_UPDATE_IMAGE=<mirror>/cdalar/onctl` and run `onctl update`. First install, logins and more: [Install from a registry](docs/install-from-registry.md).
 - **Templates or images from your own server?** Set `ONCTL_TEMPLATES_URL` (a URL, or a directory with a copy of [onctl-templates](https://github.com/cdalar/onctl-templates)) and `ONCTL_FC_CATALOG_URL` (a mirror of the image catalog). Both have an onctl.yaml setting, `templates.url` and `fc.catalogURL`.
 - **Boxes outside the proxy need your DNS servers?** Set `fc.network.nameservers` (IP addresses) in onctl.yaml. Boxes under `--egress proxy` don't need it.
+- **An audit log?** Set `audit.file: /var/log/onctl/audit.jsonl` in onctl.yaml: who ran what on which repository, the agent's commands and the pull request, one JSON line each ([format](docs/agent.md#audit-log)). What each box asked of the network is in `/var/log/sandbox-proxy/audit.jsonl`.
 
 ## Try it
 
@@ -78,8 +80,6 @@ onctl -p fc agent --egress proxy --agent opencode \
 
 Run it as root on the host.
 
-## To decide
+## Decided
 
-Is the audit log of runs open source, or Enterprise?
-
-Decided: the pilot is the CLI on one host, and egress control is open source ([sandbox-proxy](https://github.com/cdalar/sandbox-proxy)).
+The pilot is the CLI on one host. Egress control ([sandbox-proxy](https://github.com/cdalar/sandbox-proxy)) and the audit log on the host are open source.

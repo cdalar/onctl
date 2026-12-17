@@ -345,7 +345,7 @@ func initProvider(cloudProvider string) {
 // boxClient is the global provider as a pkg/box client: what the
 // lifecycle commands (create, ls, destroy, pause, resume, ssh) go through.
 func boxClient() *box.Client {
-	return box.Wrap(cloudProvider, provider)
+	return newBoxClient(provider)
 }
 
 func init() {
