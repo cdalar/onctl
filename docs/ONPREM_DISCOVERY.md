@@ -132,7 +132,7 @@ Parts of them are built. This document starts from what exists.
 - **Only if the image lacks them:** apt (tmux, git, curl, jq), Claude Code (`claude.ai/install.sh`) and herdr (`herdr.dev/install.sh`). The claude-agent image has all of them.
 - **OpenCode** (`--agent opencode`): from the npm registry, sha-pinned. Under `--egress proxy` the host downloads it; `--agent-bin` avoids the download.
 - **Clone:** from github.com or the Azure DevOps server (see section 1).
-- **DNS:** images hard-code `nameserver 8.8.8.8` and `1.1.1.1`.
+- **DNS:** images hard-code `nameserver 8.8.8.8` and `1.1.1.1`. On fc, `fc.network.nameservers` writes the site's own into each box.
 
 ### (d) While the agent runs
 
@@ -154,7 +154,7 @@ Parts of them are built. This document starts from what exists.
   - nothing for ch
   - nothing for plain `onctl create`
   - no default-deny without `--egress`
-  - no DNS server setting
+  - no DNS server setting on ch (fc has `fc.network.nameservers`)
   - the LLM server and the repositories can't share a host name: the proxy keeps one rule per host, so onctl refuses the run
 
 The internal LLM and Azure DevOps Server are now allowed per run, each with its own credential (waves 1 and 2). Other internal hosts go in `fc.egressProxy.allow`.
@@ -214,7 +214,7 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 
 **Wave 3: air gap and egress**
 
-- **Egress:** `--egress proxy` already reaches the LLM and the forge of a run (waves 1 and 2). Left: a box DNS setting.
+- **Egress:** `--egress proxy` already reaches the LLM and the forge of a run (waves 1 and 2). A box's DNS servers: `fc.network.nameservers` in onctl.yaml, written into its `/etc/resolv.conf`. Under `--egress proxy` a box needs none (the proxy resolves names, and DNS from the box is dropped); a box without it, on the site's network, does.
 - **Offline bundle: done** (`onctl offline-bundle build` and `install`, x86_64 only, as the image catalog is). One tarball holds onctl, Firecracker 1.18.0, the egress proxy, the kernel, the images (`claude-agent` unless `--image` says otherwise), OpenCode and the harness repository.
   - Tested end to end on 2026-12-13: a Debian 13 host without a network was set up from the bundle in 4 seconds and booted a box. Given only the lab's LLM and Azure DevOps Server, it then took an OpenCode `--task` to a pull request.
   - **Published** at `https://images.boxctl.io/offline/latest/onctl-offline-x86_64.tar`. boxctl-images' `offline-bundle.yml` makes it again when an image or the kernel changes, and first installs it on a fresh Ubuntu machine and boots a box from it.

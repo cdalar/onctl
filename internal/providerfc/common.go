@@ -550,19 +550,32 @@ func runIP(args ...string) error {
 // DebugfsRootfsPreparer is the real cloud.RootfsPreparer implementation: it
 // copies the base rootfs image and injects the SSH public key with debugfs,
 // avoiding the need to mount the image (and therefore root) on the host.
-type DebugfsRootfsPreparer struct{}
+type DebugfsRootfsPreparer struct {
+	// Nameservers, when set, are the box's /etc/resolv.conf in place of
+	// its image's (which names public servers): fc.network.nameservers.
+	Nameservers []string
+}
 
 // NewRootfsPreparer returns a cloud.RootfsPreparer backed by `debugfs`.
 func NewRootfsPreparer() cloud.RootfsPreparer {
-	return DebugfsRootfsPreparer{}
+	return DebugfsRootfsPreparer{Nameservers: viper.GetStringSlice("fc.network.nameservers")}
 }
 
-func (DebugfsRootfsPreparer) Prepare(baseImage, destPath, hostname, sshPublicKey, username string) error {
+func (p DebugfsRootfsPreparer) Prepare(baseImage, destPath, hostname, sshPublicKey, username string) error {
 	if baseImage == "" {
 		return errors.New("fc.rootfsImage is not configured")
 	}
+	resolv, err := resolvConf(p.Nameservers)
+	if err != nil {
+		return err
+	}
 	if err := copyRootfs(baseImage, destPath); err != nil {
 		return fmt.Errorf("failed to copy base rootfs %q: %w", baseImage, err)
+	}
+	if resolv != nil {
+		if err := writeRootfsFile(destPath, "/etc/resolv.conf", resolv); err != nil {
+			return err
+		}
 	}
 	if hostname != "" {
 		if err := injectHostname(destPath, hostname); err != nil {
@@ -573,6 +586,42 @@ func (DebugfsRootfsPreparer) Prepare(baseImage, destPath, hostname, sshPublicKey
 		return nil
 	}
 	return injectSSHKey(destPath, sshPublicKey, username)
+}
+
+// resolvConf is a resolv.conf naming nameservers, nil for none. Each must
+// be an IP address: a name would need DNS to be found.
+func resolvConf(nameservers []string) ([]byte, error) {
+	var b strings.Builder
+	for _, ns := range nameservers {
+		ns = strings.TrimSpace(ns)
+		if net.ParseIP(ns) == nil {
+			return nil, fmt.Errorf("fc.network.nameservers: %q isn't an IP address", ns)
+		}
+		fmt.Fprintf(&b, "nameserver %s\n", ns)
+	}
+	if b.Len() == 0 {
+		return nil, nil
+	}
+	return []byte(b.String()), nil
+}
+
+// writeRootfsFile writes content to path in the ext4 image rootfsPath,
+// replacing what is there: a file, or a symlink (systemd-resolved's
+// /etc/resolv.conf is one).
+func writeRootfsFile(rootfsPath, path string, content []byte) error {
+	f, err := os.CreateTemp("", "onctl-rootfs-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	if _, err := f.Write(content); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return runDebugfsScript(rootfsPath, fmt.Sprintf("rm %[1]s\nwrite %[2]s %[1]s\nsif %[1]s mode 0100644\n", path, f.Name()))
 }
 
 // GrowRootfs extends rootfsPath to sizeMib with a sparse truncate, then
