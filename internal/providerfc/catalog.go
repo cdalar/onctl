@@ -7,10 +7,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/spf13/viper"
 )
 
 // PublicCatalogURL is where boxctl publishes the images an fc microVM can
@@ -18,6 +20,19 @@ import (
 // kernel they boot with, each a zstd-compressed file anyone can download
 // and hand to `onctl create -p fc --rootfs-image/--kernel-image`.
 const PublicCatalogURL = "https://images.boxctl.io"
+
+// CatalogURL is the image catalog onctl lists and bundles from:
+// ONCTL_FC_CATALOG_URL, else fc.catalogURL in onctl.yaml, else
+// PublicCatalogURL -- a mirror of it, for a network without internet.
+func CatalogURL() string {
+	if v := strings.TrimSpace(os.Getenv("ONCTL_FC_CATALOG_URL")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(viper.GetString("fc.catalogURL")); v != "" {
+		return v
+	}
+	return PublicCatalogURL
+}
 
 // catalogStatusRetired marks an image that is no longer meant to be
 // booted; its manifest stays so old backups can still find their base.

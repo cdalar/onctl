@@ -23,7 +23,9 @@ onctl create -n web -i cloud-init/ssh-443.config  # cloud-init at boot
 3. **The [onctl-templates](https://github.com/cdalar/onctl-templates)
    repository**, by relative path: `onctl create -a wireguard/vpn.sh` fetches
    `https://templates.onctl.com/wireguard/vpn.sh`. `onctl templates list`
-   shows what's there.
+   shows what's there. Without internet, point `ONCTL_TEMPLATES_URL` (or
+   `templates.url` in onctl.yaml) at your own copy: a web server's URL, or a
+   directory on this machine.
 4. **Any URL**: `onctl create -a https://example.com/setup.sh`.
 
 `-a` can be given more than once; the scripts run in order.

@@ -104,8 +104,8 @@ Parts of them are built. This document starts from what exists.
   - onctl edge from onctl.sh, unpinned; the host auto-updater fetches it again every time it upgrades
   - It ships the server and dashboard container images, the kernel and the box images as release tarballs.
 - **Hard-coded URLs in onctl:**
-  - templates: `templates.onctl.com` (`pkg/box/files.go:18`); the index can be a local file
-  - image catalog listing: `images.boxctl.io` (`internal/providerfc/catalog.go:19`)
+  - templates: `templates.onctl.com` (`pkg/box/files.go`); `ONCTL_TEMPLATES_URL` or `templates.url` names a mirror or a directory instead
+  - image catalog listing: `images.boxctl.io` (`internal/providerfc/catalog.go`); `ONCTL_FC_CATALOG_URL` or `fc.catalogURL` names a mirror instead
   - harnesses: `api.github.com` and `codeload.github.com` (`pkg/harness/remote.go`); the repository name can be changed, the host cannot. Without GitHub, the last commit fetched is used; the offline bundle brings one
   - `onctl action` binaries: GitHub releases (`cmd/action.go:77`)
 
@@ -222,7 +222,7 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
   - `install` checks the host's tools and every checksum before it changes anything. Packages are not in the bundle: they come from the customer's mirror or installation media.
   - The proxy runs as a systemd service. `build` downloads its pinned release ([sandbox-proxy](https://github.com/cdalar/sandbox-proxy), public since 2026-12-13).
   - The bundle isn't signed: its checksums catch a damaged copy, not a replaced one.
-- **URL overrides:** templates and catalog.
+- **URL overrides: done.** `ONCTL_TEMPLATES_URL` (`templates.url`) takes a URL or a directory, for `-a <name>` and `onctl templates list`. `ONCTL_FC_CATALOG_URL` (`fc.catalogURL`) takes a mirror of the image catalog, for `onctl images -p fc` and `offline-bundle build`. A host set up from the bundle boots its images from disk and needs neither.
 - **Audit:** a JSON-lines audit log in onctl for runs, recording who, repo/branch, box, commands and PR.
 
 **Wave 4: demo; Wave 5: onctl.sh page.** As in the handoff.
