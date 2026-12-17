@@ -235,8 +235,9 @@ func claudeProjectArgs(repo, box string) []string {
 	if box != "" {
 		args = append(args, "--box", box)
 	}
-	if boxrun.IsAzureDevOps(repo) {
-		// Its PAT stays on this host: sandbox-proxy adds it.
+	if boxrun.IsAzureDevOps(repo) && cloudProvider == "fc" {
+		// Its PAT can stay on this host: sandbox-proxy adds it. Elsewhere
+		// this terminal's login goes on the box (azureDevOpsOnBox).
 		args = append(args, "--egress", "proxy")
 	}
 	return tuiChildArgs(args...)

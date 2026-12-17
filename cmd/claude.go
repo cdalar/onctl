@@ -308,6 +308,14 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		}
 		o.Branch = "onctl/" + strings.TrimPrefix(name, "claude-")
 	}
+	if origin := egressRepos(dir); len(azureDevOpsRepos(origin)) > 0 {
+		// Only a login there is: a public project clones without one.
+		if pat, _ := azureDevOpsLogin(origin...); pat != "" {
+			if err := azureDevOpsOnBox(&o, origin, pat); err != nil {
+				return err
+			}
+		}
+	}
 	if err := applyEgress(&o, egressRepos(dir), ""); err != nil {
 		return err
 	}

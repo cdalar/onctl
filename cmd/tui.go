@@ -63,7 +63,9 @@ func runTUI() error {
 		}
 		m.startFlash, m.startFlashErr = flash, flashErr
 		restore := quietLogs()
+		tuiOnScreen.Store(true)
 		final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
+		tuiOnScreen.Store(false)
 		restore()
 		if err != nil {
 			return err

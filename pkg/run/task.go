@@ -95,7 +95,8 @@ type TaskRunner struct {
 	GH          string   // gh to ask about the pull request; "" for the box's
 	// REST finds and opens the pull request with gh api (GitHub's REST
 	// API) rather than gh pr, which uses GraphQL: an --egress proxy box
-	// reaches GitHub through sandbox-proxy, which refuses GraphQL.
+	// reaches GitHub through sandbox-proxy, which refuses GraphQL. It is
+	// also the only way to open one on Azure DevOps.
 	REST bool
 	// FollowUp is a run on a pull request that's there already, so finding
 	// one says nothing about this run: it has to have pushed to the branch.
@@ -143,7 +144,8 @@ func (g TaskRunner) Script() string {
 		// body come from the last commit (gh pr create --fill's, for one).
 		//
 		// An Azure DevOps origin (.../_git/repo) goes to its REST API with
-		// curl instead; the proxy adds the PAT. A pull request's description
+		// curl instead; the proxy adds the PAT, or the box's .netrc has it
+		// (StoreAzureDevOpsLogin). A pull request's description
 		// is at most 4000 characters there.
 		prFor = `pr_for() {
   case "$(git -C "$1" config --get remote.origin.url)" in
@@ -265,7 +267,7 @@ type Task struct {
 func (s *Session) StartTask(ctx context.Context, t Task) error {
 	w := NewWorkspace(s.Dir, "")
 	w.Session = s.o.agent().Name + "-goal-" + t.ID
-	g := TaskRunner{Dir: s.Dir, RepoDirs: s.RepoDirs, Branch: s.o.Branch, Agent: s.o.agent(), TaskDir: TaskDir(t.ID), EnvFile: w.EnvFile(), Args: t.Args, REST: s.o.Spec.EgressProxy, FollowUp: s.o.BranchExists, DetachKeys: s.Mux.DetachKeys()}
+	g := TaskRunner{Dir: s.Dir, RepoDirs: s.RepoDirs, Branch: s.o.Branch, Agent: s.o.agent(), TaskDir: TaskDir(t.ID), EnvFile: w.EnvFile(), Args: t.Args, REST: s.o.Spec.EgressProxy || s.o.AzureDevOps != nil, FollowUp: s.o.BranchExists, DetachKeys: s.Mux.DetachKeys()}
 	if err := StageEnv(ctx, s.Box, w, t.Env); err != nil {
 		return fmt.Errorf("passing %s its credentials: %w", s.o.agent().Title, err)
 	}

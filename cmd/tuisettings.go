@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/cdalar/onctl/pkg/box"
 	tea "github.com/charmbracelet/bubbletea"
@@ -14,8 +16,9 @@ import (
 // provider, and the agent settings (agentsettings.go): the agent, its LLM
 // server and model, the API key, the network, the agent binary, the
 // rules. Each row says where its value comes from; enter changes it, in
-// onctl.yaml's agent: section (the provider as :provider does). The API
-// key is only ever the environment's.
+// onctl.yaml's agent: section (the provider as :provider does). Azure
+// DevOps' collections go in azureDevOps:. The API key is only ever the
+// environment's, and Azure DevOps' login this terminal's (azuredevops.go).
 
 // settingRow is one of Settings' rows.
 type settingRow struct {
@@ -108,6 +111,43 @@ var settingRows = []settingRow{
 		chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
 	agentRow("harness", "Rules", "default (~/.onctl/harness/default, else pr-only for a task)",
 		askSetting("harness", "The rules on the box: none, pr-only, a harness name or a directory")),
+	{key: azureSetting, label: "Azure DevOps",
+		value: func(*tuiModel) (string, string) {
+			var from []string
+			if strings.TrimSpace(os.Getenv(envAzureCollections)) != "" {
+				from = append(from, envAzureCollections)
+			}
+			if len(azureFileCollections()) > 0 {
+				from = append(from, "onctl.yaml")
+			}
+			if len(from) == 0 {
+				return "- (the collections to look for projects in)", "default"
+			}
+			return strings.Join(azureCollections(), ", "), strings.Join(from, " + ")
+		},
+		change: func(m tuiModel) (tea.Model, tea.Cmd) {
+			next, cmd := m.askText(taskForSetting, azureSetting, 0, "Your Azure DevOps collections, https://dev.azure.com/org or https://server/collection, comma-separated (empty: none)")
+			nm := next.(tuiModel)
+			nm.task.SetValue(strings.Join(azureFileCollections(), ", "))
+			nm.task.CursorEnd()
+			return nm, cmd
+		}},
+	{key: "azureLogin", label: "Azure DevOps login",
+		value: func(*tuiModel) (string, string) {
+			for _, v := range azurePATVars {
+				if strings.TrimSpace(os.Getenv(v)) != "" {
+					return "set (enter checks it)", v
+				}
+			}
+			return "this terminal's, git's or az's (enter checks it)", "default"
+		},
+		change: func(m tuiModel) (tea.Model, tea.Cmd) {
+			cs := azureCollections()
+			if len(cs) == 0 {
+				return m, m.fail("name a collection on the Azure DevOps row first")
+			}
+			return m, tea.Batch(m.say("signing in to %s...", strings.Join(cs, ", ")), checkAzureLogin(cs))
+		}},
 	bootRow,
 	{key: "file", label: "File",
 		value: func(*tuiModel) (string, string) {
@@ -124,6 +164,36 @@ var settingRows = []settingRow{
 			}
 			return m, editFile(path)
 		}},
+}
+
+// azureSetting is the row of Azure DevOps' collections, in onctl.yaml's
+// azureDevOps: section rather than agent:.
+const azureSetting = "azureDevOps"
+
+// checkAzureLogin says whether this terminal's login works on cs.
+func checkAzureLogin(cs []string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		said, ok := checkAzureCollections(ctx, cs)
+		return tuiFlashMsg{text: said, isErr: !ok}
+	}
+}
+
+// saveAzureSetting writes the collections typed into onctl.yaml, looks
+// for projects in them, and says whether the login works there.
+func (m tuiModel) saveAzureSetting(value string) (tea.Model, tea.Cmd) {
+	cs, err := parseAzureCollections(value)
+	if err != nil {
+		return m, m.fail("%v", err)
+	}
+	if err := saveAzureCollections(cs); err != nil {
+		return m, m.fail("saving the setting: %v", err)
+	}
+	if len(cs) == 0 {
+		return m, tea.Batch(m.say("Azure DevOps: no collections in onctl.yaml"), m.listProjects(true))
+	}
+	return m, tea.Batch(m.say("saved; signing in to %s...", strings.Join(cs, ", ")), m.listProjects(true), checkAzureLogin(cs))
 }
 
 // editFile opens path in your editor -- $VISUAL, else $EDITOR, else vi --
@@ -189,6 +259,9 @@ func (m tuiModel) handleSettingsKey(key string) (tea.Model, tea.Cmd, bool) {
 // saveSetting writes the agent setting key into onctl.yaml, and says so --
 // and when the environment's value still wins over it.
 func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
+	if key == azureSetting {
+		return m.saveAzureSetting(value)
+	}
 	value = strings.TrimSpace(value)
 	if strings.HasPrefix(value, egressProxy+" ") {
 		value = egressProxy

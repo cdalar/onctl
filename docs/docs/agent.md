@@ -149,9 +149,9 @@ azureDevOps:
     - https://ado.example.com/DefaultCollection
 ```
 
-(or `ONCTL_ADO_COLLECTIONS`, comma-separated). The PAT is `ONCTL_ADO_PAT`, and
-this machine has to trust the server's certificate (`SSL_CERT_FILE`). A
-session there needs `--egress proxy`, which the tui adds. An Azure DevOps
+(or `ONCTL_ADO_COLLECTIONS`, comma-separated, or the Azure DevOps row of the
+tui's Settings, which writes this and checks the login). See
+[Azure DevOps access](#azure-devops-access) for the login. An Azure DevOps
 project has no backlog yet, and `project init` makes GitHub repositories
 only.
 
@@ -215,6 +215,28 @@ none.
 Your git `user.name` and `user.email` are set on the box either way. If this
 machine has none, commits there are by `onctl <onctl@localhost>`, and onctl
 warns you.
+
+## Azure DevOps access
+
+`--repo https://dev.azure.com/org/project/_git/repo`, or
+`https://server/collection/project/_git/repo` on Azure DevOps Server, uses the
+login this terminal has, the first of:
+
+1. `ONCTL_ADO_PAT`, else `AZURE_DEVOPS_EXT_PAT`: a personal access token with
+   the Code (read & write) scope;
+2. the one git has stored for that host (its credential helper: the macOS
+   Keychain, Git Credential Manager);
+3. on dev.azure.com, `az login`'s. It lasts about an hour, so use one of the
+   others for longer runs.
+
+With none of them onctl asks for a token. The login is **kept on the box**
+until it's destroyed, where git and `curl` send it to that host only. To keep
+it off the box, use `--egress proxy` (`-p fc`); the tui does so for a project
+on fc.
+
+The box has to reach the server, and both it and this machine have to trust
+the server's certificate (here, `SSL_CERT_FILE` can name it). `--issue` and
+the backlog work with GitHub only for now.
 
 ## Detaching and coming back
 

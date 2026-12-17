@@ -546,7 +546,9 @@ func (m *tuiModel) pushHelp() {
 			"  `onctl agent` beats an environment variable (ONCTL_AGENT, ONCTL_LLM_BASE_URL, ONCTL_LLM_MODEL,",
 			"  ONCTL_EGRESS, ONCTL_AGENT_BIN), which beats the agent: section of the onctl.yaml on the File row.",
 			"  enter changes a row: the Provider opens the provider pick (as :provider), the rest are written",
-			"  to onctl.yaml, its comments kept. The API key is ONCTL_LLM_API_KEY's only: never written to a file.")
+			"  to onctl.yaml, its comments kept. The API key is ONCTL_LLM_API_KEY's only: never written to a file.",
+			"  Azure DevOps is the collections to look for projects in. Its login is this terminal's: ONCTL_ADO_PAT,",
+			"  else the one git has stored for the server, else az login's; enter on that row checks it.")
 	}
 	if v == vmsView {
 		lines = append(lines, "", "VMs",

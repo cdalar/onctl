@@ -129,6 +129,15 @@ func tuiAgentArgs() []string {
 // "" removing it, and leaves the rest of the file -- its comments too --
 // as it was.
 func saveAgentSetting(key, value string) error {
+	return editConfigSection("agent", "---- The coding agent (onctl agent; the tui's Settings) ----", value == "", func(agent *yaml.Node) {
+		setMapping(agent, key, value)
+	})
+}
+
+// editConfigSection has edit change onctl.yaml's section name, and leaves
+// the rest of the file as it was. A missing section is made, under
+// heading -- but not when edit only removes.
+func editConfigSection(name, heading string, removing bool, edit func(section *yaml.Node)) error {
 	path, err := agentConfigPath()
 	if err != nil {
 		return err
@@ -147,19 +156,19 @@ func saveAgentSetting(key, value string) error {
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return fmt.Errorf("%s isn't a mapping", path)
 	}
-	agent := mappingValue(doc.Content[0], "agent")
-	if agent == nil {
-		if value == "" {
+	section := mappingValue(doc.Content[0], name)
+	if section == nil {
+		if removing {
 			return nil
 		}
-		agent = &yaml.Node{Kind: yaml.MappingNode}
+		section = &yaml.Node{Kind: yaml.MappingNode}
 		doc.Content[0].Content = append(doc.Content[0].Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Value: "agent", HeadComment: "---- The coding agent (onctl agent; the tui's Settings) ----"}, agent)
+			&yaml.Node{Kind: yaml.ScalarNode, Value: name, HeadComment: heading}, section)
 	}
-	if agent.Kind != yaml.MappingNode {
-		return errors.New("agent: in " + path + " isn't a mapping")
+	if section.Kind != yaml.MappingNode {
+		return errors.New(name + ": in " + path + " isn't a mapping")
 	}
-	setMapping(agent, key, value)
+	edit(section)
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
