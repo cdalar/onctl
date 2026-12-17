@@ -265,15 +265,25 @@ func projectTargets(ctx context.Context, src projectSource, repo string, targets
 // claudeBootstrap is --bootstrap: the project repository's first notes.
 var claudeBootstrap bool
 
-// projectBootstrapPrompt is projectPrompt for --bootstrap: the repository
-// must have no project.yaml yet, and a commit for the notes pull request
-// to start from.
+// projectBootstrapPrompt is projectPrompt for --bootstrap: on a project
+// repository with no project.yaml yet, its first notes; on one with a
+// project.yaml, targets added to it, none of which it may list already.
+// Either way the repository needs a commit for the notes pull request to
+// start from.
 func projectBootstrapPrompt(ctx context.Context, src projectSource, repo, dir string, targets, targetDirs []string) (string, error) {
-	_, err := src.File(ctx, repo, project.ProjectFile)
-	if err == nil {
-		return "", fmt.Errorf("--bootstrap: %s already has a %s: work on it with --project, or edit it by hand", repo, project.ProjectFile)
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
+	data, err := src.File(ctx, repo, project.ProjectFile)
+	var existing *project.Project
+	switch {
+	case err == nil:
+		if existing, err = project.Parse(data); err != nil {
+			return "", fmt.Errorf("--project %s: %w", repo, err)
+		}
+		for _, target := range targets {
+			if existing.RepoFor(target) != nil {
+				return "", fmt.Errorf("--bootstrap: %s's %s lists %s already: work on it with --project", repo, project.ProjectFile, target)
+			}
+		}
+	case !errors.Is(err, fs.ErrNotExist):
 		return "", fmt.Errorf("--project %s: %w", repo, err)
 	}
 	if _, _, err := src.Head(ctx, repo); err != nil {
@@ -287,11 +297,14 @@ func projectBootstrapPrompt(ctx context.Context, src projectSource, repo, dir st
 		}
 		ts[i] = project.Target{Repo: target, Dir: targetDirs[i], Base: base}
 	}
+	if existing != nil {
+		return project.AddReposPrompt(repo, dir, ts), nil
+	}
 	return project.BootstrapPrompt(repo, dir, ts), nil
 }
 
 func init() {
-	claudeCmd.Flags().BoolVar(&claudeBootstrap, "bootstrap", false, "with --project and --repo: write the project repository's first files (project.yaml, AGENTS.md files) from the code, in a pull request of its own; --task adds guidance")
+	claudeCmd.Flags().BoolVar(&claudeBootstrap, "bootstrap", false, "with --project and --repo: write the project repository's files for --repo's repositories (project.yaml entries with their modules, AGENTS.md files) from the code, in a pull request of its own: its first ones, or, when it has a project.yaml, repositories added to it; --task adds guidance")
 	claudeCmd.Flags().StringVar(&claudeProject, "project", "", "work on a project: its project repository (owner/name-project: project.yaml and notes for agents) and the repositories project.yaml lists, or only --repo's, side by side on the project's own box; with --task or --issue unattended")
 	claudeCmd.Flags().StringVar(&claudeProject, "overlay", "", "")
 	_ = claudeCmd.Flags().MarkDeprecated("overlay", "use --project")

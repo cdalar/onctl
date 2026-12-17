@@ -76,6 +76,7 @@ Rows: a key does its meaning, or nothing.
 | `P` | push + PR | | your session | |
 | `o` | open PR | | browser | |
 | `y` | JSON | raw | raw | raw |
+| `+` | add to project | a repo: asks which project, a run adds it (2026-12-17) | | |
 | `ctrl-d` | delete | | close a task, or destroy a session's box (asks) | destroy (asks) |
 
 `d` stays on VMs: describe (enter is the shell there, since 2026-12-15).

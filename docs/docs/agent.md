@@ -129,6 +129,16 @@ exists already, with a commit and no `project.yaml`, the bootstrap alone is:
 onctl agent --project owner/shop-project --repo owner/web,owner/api --bootstrap
 ```
 
+To add a repository to a project, run the same command on it: with a
+`project.yaml` there, Claude reads the new repository's code and opens a
+pull request that adds its entry, with its modules, and its notes, leaving
+the rest of `project.yaml` as it is. In the tui, that is `+` on the
+repository's row in Repos, which asks which project.
+
+```bash
+onctl agent --project owner/shop-project --repo owner/admin --bootstrap
+```
+
 A project can also be on Azure DevOps: its project repository and code in
 one collection, the repositories named by URL in `project.yaml`. Name the
 collections to look in, since a PAT doesn't say which it is for:

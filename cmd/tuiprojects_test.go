@@ -114,3 +114,62 @@ func TestTUIProjectRowBoardTally(t *testing.T) {
 	empty := foundProject{Repo: "acme/empty-project"}
 	assert.True(t, strings.HasSuffix(m.projectRow(empty).cells[0], " (0 repos)"), "no repos is not every repo: %s", m.projectRow(empty).cells[0])
 }
+
+// + on a repository offers only the projects that don't list it yet (a
+// project's repositories are listed once), and picking one starts the
+// run that adds it -- modules and notes included, which a person can't
+// be expected to write -- as `onctl agent --project P --bootstrap --repo
+// R`. On a heading it says where + works.
+func TestTUIAddRepoToProject(t *testing.T) {
+	tuiFlashFor = time.Millisecond
+	withCloudProvider(t, "hetzner")
+	now := time.Now()
+	withProjects(t, []ghRepo{
+		{FullName: "acme/web", PushedAt: now},
+		{FullName: "acme/api", PushedAt: now.Add(-time.Minute)},
+		{FullName: "cdalar/onctl", PushedAt: now.Add(-2 * time.Minute)},
+		{FullName: "acme/shop-project", Private: true, PushedAt: now.Add(-3 * time.Minute)},
+		{FullName: "acme/blog-project", Private: true, PushedAt: now.Add(-4 * time.Minute)},
+	}, map[string]string{
+		"acme/shop-project:project.yaml": shopYAML("shop"),
+		"acme/blog-project:project.yaml": "version: 1\nname: blog\nrepos:\n  - {name: web, url: https://github.com/acme/web}\n",
+	})
+
+	m := listed(t, tuiFixture(), 140, 40)
+	m, _ = press(t, m, ":")
+	m = typeIn(t, m, "repos")
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	require.Equal(t, "project:acme/shop-project project:acme/blog-project cdalar/onctl", keys(m.rows()))
+
+	m, _ = press(t, m, "+")
+	require.NotNil(t, m.dialog)
+	assert.True(t, m.dialog.alert, "not on a heading: it says why")
+	assert.Contains(t, m.View(), "press it on a repository's row")
+	m = ack(t, m)
+
+	// acme/api is in shop only: blog is the one offered.
+	m, _ = press(t, m, "right")
+	m, _ = press(t, m, "j")
+	m, _ = press(t, m, "j")
+	require.Equal(t, "acme/shop-project|acme/api", m.currentRow().key)
+	m, _ = press(t, m, "+")
+	require.NotNil(t, m.dialog)
+	assert.Contains(t, m.View(), "1  blog (acme/blog-project)")
+	assert.NotContains(t, m.View(), "shop (acme/shop-project)")
+	assert.Contains(t, m.View(), "its modules")
+	m, cmd = press(t, m, "1")
+	assert.Nil(t, m.dialog)
+	assert.NotNil(t, cmd, "the run starts")
+
+	// In no project: both are offered.
+	m, _ = press(t, m, "G")
+	require.Equal(t, "cdalar/onctl", m.currentRow().key)
+	m, _ = press(t, m, "+")
+	require.NotNil(t, m.dialog)
+	assert.Contains(t, m.View(), "1  shop (acme/shop-project)")
+	assert.Contains(t, m.View(), "2  blog (acme/blog-project)")
+
+	assert.Contains(t, strings.Join(addToProjectArgs("acme/blog-project", "acme/api"), " "),
+		"agent --project acme/blog-project --bootstrap --repo acme/api")
+}

@@ -204,7 +204,7 @@ var reposView = &tableView{
 	stateCol:  3,
 	ownFilter: true,
 	empty:     "No repositories: gh lists the ones its account can reach (gh auth login).",
-	hotkeys:   []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"u", "use"}, {"y", "json"}},
+	hotkeys:   []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"u", "use"}, {"+", "add to project"}, {"y", "json"}},
 	rows: func(m *tuiModel) []tableRow {
 		filter := m.filter.Value()
 		grouped := map[string]bool{}
@@ -428,13 +428,13 @@ func (m tuiModel) askBacklogTask(repo string) (tea.Model, tea.Cmd) {
 // task on its backlog, a the agent on all of its repositories, u makes
 // it the active project. On a repository: enter its details (or, when
 // n on :runs or :backlog sent you here, picks it), n a task on it, a
-// the agent on it, u its project active. → and ← open and close a
+// the agent on it, u its project active, + adds it to a project. → and ← open and close a
 // group. ok is false for the keys every table has.
 func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
 	r := m.currentRow()
 	if r == nil {
 		switch key {
-		case "enter", "a", "n", "u", "y", "right", "left", "l", "h":
+		case "enter", "a", "n", "u", "+", "y", "right", "left", "l", "h":
 			return m, nil, true
 		}
 		return m, nil, false
@@ -463,6 +463,9 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		return next, cmd, true
 	}
 	if repo == "" {
+		if key == "+" {
+			return m, m.fail("+ adds a repository to a project: press it on a repository's row"), true
+		}
 		next, cmd, ok = m.handleProjectKey(key, project)
 		return next, cmd, ok
 	}
@@ -476,6 +479,9 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		return m, m.describeRepoRow(repo), true
 	case "a":
 		next, cmd = m.askRepoBox(repo)
+		return next, cmd, true
+	case "+":
+		next, cmd = m.askAddToProject(repo)
 		return next, cmd, true
 	case "n":
 		if strings.Contains(repo, "://") {
