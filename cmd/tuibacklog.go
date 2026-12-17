@@ -17,11 +17,16 @@ import (
 //
 // With repositories named (onctl backlog repos) the backlog is their
 // issues, and listing it reads every item's issue and comments, so it is
-// listed when the Board opens, after an action, on R, and otherwise only
-// every backlogRefreshEvery while the Board is showing.
+// listed when the Board opens, after an action, on R, and otherwise on
+// every tick (tuiRefreshEvery, as the header's "Refreshed" clock) while
+// the Board is showing, so a task added elsewhere shows up by itself.
 
 // backlogRefreshEvery paces the Board's own refreshes of the tasks.
-const backlogRefreshEvery = time.Minute
+const backlogRefreshEvery = tuiRefreshEvery
+
+// prRefreshEvery paces the pull-request lookups the Board makes along
+// with its own refreshes of the tasks: a call to GitHub per pull request.
+const prRefreshEvery = time.Minute
 
 // listBacklog is the backlog's open items, as `onctl backlog` lists
 // them.
