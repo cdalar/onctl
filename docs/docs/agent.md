@@ -525,8 +525,8 @@ onctl agent -- --verbose
 
 ### Defaults in onctl.yaml
 
-`--agent`, `--llm-base-url`, `--llm-model`, `--egress`, `--agent-bin` and
-`--harness` can be set once instead, in the `agent:` section of the
+`--agent`, `--llm-base-url`, `--llm-model`, `--egress`, `--agent-bin`,
+`--harness` and `--mux` can be set once instead, in the `agent:` section of the
 `onctl.yaml` onctl reads (`./.onctl` before `~/.onctl`), or by an
 environment variable. A flag beats the variable, and the variable beats the
 file. The tui's Settings screen (`,`, or `:settings`) shows each value and where it
@@ -540,6 +540,7 @@ agent:
   egress: proxy                   # --egress, ONCTL_EGRESS
   agentBin: /opt/agent/opencode   # --agent-bin, ONCTL_AGENT_BIN
   harness: pr-only                # --harness
+  mux: tmux                       # --mux, ONCTL_MUX: herdr (the default) or tmux
 ```
 
 The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.

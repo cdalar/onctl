@@ -104,6 +104,8 @@ var settingRows = []settingRow{
 		chooseSetting("egress", "How does a box reach the internet?", "direct", egressProxy+" (fc: only through the host's sandbox-proxy)")),
 	agentRow("agentBin", "Agent binary", "- (installed on the box)",
 		askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
+	agentRow("mux", "Multiplexer", "herdr",
+		chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
 	agentRow("harness", "Rules", "default (~/.onctl/harness/default, else pr-only for a task)",
 		askSetting("harness", "The rules on the box: none, pr-only, a harness name or a directory")),
 	{key: "file", label: "File",

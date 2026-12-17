@@ -564,12 +564,16 @@ func detachedGitHub() (args []string, note string) {
 
 // sessionArgs is the `onctl agent` command line of a session the Board
 // starts on repo, on the new box box, with first as its first message:
-// in herdr (for its status, and so you can attach to the agent's own
-// screen), asked for a pull request at the end. extra goes before the
-// agent settings.
+// in the multiplexer Settings name, else herdr (for its status, and so you
+// can attach to the agent's own screen), asked for a pull request at the
+// end. extra goes before the agent settings.
 func sessionArgs(repo, box, first string, extra ...string) []string {
 	args := tuiChildArgs(append([]string{"agent", "--repo", repo}, extra...)...)
-	args = append(args, "--box", box, "--mux", "herdr", "--prompt", first+boxrun.PRInstruction)
+	args = append(args, "--box", box)
+	if v, _ := findAgentSetting("mux").value(agentFileSettings()); v == "" {
+		args = append(args, "--mux", "herdr") // the agent settings give it otherwise
+	}
+	args = append(args, "--prompt", first+boxrun.PRInstruction)
 	return append(args, tuiAgentArgs()...)
 }
 
