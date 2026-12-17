@@ -20,8 +20,13 @@ import (
 // mergeForge is the pull requests' forge, recording what it merges.
 // mergeForge records merges; its pull requests are prs, by number.
 type mergeForge struct {
-	merged []string
-	prs    map[int]*forge.PR
+	merged   []string
+	prs      map[int]*forge.PR
+	branches map[string]int // PRForBranch's answers, by branch
+}
+
+func (f *mergeForge) PRForBranch(_ context.Context, _ string, branch string) (int, error) {
+	return f.branches[branch], nil
 }
 
 func (f *mergeForge) PR(_ context.Context, _ string, n int, _ string) (*forge.PR, error) {

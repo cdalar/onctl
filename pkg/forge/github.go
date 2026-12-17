@@ -88,6 +88,29 @@ func (g *GitHub) PR(ctx context.Context, repo string, n int, head string) (*PR, 
 	return parsePR(out)
 }
 
+var _ BranchPRs = (*GitHub)(nil)
+
+func (g *GitHub) PRForBranch(ctx context.Context, repo, branch string) (int, error) {
+	owner, _, err := splitRepo(repo)
+	if err != nil {
+		return 0, err
+	}
+	out, err := g.do(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s/pulls?state=all&per_page=1&head=%s", g.API, repo, url.QueryEscape(owner+":"+branch)), nil)
+	if err != nil {
+		return 0, err
+	}
+	var prs []struct {
+		Number int `json:"number"`
+	}
+	if err := json.Unmarshal(out, &prs); err != nil {
+		return 0, fmt.Errorf("reading GitHub's pull requests: %w", err)
+	}
+	if len(prs) == 0 {
+		return 0, nil
+	}
+	return prs[0].Number, nil
+}
+
 // parsePR reads prQuery's answer.
 func parsePR(out []byte) (*PR, error) {
 	var resp struct {

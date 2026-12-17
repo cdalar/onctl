@@ -368,6 +368,42 @@ func TestTUIBoardPickUpFails(t *testing.T) {
 	assert.Contains(t, keys(m.rows()), "g:QUEUED t:1")
 }
 
+// A session that opened its pull request by itself -- its box's gh not
+// logged in, or the box gone since -- still gets its number on the Board:
+// the Board asks GitHub for the pull request the branch heads, shows it,
+// and writes it on the task with the branch, so it stays when the box goes.
+func TestTUIBoardFindsPRFromBranch(t *testing.T) {
+	f := boardForge()
+	f.branches = map[string]int{"onctl/abc": 7}
+	f.prs[7] = &forge.PR{State: "OPEN", Mergeable: "MERGEABLE", Head: "777", Base: "main", Checks: "pending"}
+	path := stubBacklogHere(t, f)
+	seedBacklog(t, path)
+	require.NoError(t, backlog.Update(path, func(q *backlog.Backlog) error {
+		it := q.Item(1)
+		it.State = backlog.Active
+		it.Runs = append(it.Runs, backlog.Run{Kind: backlog.Code, Box: "b1", Started: time.Now(), Launched: true})
+		return nil
+	}))
+	m := openBoard(t)
+	next, cmd := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "b1", Repo: "o/r", Branch: "onctl/abc", Status: "working"}}})
+	m = deliver(t, next.(tuiModel), cmd)
+	m = deliver(t, m, m.listPRs())
+
+	q, _ := backlog.Load(path)
+	assert.Equal(t, 7, q.Item(1).PR, "written on the task")
+	assert.Equal(t, "onctl/abc", q.Item(1).Branch)
+	m = deliver(t, m, m.list("backlog"))
+	var row []string
+	for _, r := range m.rows() {
+		if r.key == "t:1" {
+			row = r.cells
+		}
+	}
+	require.NotNil(t, row)
+	assert.Equal(t, "#7", row[3], "the PR column")
+	assert.Equal(t, "CI running", row[2])
+}
+
 // The tasks are listed again on the tui's tick only while the Board
 // shows, and at most every backlogRefreshEvery: on issues, a listing is
 // a call per item to GitHub.

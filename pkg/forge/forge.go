@@ -25,6 +25,14 @@ type Code interface {
 	Merge(ctx context.Context, repo string, n int, method, head string) error
 }
 
+// BranchPRs finds the pull request a branch is the head of: how a task
+// whose session opened one by itself learns its number. A Code may have it.
+type BranchPRs interface {
+	// PRForBranch is the number of repo's newest pull request from
+	// branch, open or not; 0 for none.
+	PRForBranch(ctx context.Context, repo, branch string) (int, error)
+}
+
 // PR is how a pull request is.
 type PR struct {
 	State     string // OPEN, MERGED, CLOSED

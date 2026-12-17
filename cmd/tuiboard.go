@@ -57,6 +57,9 @@ type boardEntry struct {
 	repo  string
 	prN   int
 	pr    *forge.PR // nil until listed, or with no pull request
+	// branch is the session's branch, else the task's: on GitHub, the
+	// pull request it heads is found from it when nothing else says.
+	branch string
 }
 
 // key is the entry's row key: "t:<id>" for a task, "s:<box>" for a
@@ -103,21 +106,24 @@ func (m *tuiModel) boardEntries() []boardEntry {
 	used := map[string]bool{}
 	var out []boardEntry
 	for _, it := range m.backlog {
-		e := boardEntry{it: it, repo: it.Repo, prN: it.PR}
+		e := boardEntry{it: it, repo: it.Repo, prN: it.PR, branch: it.Branch}
 		if r := it.Current(); r != nil && byBox[r.Box] != nil {
 			e.s, used[r.Box] = byBox[r.Box], true
 			if e.prN == 0 {
 				e.prN = prOf(e.s.PR)
 			}
+			if e.s.Branch != "" {
+				e.branch = e.s.Branch
+			}
 		}
-		out = append(out, m.classify(e))
+		out = append(out, m.classify(m.withBranchPR(e)))
 	}
 	for i := range m.runs {
 		s := &m.runs[i]
 		if used[s.Box] {
 			continue
 		}
-		out = append(out, m.classify(boardEntry{s: s, repo: s.Repo, prN: prOf(s.PR)}))
+		out = append(out, m.classify(m.withBranchPR(boardEntry{s: s, repo: s.Repo, prN: prOf(s.PR), branch: s.Branch})))
 	}
 	var sorted []boardEntry
 	for g := range boardGroups {
@@ -128,6 +134,48 @@ func (m *tuiModel) boardEntries() []boardEntry {
 		}
 	}
 	return sorted
+}
+
+// branchKey is a branch's key in tuiModel.branchPRs.
+func branchKey(repo, branch string) string { return strings.ToLower(repo) + "@" + branch }
+
+// lookUpBranch reports whether e's pull request is to be found from its
+// branch: it has none yet, and a branch of its own on GitHub.
+func (e boardEntry) lookUpBranch() bool {
+	return e.prN == 0 && e.branch != "" && e.branch != "main" && e.branch != "master" && !strings.Contains(e.repo, "://")
+}
+
+// withBranchPR is e with the pull request its branch heads, when that's
+// all that says which.
+func (m *tuiModel) withBranchPR(e boardEntry) boardEntry {
+	if e.lookUpBranch() {
+		e.prN = m.branchPRs[branchKey(e.repo, e.branch)]
+	}
+	return e
+}
+
+// recordPRs writes on each task the pull request the Board found for it
+// and the task doesn't have yet, with its branch: the box that knew it may
+// go, and the issue is the task's record.
+func (m *tuiModel) recordPRs() tea.Cmd {
+	var cmds []tea.Cmd
+	for _, e := range m.boardEntries() {
+		if e.it == nil || e.it.PR != 0 || e.prN == 0 {
+			continue
+		}
+		id, n, branch := e.it.ID, e.prN, e.branch
+		e.it.PR = n // the Board's copy too, so the next refresh doesn't record it again
+		cmds = append(cmds, m.backlogAct(id, "link", func(ctx context.Context, l *backlog.Local) (string, error) {
+			return fmt.Sprintf("#%d's pull request is #%d", id, n), l.Change(ctx, id, func(it *backlog.Item) error {
+				it.PR = n
+				if it.Branch == "" {
+					it.Branch = branch
+				}
+				return nil
+			})
+		}))
+	}
+	return tea.Batch(cmds...)
 }
 
 // classify puts e in its group, saying why.
@@ -277,23 +325,35 @@ func (m *tuiModel) listPRs() tea.Cmd {
 		n    int
 	}
 	var refs []ref
+	var branches []boardEntry
 	for _, e := range m.boardEntries() {
-		if e.prN != 0 && !strings.Contains(e.repo, "://") {
+		switch {
+		case e.prN != 0 && !strings.Contains(e.repo, "://"):
 			refs = append(refs, ref{e.repo, e.prN})
+		case e.lookUpBranch():
+			branches = append(branches, e)
 		}
 	}
-	if len(refs) == 0 {
+	if len(refs) == 0 && len(branches) == 0 {
 		return nil
 	}
 	m.loading["prs"] = true
 	return func() tea.Msg {
 		ctx, cancel := backlogCtx(context.Background())
 		defer cancel()
-		msg := tuiListMsg{resource: "prs", prs: map[string]*forge.PR{}}
+		msg := tuiListMsg{resource: "prs", prs: map[string]*forge.PR{}, byBranch: map[string]int{}}
 		code, err := backlogForge(ctx)
 		if err != nil {
 			msg.err = err
 			return msg
+		}
+		if find, ok := code.(forge.BranchPRs); ok {
+			for _, e := range branches {
+				if n, err := find.PRForBranch(ctx, e.repo, e.branch); err == nil && n != 0 {
+					msg.byBranch[branchKey(e.repo, e.branch)] = n
+					refs = append(refs, ref{e.repo, n})
+				}
+			}
 		}
 		for _, r := range refs {
 			pr, err := code.PR(ctx, r.repo, r.n, "")
