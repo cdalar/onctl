@@ -187,6 +187,8 @@ func press(t *testing.T, m tuiModel, key string) (tuiModel, tea.Cmd) {
 		msg = tea.KeyMsg{Type: tea.KeyEsc}
 	case "ctrl+d":
 		msg = tea.KeyMsg{Type: tea.KeyCtrlD}
+	case "ctrl+r":
+		msg = tea.KeyMsg{Type: tea.KeyCtrlR}
 	case "tab":
 		msg = tea.KeyMsg{Type: tea.KeyTab}
 	case "shift+tab":
@@ -982,7 +984,7 @@ func TestTUIRepos(t *testing.T) {
 	m, _ = press(t, m, "esc")
 	m.vms = nil
 	// The VMs' keys, and the ones that went, do nothing here.
-	for _, k := range []string{"p", "s", "ctrl+d", "r", "b", "d", "0", "c"} {
+	for _, k := range []string{"p", "s", "ctrl+d", "ctrl+r", "r", "b", "d", "0", "c"} {
 		m, cmd = press(t, m, k)
 		if cmd != nil || m.dialog != nil {
 			t.Errorf("%s in :repos: cmd=%v dialog=%v", k, cmd != nil, m.dialog != nil)

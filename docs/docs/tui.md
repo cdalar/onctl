@@ -44,8 +44,7 @@ back a page; `q` or `ctrl-c` quits.
 
 ## One set of keys
 
-A key on a row means the same thing in every table, or nothing there (only
-`r` differs: redo on the Board, restart on VMs):
+A key on a row means the same thing in every table, or nothing there:
 
 | Key | Means | Repos: a repo | Repos: a project | Board | VMs |
 |---|---|---|---|---|---|
@@ -56,12 +55,13 @@ A key on a row means the same thing in every table, or nothing there (only
 | `u` | use | its project active | make it the active project | | |
 | `p` | pause / resume | | | | pause a running VM (asks), resume a paused one |
 | `m` | merge | | | a READY pull request (asks) | |
-| `r` | redo / restart | | | a session on the pull request's branch, asked what to change | restart from its own disk, `fc` only: a dead VM at once, any other after asking |
+| `r` | redo | | | a session on the pull request's branch, asked what to change | |
 | `P` | push + PR | | | push a session's branch, `gh pr create` | |
 | `o` | open PR | | | in the browser | |
 | `L` | start log | | | what a session printed while starting, as it comes | |
 | `y` | JSON | raw | raw | raw | raw |
 | `+` | add to project | asks which project; a run adds it, modules and notes, in a pull request | | | |
+| `ctrl-r` | restart | | | | from its own disk, `fc` only: a dead VM at once, any other after asking |
 | `ctrl-d` | delete | | | a session's box, or close the task (asks) | destroy (asks) |
 
 `→` and `←` open and close a project's group in Repos.
@@ -88,6 +88,7 @@ With the cursor on a VM:
 | `d` | describe it; `y` for its JSON |
 | `n` | create a VM: a form asks name, image and type, then runs `onctl create` |
 | `p` | pause it (`onctl pause`), after asking; on a paused VM, resume it (`onctl resume`) |
+| `ctrl-r` | restart it from its own disk (`onctl restart`, `fc` only): a dead VM at once, any other after asking |
 | `ctrl-d` | destroy it (`onctl destroy`), after asking |
 
 ![Describing a VM](/img/tui/describe.png)
