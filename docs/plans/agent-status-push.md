@@ -142,7 +142,8 @@ closes the open item in [control-plane-interface.md](control-plane-interface.md)
    gets, and the event-to-status mapping, run under node with fake events.
    Done: on a real box, OpenCode 2.5.1 loads the plugin with no
    `@opencode/plugin` installed, and its event stream reaches it. A full
-   OpenCode session's events weren't seen there (no LLM it could reach).
+   session on a local fc box with the host's LLM went done, working,
+   blocked on a question, working, done.
 2. `run.WatchScript` and `controlplane.Streamed`: one stream per box,
    reconnect with backoff, the Board reading from it. Tests: a fake box
    whose status changes reaches the Board without a tick; a dropped
