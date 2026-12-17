@@ -25,11 +25,11 @@ func restartTUI(t *testing.T, provider string) (tuiModel, *restartFake) {
 	return m, f
 }
 
-// A dead VM has nothing to lose, so r brings it back at once.
+// A dead VM has nothing to lose, so ctrl-r brings it back at once.
 func TestTUIRestart_DeadAtOnce(t *testing.T) {
 	m, f := restartTUI(t, "fc")
 	m.top().selected = "gone"
-	m, cmd := press(t, m, "r")
+	m, cmd := press(t, m, "ctrl+r")
 	assert.Nil(t, m.dialog)
 	assert.Equal(t, "restart", m.pending["gone"])
 	assert.Contains(t, m.View(), "restarting")
@@ -37,7 +37,7 @@ func TestTUIRestart_DeadAtOnce(t *testing.T) {
 	assert.Equal(t, "restart gone", strings.Join(f.calls, ","))
 
 	// Pressed again while it is at it, it isn't restarted twice.
-	m, cmd = press(t, m, "r")
+	m, cmd = press(t, m, "ctrl+r")
 	assert.True(t, m.flashErr)
 	assert.Nil(t, hasAction(cmd))
 	assert.Len(t, f.calls, 1)
@@ -49,7 +49,7 @@ func TestTUIRestart_EgressProxy(t *testing.T) {
 	m, _ := restartTUI(t, "fc")
 	m.vm("gone").EgressProxy = true
 	m.top().selected = "gone"
-	_, cmd := press(t, m, "r")
+	_, cmd := press(t, m, "ctrl+r")
 	assert.Contains(t, hasAction(cmd).result, "no network")
 }
 
@@ -59,14 +59,14 @@ func TestTUIRestart_AsksFirst(t *testing.T) {
 	for _, name := range []string{"up", "asleep"} {
 		m, f := restartTUI(t, "fc")
 		m.top().selected = name
-		m, cmd := press(t, m, "r")
+		m, cmd := press(t, m, "ctrl+r")
 		require.NotNil(t, m.dialog, name)
 		assert.Nil(t, hasAction(cmd))
 		assert.Contains(t, m.View(), "Restart "+name+"?")
 		m, _ = press(t, m, "esc")
 		assert.Empty(t, f.calls, name)
 
-		m, _ = press(t, m, "r")
+		m, _ = press(t, m, "ctrl+r")
 		_, cmd = press(t, m, "y")
 		require.NotNil(t, hasAction(cmd))
 		assert.Equal(t, "restart "+name, strings.Join(f.calls, ","))
@@ -77,7 +77,7 @@ func TestTUIRestart_AsksFirst(t *testing.T) {
 func TestTUIRestart_Failure(t *testing.T) {
 	m, _ := restartTUI(t, "fc")
 	m.top().selected = "broken"
-	m, cmd := press(t, m, "r")
+	m, cmd := press(t, m, "ctrl+r")
 	next, _ := m.Update(*hasAction(cmd))
 	m = next.(tuiModel)
 	assert.Contains(t, m.View(), "no rootfs")
@@ -89,7 +89,17 @@ func TestTUIRestart_Unsupported(t *testing.T) {
 	m := listed(t, tuiFixture(), 160, 40)
 	withCloudProvider(t, "hetzner")
 	m.top().selected = "web"
-	m, _ = press(t, m, "r")
+	m, _ = press(t, m, "ctrl+r")
 	assert.True(t, m.flashErr)
 	assert.Contains(t, m.View(), "only fc")
+}
+
+// r is redo, on the Board: on a VM it does nothing (one set of keys).
+func TestTUIRestart_NotOnR(t *testing.T) {
+	m, f := restartTUI(t, "fc")
+	m.top().selected = "gone"
+	m, cmd := press(t, m, "r")
+	assert.Nil(t, cmd)
+	assert.Nil(t, m.dialog)
+	assert.Empty(t, f.calls)
 }

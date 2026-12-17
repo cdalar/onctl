@@ -334,7 +334,7 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, tea.Quit
-	case "R", "ctrl+r", "f5":
+	case "R", "f5":
 		if t.view == reposView {
 			return m, tea.Batch(m.list("vms"), m.listRepos(true), m.spinIfBusy())
 		}
@@ -387,7 +387,7 @@ func (m tuiModel) handleVMKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.resume(vm)
 		}
 		return m.askPause(vm)
-	case "r":
+	case "ctrl+r":
 		return m.restart(vm)
 	}
 	return m, nil
@@ -603,7 +603,7 @@ func (m *tuiModel) pushHelp() {
 			"  n runs `onctl create` in the foreground with what the form asks;",
 			"  p pauses a running VM, after asking (`onctl pause`: a snapshot, then the server is deleted, on Hetzner),",
 			"  and resumes a paused one (`onctl resume`); ctrl-d is `onctl destroy`, and asks first.",
-			"  r restarts a VM from its own disk (`onctl restart`, fc only): a dead one at once, any other after asking.")
+			"  ctrl-r restarts a VM from its own disk (`onctl restart`, fc only): a dead one at once, any other after asking.")
 	}
 	m.push(page{kind: pageText, title: "help", lines: lines})
 }

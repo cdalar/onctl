@@ -194,7 +194,7 @@ func (m tuiModel) handleHomeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.pushHelp()
 	case ",":
 		return m, m.openSettings()
-	case "R", "ctrl+r", "f5":
+	case "R", "f5":
 		return m, m.refresh()
 	case "q":
 		return m, tea.Quit
