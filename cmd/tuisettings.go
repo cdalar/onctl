@@ -80,7 +80,9 @@ var settingRows = []settingRow{
 			return cloudProvider, providerSource()
 		},
 		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			return m, m.openView(providersView)
+			// Over Settings, so esc comes back to them, not Home.
+			m.push(page{kind: pageTable, view: providersView})
+			return m, nil
 		}},
 	agentRow("name", "Agent", agentClaude,
 		chooseSetting("name", "Which coding agent runs on a box?", agentClaude, agentOpenCode)),
