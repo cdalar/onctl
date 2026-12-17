@@ -12,11 +12,14 @@ import (
 var (
 	restartForce       bool
 	restartKernelImage string
+	restartAllDead     bool
 )
 
 func init() {
 	restartCmd.Flags().BoolVarP(&restartForce, "force", "f", false, "restart without confirmation")
 	restartCmd.Flags().StringVar(&restartKernelImage, "kernel-image", "", "Firecracker: boot this kernel (vmlinux) from now on instead of the VM's current one")
+	restartCmd.Flags().BoolVar(&restartAllDead, "dead", false, "restart every dead VM, instead of one by name")
+	restartCmd.MarkFlagsMutuallyExclusive("dead", "kernel-image")
 	rootCmd.AddCommand(restartCmd)
 }
 
@@ -31,16 +34,38 @@ to move an existing Firecracker VM to a new kernel without losing its disk.
 Also brings back a VM whose process died (e.g. after a host reboot), and a
 paused VM (its snapshot is discarded).
 
+--dead restarts every VM whose process died, as after a host reboot. To have
+that done at every boot, turn on "Start at boot" in the tui's Settings (,).
+
 Only the Firecracker (fc) provider supports restart.`,
-	Args: cobra.ExactArgs(1),
+	Args: func(cmd *cobra.Command, args []string) error {
+		if restartAllDead {
+			return cobra.NoArgs(cmd, args)
+		}
+		return cobra.ExactArgs(1)(cmd, args)
+	},
 	Run: func(cmd *cobra.Command, args []string) {
-		serverName := args[0]
 		c := boxClient()
 		if !c.CanRestart() {
 			fmt.Println("\033[31m✘\033[0m The current provider does not support restart (only fc does).")
 			os.Exit(1)
 		}
 
+		if restartAllDead {
+			if !restartForce {
+				fmt.Println("This will boot every dead VM from its disk.")
+				if !yesNo() {
+					os.Exit(0)
+				}
+			}
+			if err := restartDead(os.Stdout, c); err != nil {
+				fmt.Println(err)
+				os.Exit(1)
+			}
+			return
+		}
+
+		serverName := args[0]
 		if !restartForce {
 			fmt.Printf("This will reboot VM %q from its disk; anything only in its memory is lost.\n", serverName)
 			if !yesNo() {

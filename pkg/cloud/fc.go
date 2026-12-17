@@ -1333,6 +1333,7 @@ func (p ProviderFC) Restart(server Vm, opts RestartOptions) (Vm, error) {
 			_ = p.Net.DeleteTap(tapDevice)
 			return Vm{}, err
 		}
+		p.warnSandboxGone(server.Name)
 	}
 	mac := vm.MacAddress
 	if mac == "" {

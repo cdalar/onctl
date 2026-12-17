@@ -67,7 +67,7 @@ A key on a row means the same thing in every table, or nothing there:
 
 `d` describes a VM (on VMs `enter` is the shell). Everywhere: `/` filters,
 `:` goes to a table, `?` is help, `R` refreshes, `esc` goes back, `q` quits.
-`onctl restart` has no key; it's the CLI's.
+`onctl restart` has no key; it's the CLI's. Settings can have it done at boot.
 
 ## Filtering
 
@@ -183,6 +183,16 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   opens the provider pick. On the File row it opens that file in your editor
   (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
   you quit it. The API key is never written.
+- Start at boot, in Settings, is for the `fc` provider: no Firecracker VM
+  survives its host rebooting, so they show as `dead` afterwards. On, they
+  boot again from their own disks when the host does; what was only in memory
+  is lost, and paused VMs stay paused. It is off unless you turn it on, for
+  the whole host, and needs root (`sudo onctl`) and systemd: it enables the
+  service `onctl-fc-boot.service`, which runs `onctl restart --dead` with the
+  onctl and the `onctl.yaml` you turned it on with. Turn it on again if you
+  move either. `journalctl -u onctl-fc-boot` shows what it did. A VM created
+  with `--egress proxy` boots too, but has no network: the proxy's access
+  rules and secrets are never kept on disk, so create it again.
 - `:provider` lists the providers onctl knows. The current one is marked
   with where it came from (`-p`, the saved pick, or `ONCTL_CLOUD`), and the
   ones this host can't run are greyed with why (fc and ch need Linux, ac a
