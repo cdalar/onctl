@@ -62,7 +62,7 @@ sudo ./onctl offline-bundle install onctl-offline-x86_64.tar
 - **The host needs** x86_64, KVM, systemd, and the packages `iproute2 e2fsprogs nftables openssh-client git` from your own mirror.
 - **Git server or LLM with a certificate from your own CA?** Set `upstream_ca` in `/etc/sandbox-proxy/config.yaml` and restart `sandbox-proxy`.
 - **To upgrade,** install a newer bundle. Your configuration is kept.
-- **Only onctl itself, from a mirror of Docker Hub (Artifactory)?** Set `ONCTL_UPDATE_IMAGE=<mirror>/cdalar/onctl` and run `onctl update`. First install: see the [install docs](docs/index.md#from-a-docker-hub-mirror-no-access-to-github).
+- **Only onctl itself, from a mirror of Docker Hub (Artifactory)?** Set `ONCTL_UPDATE_IMAGE=<mirror>/cdalar/onctl` and run `onctl update`. First install, logins and more: [Install from a registry](docs/install-from-registry.md).
 - **Templates or images from your own server?** Set `ONCTL_TEMPLATES_URL` (a URL, or a directory with a copy of [onctl-templates](https://github.com/cdalar/onctl-templates)) and `ONCTL_FC_CATALOG_URL` (a mirror of the image catalog). Both have an onctl.yaml setting, `templates.url` and `fc.catalogURL`.
 - **Boxes outside the proxy need your DNS servers?** Set `fc.network.nameservers` (IP addresses) in onctl.yaml. Boxes under `--egress proxy` don't need it.
 
