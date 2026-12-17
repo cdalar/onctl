@@ -140,7 +140,7 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	if claudeBootstrap {
 		switch {
 		case claudeProject == "":
-			return none, nil, errors.New("--bootstrap writes a project repository's first notes: name it with --project owner/name-project")
+			return none, nil, errors.New("--bootstrap writes a project repository's notes for --repo's repositories: name it with --project owner/name-project")
 		case claudeIssue != 0 || claudePR != 0:
 			return none, nil, errors.New("--bootstrap is a run of its own: not with --issue or --pr")
 		}

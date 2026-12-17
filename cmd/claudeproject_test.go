@@ -176,18 +176,39 @@ func TestBootstrap(t *testing.T) {
 	assert.Contains(t, p, "- acme/web, in /root/workspace/web, at commit head1")
 }
 
+// --bootstrap on a project that has a project.yaml adds --repo's
+// repositories to it: the agent is told to add their entries, modules
+// included, and leave the ones there alone -- not to write the manifest
+// from scratch, which would lose what a person decided.
+func TestBootstrapAddsToProject(t *testing.T) {
+	started, f := withProject(t)
+	f.files["acme/web-project:project.yaml"] = webProject
+	f.heads["acme/web-project"] = "n1"
+	claudeRepos, claudeProject, claudeBootstrap = []string{"acme/api"}, "acme/web-project", true
+	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
+	require.Equal(t, 1, started.count)
+
+	o, p := started.o, started.t.Prompt
+	assert.Equal(t, []string{"acme/api", "acme/web-project"}, o.Repos)
+	assert.Contains(t, p, "this run adds the ones below to it")
+	assert.Contains(t, p, "- acme/api, in /root/workspace/api, at commit head2")
+	assert.Contains(t, p, "Leave every other line of project.yaml as it is")
+	assert.NotContains(t, p, "It has no project.yaml yet")
+}
+
 // --bootstrap is refused before a box exists when it can't work: the
-// overlay already has its manifest, has no commit for a pull request to
+// overlay's manifest lists --repo already or doesn't parse, has no commit for a pull request to
 // start from, isn't named, or the run is on an issue or a PR.
 func TestBootstrapRefusals(t *testing.T) {
 	for name, c := range map[string]struct {
 		set  func(f *fakeProject)
 		want string
 	}{
-		"already bootstrapped": {func(f *fakeProject) { f.files["acme/web-project:project.yaml"] = webProject }, "already has a project.yaml"},
-		"empty project":        {func(f *fakeProject) { delete(f.heads, "acme/web-project") }, "needs a commit"},
-		"no --project":         {func(*fakeProject) { claudeProject = "" }, "name it with --project"},
-		"with --pr":            {func(*fakeProject) { claudePR = 7 }, "not with --issue or --pr"},
+		"already listed":   {func(f *fakeProject) { f.files["acme/web-project:project.yaml"] = webProject }, "lists acme/web already"},
+		"bad project.yaml": {func(f *fakeProject) { f.files["acme/web-project:project.yaml"] = "version: 9\n" }, "version 9"},
+		"empty project":    {func(f *fakeProject) { delete(f.heads, "acme/web-project") }, "needs a commit"},
+		"no --project":     {func(*fakeProject) { claudeProject = "" }, "name it with --project"},
+		"with --pr":        {func(*fakeProject) { claudePR = 7 }, "not with --issue or --pr"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			started, f := withProject(t)

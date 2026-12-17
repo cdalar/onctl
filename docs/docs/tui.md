@@ -59,6 +59,7 @@ A key on a row means the same thing in every table, or nothing there:
 | `P` | push + PR | | | push a session's branch, `gh pr create` | |
 | `o` | open PR | | | in the browser | |
 | `y` | JSON | raw | raw | raw | raw |
+| `+` | add to project | asks which project; a run adds it, modules and notes, in a pull request | | | |
 | `ctrl-d` | delete | | | a session's box, or close the task (asks) | destroy (asks) |
 
 `→` and `←` open and close a project's group in Repos.

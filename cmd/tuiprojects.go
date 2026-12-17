@@ -6,6 +6,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -317,4 +320,70 @@ func (m tuiModel) handleProjectKey(key, project string) (next tea.Model, cmd tea
 		return m, nil, true
 	}
 	return m, nil, false
+}
+
+// askAddToProject is + on a repository: which project to add it to (one
+// on GitHub that doesn't list it yet), then addToProject.
+func (m tuiModel) askAddToProject(repo string) (tea.Model, tea.Cmd) {
+	if runtime.GOOS == "js" {
+		return m, m.fail("adding %s to a project needs onctl on your computer", repo)
+	}
+	if boxrun.IsAzureDevOps(repo) {
+		return m, m.fail("%s is on Azure DevOps: + adds GitHub repositories to projects", repo)
+	}
+	var fits []foundProject
+	for _, p := range m.projects {
+		if boxrun.IsAzureDevOps(p.Repo) || slices.ContainsFunc(p.Repos, func(r string) bool { return strings.EqualFold(r, repo) }) {
+			continue
+		}
+		fits = append(fits, p)
+	}
+	switch {
+	case len(m.projects) == 0:
+		return m, m.fail("no projects yet: onctl project init <name> --repo %s starts one", repo)
+	case len(fits) == 0:
+		return m, m.fail("every project lists %s already", repo)
+	}
+	body := []string{
+		"An agent reads " + repo + "'s code on a box and opens a pull request on",
+		"the project's repository: its entry in project.yaml, with its modules,",
+		"and its notes. Merge that, and it is in the project.",
+		"",
+	}
+	var choices []tuiChoice
+	for i, p := range fits {
+		if i == 9 {
+			body = append(body, "", "More: onctl agent --project <owner>/<name>-project --bootstrap --repo "+repo)
+			break
+		}
+		key, project := strconv.Itoa(i+1), p.Repo
+		body = append(body, key+"  "+p.Name+" ("+p.Repo+")")
+		choices = append(choices, tuiChoice{key: key, label: p.Name, do: func(m tuiModel) (tea.Model, tea.Cmd) {
+			return m.addToProject(project, repo)
+		}})
+	}
+	m.choose("Add "+repo+" to a project", body, choices...)
+	return m, nil
+}
+
+// addToProjectArgs is the command line + runs, less the binary.
+func addToProjectArgs(project, repo string) []string {
+	return append(tuiChildArgs("agent", "--project", project, "--bootstrap", "--repo", repo), tuiAgentArgs()...)
+}
+
+// addToProject starts `onctl agent --project project --bootstrap --repo
+// repo`: a run on a box of its own that adds repo to project's
+// project.yaml, with its modules and notes, in a pull request.
+func (m tuiModel) addToProject(project, repo string) (tea.Model, tea.Cmd) {
+	exe, err := os.Executable()
+	if err != nil {
+		return m, m.fail("finding onctl: %v", err)
+	}
+	cmd := exec.Command(exe, addToProjectArgs(project, repo)...)
+	tail := &tailBuffer{max: 4096}
+	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
+	said := fmt.Sprintf("adding %s to %s: the run opens a pull request on %s", repo, projectShortName(m.projects, project), project)
+	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return tuiClaudeDoneMsg{repo: repo, err: err, stderr: tail.String(), said: said}
+	})
 }
