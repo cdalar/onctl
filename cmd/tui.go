@@ -267,6 +267,7 @@ type (
 		runs     []boxrun.Run
 		backlog  []*backlog.Item
 		prs      map[string]*forge.PR // the Board's pull requests, by prKey
+		byBranch map[string]int       // prs: those found from their branch, by branchKey
 		err      error
 	}
 	tuiActionMsg struct {
@@ -391,6 +392,7 @@ type tuiModel struct {
 	backlogPaced bool            // the listing under way is the tick's own
 	bl           *backlog.Local
 	prs          map[string]*forge.PR // the Board's pull requests, by prKey (tuiboard.go)
+	branchPRs    map[string]int       // pull request numbers found from a branch, by branchKey
 	prsAt        time.Time            // when they were looked up
 	redoItem     int                  // the task r on the Board is for, 0 for none
 
@@ -764,7 +766,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmd = tea.Batch(cmd, m.listPRs())
 			}
 		case "prs":
-			m.prs, m.prsAt = msg.prs, time.Now()
+			m.prs, m.prsAt, m.branchPRs = msg.prs, time.Now(), msg.byBranch
+			cmd = tea.Batch(cmd, m.recordPRs())
 		}
 		// A describe/json page follows its VM.
 		for i := range m.pages {

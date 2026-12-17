@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -174,4 +175,30 @@ func TestCreateRepo(t *testing.T) {
 	assert.Equal(t, map[string]any{"name": "shop-project", "description": "shop", "private": true, "auto_init": true}, (*bodies)[1])
 	require.NoError(t, g.CreateRepo(t.Context(), "acme", "shop-project", ""))
 	assert.Equal(t, []string{"GET /user", "POST /user/repos", "GET /user", "POST /orgs/acme/repos"}, *seen)
+}
+
+// A session's pull request is found from its branch: GitHub's newest from
+// owner:branch, merged or not; 0 when there's none.
+func TestGitHubPRForBranch(t *testing.T) {
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		if r.URL.Query().Get("head") == "o:onctl/abc" {
+			_, _ = w.Write([]byte(`[{"number":42}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	g := &GitHub{API: srv.URL}
+	n, err := g.PRForBranch(t.Context(), "o/r", "onctl/abc")
+	if err != nil || n != 42 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if !strings.Contains(query, "state=all") {
+		t.Errorf("a merged one counts too: %s", query)
+	}
+	if n, err := g.PRForBranch(t.Context(), "o/r", "other"); err != nil || n != 0 {
+		t.Errorf("no pull request: n=%d err=%v", n, err)
+	}
 }
