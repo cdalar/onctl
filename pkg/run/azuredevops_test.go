@@ -29,6 +29,14 @@ func TestAzureDevOpsLoginScript(t *testing.T) {
 		mu.Unlock()
 		w.WriteHeader(http.StatusNotFound)
 	})
+	// sent is what was sent since it was last asked.
+	sent := func() map[string]string {
+		mu.Lock()
+		defer mu.Unlock()
+		got := auth
+		auth = map[string]string{}
+		return got
+	}
 	srv := httptest.NewTLSServer(handler)
 	defer srv.Close()
 	home := t.TempDir()
@@ -53,18 +61,17 @@ func TestAzureDevOpsLoginScript(t *testing.T) {
 	}
 	ask := "curl -sk -o /dev/null '" + repo + "'; git ls-remote '" + repo + "' >/dev/null 2>&1 || true"
 	sh(ask, "")
-	if auth["git"] != "new-token" || auth["curl"] != "new-token" {
-		t.Errorf("the server got %v, want new-token from both", auth)
+	if got := sent(); got["git"] != "new-token" || got["curl"] != "new-token" {
+		t.Errorf("the server got %v, want new-token from both", got)
 	}
 	if fi, err := os.Stat(filepath.Join(home, ".netrc")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf(".netrc: %v %v", fi, err)
 	}
 
 	// The same server by another name is another host.
-	auth = map[string]string{}
 	sh(strings.ReplaceAll(ask, "127.0.0.1", "localhost"), "")
-	if len(auth) != 2 || auth["git"] != "" || auth["curl"] != "" {
-		t.Errorf("another host got %v, want two requests with no token", auth)
+	if got := sent(); len(got) != 2 || got["git"] != "" || got["curl"] != "" {
+		t.Errorf("another host got %v, want two requests with no token", got)
 	}
 }
 
