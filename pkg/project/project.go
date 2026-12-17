@@ -34,6 +34,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -279,43 +280,70 @@ type Stale struct {
 // commit force-pushed away, too many changes to list) the module is
 // listed as stale, with why: the task goes on and the agent checks the
 // notes, rather than the run being refused or the notes trusted.
+//
+// The modules are checked at the same time, each a round trip or two to
+// the forge, so read and changedSince must be safe to call concurrently;
+// the result is in the modules' order all the same.
 func (r *Repo) Stale(read func(rel string) ([]byte, error), changedSince func(sha string) ([]string, error)) ([]Stale, error) {
-	var out []Stale
+	found := make([]*Stale, len(r.Modules))
+	errs := make([]error, len(r.Modules))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, staleChecksAtOnce)
 	for i := range r.Modules {
-		m := &r.Modules[i]
-		notes, err := read(NotesPath(r.Name, m.Name))
-		if errors.Is(err, fs.ErrNotExist) {
-			out = append(out, Stale{m.Name, "no notes"})
-			continue
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int) {
+			defer func() { <-sem; wg.Done() }()
+			found[i], errs[i] = r.Modules[i].stale(r.Name, read, changedSince)
+		}(i)
+	}
+	wg.Wait()
+	var out []Stale
+	for i := range found {
+		if errs[i] != nil {
+			return nil, errs[i]
 		}
-		if err != nil {
-			return nil, err
-		}
-		sha, err := Verified(notes)
-		if err != nil {
-			out = append(out, Stale{m.Name, err.Error()})
-			continue
-		}
-		if sha == "" {
-			out = append(out, Stale{m.Name, "never verified"})
-			continue
-		}
-		files, err := changedSince(sha)
-		if err != nil {
-			out = append(out, Stale{m.Name, fmt.Sprintf("couldn't compare with %s: %v", sha, err)})
-			continue
-		}
-		n := 0
-		for _, f := range files {
-			if m.Owns(f) {
-				n++
-			}
-		}
-		if n > 0 {
-			out = append(out, Stale{m.Name, fmt.Sprintf("%d file(s) changed since %s", n, sha)})
+		if found[i] != nil {
+			out = append(out, *found[i])
 		}
 	}
 	return out, nil
+}
+
+// staleChecksAtOnce is how many modules Stale checks at the same time.
+const staleChecksAtOnce = 8
+
+// stale is Stale for module m of the repository named repo: nil when its
+// notes can be trusted.
+func (m *Module) stale(repo string, read func(rel string) ([]byte, error), changedSince func(sha string) ([]string, error)) (*Stale, error) {
+	notes, err := read(NotesPath(repo, m.Name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return &Stale{m.Name, "no notes"}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	sha, err := Verified(notes)
+	if err != nil {
+		return &Stale{m.Name, err.Error()}, nil
+	}
+	if sha == "" {
+		return &Stale{m.Name, "never verified"}, nil
+	}
+	files, err := changedSince(sha)
+	if err != nil {
+		return &Stale{m.Name, fmt.Sprintf("couldn't compare with %s: %v", sha, err)}, nil
+	}
+	n := 0
+	for _, f := range files {
+		if m.Owns(f) {
+			n++
+		}
+	}
+	if n > 0 {
+		return &Stale{m.Name, fmt.Sprintf("%d file(s) changed since %s", n, sha)}, nil
+	}
+	return nil, nil
 }
 
 // ReadDir is Stale's read for one checked out at dir.

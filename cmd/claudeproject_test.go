@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/cdalar/onctl/pkg/forge"
 	"github.com/cdalar/onctl/pkg/project"
 	"io/fs"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
@@ -21,6 +24,7 @@ type fakeProject struct {
 	heads   map[string]string   // owner/name -> sha
 	changed map[string][]string // "owner/name:base...head" -> files
 	token   string
+	hidden  map[string]bool // repositories the token can't see: GitHub's 404, for the repository and its files alike
 }
 
 func (f *fakeProject) File(_ context.Context, repo, path string) ([]byte, error) {
@@ -32,6 +36,9 @@ func (f *fakeProject) File(_ context.Context, repo, path string) ([]byte, error)
 }
 
 func (f *fakeProject) Head(_ context.Context, repo string) (string, string, error) {
+	if f.hidden[repo] {
+		return "", "", &forge.APIError{Status: http.StatusNotFound}
+	}
 	sha, ok := f.heads[repo]
 	if !ok {
 		return "", "", errors.New("Not Found")
@@ -207,8 +214,14 @@ func TestBootstrapRefusals(t *testing.T) {
 		"already listed":   {func(f *fakeProject) { f.files["acme/web-project:project.yaml"] = webProject }, "lists acme/web already"},
 		"bad project.yaml": {func(f *fakeProject) { f.files["acme/web-project:project.yaml"] = "version: 9\n" }, "version 9"},
 		"empty project":    {func(f *fakeProject) { delete(f.heads, "acme/web-project") }, "needs a commit"},
-		"no --project":     {func(*fakeProject) { claudeProject = "" }, "name it with --project"},
-		"with --pr":        {func(*fakeProject) { claudePR = 7 }, "not with --issue or --pr"},
+		// A token that can't see the project repository gets 404 for its
+		// project.yaml too: that isn't "no project.yaml, no commit".
+		"token can't see it": {func(f *fakeProject) {
+			f.files["acme/web-project:project.yaml"] = webProject
+			f.hidden = map[string]bool{"acme/web-project": true}
+		}, "can't see it: give that token access to acme/web-project"},
+		"no --project": {func(*fakeProject) { claudeProject = "" }, "name it with --project"},
+		"with --pr":    {func(*fakeProject) { claudePR = 7 }, "not with --issue or --pr"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			started, f := withProject(t)
@@ -388,4 +401,31 @@ func TestAzureDevOpsProjectRefusals(t *testing.T) {
 	err = claudeCmd.RunE(claudeCmd, nil)
 	assert.ErrorContains(t, err, "ONCTL_ADO_PAT")
 	assert.Zero(t, started.count, "nothing started")
+}
+
+// A notes pull request verifies a repository's modules at one commit, so
+// their staleness check asks the forge once for it, not once per module:
+// on a project of ten modules that was most of a session's silent start.
+func TestChangedOnce(t *testing.T) {
+	var mu sync.Mutex
+	asked := map[string]int{}
+	changed := changedOnce(func(sha string) ([]string, error) {
+		mu.Lock()
+		asked[sha]++
+		mu.Unlock()
+		return []string{sha + ".go"}, nil
+	})
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			files, err := changed("abc")
+			assert.NoError(t, err)
+			assert.Equal(t, []string{"abc.go"}, files)
+		}()
+	}
+	wg.Wait()
+	_, _ = changed("def")
+	assert.Equal(t, map[string]int{"abc": 1, "def": 1}, asked)
 }

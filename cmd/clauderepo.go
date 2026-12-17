@@ -303,6 +303,7 @@ func projectSession(ctx context.Context, o *boxrun.Options, repos, cloned []stri
 		return err
 	}
 	dirs, _ := boxrun.RepoDirs(cloned)
+	sayCheckingNotes(cloned[n])
 	ts, err := projectTargets(ctx, src, cloned[n], repos, dirs[:n])
 	if err != nil {
 		return err

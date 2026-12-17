@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/cdalar/onctl/pkg/forge"
 	"github.com/cdalar/onctl/pkg/project"
@@ -222,11 +224,19 @@ func projectAttachHint(repos []string, box string) string {
 // cloned at dir: targets are the task's repositories, cloned at
 // targetDirs.
 func projectPrompt(ctx context.Context, src projectSource, repo, dir string, targets, targetDirs []string) (string, error) {
+	sayCheckingNotes(repo)
 	ts, err := projectTargets(ctx, src, repo, targets, targetDirs)
 	if err != nil {
 		return "", err
 	}
 	return project.Prompt(repo, dir, ts), nil
+}
+
+// sayCheckingNotes says what a run does before its box is made, which
+// is a round trip to the forge per module: without it, a terminal the tui
+// just handed over stays blank.
+func sayCheckingNotes(repo string) {
+	fmt.Fprintf(os.Stderr, "Checking %s's notes against the code...\n", repo)
 }
 
 // projectTargets is targets as project.yaml and the notes in repo have
@@ -252,7 +262,7 @@ func projectTargets(ctx context.Context, src projectSource, repo string, targets
 				return nil, fmt.Errorf("--project %s: %w", repo, err)
 			}
 			t.NoRepoNotes = err != nil
-			changed := func(sha string) ([]string, error) { return src.Changed(ctx, target, sha, base) }
+			changed := changedOnce(func(sha string) ([]string, error) { return src.Changed(ctx, target, sha, base) })
 			if t.Stale, err = t.Project.Stale(read, changed); err != nil {
 				return nil, fmt.Errorf("--project %s: %w", repo, err)
 			}
@@ -260,6 +270,30 @@ func projectTargets(ctx context.Context, src projectSource, repo string, targets
 		ts = append(ts, t)
 	}
 	return ts, nil
+}
+
+// changedOnce is changed asked once per commit, however many modules'
+// notes were verified at it (usually all of a repository's: a notes pull
+// request verifies them together), and safe for Stale's concurrent calls.
+func changedOnce(changed func(sha string) ([]string, error)) func(sha string) ([]string, error) {
+	type answer struct {
+		once  sync.Once
+		files []string
+		err   error
+	}
+	var mu sync.Mutex
+	asked := map[string]*answer{}
+	return func(sha string) ([]string, error) {
+		mu.Lock()
+		a, ok := asked[sha]
+		if !ok {
+			a = &answer{}
+			asked[sha] = a
+		}
+		mu.Unlock()
+		a.once.Do(func() { a.files, a.err = changed(sha) })
+		return a.files, a.err
+	}
 }
 
 // claudeBootstrap is --bootstrap: the project repository's first notes.
@@ -271,6 +305,15 @@ var claudeBootstrap bool
 // Either way the repository needs a commit for the notes pull request to
 // start from.
 func projectBootstrapPrompt(ctx context.Context, src projectSource, repo, dir string, targets, targetDirs []string) (string, error) {
+	// First whether the repository can be seen at all: a token that can't
+	// gets 404 for project.yaml too, which would read as "none yet".
+	if _, _, err := src.Head(ctx, repo); err != nil {
+		var api *forge.APIError
+		if errors.As(err, &api) && api.Status == http.StatusNotFound {
+			return "", fmt.Errorf("--bootstrap: %s isn't there, or the GitHub token this run uses (ONCTL_GITHUB_TOKEN, which goes on the box) can't see it: give that token access to %s (Contents and Pull requests, read and write), since the run opens its notes pull request there", repo, repo)
+		}
+		return "", fmt.Errorf("--bootstrap: %s needs a commit for the notes pull request to start from (push one, a README will do): %w", repo, err)
+	}
 	data, err := src.File(ctx, repo, project.ProjectFile)
 	var existing *project.Project
 	switch {
@@ -285,9 +328,6 @@ func projectBootstrapPrompt(ctx context.Context, src projectSource, repo, dir st
 		}
 	case !errors.Is(err, fs.ErrNotExist):
 		return "", fmt.Errorf("--project %s: %w", repo, err)
-	}
-	if _, _, err := src.Head(ctx, repo); err != nil {
-		return "", fmt.Errorf("--bootstrap: %s needs a commit for the notes pull request to start from (push one, a README will do): %w", repo, err)
 	}
 	ts := make([]project.Target, len(targets))
 	for i, target := range targets {

@@ -442,8 +442,10 @@ func endGone(it *backlog.Item, now time.Time) {
 // pickUp is a on a task with no session -- queued, or one whose box is
 // gone: a session on a new box with the task as its first message, you
 // attached -- the agent's own screen, never a detached `-p`. The task is
-// marked working on that box first, so the Board shows the two as one
-// row.
+// marked working on that box, so the Board shows the two as one row: in
+// the Board's copy at once, and in the backlog at the same time as the
+// session starts, not before it -- a project's backlog is GitHub issues,
+// seconds of round trips the tui would otherwise sit frozen through.
 func (m tuiModel) pickUp(it *backlog.Item) (tea.Model, tea.Cmd) {
 	box, err := m.sessionBox(it.Repo, it.Goal)
 	if err != nil {
@@ -452,27 +454,30 @@ func (m tuiModel) pickUp(it *backlog.Item) (tea.Model, tea.Cmd) {
 	if err := boxrun.AddToRegistry(box, it.Repo); err != nil {
 		return m, m.fail("remembering %s: %v", box, err)
 	}
-	id, l := it.ID, m.backlogLocal()
-	ctx, cancel := backlogCtx(context.Background())
-	defer cancel()
-	if err := l.Change(ctx, id, func(it *backlog.Item) error {
-		endGone(it, time.Now())
-		it.State = backlog.Active
-		it.Runs = append(it.Runs, backlog.Run{Kind: backlog.Code, Box: box, Started: time.Now(), Launched: true})
-		return nil
-	}); err != nil {
-		return m, m.fail("marking #%d as picked up: %v", id, err)
-	}
+	id, started := it.ID, time.Now()
+	// The session's end waits for this: a session that fails at once
+	// must find its run recorded, to end it and queue the task again.
+	recorded := make(chan struct{})
+	record := m.backlogAct(id, "pick up", func(ctx context.Context, l *backlog.Local) (string, error) {
+		defer close(recorded)
+		return fmt.Sprintf("#%d is worked on in %s", id, box), l.Change(ctx, id, func(it *backlog.Item) error {
+			endGone(it, started)
+			it.State = backlog.Active
+			it.Runs = append(it.Runs, backlog.Run{Kind: backlog.Code, Box: box, Started: started, Launched: true})
+			return nil
+		})
+	})
 	// The Board's copy too, until the next listing: a second a on the
 	// row would start a second session.
-	endGone(it, time.Now())
+	endGone(it, started)
 	it.State = backlog.Active
-	it.Runs = append(it.Runs, backlog.Run{Kind: backlog.Code, Box: box, Started: time.Now(), Launched: true})
+	it.Runs = append(it.Runs, backlog.Run{Kind: backlog.Code, Box: box, Started: started, Launched: true})
 	args := sessionArgs(it.Repo, box, it.Goal)
 	if m.activeProject != "" {
 		args = append(args, "--project", m.activeProject)
 	}
-	return m.claudeChildFor(id, fmt.Sprintf("#%d", id), box, args)
+	next, run := m.claudeChildAfter(recorded, id, fmt.Sprintf("#%d", id), box, args)
+	return next, tea.Batch(record, run)
 }
 
 // sessionArgs is the `onctl agent` command line of a session the Board
