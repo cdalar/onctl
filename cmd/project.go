@@ -85,6 +85,10 @@ type projectCache struct {
 	FetchedAt   time.Time         `json:"fetched_at"`
 	Projects    []foundProject    `json:"projects"`
 	Unconfirmed map[string]string `json:"unconfirmed,omitempty"`
+	// AzureRepos is every repository of the Azure DevOps collections, in a
+	// project or not, as --repo takes it: :repos lists them, as gh lists
+	// GitHub's.
+	AzureRepos []string `json:"azure_repos,omitempty"`
 	// Failed is where projects couldn't be looked for, with why: GitHub,
 	// or an Azure DevOps collection, when another one worked.
 	Failed []string `json:"failed,omitempty"`
@@ -168,14 +172,23 @@ func refreshProjects(ctx context.Context, forceRepos bool) (*projectCache, error
 		}
 		// Azure DevOps' projects are worth listing all the same.
 		c = &projectCache{FetchedAt: time.Now(), Unconfirmed: map[string]string{}, Failed: []string{"GitHub: " + err.Error()}}
+		// GitHub's, found before, stay: not being asked isn't being gone.
+		if old := readProjectCache(); old != nil {
+			for _, p := range old.Projects {
+				if !boxrun.IsAzureDevOps(p.Repo) {
+					c.Projects = append(c.Projects, p)
+				}
+			}
+		}
 	}
 	for _, col := range collections {
-		ps, unconfirmed, err := findAzureProjects(ctx, col)
+		ps, unconfirmed, repos, err := findAzureProjects(ctx, col)
 		if err != nil {
 			c.Failed = append(c.Failed, col+": "+err.Error())
 			continue
 		}
 		c.Projects = append(c.Projects, ps...)
+		c.AzureRepos = append(c.AzureRepos, repos...)
 		for r, why := range unconfirmed {
 			c.Unconfirmed[r] = why
 		}
@@ -235,11 +248,12 @@ var listAzureRepos = func(ctx context.Context, collection string) ([]forge.Azure
 }
 
 // findAzureProjects is collection's projects, and the repositories named
-// like one that aren't, with why: as findProjects, by URL.
-func findAzureProjects(ctx context.Context, collection string) ([]foundProject, map[string]string, error) {
+// like one that aren't, with why: as findProjects, by URL. all is every
+// repository there, by name.
+func findAzureProjects(ctx context.Context, collection string) (found []foundProject, unconfirmed map[string]string, all []string, err error) {
 	repos, err := listAzureRepos(ctx, collection)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var candidates []ghRepo
 	for _, r := range repos {
@@ -248,10 +262,11 @@ func findAzureProjects(ctx context.Context, collection string) ([]foundProject, 
 			continue
 		}
 		candidates = append(candidates, ghRepo{FullName: id, HTMLURL: r.WebURL, Private: true})
+		all = append(all, id)
 	}
-	var found []foundProject
+	sort.Strings(all)
 	var src projectSource // one for the collection: finding the login can take a second
-	unconfirmed := map[string]string{}
+	unconfirmed = map[string]string{}
 	for _, r := range candidates {
 		short := strings.TrimSuffix(strings.ToLower(path.Base(r.FullName)), projectSuffix)
 		if short == strings.ToLower(path.Base(r.FullName)) || short == "" {
@@ -259,7 +274,7 @@ func findAzureProjects(ctx context.Context, collection string) ([]foundProject, 
 		}
 		if src == nil {
 			if src, err = projectSourceFor(ctx, r.FullName, ""); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 		p, why := confirmProject(ctx, src, r, short)
@@ -269,7 +284,7 @@ func findAzureProjects(ctx context.Context, collection string) ([]foundProject, 
 		}
 		found = append(found, *p)
 	}
-	return found, unconfirmed, nil
+	return found, unconfirmed, all, nil
 }
 
 // findProjects reads the project.yaml of each repository named like a

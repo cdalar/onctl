@@ -557,7 +557,8 @@ func (m *tuiModel) pushHelp() {
 		lines = append(lines, "", "Repos",
 			"  The repositories gh's account can reach (gh api user/repos), with your projects as their groups:",
 			"  a project's row heads its repositories (→ opens it, ← closes it; the active project's is open),",
-			"  and the repositories in no project come last, newest push first. / looks inside closed groups too.",
+			"  and the repositories in no project come last, newest push first, then those of the Azure DevOps",
+			"  collections in Settings. / looks inside closed groups too.",
 			"  On a project's row: enter its details and which notes are out of date, n a task on its backlog",
 			"  (asking which repository), a the agent on a box with all of them cloned (`onctl agent --project`),",
 			"  u makes it the active project (● and Project: on the header; :backlog is its backlog).",
@@ -591,7 +592,7 @@ func (m *tuiModel) pushHelp() {
 			"  ONCTL_EGRESS, ONCTL_AGENT_BIN), which beats the agent: section of the onctl.yaml on the File row.",
 			"  enter changes a row: the Provider opens the provider pick (as :provider), the rest are written",
 			"  to onctl.yaml, its comments kept. The API key is ONCTL_LLM_API_KEY's only: never written to a file.",
-			"  Azure DevOps is the collections to look for projects in. Its login is this terminal's: ONCTL_ADO_PAT,",
+			"  Azure DevOps is the collections whose repositories :repos lists. Its login is this terminal's: ONCTL_ADO_PAT,",
 			"  else the one git has stored for the server, else az login's; enter on that row checks it.")
 	}
 	if v == vmsView {

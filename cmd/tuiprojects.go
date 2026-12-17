@@ -99,6 +99,7 @@ func (m tuiModel) askProjectRepo(p foundProject, what string, ask func(m tuiMode
 // gotProjects shows c.
 func (m *tuiModel) gotProjects(c *projectCache) {
 	m.projects, m.projectsUnconfirmed, m.projectsAt = c.Projects, c.Unconfirmed, c.FetchedAt
+	m.azureRepos = c.AzureRepos
 	m.loaded["projects"] = true
 }
 
@@ -235,12 +236,17 @@ func claudeProjectArgs(repo, box string) []string {
 	if box != "" {
 		args = append(args, "--box", box)
 	}
+	return tuiChildArgs(azureEgress(args, repo)...)
+}
+
+// azureEgress is args, with --egress proxy for an Azure DevOps repo on
+// fc, where its PAT can stay on this host: sandbox-proxy adds it.
+// Elsewhere this terminal's login goes on the box (azureDevOpsOnBox).
+func azureEgress(args []string, repo string) []string {
 	if boxrun.IsAzureDevOps(repo) && cloudProvider == "fc" {
-		// Its PAT can stay on this host: sandbox-proxy adds it. Elsewhere
-		// this terminal's login goes on the box (azureDevOpsOnBox).
-		args = append(args, "--egress", "proxy")
+		return append(args, "--egress", egressProxy)
 	}
-	return tuiChildArgs(args...)
+	return args
 }
 
 // askProjectBox is a on a project: which box Claude works on the project

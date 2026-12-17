@@ -385,6 +385,7 @@ type tuiModel struct {
 	activeProject       string
 	projects            []foundProject
 	projectsUnconfirmed map[string]string
+	azureRepos          []string // the Azure DevOps collections' repositories, by URL
 	projectsAt          time.Time
 	projectNotes        map[string][]string // a project's details: which notes are out of date, by repository
 	taskItem            int                 // the backlog item a change request is for
@@ -735,7 +736,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// that comes while a question or a form is open waits for the
 			// next refresh rather than replacing it.
 			text := fmt.Sprintf("listing %s: %v", msg.resource, msg.err)
-			if m.dialog == nil && m.create == nil && m.listErrShown[msg.resource] != text {
+			// With Azure DevOps collections, no GitHub is how some hosts are,
+			// and the projects' listing has those: flashed, not a popup.
+			azure := msg.resource == "repos" && len(azureCollections()) > 0
+			if azure {
+				cmd = tea.Batch(m.setFlash(text, true), m.listProjects(true))
+			} else if m.dialog == nil && m.create == nil && m.listErrShown[msg.resource] != text {
 				m.listErrShown[msg.resource] = text
 				cmd = m.fail("%s", text)
 			} else {

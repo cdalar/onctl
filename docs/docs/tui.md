@@ -114,7 +114,8 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   `<name>-project`, confirmed by its `project.yaml` (see
   [Working on a project](./agent#working-on-a-project)); its row heads the
   repositories it names, and the repositories in no project come last,
-  newest push first. `→` opens a group, `←` closes it; only the active
+  newest push first, then those of the Azure DevOps collections named in
+  Settings. `→` opens a group, `←` closes it; only the active
   project's is open at the start. `/` looks inside closed groups too. Once
   the Board has been listed, a project's row also says what of it is on the
   Board: `onctl (1 repo; 1 need you, 2 working)`. With no projects it's a
@@ -127,6 +128,10 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   repository never share a box, kept when the agent exits for `:vms` to
   pause or destroy; or `r`, the repository's own box, `claude-<name>`, which
   later `a`s come back to. `n` queues a task on it.
+
+  A repository on Azure DevOps needs no project, and no GitHub login: `a`
+  works on it the same way, on `fc` with `--egress proxy`, which keeps the
+  Azure DevOps token on the host. `n` doesn't yet.
 
   On a project, `enter` shows its repositories and which notes are out of
   date: code under them changed since they were checked, or there are none
@@ -185,7 +190,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   opens the provider pick. On the File row it opens that file in your editor
   (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
   you quit it. The API key is never written. The Azure DevOps row is the
-  collections to look for projects in; the login row under it says where the
+  collections whose repositories, and projects, `:repos` lists; the login row under it says where the
   login comes from, and `enter` there checks it
   (see [Azure DevOps access](./agent#azure-devops-access)).
 - Start at boot, in Settings, is for the `fc` provider: no Firecracker VM

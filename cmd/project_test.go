@@ -237,6 +237,19 @@ func TestAzureDevOpsProjects(t *testing.T) {
 	assert.ErrorContains(t, err, "no backlog yet")
 	_ = f
 
+	assert.Equal(t, []string{adoProject[:len(adoProject)-len("web-project")] + "api-project", adoWeb, adoProject}, c.AzureRepos, "every repository, in a project or not")
+
+	// GitHub failing now doesn't lose the projects found there before.
+	c.Projects = append(c.Projects, foundProject{Repo: "acme/shop-project", Name: "shop"})
+	writeProjectCache(c)
+	c, err = loadProjects(t.Context(), true)
+	require.NoError(t, err)
+	var found []string
+	for _, p := range c.Projects {
+		found = append(found, p.Repo)
+	}
+	assert.ElementsMatch(t, []string{"acme/shop-project", adoProject}, found)
+
 	// Every place failing is an error, not an empty list.
 	listAzureRepos = func(context.Context, string) ([]forge.AzureRepo, error) { return nil, errors.New("down") }
 	_, err = loadProjects(t.Context(), true)

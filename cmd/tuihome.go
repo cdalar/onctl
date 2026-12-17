@@ -61,7 +61,7 @@ func (m tuiModel) tileCount(ht homeTile) string {
 	case boardView:
 		return m.boardCount()
 	case reposView:
-		s := plural(len(m.repos), "repo")
+		s := plural(len(m.repos)+len(m.azureRepos), "repo")
 		if len(m.projects) > 0 {
 			s += ", " + plural(len(m.projects), "project")
 		}

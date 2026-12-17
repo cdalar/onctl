@@ -1,11 +1,15 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cdalar/onctl/pkg/forge"
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -175,4 +179,63 @@ func TestTUIAddRepoToProject(t *testing.T) {
 
 	assert.Contains(t, strings.Join(addToProjectArgs("acme/blog-project", "acme/api"), " "),
 		"agent --project acme/blog-project --bootstrap --repo acme/api")
+}
+
+// An Azure DevOps repository needs no project to be worked on, nor a
+// GitHub login: :repos lists the collections' repositories after
+// GitHub's, one of a project under its heading only. Without gh that is
+// no popup on every open -- an on-prem host has none. A backlog task
+// can't be put on one yet, also when it is picked for one.
+func TestTUIReposAzureDevOps(t *testing.T) {
+	withCloudProvider(t, "fc")
+	withProjects(t, nil, nil)
+	withAzureProject(t)
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
+	t.Setenv("ONCTL_ADO_COLLECTIONS", "https://ado.internal/DefaultCollection")
+	listGitHubRepos = func(context.Context) ([]ghRepo, error) { return nil, errors.New("gh: not logged in") }
+	saved := listAzureRepos
+	t.Cleanup(func() { listAzureRepos = saved })
+	const loose = "https://ado.internal/DefaultCollection/proj/_git/invoice"
+	listAzureRepos = func(context.Context, string) ([]forge.AzureRepo, error) {
+		return []forge.AzureRepo{{WebURL: adoWeb}, {WebURL: loose}, {WebURL: adoProject}}, nil
+	}
+
+	m := listed(t, tuiFixture(), 140, 40)
+	m, _ = press(t, m, ":")
+	m = typeIn(t, m, "repos")
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.Nil(t, m.dialog, "no popup about GitHub")
+	assert.Equal(t, "project:"+adoProject+" "+loose, keys(m.rows()))
+
+	// A new tui shows them from the cache.
+	m2 := listed(t, tuiFixture(), 140, 40)
+	_ = m2.openView(reposView)
+	_ = m2.listProjects(false)
+	assert.Equal(t, keys(m.rows()), keys(m2.rows()))
+
+	m, _ = press(t, m, "j")
+	m, _ = press(t, m, "enter")
+	assert.Contains(t, strings.Join(m.top().lines, "\n"), "onctl agent --repo "+loose+" --egress proxy")
+	m, _ = press(t, m, "esc")
+	m, _ = press(t, m, "a")
+	require.NotNil(t, m.dialog)
+	assert.Contains(t, m.View(), "claude-invoice (not made yet")
+	m, _ = press(t, m, "esc")
+
+	picked := false
+	m.pickRepo = func(m tuiModel, _ string) (tea.Model, tea.Cmd) { picked = true; return m, nil }
+	m, _ = press(t, m, "enter")
+	assert.False(t, picked, "no backlog on Azure DevOps to put a task on")
+	assert.Contains(t, m.flash, "backlog tasks don't yet")
+}
+
+// The same on one repository: the PAT stays on an fc host, and --egress
+// isn't asked for where there is no proxy.
+func TestClaudeRepoArgsAzureDevOps(t *testing.T) {
+	withCloudProvider(t, "fc")
+	assert.Contains(t, strings.Join(claudeRepoArgs(adoWeb, "b"), " "), "agent --repo "+adoWeb+" --box b --egress proxy")
+	assert.NotContains(t, strings.Join(claudeRepoArgs("acme/web", ""), " "), "--egress")
+	withCloudProvider(t, "hetzner")
+	assert.NotContains(t, strings.Join(claudeRepoArgs(adoWeb, ""), " "), "--egress")
 }
