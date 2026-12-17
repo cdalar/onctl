@@ -278,6 +278,12 @@ func (m tuiModel) claudeChild(what, box string, args []string) (tea.Model, tea.C
 
 // claudeChildFor is claudeChild for a run of the Board's task item.
 func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea.Model, tea.Cmd) {
+	return m.claudeChildAfter(nil, item, what, box, args)
+}
+
+// claudeChildAfter is claudeChildFor whose end, once onctl agent exits,
+// is reported only after done is closed (nil: at once).
+func (m tuiModel) claudeChildAfter(done <-chan struct{}, item int, what, box string, args []string) (tea.Model, tea.Cmd) {
 	exe, err := os.Executable()
 	if err != nil {
 		return m, m.fail("finding onctl: %v", err)
@@ -286,6 +292,9 @@ func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea
 	tail := &tailBuffer{max: 4096}
 	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
 	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
+		if done != nil {
+			<-done
+		}
 		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String()}
 	})
 }

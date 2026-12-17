@@ -274,6 +274,9 @@ func TestTUIBoardPickUp(t *testing.T) {
 	m, cmd := press(t, m, "a")
 	require.NotNil(t, cmd, "onctl agent, in the foreground")
 	q, _ := backlog.Load(path)
+	assert.Equal(t, backlog.Queued, q.Item(1).State, "not written before the session starts: the tui doesn't wait on the backlog")
+	m = deliver(t, m, cmd) // written alongside it
+	q, _ = backlog.Load(path)
 	it := q.Item(1)
 	assert.Equal(t, backlog.Active, it.State)
 	require.Len(t, it.Runs, 1)
@@ -312,7 +315,8 @@ func TestTUIBoardPickUpFails(t *testing.T) {
 	m := openBoard(t)
 
 	m.top().selected = "t:1"
-	m, _ = press(t, m, "a")
+	m, cmd := press(t, m, "a")
+	m = deliver(t, m, cmd)
 	q, _ := backlog.Load(path)
 	box := q.Item(1).Runs[0].Box
 
@@ -390,6 +394,7 @@ func TestTUIBoardPickUpGoneSession(t *testing.T) {
 	m, cmd := press(t, m, "a")
 	assert.False(t, m.flashErr, "a starts a new session on it")
 	require.NotNil(t, cmd, "onctl agent, in the foreground")
+	m = deliver(t, m, cmd)
 	q, _ := backlog.Load(path)
 	it := q.Item(1)
 	require.Len(t, it.Runs, 2)

@@ -3,8 +3,11 @@ package project
 import (
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -198,4 +201,38 @@ func TestRepoForAzureDevOps(t *testing.T) {
 	if got := RepoID("https://ado.internal/c/p/_git/r/"); got != "https://ado.internal/c/p/_git/r" {
 		t.Errorf("RepoID = %q", got)
 	}
+}
+
+// Stale checks the modules at the same time, but says them in project.yaml's
+// order, so a prompt lists them the same way every run; and a read that
+// fails stops the check, whichever module it was.
+func TestStaleConcurrentKeepsOrder(t *testing.T) {
+	r := &Repo{Name: "web"}
+	for _, n := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"} {
+		r.Modules = append(r.Modules, Module{Name: n, Paths: []string{n + "/**"}})
+	}
+	read := func(rel string) ([]byte, error) {
+		// Later modules answer first.
+		mod := path.Base(path.Dir(rel))
+		time.Sleep(time.Duration('j'-mod[0]) * time.Millisecond)
+		return []byte("---\nverified: abc\n---\n"), nil
+	}
+	changed := func(string) ([]string, error) {
+		return []string{"a/x.go", "c/x.go", "j/x.go"}, nil
+	}
+	got, err := r.Stale(read, changed)
+	require.NoError(t, err)
+	var names []string
+	for _, s := range got {
+		names = append(names, s.Module)
+	}
+	assert.Equal(t, []string{"a", "c", "j"}, names)
+
+	_, err = r.Stale(func(rel string) ([]byte, error) {
+		if strings.Contains(rel, "/e/") {
+			return nil, errors.New("forge down")
+		}
+		return read(rel)
+	}, changed)
+	assert.ErrorContains(t, err, "forge down")
 }
