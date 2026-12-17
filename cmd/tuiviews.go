@@ -66,7 +66,6 @@ var rowKeys = map[string]string{
 	"ctrl-d": "delete",
 	"d":      "describe", // VMs only: enter is the shell there
 	"+":      "add to project",
-	"A":      "agent, not attached",
 }
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is

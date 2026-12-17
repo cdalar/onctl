@@ -50,8 +50,7 @@ A key on a row means the same thing in every table, or nothing there:
 |---|---|---|---|---|---|
 | `enter` | open | details | details | attach to a session; a task's details | shell, as `s` |
 | `n` | new | a task on it | a task on it | a task | a VM (the create form) |
-| `a` | agent | on a box (asks which) | on a box, every repository | pick up a queued task, attached | on the VM |
-| `A` | agent, not attached | | | the same session as `a`, started without you: you stay on the Board, `enter` attaches later. Needs `ONCTL_GITHUB_TOKEN` (kept on the box, to push and open the pull request) and the saved Claude login (`onctl agent login`) | |
+| `a` | agent | on a box (asks which) | on a box, every repository | pick up a queued task: its session starts without you, `enter` attaches | on the VM |
 | `s` | shell | | | | `onctl ssh` |
 | `u` | use | its project active | make it the active project | | |
 | `p` | pause / resume | | | | pause a running VM (asks), resume a paused one |
@@ -156,7 +155,11 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   `claude -p` on this machine, else it is the description's first
   sentence. The agent gets the title and the whole description. `a` on a
   queued task picks it up: a session on a new box with the task as its
-  first message, you attached. If that session fails to start, its run is
+  first message, started without you. You stay on the Board, and `enter`
+  on its row attaches, to watch the agent or talk to it (`ctrl-b q` comes
+  back). It keeps this terminal's GitHub token (`ONCTL_GITHUB_TOKEN`, else
+  `gh`'s) on its box to push and open its pull request; with neither, `P`
+  does it from here. If that session fails to start, its run is
   recorded as failed with why, and the task goes back to QUEUED. `enter` attaches to a session, or shows a
   task. `m` squash-merges a READY pull request at the commit CI passed on
   (asking first). `r` asks what to change and starts a session on the pull

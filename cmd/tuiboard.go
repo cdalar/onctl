@@ -180,7 +180,7 @@ var boardView = &tableView{
 	stateCol: 2,
 	empty:    "Nothing on the board. Press n to add a task.",
 	hotkeys: []hotkey{
-		{"enter", "open"}, {"n", "new"}, {"a", "agent"}, {"A", "agent, not attached"}, {"m", "merge"}, {"r", "redo"},
+		{"enter", "open"}, {"n", "new"}, {"a", "agent"}, {"m", "merge"}, {"r", "redo"},
 		{"P", "push+PR"}, {"o", "open PR"}, {"y", "json"}, {"ctrl-d", "delete"},
 	},
 	rows: func(m *tuiModel) []tableRow {
@@ -318,7 +318,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		e = m.boardEntry(r.key)
 	}
 	switch key {
-	case "enter", "a", "A", "m", "r", "P", "o", "y", "ctrl+d":
+	case "enter", "a", "m", "r", "P", "o", "y", "ctrl+d":
 		if e == nil {
 			return m, nil, true // a heading, or nothing
 		}
@@ -333,7 +333,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		}
 		m.describeBacklogItem(e.it.ID)
 		return m, nil, true
-	case "a", "A":
+	case "a":
 		switch {
 		case e.s != nil:
 			return m, m.fail("%s has a session already: enter attaches to it", e.s.Box), true
@@ -346,7 +346,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		case starting(e.it):
 			return m, m.fail("#%d's session is starting", e.it.ID), true
 		}
-		next, cmd = m.pickUp(e.it, key == "a")
+		next, cmd = m.pickUp(e.it)
 		return next, cmd, true
 	case "m":
 		if e.group != groupReady || e.pr == nil {
@@ -441,25 +441,14 @@ func endGone(it *backlog.Item, now time.Time) {
 }
 
 // pickUp is a on a task with no session -- queued, or one whose box is
-// gone: a session on a new box with the task as its first message, you
-// attached -- the agent's own screen, never a detached `-p`. The task is
-// marked working on that box, so the Board shows the two as one row: in
-// the Board's copy at once, and in the backlog at the same time as the
-// session starts, not before it -- a project's backlog is GitHub issues,
-// seconds of round trips the tui would otherwise sit frozen through.
-//
-// A (attach false) starts the same session without attaching: you stay on
-// the Board, and enter on its row attaches later. Nobody is there to lend
-// it GitHub or to /login, so it keeps ONCTL_GITHUB_TOKEN on the box
-// (unless the egress proxy holds it) and uses the saved Claude login.
-func (m tuiModel) pickUp(it *backlog.Item, attach bool) (tea.Model, tea.Cmd) {
-	var detached []string
-	if !attach {
-		var err error
-		if detached, err = detachedSessionArgs(); err != nil {
-			return m, m.fail("A on #%d: %v", it.ID, err)
-		}
-	}
+// gone: a session on a new box with the task as its first message,
+// started without you -- you stay on the Board, and enter on its row
+// attaches to it, to watch or to talk to the agent, whenever you like.
+// The task is marked working on that box, so the Board shows the two as
+// one row: in the Board's copy at once, and in the backlog while the
+// session starts -- a project's backlog is GitHub issues, seconds of
+// round trips the tui would otherwise sit frozen through.
+func (m tuiModel) pickUp(it *backlog.Item) (tea.Model, tea.Cmd) {
 	box, err := m.sessionBox(it.Repo, it.Goal)
 	if err != nil {
 		return m, m.fail("naming a box for #%d: %v", it.ID, err)
@@ -468,8 +457,8 @@ func (m tuiModel) pickUp(it *backlog.Item, attach bool) (tea.Model, tea.Cmd) {
 		return m, m.fail("remembering %s: %v", box, err)
 	}
 	id, started := it.ID, time.Now()
-	// The session's end waits for this: a session that fails at once
-	// must find its run recorded, to end it and queue the task again.
+	// The start's end waits for this: a start that fails must find its
+	// run recorded, to end it and queue the task again.
 	recorded := make(chan struct{})
 	record := m.backlogAct(id, "pick up", func(ctx context.Context, l *backlog.Local) (string, error) {
 		defer close(recorded)
@@ -489,34 +478,35 @@ func (m tuiModel) pickUp(it *backlog.Item, attach bool) (tea.Model, tea.Cmd) {
 	if m.activeProject != "" {
 		args = append(args, "--project", m.activeProject)
 	}
-	if !attach {
-		args = append(args, detached...)
-		said := fmt.Sprintf("#%d's session is running on %s: enter on its row attaches", id, box)
-		return m, tea.Batch(record, m.backgroundChild(recorded, id, fmt.Sprintf("#%d", id), box, args, said))
-	}
-	next, run := m.claudeChildAfter(recorded, id, fmt.Sprintf("#%d", id), box, args)
-	return next, tea.Batch(record, run)
+	github, note := detachedGitHub()
+	args = append(append(args, "--detach"), github...)
+	said := fmt.Sprintf("#%d started on %s: enter attaches%s", id, box, note)
+	return m, tea.Batch(record, m.backgroundChild(recorded, id, fmt.Sprintf("#%d", id), box, args, said))
 }
 
-// detachedSessionArgs is what A adds to a's session: --detach, and the
-// credentials a session nobody is attached to needs, refused here, before
-// a box is made, when there are none.
-func detachedSessionArgs() ([]string, error) {
-	args := []string{"--detach", "--claude-auth", "token"}
+// detachedGitHub is how a session started without you reaches GitHub,
+// with nobody attached to lend it gh's login: this terminal's token kept
+// on its box (githubToken: ONCTL_GITHUB_TOKEN, else gh's), so it pushes
+// and opens its pull request itself; the egress proxy's, when Settings
+// set one; or, with no token here, none -- then P pushes its branch and
+// opens the pull request from here, which note says.
+func detachedGitHub() (args []string, note string) {
 	if slices.Contains(tuiAgentArgs(), "--egress") {
-		return args, nil // the proxy adds GitHub's token
+		return nil, ""
 	}
 	if strings.TrimSpace(os.Getenv("ONCTL_GITHUB_TOKEN")) == "" {
-		return nil, errors.New("a session you're not attached to keeps a GitHub token on its box to push and open the pull request: set ONCTL_GITHUB_TOKEN")
+		if token, err := ghAuthToken(); err != nil || token == "" {
+			return nil, "; no GitHub login here (gh auth login) to push with, so P opens its PR"
+		}
 	}
-	return append(args, "--github", "store"), nil
+	return []string{"--github", "store"}, ""
 }
 
 // sessionArgs is the `onctl agent` command line of a session the Board
 // starts on repo, on the new box box, with first as its first message:
-// attached, in herdr (for its status), asked for a pull request at the
-// end -- never detached, so you see the agent's own screen. extra goes
-// before the agent settings.
+// in herdr (for its status, and so you can attach to the agent's own
+// screen), asked for a pull request at the end. extra goes before the
+// agent settings.
 func sessionArgs(repo, box, first string, extra ...string) []string {
 	args := tuiChildArgs(append([]string{"agent", "--repo", repo}, extra...)...)
 	args = append(args, "--box", box, "--mux", "herdr", "--prompt", first+boxrun.PRInstruction)

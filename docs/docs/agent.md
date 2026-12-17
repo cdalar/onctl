@@ -193,7 +193,7 @@ connectors don't work with it. For a box that needs them, use
 
 | | |
 |---|---|
-| `auto` | the saved token if there is one, else `/login` on the box (default) |
+| `auto` | this terminal's `CLAUDE_CODE_OAUTH_TOKEN` or the saved token, else its `ANTHROPIC_API_KEY`, else `/login` on the box (default) |
 | `token` | the saved token; fails if none is saved |
 | `login` | `/login` on the box, even with a token saved |
 | `api-key` | `ANTHROPIC_API_KEY` from this machine's environment, passed to the box |
@@ -205,10 +205,11 @@ While you're attached, the box **borrows your `gh` token** for `git push` and
 nothing (each use is logged to `~/.onctl/claude/github.log`). Detached, it has
 none.
 
-- `--github store` keeps a token you paste on the box, for work that must
-  reach GitHub while you're away. Make it a fine-grained one for this
-  repository. A private `--repo` clone is lent your `gh` token for the clone,
-  so it needs this only on a VM that can't borrow one.
+- `--github store` keeps this terminal's token on the box, for work that
+  must reach GitHub while you're away: `ONCTL_GITHUB_TOKEN`, else `gh`'s own
+  login (`gh auth token`), else one onctl asks you for. It stays there until
+  the box is destroyed. To keep tokens off the box entirely, use
+  `--egress proxy`.
 - `--github off` gives it nothing.
 
 Your git `user.name` and `user.email` are set on the box either way. If this
@@ -298,10 +299,11 @@ onctl agent --repo owner/name --pr 7
 
 These runs need two things:
 
-- A GitHub token kept on the box (`--github store`): `ONCTL_GITHUB_TOKEN`, or
-  one onctl asks you for.
-- For an unattended run, the Claude token that `onctl agent login` saves
-  ([Logging in](#logging-in)).
+- A GitHub token kept on the box (`--github store`): this terminal's,
+  `ONCTL_GITHUB_TOKEN` or `gh`'s login.
+- For an unattended run, a Claude login from this terminal:
+  `CLAUDE_CODE_OAUTH_TOKEN`, the token `onctl agent login` saves
+  ([Logging in](#logging-in)), or `ANTHROPIC_API_KEY`.
 
 ### Following a run
 
