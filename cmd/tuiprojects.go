@@ -281,6 +281,36 @@ func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea
 	return m.claudeChildAfter(nil, item, what, box, args)
 }
 
+// backgroundChild runs `onctl <args>` without the terminal: the tui stays
+// on screen, and its end, reported once done is closed, says said or why
+// it failed (the Board then ends the task's run, as for a). Its stdin is
+// no terminal, so it can't ask for anything: what it needs is given.
+func (m tuiModel) backgroundChild(done <-chan struct{}, item int, what, box string, args []string, said string) tea.Cmd {
+	return func() tea.Msg {
+		cmd, err := backgroundOnctl(args)
+		if err == nil {
+			tail := &tailBuffer{max: 4096}
+			cmd.Stdout, cmd.Stderr = tail, tail
+			err = cmd.Run()
+			if done != nil {
+				<-done
+			}
+			return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String(), said: said}
+		}
+		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: fmt.Errorf("finding onctl: %w", err)}
+	}
+}
+
+// backgroundOnctl is backgroundChild's command: this onctl with args. A
+// variable so tests run something else.
+var backgroundOnctl = func(args []string) (*exec.Cmd, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	return exec.Command(exe, args...), nil
+}
+
 // claudeChildAfter is claudeChildFor whose end, once onctl agent exits,
 // is reported only after done is closed (nil: at once).
 func (m tuiModel) claudeChildAfter(done <-chan struct{}, item int, what, box string, args []string) (tea.Model, tea.Cmd) {

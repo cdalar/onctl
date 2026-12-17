@@ -3,6 +3,8 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -425,4 +427,69 @@ func TestTUIBoardLongTask(t *testing.T) {
 	assert.LessOrEqual(t, len([]rune(cell)), boardTaskWidth+6, cell)
 	assert.True(t, strings.HasSuffix(cell, "…"), cell)
 	assert.Contains(t, m.View(), "queued", "STATE is on screen")
+}
+
+// A is a's session without the terminal: the same `onctl agent` session
+// (herdr, the task as its first message), started --detach, so you stay
+// on the Board and enter attaches later. Nobody is there to lend GitHub
+// or log in, so it keeps ONCTL_GITHUB_TOKEN on the box and uses the saved
+// Claude login -- and without that token it starts nothing. When it
+// fails to start, the task is queued again with why, as for a.
+func TestTUIBoardPickUpNotAttached(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		t.Run(fmt.Sprint("fails=", fails), func(t *testing.T) {
+			path := stubBacklogHere(t, boardForge())
+			seedBacklog(t, path)
+			withCloudProvider(t, "hetzner")
+			dir := t.TempDir()
+			prevReg := boxrun.RegistryPath
+			t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+			boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
+			var ran [][]string
+			prevRun := backgroundOnctl
+			t.Cleanup(func() { backgroundOnctl = prevRun })
+			backgroundOnctl = func(args []string) (*exec.Cmd, error) {
+				ran = append(ran, args)
+				if fails {
+					return exec.Command("sh", "-c", "echo 'Error: no saved Claude login' >&2; exit 1"), nil
+				}
+				return exec.Command("true"), nil
+			}
+			m := openBoard(t)
+			m.top().selected = "t:1"
+
+			t.Setenv("ONCTL_GITHUB_TOKEN", "")
+			m, _ = press(t, m, "A")
+			assert.Contains(t, m.View(), "set ONCTL_GITHUB_TOKEN")
+			m = ack(t, m)
+			q, _ := backlog.Load(path)
+			assert.Equal(t, backlog.Queued, q.Item(1).State, "nothing started, nothing recorded")
+			assert.Empty(t, ran)
+
+			t.Setenv("ONCTL_GITHUB_TOKEN", "github_pat_x")
+			m, cmd := press(t, m, "A")
+			require.NotNil(t, cmd)
+			assert.Equal(t, boardView, m.top().view, "you stay on the Board")
+			for _, msg := range runCmd(cmd) { // the record, then the session's start
+				next, more := m.Update(msg)
+				m = deliver(t, next.(tuiModel), more)
+			}
+			require.Len(t, ran, 1)
+			args := strings.Join(ran[0], " ")
+			for _, want := range []string{"agent --repo o/r", "--mux herdr", "--prompt fix the bug", "--detach", "--claude-auth token", "--github store"} {
+				assert.Contains(t, args, want)
+			}
+			q, _ = backlog.Load(path)
+			it := q.Item(1)
+			require.Len(t, it.Runs, 1)
+			if !fails {
+				assert.Equal(t, backlog.Active, it.State)
+				assert.Contains(t, m.View(), "enter on its row attaches")
+				return
+			}
+			assert.Equal(t, backlog.Queued, it.State, "queued again")
+			assert.Equal(t, backlog.OutcomeFailed, it.Runs[0].Outcome)
+			assert.Equal(t, "no saved Claude login", it.Runs[0].Error)
+		})
+	}
 }
