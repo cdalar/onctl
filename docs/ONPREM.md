@@ -4,7 +4,7 @@
 
 **Goal:** coding agents on your own KVM host, with your own Git server and LLM, and no internet.
 
-**Status:** agent runs work end to end. A host without internet is set up from one file, runs are recorded in an audit log, and boxes come back with their network after a reboot. Wave 3 is done; waves 4 and 5 still need approval.
+**Status:** agent runs work end to end. A host without internet is set up from one file, runs are recorded in an audit log, and boxes come back with their network after a reboot. The demo is rehearsed ([DEMO.md](DEMO.md)). What is left is the demo on the pilot's own LLM, and the web page.
 
 ## How a run works
 
@@ -23,14 +23,14 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  w1["✅ 1. Azure DevOps"] --> w2["✅ 2. Local LLM"] --> w3["✅ 3. Air gap"] --> w4["⬜ 4. Demo"] --> w5["⬜ 5. Web page"]
+  w1["✅ 1. Azure DevOps"] --> w2["✅ 2. Local LLM"] --> w3["✅ 3. Air gap"] --> w4["🔨 4. Demo"] --> w5["⬜ 5. Web page"]
   classDef done fill:#1a7f37,color:#fff,stroke:#1a7f37
   class w1,w2,w3 done
 ```
 
 | ✅ Works | ⬜ Missing |
 | :-- | :-- |
-| Task to pull request on Azure DevOps | Demo |
+| Task to pull request on Azure DevOps | Demo on the pilot's LLM |
 | Claude Code or OpenCode on a local LLM | Web page |
 | Credentials stay on the host | |
 | Box reaches only what the run needs | |

@@ -226,7 +226,9 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 - **Audit log: done** (`audit.file`, `ONCTL_AUDIT_FILE`). A JSON-lines file on the host, recording who, repo/branch, box, commands and PR. Tested end to end on 2026-12-17: an OpenCode `--task` on a real fc host, under the proxy, on the local LLM and Azure DevOps Server. Format and limits: [agent.md](docs/agent.md#audit-log).
 - **Host reboots: done.** A box under `--egress proxy` gets its sandbox file back when it starts again: onctl keeps the box's rules in its directory, and its credentials there encrypted with `systemd-creds`. Tested on 2026-12-17: an Ubuntu 24.04 host without internet, set up from the published bundle, was rebooted, and its box reached the repository and the LLM again, and still nothing else. The agent's run doesn't survive the reboot.
 
-**Wave 4: demo; Wave 5: onctl.sh page.** As in the handoff.
+**Wave 4: demo, script and rehearsal done.** [DEMO.md](DEMO.md), with the example repository in [`demo-repo/`](demo-repo). Left: the same on vLLM with the pilot's model.
+
+**Wave 5: onctl.sh page.** As in the handoff.
 
 ## 8. Open questions
 
