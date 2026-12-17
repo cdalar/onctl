@@ -386,12 +386,13 @@ type tuiModel struct {
 	projectNotes        map[string][]string // a project's details: which notes are out of date, by repository
 	taskItem            int                 // the backlog item a change request is for
 
-	backlog   []*backlog.Item // the backlog's open items: the Board's tasks (tuibacklog.go)
-	backlogAt time.Time       // when they were listed
-	bl        *backlog.Local
-	prs       map[string]*forge.PR // the Board's pull requests, by prKey (tuiboard.go)
-	prsAt     time.Time            // when they were looked up
-	redoItem  int                  // the task r on the Board is for, 0 for none
+	backlog      []*backlog.Item // the backlog's open items: the Board's tasks (tuibacklog.go)
+	backlogAt    time.Time       // when they were listed
+	backlogPaced bool            // the listing under way is the tick's own
+	bl           *backlog.Local
+	prs          map[string]*forge.PR // the Board's pull requests, by prKey (tuiboard.go)
+	prsAt        time.Time            // when they were looked up
+	redoItem     int                  // the task r on the Board is for, 0 for none
 
 	pages      []page // the navigation stack; the last is shown
 	filter     textinput.Model
@@ -587,6 +588,7 @@ func (m *tuiModel) refresh() tea.Cmd {
 	var backlogCmd tea.Cmd
 	if t := m.top(); t.kind == pageTable && t.view == boardView && time.Since(m.backlogAt) >= backlogRefreshEvery {
 		backlogCmd = m.list("backlog") // the pull requests follow
+		m.backlogPaced = backlogCmd != nil
 	}
 	if m.loaded["runs"] {
 		// Once the Board has been opened its sessions are polled in
@@ -753,8 +755,14 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotRuns(msg.runs)
 		case "backlog":
 			m.backlog, m.backlogAt = msg.backlog, time.Now()
+			paced := m.backlogPaced
+			m.backlogPaced = false
 			// The tasks' pull requests, looked up when the tasks are.
-			cmd = tea.Batch(cmd, m.listPRs())
+			// On the Board's own paced refreshes, no more often than
+			// prRefreshEvery.
+			if m.prsAt.IsZero() || time.Since(m.prsAt) >= prRefreshEvery || !paced {
+				cmd = tea.Batch(cmd, m.listPRs())
+			}
 		case "prs":
 			m.prs, m.prsAt = msg.prs, time.Now()
 		}
