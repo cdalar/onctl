@@ -254,10 +254,6 @@ func quietLogs() func() {
 // going on; an action's completion refreshes at once.
 const tuiRefreshEvery = 15 * time.Second
 
-// tuiFlashFor is how long a flash message stays on the crumbs line (a
-// variable so tests, which run every command, needn't wait for it).
-var tuiFlashFor = 5 * time.Second
-
 // Messages from the commands the model runs.
 type (
 	tuiListMsg struct {
@@ -293,8 +289,7 @@ type (
 		stderr string
 		said   string // what to say when it went well, instead of that it ended (the page's local LLM session)
 	}
-	tuiFlashGoneMsg int
-	tuiFlashMsg     struct { // something to flash (the start flash)
+	tuiFlashMsg struct { // something to flash (the start flash)
 		text  string
 		isErr bool
 	}
@@ -415,7 +410,6 @@ type tuiModel struct {
 
 	flash    string
 	flashErr bool
-	flashID  int
 	// startFlash is flashed when the tui starts: how a provider switch
 	// went, since it runs between two runs of the tui.
 	startFlash    string
@@ -490,10 +484,14 @@ func (m tuiModel) Init() tea.Cmd {
 func (m *tuiModel) top() *page { return &m.pages[len(m.pages)-1] }
 
 // push shows p on top of the current page.
-func (m *tuiModel) push(p page) { m.pages = append(m.pages, p) }
+func (m *tuiModel) push(p page) {
+	m.clearFlash()
+	m.pages = append(m.pages, p)
+}
 
 // pop goes back one page; the root stays.
 func (m *tuiModel) pop() {
+	m.clearFlash()
 	if len(m.pages) > 1 {
 		m.pages = m.pages[:len(m.pages)-1]
 	}
@@ -664,12 +662,15 @@ func wrapLines(s string, width int) []string {
 	return lines
 }
 
+// setFlash shows s at the right of the crumbs line. It stays until the
+// next message or until another screen is opened (clearFlash).
 func (m *tuiModel) setFlash(s string, isErr bool) tea.Cmd {
 	m.flash, m.flashErr = s, isErr
-	m.flashID++
-	id := m.flashID
-	return tea.Tick(tuiFlashFor, func(time.Time) tea.Msg { return tuiFlashGoneMsg(id) })
+	return nil
 }
+
+// clearFlash drops the flash: the screen it was said on is gone.
+func (m *tuiModel) clearFlash() { m.flash, m.flashErr = "", false }
 
 func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -688,12 +689,6 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
 		return m, cmd
-
-	case tuiFlashGoneMsg:
-		if int(msg) == m.flashID {
-			m.flash = ""
-		}
-		return m, nil
 
 	case tuiFlashMsg:
 		if msg.isErr {
@@ -1020,6 +1015,7 @@ func (m *tuiModel) moveTo(last bool) {
 // openView makes v the only page over Home (k9s's `:resource`), listing
 // what it needs.
 func (m *tuiModel) openView(v *tableView) tea.Cmd {
+	m.clearFlash()
 	m.pages = []page{homePage(), {kind: pageTable, view: v}}
 	m.filter.SetValue("")
 	return tea.Batch(m.list(v.resource), m.spinIfBusy())

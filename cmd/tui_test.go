@@ -243,7 +243,6 @@ func hasAction(cmd tea.Cmd) *tuiActionMsg {
 // while one is in flight) and destroy asks first -- the tui must never
 // be a faster way to make a mistake than the CLI.
 func TestTUIListAndKeys(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	f := tuiFixture()
 	m := listed(t, f, 140, 40)
@@ -277,13 +276,13 @@ func TestTUIListAndKeys(t *testing.T) {
 
 	// ssh on a paused VM is refused here, not sent.
 	m, cmd := press(t, m, "s")
-	if cmd == nil || !strings.Contains(m.flash, "resume it first") {
+	if !strings.Contains(m.flash, "resume it first") {
 		t.Errorf("s on a paused VM: cmd=%v flash=%q", cmd, m.flash)
 	}
 	m = ack(t, m)
 	// enter on a VM is its shell too (d describes it): it refuses the same way.
 	m, cmd = press(t, m, "enter")
-	if cmd == nil || !strings.Contains(m.flash, "resume it first") {
+	if !strings.Contains(m.flash, "resume it first") {
 		t.Errorf("enter on a paused VM: cmd=%v flash=%q", cmd, m.flash)
 	}
 	m = ack(t, m)
@@ -472,7 +471,6 @@ func TestTUIListAndKeys(t *testing.T) {
 // A failed listing is shown, not fatal, and partial VM data (one of
 // List/ListPaused failing) is still worth showing.
 func TestTUIListError(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	m := newTUI(nil)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = next.(tuiModel)
@@ -502,7 +500,6 @@ func TestTUIListError(t *testing.T) {
 // The child's own last line is the reason shown, not exec's "exit
 // status 1".
 func TestTUIChildDone(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	m := newTUI(nil)
 	next, _ := m.Update(tuiChildDoneMsg{verb: "ssh", name: "web", err: errors.New("exit status 1"),
 		stderr: "2026/10/21 [DEBUG] dialing\nError: vm web not found\n\n"})
@@ -572,7 +569,6 @@ func TestTUIChildArgs(t *testing.T) {
 // a hands the terminal to `onctl agent --box <vm>` -- a child process,
 // never a provider call from here.
 func TestTUIClaudeKeys(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	f := tuiFixture()
 	m := listed(t, f, 140, 40)
@@ -594,7 +590,6 @@ func TestTUIClaudeKeys(t *testing.T) {
 // the tui for tuiCmd to start it again on the other provider; without
 // a name, the providers view lists them and enter picks one.
 func TestTUIProviderSwitch(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	withInitNeeded(t, false)
 	m := listed(t, tuiFixture(), 120, 40)
@@ -672,7 +667,6 @@ func TestTUIProviderSwitch(t *testing.T) {
 // goes round them (shift-tab back) -- `:pro` is projects, then provider;
 // an argument is left alone.
 func TestTUICommandComplete(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	m := listed(t, tuiFixture(), 120, 40)
 	m, _ = press(t, m, ":")
 	m = typeIn(t, m, "prov")
@@ -787,7 +781,6 @@ func TestTUIDescribe(t *testing.T) {
 // provider's catalog, and left off when empty so create's own defaults
 // apply. A name that exists is refused before anything runs.
 func TestTUICreateForm(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "test")
 	f := tuiFixture()
 	m := listed(t, f, 100, 24)
@@ -833,7 +826,7 @@ func TestTUICreateForm(t *testing.T) {
 	// A name that exists is refused.
 	form.name.SetValue("web")
 	m, cmd = press(t, m, "enter")
-	if m.create == nil || cmd == nil || !strings.Contains(m.flash, "already exists") {
+	if m.create == nil || !strings.Contains(m.flash, "already exists") {
 		t.Errorf("enter with an existing name: flash=%q", m.flash)
 	}
 	m = ack(t, m)
@@ -864,7 +857,6 @@ func TestTUICreateForm(t *testing.T) {
 // on R), never on the tick; a hands the terminal to `onctl agent
 // --repo` on the tui's provider, and enter's details say so.
 func TestTUIRepos(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	cache := filepath.Join(t.TempDir(), "repos.json")
 	origPath, origList := repoCachePath, listGitHubRepos
@@ -1055,7 +1047,6 @@ func TestTUIRepos(t *testing.T) {
 // usage and main's log line come after it on stderr -- or, failing
 // that, whatever was said last.
 func TestTUIClaudeDone(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	m := newTUI(nil)
 	next, _ := m.Update(tuiClaudeDoneMsg{repo: "cdalar/onctl", err: errors.New("exit status 1"),
 		stderr: "Cloning cdalar/onctl on claude-onctl...\nfatal: repository not found\nError: cloning cdalar/onctl on claude-onctl: exit status 128\nUsage:\n  onctl agent [-- claude-args...] [flags]\n\n2026/10/23 10:00:00 cloning cdalar/onctl on claude-onctl: exit status 128\n"})
@@ -1139,7 +1130,6 @@ func TestParseRepoPage(t *testing.T) {
 // completion, succeeded or failed, must list the VMs at once; the row
 // would otherwise show a stale state for up to tuiRefreshEvery.
 func TestTUIActionRefreshes(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	for _, msg := range []tea.Msg{
 		tuiActionMsg{name: "web", verb: "pause"},
 		tuiActionMsg{name: "web", verb: "pause", err: errors.New("boom")},
@@ -1163,7 +1153,6 @@ func TestTUIActionRefreshes(t *testing.T) {
 // quits for tuiCmd to start again there, and nothing that needs a
 // provider -- listing, :vms, create -- is attempted before then.
 func TestTUIPickProvider(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "")
 	withInitNeeded(t, false)
 	m := newTUI(nil)
@@ -1213,7 +1202,6 @@ func TestTUIPickProvider(t *testing.T) {
 // finished the tui goes on to the provider that was picked. boxes needs
 // no config, so it isn't asked.
 func TestTUIInitBeforeSwitch(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "")
 	withInitNeeded(t, true)
 	m := newTUI(nil)
@@ -1265,7 +1253,6 @@ func TestTUIInitBeforeSwitch(t *testing.T) {
 // first time; it fails again on every refresh, so the same failure after
 // that is only flashed, and the table says why it's empty.
 func TestTUIErrorPopup(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	m := listed(t, tuiFixture(), 100, 30)
 	long := `switching to gcp: gcp.project is required: set --gcp-project, edit .onctl/onctl.yaml, or run "gcloud config set project <id>"`
 	m.fail("%s", long)
@@ -1339,7 +1326,6 @@ func TestTUIErrorPopup(t *testing.T) {
 // goes to :vms with the new VM under the cursor.
 // A create that failed leaves you where you were, to try again.
 func TestTUICreateGoesToVMs(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	m := listed(t, tuiFixture(), 140, 40)
 	_ = m.openView(reposView)
 
@@ -1537,7 +1523,6 @@ func TestTUITaskPromptWraps(t *testing.T) {
 // this check is ignored, so the next onctl asks again rather than
 // keeps trying fc. ac, the Mac's own, is still picked.
 func TestTUIPickProviderHostCantRun(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "")
 	withInitNeeded(t, false)
 	withHostOS(t, "darwin")
@@ -1577,4 +1562,26 @@ func withHostOS(t *testing.T, name string) {
 	prev := hostOS
 	hostOS = name
 	t.Cleanup(func() { hostOS = prev })
+}
+
+// TestTUIFlashStays: the last message stays at the bottom right until a
+// new one replaces it or another screen is opened.
+func TestTUIFlashStays(t *testing.T) {
+	m := listed(t, tuiFixture(), 160, 40)
+	cmd := m.say("hello %d", 1)
+	if cmd != nil {
+		t.Error("a timer would take the flash away")
+	}
+	m, _ = press(t, m, "j")
+	if m.flash != "hello 1" {
+		t.Errorf("flash %q", m.flash)
+	}
+	m.say("second")
+	if m.flash != "second" {
+		t.Errorf("flash %q", m.flash)
+	}
+	m.push(page{kind: pageHome, title: "home"})
+	if m.flash != "" {
+		t.Errorf("flash %q after switching screen", m.flash)
+	}
 }

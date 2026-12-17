@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/forge"
@@ -73,7 +72,6 @@ func TestResolveBacklogProject(t *testing.T) {
 // and u again this machine's own. It enrols nothing: no state is kept
 // for the project, since nothing in onctl works its tasks.
 func TestTUIProjectBacklog(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	dir := withProjectsDir(t)
 	withCloudProvider(t, "boxes")
 	withProjects(t, []ghRepo{{FullName: "acme/shop-project"}}, map[string]string{"acme/shop-project:project.yaml": shopYAML("shop")})
@@ -184,7 +182,6 @@ func TestProjectNotesLines(t *testing.T) {
 // backlog even when another project is the active one, without leaving
 // :repos. r, the run it once also offered, is no key here.
 func TestTUIProjectTasks(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withProjectsDir(t)
 	stubBacklogHere(t, &mergeForge{})
 	withProjects(t, []ghRepo{{FullName: "acme/shop-project"}}, map[string]string{"acme/shop-project:project.yaml": shopYAML("shop")})
