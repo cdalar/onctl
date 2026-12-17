@@ -19,10 +19,6 @@ func (c *Client) unsupported(what string) error {
 	return fmt.Errorf("%s: %s: %w", c.id, what, ErrUnsupported)
 }
 
-// fcCatalogURL is where fc's images are listed from; tests point it at a
-// fake.
-var fcCatalogURL = providerfc.PublicCatalogURL
-
 // Images is the OS images Create takes (Vm.Image) on this provider. fc's
 // are its public catalog, which needs nothing installed to list, after the
 // ones built on this host; those come with the error when the catalog
@@ -30,7 +26,7 @@ var fcCatalogURL = providerfc.PublicCatalogURL
 func (c *Client) Images() ([]cloud.CloudImage, error) {
 	if c.id == "fc" {
 		built, err := providerfc.ListBuiltImages()
-		published, catalogErr := providerfc.CatalogLister{BaseURL: fcCatalogURL}.ListImages()
+		published, catalogErr := providerfc.CatalogLister{BaseURL: providerfc.CatalogURL()}.ListImages()
 		return append(built, published...), errors.Join(err, catalogErr)
 	}
 	if l, ok := c.p.(cloud.ImageLister); ok {

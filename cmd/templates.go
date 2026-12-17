@@ -2,11 +2,10 @@ package cmd
 
 import (
 	"fmt"
-	"io"
 	"log"
-	"net/http"
 	"os"
 
+	"github.com/cdalar/onctl/pkg/box"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -36,7 +35,7 @@ var templatesCmd = &cobra.Command{
 	Use:     "templates",
 	Aliases: []string{"tmpl"},
 	Short:   "Manage onctl templates",
-	Long:    `List and manage onctl templates from templates.onctl.com`,
+	Long:    `List and manage onctl templates from templates.onctl.com, or from ONCTL_TEMPLATES_URL (templates.url in onctl.yaml): a URL or a directory`,
 }
 
 var templatesListCmd = &cobra.Command{
@@ -55,34 +54,10 @@ var templatesListCmd = &cobra.Command{
 				os.Exit(1)
 			}
 		} else {
-			// Fetch from remote
-			resp, err := http.Get("https://templates.onctl.com/index.yaml")
+			var from string
+			body, from, err = box.ReadTemplate("index.yaml")
 			if err != nil {
-				fmt.Println("Error fetching templates:", err)
-				os.Exit(1)
-			}
-			defer func() {
-				if err := resp.Body.Close(); err != nil {
-					log.Printf("Failed to close response body: %v", err)
-				}
-			}()
-
-			// Check for 404 status code
-			if resp.StatusCode == http.StatusNotFound {
-				fmt.Println("Error: Template index file not found (404)")
-				fmt.Println("The remote file https://templates.onctl.com/index.yaml does not exist")
-				os.Exit(1)
-			}
-
-			// Check for other non-200 status codes
-			if resp.StatusCode != http.StatusOK {
-				fmt.Printf("Error: Unexpected status code %d when fetching templates\n", resp.StatusCode)
-				os.Exit(1)
-			}
-
-			body, err = io.ReadAll(resp.Body)
-			if err != nil {
-				fmt.Println("Error reading response:", err)
+				fmt.Printf("Error reading the template index %s: %v\n", from, err)
 				os.Exit(1)
 			}
 		}

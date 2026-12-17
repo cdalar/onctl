@@ -11,16 +11,58 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/internal/files"
+	"github.com/spf13/viper"
 )
 
 // TemplatesURL is where ResolveFile looks for a name it finds neither on
-// disk nor among onctl's own files (onctl create -a docker/docker.sh).
+// disk nor among onctl's own files (onctl create -a docker/docker.sh),
+// unless TemplatesBase says otherwise.
 const TemplatesURL = "https://templates.onctl.com/"
+
+// TemplatesBase is where templates come from: ONCTL_TEMPLATES_URL, else
+// templates.url in onctl.yaml, else TemplatesURL. An http(s) URL, or a
+// directory: a host without internet keeps a copy of onctl-templates.
+func TemplatesBase() string {
+	if v := strings.TrimSpace(os.Getenv("ONCTL_TEMPLATES_URL")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(viper.GetString("templates.url")); v != "" {
+		return v
+	}
+	return TemplatesURL
+}
+
+// ReadTemplate is the template name (index.yaml, docker/docker.sh) from
+// TemplatesBase, and where it was read.
+func ReadTemplate(name string) (content []byte, from string, err error) {
+	base := TemplatesBase()
+	if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
+		from = filepath.Join(base, filepath.FromSlash(name))
+		content, err = os.ReadFile(from)
+		return content, from, err
+	}
+	content, err = download(strings.TrimRight(base, "/") + "/" + name)
+	return content, strings.TrimRight(base, "/") + "/" + name, err
+}
+
+// download is url's body, an error unless it is 200 OK.
+func download(url string) ([]byte, error) {
+	client := http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("http %d", resp.StatusCode)
+	}
+	return io.ReadAll(resp.Body)
+}
 
 // ResolveFile is a local path to the apply file, cloud-init file or
 // template name: name itself when it's on disk, else a copy of onctl's
 // embedded file of that name, else a download of name (an http(s) URL,
-// or a path under TemplatesURL).
+// or a path under TemplatesBase).
 func ResolveFile(name string) (string, error) {
 	if name == "" {
 		return "", nil
@@ -32,25 +74,20 @@ func ResolveFile(name string) (string, error) {
 		log.Println("[DEBUG]", name, "found in onctl's embedded files")
 		return writeTemp(name, content)
 	}
-	url := name
-	if !strings.HasPrefix(url, "http") {
-		url = TemplatesURL + name
+	if strings.HasPrefix(name, "http://") || strings.HasPrefix(name, "https://") {
+		content, err := download(name)
+		if err != nil {
+			return "", fmt.Errorf("%s isn't on disk or among onctl's files, and downloading it failed: %w", name, err)
+		}
+		log.Println("[DEBUG]", name, "downloaded")
+		return writeTemp(filepath.Base(name), content)
 	}
-	client := http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Get(url)
+	content, from, err := ReadTemplate(name)
 	if err != nil {
-		return "", fmt.Errorf("%s isn't on disk, among onctl's files, or at %s: %w", name, url, err)
+		return "", fmt.Errorf("%s isn't on disk, among onctl's files, or at %s: %w", name, from, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%s isn't on disk, among onctl's files, or at %s (http %d)", name, url, resp.StatusCode)
-	}
-	content, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("downloading %s: %w", url, err)
-	}
-	log.Println("[DEBUG]", name, "downloaded from", url)
-	return writeTemp(filepath.Base(url), content)
+	log.Println("[DEBUG]", name, "read from", from)
+	return writeTemp(filepath.Base(name), content)
 }
 
 // writeTemp writes content to name (which may hold directories) in a new

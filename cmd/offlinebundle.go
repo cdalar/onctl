@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/cdalar/onctl/internal/offlinebundle"
+	"github.com/cdalar/onctl/internal/providerfc"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/spf13/cobra"
 )
@@ -54,7 +55,7 @@ their checksums. Bundles are for x86_64 hosts.`,
 			return err
 		}
 		o := offlinebundle.BuildOptions{
-			Out: offlineOut, Sources: offlinebundle.DefaultSources(), Images: offlineImages,
+			Out: offlineOut, Sources: offlineSources(), Images: offlineImages,
 			Onctl: offlineOnctl, OnctlVersion: Version, SandboxProxy: offlineProxy,
 			Harnesses: *harnesses, Progress: progress,
 		}
@@ -149,6 +150,14 @@ func onctlRelease(version string) string {
 		return "edge"
 	}
 	return m[1]
+}
+
+// offlineSources are the public sources, with the image catalog
+// ONCTL_FC_CATALOG_URL or fc.catalogURL names, when one does.
+func offlineSources() offlinebundle.Sources {
+	s := offlinebundle.DefaultSources()
+	s.Catalog = providerfc.CatalogURL()
+	return s
 }
 
 func init() {

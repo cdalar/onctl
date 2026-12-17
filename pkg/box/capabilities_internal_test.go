@@ -26,9 +26,7 @@ func TestImages_FCReadsTheCatalog(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	prev := fcCatalogURL
-	fcCatalogURL = srv.URL
-	t.Cleanup(func() { fcCatalogURL = prev })
+	t.Setenv("ONCTL_FC_CATALOG_URL", srv.URL)
 
 	images, err := Wrap("fc", cloud.ProviderFC{}).Images()
 	require.NoError(t, err)
