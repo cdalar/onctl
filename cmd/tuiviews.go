@@ -51,7 +51,8 @@ var commonHotkeys = []hotkey{
 // (docs/plans/tui-simplification.md, §2): a view gives a key this
 // meaning or leaves it out, so `r` can't mean redo on one table and
 // resume on the next. enter is each view's own (open, as fits the row).
-// TestTUIOneSetOfKeys holds every view's hotkeys to it.
+// TestTUIOneSetOfKeys holds every view's hotkeys to it, but for the VMs'
+// r, restart.
 var rowKeys = map[string]string{
 	"n":      "new",
 	"a":      "agent",
@@ -94,7 +95,7 @@ var vmsView = &tableView{
 	stateCol: 1,
 	empty:    "No VMs yet. Press n to create one.",
 	hotkeys: []hotkey{
-		{"enter", "shell"}, {"n", "new"}, {"a", "agent"}, {"s", "shell"}, {"p", "pause/resume"},
+		{"enter", "shell"}, {"n", "new"}, {"a", "agent"}, {"s", "shell"}, {"p", "pause/resume"}, {"r", "restart"},
 		{"d", "describe"}, {"y", "json"}, {"ctrl-d", "delete"},
 	},
 	// m.vms is in sortVMs' order: running first, newest first.

@@ -387,7 +387,53 @@ func (m tuiModel) handleVMKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.resume(vm)
 		}
 		return m.askPause(vm)
+	case "r":
+		return m.restart(vm)
 	}
+	return m, nil
+}
+
+// restart is restart.go. A dead VM restarts at once: there is nothing left
+// to lose. Any other is asked about first, as its memory goes.
+func (m tuiModel) restart(vm *cloud.Vm) (tea.Model, tea.Cmd) {
+	if v, ok := m.pending[vm.Name]; ok {
+		return m, m.fail("%s is being %s", vm.Name, pastTense(v))
+	}
+	c := m.c
+	if !c.CanRestart() {
+		return m, m.fail("%s can't restart a VM (only fc can)", cloudProvider)
+	}
+	name := vm.Name
+	run := func(m tuiModel, vm *cloud.Vm) (tea.Model, tea.Cmd) {
+		// Its access to the proxy doesn't outlive a host reboot
+		// (pkg/cloud's warnSandboxGone, which only the log shows here).
+		cutOff := vm.EgressProxy && c.IsDead(*vm)
+		return m.act(vm, "restart", -1, func() (string, error) {
+			if _, err := c.Restart(name, cloud.RestartOptions{}); err != nil {
+				return "", err
+			}
+			if cutOff {
+				return fmt.Sprintf("restarted %s; if the host rebooted, it has no network: create it again", name), nil
+			}
+			return "", nil
+		})
+	}
+	if c.IsDead(*vm) {
+		return run(m, vm)
+	}
+	lost := "Its disk is kept; anything only in its memory is lost."
+	if vmStateRank(vm.Status) == 1 {
+		lost = "It boots from its disk instead of resuming (p): what was in its memory when it was paused is lost."
+	}
+	m.ask(fmt.Sprintf("Restart %s?", name), []string{
+		fmt.Sprintf("This will reboot VM %q.", name), lost,
+	}, func(m tuiModel) (tea.Model, tea.Cmd) {
+		vm := m.vm(name)
+		if vm == nil {
+			return m, nil
+		}
+		return run(m, vm)
+	})
 	return m, nil
 }
 
@@ -557,7 +603,7 @@ func (m *tuiModel) pushHelp() {
 			"  n runs `onctl create` in the foreground with what the form asks;",
 			"  p pauses a running VM, after asking (`onctl pause`: a snapshot, then the server is deleted, on Hetzner),",
 			"  and resumes a paused one (`onctl resume`); ctrl-d is `onctl destroy`, and asks first.",
-			"  `onctl restart` is the CLI's.")
+			"  r restarts a VM from its own disk (`onctl restart`, fc only): a dead one at once, any other after asking.")
 	}
 	m.push(page{kind: pageText, title: "help", lines: lines})
 }

@@ -44,7 +44,8 @@ back a page; `q` or `ctrl-c` quits.
 
 ## One set of keys
 
-A key on a row means the same thing in every table, or nothing there:
+A key on a row means the same thing in every table, or nothing there (only
+`r` differs: redo on the Board, restart on VMs):
 
 | Key | Means | Repos: a repo | Repos: a project | Board | VMs |
 |---|---|---|---|---|---|
@@ -55,7 +56,7 @@ A key on a row means the same thing in every table, or nothing there:
 | `u` | use | its project active | make it the active project | | |
 | `p` | pause / resume | | | | pause a running VM (asks), resume a paused one |
 | `m` | merge | | | a READY pull request (asks) | |
-| `r` | redo | | | a session on the pull request's branch, asked what to change | |
+| `r` | redo / restart | | | a session on the pull request's branch, asked what to change | restart from its own disk, `fc` only: a dead VM at once, any other after asking |
 | `P` | push + PR | | | push a session's branch, `gh pr create` | |
 | `o` | open PR | | | in the browser | |
 | `L` | start log | | | what a session printed while starting, as it comes | |
@@ -67,7 +68,7 @@ A key on a row means the same thing in every table, or nothing there:
 
 `d` describes a VM (on VMs `enter` is the shell). Everywhere: `/` filters,
 `:` goes to a table, `?` is help, `R` refreshes, `esc` goes back, `q` quits.
-`onctl restart` has no key; it's the CLI's. Settings can have it done at boot.
+Settings can have an `fc` host restart its dead VMs whenever it boots.
 
 ## Filtering
 

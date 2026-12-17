@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -199,7 +200,8 @@ func (p ProviderFC) writeSandbox(server Vm, ip, token string) error {
 // secrets are never on disk: a host reboot loses them.
 func (p ProviderFC) warnSandboxGone(name string) {
 	if _, err := os.Stat(filepath.Join(p.Config.EgressProxy.sandboxesDir(), name+".yaml")); os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "warning: egress proxy: %s has no sandbox any more (a host reboot removes them), so it has no network; create it again to give it one\n", name)
+		// log, not stderr: the tui restarts VMs too, and owns the screen.
+		log.Printf("[WARN] egress proxy: %s has no sandbox any more (a host reboot removes them), so it has no network; create it again to give it one", name)
 	}
 }
 

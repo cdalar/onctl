@@ -110,7 +110,8 @@ func TestTUINoCtrlT(t *testing.T) {
 // view's hotkeys -- the header and ? read them -- are held to rowKeys;
 // a new view giving an existing key another meaning fails here. enter
 // is each view's own; d (describe) is the VMs' only, where enter is the
-// shell.
+// shell. r is the one key with two meanings, asked for by name: redo on the
+// Board, restart on the VMs, where there is nothing to redo.
 func TestTUIOneSetOfKeys(t *testing.T) {
 	for _, v := range append(tuiViews, providersView) {
 		seen := map[string]bool{}
@@ -121,6 +122,8 @@ func TestTUIOneSetOfKeys(t *testing.T) {
 			case h.key == "enter":
 			case h.key == "d" && v != vmsView:
 				t.Errorf("%s: d is the VMs' describe only; enter opens a row's details", v.name)
+			case h.key == "r" && v == vmsView:
+				assert.Equal(t, "restart", h.label)
 			default:
 				want, ok := rowKeys[h.key]
 				if !ok {
