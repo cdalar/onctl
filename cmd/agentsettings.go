@@ -34,6 +34,7 @@ var agentSettings = []agentSetting{
 	{"egress", envTUIEgress, "egress", &claudeEgress},
 	{"agentBin", envTUIAgBin, "agent-bin", &claudeAgentBin},
 	{"harness", "", "harness", &claudeHarnessArg},
+	{"mux", muxEnv, "mux", &muxArg},
 }
 
 // findAgentSetting is the setting stored under key.

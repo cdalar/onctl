@@ -37,6 +37,7 @@ actions:
 #   egress: proxy                   # fc only: through the host's sandbox-proxy (--egress, ONCTL_EGRESS)
 #   agentBin: /opt/agent/claude     # the agent's binary, for boxes without internet (--agent-bin, ONCTL_AGENT_BIN)
 #   harness: pr-only                # the rules on the box: none, pr-only, a name or a directory (--harness)
+#   mux: tmux                       # what keeps a session running on its box: herdr (default) or tmux (--mux, ONCTL_MUX)
 
 # ---- Hetzner Cloud ----
 hetzner:

@@ -400,6 +400,13 @@ func TestSessionArgs(t *testing.T) {
 	assert.Contains(t, line, "agent --repo o/r --pr 7")
 	assert.Contains(t, line, "--box r-fix-1a2b --mux herdr --prompt fix the bug"+boxrun.PRInstruction)
 	assert.Contains(t, line, "--agent opencode")
+
+	// The multiplexer Settings name, tmux: the session runs in it, and
+	// herdr isn't asked for as well.
+	require.NoError(t, saveAgentSetting("mux", "tmux"))
+	line = strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix the bug"), " ")
+	assert.Contains(t, line, "--mux tmux")
+	assert.NotContains(t, line, "--mux herdr")
 }
 
 // A task whose session's box went away (its run still marked going, the
