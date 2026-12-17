@@ -72,6 +72,7 @@ echo "origin=$(git -C "$d" remote get-url origin 2>/dev/null)"
 echo "branch=$(git -C "$d" branch --show-current 2>/dev/null)"
 echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
 echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"
+echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
 echo "task=$(cat ` + TasksDir + `/latest/status.json 2>/dev/null | tr -d '\n')"`
 }
 
@@ -98,6 +99,13 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		s.Status = "not started"
 	default:
 		s.Status = s.Mux // tmux tells nothing of what Claude is doing
+	}
+	// What the agent says of itself (agentstatus.go) beats what its
+	// multiplexer sees, while it has a session at all.
+	if s.Status != "stopped" && s.Mux != "" {
+		if st := agentStatus(kv["agent"]); st != "" {
+			s.Status = st
+		}
 	}
 	// An unattended run's own status says more than its multiplexer, which
 	// sees a command running, not an agent.

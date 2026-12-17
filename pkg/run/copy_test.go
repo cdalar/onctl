@@ -142,12 +142,39 @@ func TestBoxSettingsDropsMachineSpecificKeys(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got["model"] != "opus" || got["permissions"] == nil {
+	if len(got) != 3 || got["model"] != "opus" || got["permissions"] == nil {
 		t.Fatalf("got %v", got)
 	}
-	if data, err := boxSettings(filepath.Join(t.TempDir(), "none.json")); err != nil || data != nil {
+	// Your hooks run programs on this machine; the box's say what its
+	// Claude is doing, for the Board.
+	if !reflect.DeepEqual(statusHooks(t, data), statusHooks(t, mustJSON(t, map[string]json.RawMessage{"hooks": ClaudeStatusHooks()}))) {
+		t.Fatalf("hooks: %s", data)
+	}
+	// With no settings.json, the box's Claude still says what it is doing.
+	data, err = boxSettings(filepath.Join(t.TempDir(), "none.json"))
+	if err != nil || len(statusHooks(t, data)) == 0 {
 		t.Fatalf("missing settings.json: %s %v", data, err)
 	}
+}
+
+func statusHooks(t *testing.T, settings []byte) map[string]any {
+	t.Helper()
+	var v struct {
+		Hooks map[string]any `json:"hooks"`
+	}
+	if err := json.Unmarshal(settings, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v.Hooks
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 // TestCloneURL: a GitHub origin of any shape is cloned over https (the

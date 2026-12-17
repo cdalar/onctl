@@ -276,9 +276,6 @@ func CopyClaudeConfig(ctx context.Context, box *SSH, progress io.Writer, uploads
 	if err != nil {
 		return err
 	}
-	if len(files) == 0 && settings == nil {
-		return nil
-	}
 	total := size + int64(len(settings))
 	var up Upload
 	if uploads != nil {
@@ -287,9 +284,6 @@ func CopyClaudeConfig(ctx context.Context, box *SSH, progress io.Writer, uploads
 	err = StreamTar(ctx, box, "mkdir -p ~/.claude && tar -xzf - -C ~/.claude", up, func(tw *tar.Writer) error {
 		if err := AddFiles(tw, src, files); err != nil {
 			return err
-		}
-		if settings == nil {
-			return nil
 		}
 		hdr := &tar.Header{Name: "settings.json", Mode: 0o644, Size: int64(len(settings)), Typeflag: tar.TypeReg, Uname: "root", Gname: "root"}
 		if err := tw.WriteHeader(hdr); err != nil {
@@ -362,23 +356,23 @@ func ConfigFilesIn(src string, entries []string) ([]string, int64, error) {
 	return files, size, nil
 }
 
-// boxSettings is settings.json without claudeSettingsDropped, or nil
-// when there's no settings.json.
+// boxSettings is settings.json without claudeSettingsDropped, with the
+// box's own hooks: ClaudeStatusHooks, which say what Claude is doing.
 func boxSettings(p string) ([]byte, error) {
+	settings := map[string]json.RawMessage{}
 	data, err := os.ReadFile(p)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	var settings map[string]json.RawMessage
-	if err := json.Unmarshal(data, &settings); err != nil {
-		return nil, fmt.Errorf("%s: %w", p, err)
+	if err == nil {
+		if err := json.Unmarshal(data, &settings); err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
 	}
 	for _, k := range claudeSettingsDropped {
 		delete(settings, k)
 	}
+	settings["hooks"] = ClaudeStatusHooks()
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetIndent("", "  ")

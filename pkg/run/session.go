@@ -350,6 +350,11 @@ func (s *Session) Prepare(ctx context.Context) error {
 			}
 		},
 		func() {
+			if err := s.Box.Run(ctx, AgentStatusSetupScript(), nil); err != nil {
+				say(s.o.Progress, "warning: couldn't set up the agent's status on %s, so the Board won't see it: %v", s.Name, err)
+			}
+		},
+		func() {
 			if err := s.Box.Run(ctx, StateScript(append([]string{s.Workspace.Dir}, s.repoTrust()...), LocalClaudeTheme(), s.o.APIKey), nil); err != nil {
 				say(s.o.Progress, "warning: couldn't skip Claude's first-run setup on %s: %v", s.Name, err)
 			}

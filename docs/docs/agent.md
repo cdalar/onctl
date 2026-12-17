@@ -231,6 +231,13 @@ onctl agent --box <name>
 `ONCTL_MUX=tmux` makes it the default. A box keeps using the one its sessions
 were started in.
 
+Either way, the agent says what it is doing itself. onctl gives the box's
+Claude hooks, and OpenCode a plugin, that write `~/.boxctl/agent-status.json`
+on every change: working, blocked (a question or a permission for you), done
+(its turn ended). That is what `onctl agent ls` and the tui's Board show, so a
+session in tmux needs you on the Board too. Your own Claude hooks run programs
+on this machine and aren't copied to the box.
+
 ## Keeping a box
 
 A run's box is deleted when Claude exits. To keep one around:
