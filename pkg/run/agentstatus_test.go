@@ -1,0 +1,167 @@
+package run
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// statusBox is a home directory set up as a box's, by
+// AgentStatusSetupScript run under sh.
+func statusBox(t *testing.T) (home string, sh func(script string)) {
+	t.Helper()
+	home = t.TempDir()
+	sh = func(script string) {
+		t.Helper()
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+			t.Fatalf("%s: %v: %s", script, err, out)
+		}
+	}
+	sh(AgentStatusSetupScript())
+	return home, sh
+}
+
+func readAgentStatus(t *testing.T, home string) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(home, ".boxctl", "agent-status.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]string
+	if err := json.Unmarshal(data, &v); err != nil {
+		t.Fatalf("%s: %v", data, err)
+	}
+	return v
+}
+
+// TestClaudeHooksSayWhatItDoes runs every hook command the box's Claude
+// gets, as Claude would: each leaves the status the Board groups it by,
+// and prints nothing (a hook's output can go into Claude's context).
+func TestClaudeHooksSayWhatItDoes(t *testing.T) {
+	home, sh := statusBox(t)
+	if got := readAgentStatus(t, home)["status"]; got != "idle" {
+		t.Fatalf("a new session: %q, want idle (not what an earlier one said)", got)
+	}
+	var hooks map[string][]struct {
+		Matcher string `json:"matcher"`
+		Hooks   []struct{ Command string }
+	}
+	if err := json.Unmarshal(ClaudeStatusHooks(), &hooks); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"SessionStart": "idle", "UserPromptSubmit": "working", "PostToolUse": "working",
+		"PreToolUse": "blocked", "Notification": "blocked", "Stop": "done", "SessionEnd": "ended",
+	}
+	for event, status := range want {
+		if len(hooks[event]) != 1 || len(hooks[event][0].Hooks) != 1 {
+			t.Fatalf("%s: %+v", event, hooks[event])
+		}
+		sh(hooks[event][0].Hooks[0].Command)
+		if got := readAgentStatus(t, home)["status"]; got != status {
+			t.Errorf("%s: %q, want %q", event, got, status)
+		}
+	}
+	// A Notification for any other reason -- Claude idle a minute after
+	// its turn -- must not turn done into blocked.
+	if m := hooks["Notification"][0].Matcher; strings.Contains(m, "idle") || m == "" {
+		t.Errorf("Notification matcher %q", m)
+	}
+	if m := hooks["PreToolUse"][0].Matcher; m != "AskUserQuestion" {
+		t.Errorf("PreToolUse matcher %q: every other tool is work, not a question", m)
+	}
+}
+
+// TestAgentStatusScriptWritesJSON: whatever an error says, the file stays
+// JSON the Board can read, and a status that didn't change isn't
+// rewritten (a stream would send it again).
+func TestAgentStatusScriptWritesJSON(t *testing.T) {
+	home, sh := statusBox(t)
+	sh(AgentStatusBin + ` done 'it said "no"
+and \ left'`)
+	if got := readAgentStatus(t, home); got["status"] != "done" || !strings.Contains(got["error"], "no") {
+		t.Fatalf("got %v", got)
+	}
+	sh(AgentStatusBin + ` working`)
+	p := filepath.Join(home, ".boxctl", "agent-status.json")
+	before, _ := os.Stat(p)
+	time.Sleep(10 * time.Millisecond)
+	sh(AgentStatusBin + ` working`)
+	if after, _ := os.Stat(p); !after.ModTime().Equal(before.ModTime()) {
+		t.Error("the same status was written again")
+	}
+	sh(AgentStatusBin + ` 'bl;ocked$(;'`)
+	if got := readAgentStatus(t, home)["status"]; got != "blocked" {
+		t.Errorf("status %q: only letters go in", got)
+	}
+}
+
+// TestOpenCodePluginSaysWhatItDoes loads the OpenCode plugin the box gets
+// under node, feeds it OpenCode events, and reads what the same script
+// wrote: OpenCode's sessions are grouped on the Board as Claude's are.
+func TestOpenCodePluginSaysWhatItDoes(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node")
+	}
+	home, _ := statusBox(t)
+	plugin := filepath.Join(home, ".config", "opencode", "plugins", "onctl-status", "index.js")
+	for event, want := range map[string]string{
+		"session.execution.started": "working",
+		"permission.asked":          "blocked",
+		"permission.replied":        "working",
+		"form.created":              "blocked",
+		"session.idle":              "done",
+		"session.execution.failed":  "done",
+		"message.updated":           "idle", // says nothing: the status stays
+	} {
+		script := `
+const { default: plugin } = await import(process.argv[1])
+const events = [{ type: process.argv[2] }]
+const stop = await plugin.setup({ event: { subscribe: async function* () { yield* events } } })
+await new Promise((r) => setTimeout(r, 300))
+stop()
+`
+		cmd := exec.Command("node", "--input-type=module", "-e", script, plugin, event)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", event, err, out)
+		}
+		if got := readAgentStatus(t, home)["status"]; got != want {
+			t.Errorf("%s: %q, want %q", event, got, want)
+		}
+		cmd = exec.Command("sh", "-c", AgentStatusBin+" idle")
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		_ = cmd.Run()
+	}
+}
+
+// TestParseStatusAgentSays: what the agent says of itself decides the
+// Board's group, so a session in tmux, which herdr can't see into, needs
+// you too; but not once its session is gone, and an unattended run's own
+// status still has the last word.
+func TestParseStatusAgentSays(t *testing.T) {
+	const blocked = `{"status":"blocked","updated":"x"}`
+	for _, c := range []struct{ name, out, want string }{
+		{"tmux", "dir=/w\nmux=tmux\nagent=" + blocked, "blocked"},
+		{"herdr", "dir=/w\nmux=herdr\nherdr=" + `{"result":{"workspaces":[{"label":"claude","agent_status":"working"}]}}` + "\nagent=" + blocked, "blocked"},
+		{"herdr session gone", "dir=/w\nmux=herdr\nherdr=\nagent=" + blocked, "stopped"},
+		{"agent ended", "dir=/w\nmux=tmux\nagent=" + `{"status":"ended"}`, "stopped"},
+		{"not started", "dir=/w\nagent=" + blocked, "not started"},
+		{"nothing said", "dir=/w\nmux=tmux\nagent=", "tmux"},
+		{"unattended", "dir=/w\nmux=tmux\nagent=" + blocked + "\ntask=" + `{"status":"failed","error":"x"}`, "failed"},
+	} {
+		got, ok := ParseStatus("b", c.out)
+		if !ok || got.Status != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got.Status, c.want)
+		}
+	}
+	if !strings.Contains(StatusScript(), "agent=$(cat "+AgentStatusFile) {
+		t.Error("StatusScript doesn't read the agent's status")
+	}
+}
