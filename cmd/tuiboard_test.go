@@ -363,3 +363,61 @@ func TestSessionArgs(t *testing.T) {
 	assert.Contains(t, line, "--box r-fix-1a2b --mux herdr --prompt fix the bug"+boxrun.PRInstruction)
 	assert.Contains(t, line, "--agent opencode")
 }
+
+// A task whose session's box went away (its run still marked going, the
+// box not listed for longer than a box takes to boot) waits under NEEDS
+// YOU, and a starts a new session on it -- the old run ends as lost, so
+// the task isn't tied to a dead box. Before, a only picked up a queued
+// task: such a task could only be closed and added again.
+func TestTUIBoardPickUpGoneSession(t *testing.T) {
+	path := stubBacklogHere(t, boardForge())
+	require.NoError(t, backlog.Update(path, func(q *backlog.Backlog) error {
+		it := q.Add("o/r", "fix the bug", "", 0, time.Now())
+		it.State = backlog.Active
+		it.Runs = []backlog.Run{{Kind: backlog.Code, Box: "r-dead-1", Started: time.Now().Add(-time.Hour), Launched: true}}
+		return nil
+	}))
+	withCloudProvider(t, "hetzner")
+	dir := t.TempDir()
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
+	m := openBoard(t)
+	assert.Equal(t, "g:NEEDS YOU t:1", keys(m.rows()))
+	assert.Equal(t, "its session is gone", m.rows()[1].cells[2])
+
+	m.top().selected = "t:1"
+	m, cmd := press(t, m, "a")
+	assert.False(t, m.flashErr, "a starts a new session on it")
+	require.NotNil(t, cmd, "onctl agent, in the foreground")
+	q, _ := backlog.Load(path)
+	it := q.Item(1)
+	require.Len(t, it.Runs, 2)
+	assert.Equal(t, backlog.OutcomeLost, it.Runs[0].Outcome, "the dead box's run ends")
+	require.NotNil(t, it.Current())
+	assert.NotEqual(t, "r-dead-1", it.Current().Box)
+
+	// The new box isn't listed yet: it's starting, not gone, and a
+	// again doesn't start a third session.
+	m, _ = press(t, m, "a")
+	assert.True(t, m.flashErr, "a again while its session starts")
+	m = ack(t, m)
+	q, _ = backlog.Load(path)
+	assert.Len(t, q.Item(1).Runs, 2)
+}
+
+// A long task is cut on its row, so STATE -- why it is in its group --
+// stays on a 160-column screen; enter shows the whole task.
+func TestTUIBoardLongTask(t *testing.T) {
+	path := stubBacklogHere(t, boardForge())
+	long := strings.Repeat("after entering the settings pressing escape ", 4)
+	require.NoError(t, backlog.Update(path, func(q *backlog.Backlog) error {
+		q.Add("o/r", long, "", 0, time.Now())
+		return nil
+	}))
+	m := openBoard(t)
+	cell := m.rows()[1].cells[0]
+	assert.LessOrEqual(t, len([]rune(cell)), boardTaskWidth+6, cell)
+	assert.True(t, strings.HasSuffix(cell, "…"), cell)
+	assert.Contains(t, m.View(), "queued", "STATE is on screen")
+}
