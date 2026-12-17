@@ -279,6 +279,58 @@ func deliverStart(t *testing.T, m tuiModel, cmd tea.Cmd) tuiModel {
 	return m
 }
 
+// While a session starts, its row is under WORKING, saying how far the
+// start has got -- its last line of output -- not under NEEDS YOU as a
+// session that's gone; the box it's being made on is in BOX. L shows the
+// whole start log, as it comes, and still after the start ends.
+func TestTUIBoardStartProgress(t *testing.T) {
+	prev := backgroundOnctl
+	t.Cleanup(func() { backgroundOnctl = prev })
+	backgroundOnctl = func([]string) (*exec.Cmd, error) {
+		return exec.Command("sh", "-c", "echo making the box; echo cloning o/r"), nil
+	}
+	path := stubBacklogHere(t, boardForge())
+	seedBacklog(t, path)
+	withCloudProvider(t, "hetzner")
+	dir := t.TempDir()
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
+	m := openBoard(t)
+
+	m.top().selected = "t:1"
+	m, cmd := press(t, m, "a")
+	var done tea.Msg
+	for _, msg := range runCmd(cmd) { // the start has printed; its end isn't in yet
+		if _, ok := msg.(tuiClaudeDoneMsg); ok {
+			done = msg
+			continue
+		}
+		next, more := m.Update(msg)
+		m = deliver(t, next.(tuiModel), more)
+	}
+	require.NotNil(t, done)
+	var row tableRow
+	for _, r := range m.rows() {
+		if r.key == "t:1" {
+			row = r
+		}
+	}
+	assert.Equal(t, "starting: cloning o/r", row.cells[2])
+	assert.True(t, strings.HasPrefix(row.cells[4], "r-fix-bug-"), "the box it's made on: %q", row.cells[4])
+	assert.Contains(t, keys(m.rows()), "g:WORKING t:1")
+
+	m, _ = press(t, m, "L")
+	assert.Equal(t, []string{"making the box", "cloning o/r", "", "… still starting"}, m.top().lines)
+	m.pop()
+
+	next, more := m.Update(done)
+	m = deliver(t, next.(tuiModel), more)
+	m.top().selected = "t:1"
+	m, _ = press(t, m, "L")
+	assert.Equal(t, []string{"making the box", "cloning o/r"}, m.top().lines, "kept after the start")
+}
+
 // a on a queued task starts its session without you -- the agent in
 // herdr on a new box, the task as its first message -- and you stay on
 // the Board: enter on the row attaches, to watch or talk to it, whenever
