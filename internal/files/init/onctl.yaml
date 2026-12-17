@@ -19,6 +19,13 @@ ssh:
 actions:
   githubOwner: cdalar             # used to resolve GitHub Action runner images
 
+# ---- Projects on Azure DevOps (onctl project, claude --project) ----
+# The collections to look for projects in, since a PAT doesn't say which it
+# is for (or ONCTL_ADO_COLLECTIONS, comma-separated). The PAT is ONCTL_ADO_PAT.
+# azureDevOps:
+#   collections:
+#     - https://ado.example.com/DefaultCollection
+
 # ---- Claude on a box (onctl agent, onctl backlog) ----
 # Each is overridden by its environment variable, then by its flag. For the
 # model and effort a harness's model.json ranks between the two.
@@ -110,6 +117,9 @@ fc:
   # kernelArgs: "console=ttyS0 reboot=k panic=1 pci=off"  # network args appended automatically
   vcpuCount: 1
   memSizeMib: 2048
+  # rootfsSizeMib: 8192            # grow each microVM's rootfs to this (sparse); default: the base image's size (--rootfs-size)
+  # cacheImage: /opt/fc/cache.ext4 # a persistent cache disk, attached as a second drive; made on first use; default: none (--cache-image)
+  # cacheSizeMib: 8192             # size to make cacheImage at, if it doesn't exist (--cache-size)
   binPath: firecracker            # path to the firecracker binary
   network:
     bridge: fcbr0                  # host bridge microVM TAP devices attach to
@@ -131,7 +141,7 @@ fc:
 # Same idea as fc above (local VMM microVMs, no cloud account), but no
 # pause/resume/snapshot support yet.
 ch:
-  os: linux                        # "linux" (default) or "windows" (UEFI boot; see docs/windows-ch.md — unverified against real hardware)
+  os: linux                        # "linux" (default) or "windows" (UEFI boot; see TESTING-ch-windows.md — unverified against real hardware)
   kernelImage: ~/.onctl/cloud-hypervisor/images/vmlinux  # uncompressed kernel (vmlinux) for os=linux, or UEFI firmware (CLOUDHV.fd) for os=windows
   rootfsImage: ~/.onctl/cloud-hypervisor/images/rootfs.ext4 # base rootfs (ext4) for os=linux, copied per-VM; or a UEFI-bootable Windows disk image for os=windows
   # kernelArgs: "console=ttyS0 reboot=k panic=1 root=/dev/vda rw net.ifnames=0 biosdevname=0"  # os=linux only
@@ -176,3 +186,15 @@ openshell:
   workspace: default               # OpenShell workspace
   vm:
     image: ""                      # sandbox image (or --image); empty = the gateway's default_image
+    # username: sandbox            # the name the ssh client sends; the relay logs in as the sandbox's own user anyway
+
+# ---- boxctl.io (boxes) ----
+# Hosted Firecracker microVMs (`onctl login` saves the token in
+# ~/.onctl/boxes.json, or ONCTL_BOXES_TOKEN). Each is a default for
+# onctl -p boxes.
+# boxes:
+#   apiURL: https://vms-backend.boxctl.io  # the service; default: the one `onctl login` saved, else this
+#   vm:
+#     type: medium                  # small, medium or large (--type)
+#     image: debian-slim            # boot image, from `onctl images -p boxes` (--image); onctl agent boots claude-agent
+#     username: root                # ssh user
