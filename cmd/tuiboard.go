@@ -167,6 +167,10 @@ func (m *tuiModel) classify(e boardEntry) boardEntry {
 	return set(groupNeedsYou, "its session is gone")
 }
 
+// boardTaskWidth is the most of a task's first line the Board shows;
+// enter shows all of it.
+const boardTaskWidth = 50
+
 var boardView = &tableView{
 	name:     "board",
 	title:    "Board",
@@ -198,7 +202,9 @@ var boardView = &tableView{
 				}
 				task, box, pr := "  ● a session, no task", "-", "-"
 				if e.it != nil {
-					task = fmt.Sprintf("  #%d %s", e.it.ID, firstLine(e.it.Goal))
+					// Cut, so a long task doesn't push STATE -- why
+					// the row is where it is -- off the screen.
+					task = fmt.Sprintf("  #%d %s", e.it.ID, truncateLine(firstLine(e.it.Goal), boardTaskWidth))
 				}
 				if e.s != nil {
 					box = e.s.Box
@@ -330,8 +336,14 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		switch {
 		case e.s != nil:
 			return m, m.fail("%s has a session already: enter attaches to it", e.s.Box), true
-		case e.it == nil || e.it.State != backlog.Queued:
-			return m, m.fail("a picks up a queued task; r starts a session on a pull request"), true
+		case e.it == nil:
+			return m, m.fail("a starts a session on a task; this session has none"), true
+		case e.prN != 0:
+			return m, m.fail("#%d has a pull request: r starts a session on it", e.it.ID), true
+		case e.it.State == backlog.Done || e.it.State == backlog.Cancelled:
+			return m, m.fail("#%d is %s", e.it.ID, e.it.State), true
+		case starting(e.it):
+			return m, m.fail("#%d's session is starting", e.it.ID), true
 		}
 		next, cmd = m.pickUp(e.it)
 		return next, cmd, true
@@ -405,10 +417,33 @@ func (m tuiModel) sessionBox(repo, what string) (string, error) {
 	return n.box(), nil
 }
 
-// pickUp is a on a queued task: a session on a new box with the task as
-// its first message, you attached -- the agent's own screen, never a
-// detached `-p`. The task is marked working on that box first, so the
-// Board shows the two as one row.
+// startingFor is how long a task's run counts as starting when the
+// sessions' poll doesn't list its box yet: the box may still be booting.
+// Older, the box is gone and a may start another session.
+const startingFor = 5 * time.Minute
+
+// starting is whether its current run began less than startingFor ago:
+// a second a then would start a second session.
+func starting(it *backlog.Item) bool {
+	r := it.Current()
+	return r != nil && time.Since(r.Started) < startingFor
+}
+
+// endGone ends its runs still marked going, whose boxes are gone: a
+// starts a new one.
+func endGone(it *backlog.Item, now time.Time) {
+	for i := range it.Runs {
+		if r := &it.Runs[i]; r.Ended == nil {
+			r.Ended, r.Outcome, r.Error = &now, backlog.OutcomeLost, "its box is gone"
+		}
+	}
+}
+
+// pickUp is a on a task with no session -- queued, or one whose box is
+// gone: a session on a new box with the task as its first message, you
+// attached -- the agent's own screen, never a detached `-p`. The task is
+// marked working on that box first, so the Board shows the two as one
+// row.
 func (m tuiModel) pickUp(it *backlog.Item) (tea.Model, tea.Cmd) {
 	box, err := m.sessionBox(it.Repo, it.Goal)
 	if err != nil {
@@ -421,6 +456,7 @@ func (m tuiModel) pickUp(it *backlog.Item) (tea.Model, tea.Cmd) {
 	ctx, cancel := backlogCtx(context.Background())
 	defer cancel()
 	if err := l.Change(ctx, id, func(it *backlog.Item) error {
+		endGone(it, time.Now())
 		it.State = backlog.Active
 		it.Runs = append(it.Runs, backlog.Run{Kind: backlog.Code, Box: box, Started: time.Now(), Launched: true})
 		return nil
@@ -429,6 +465,7 @@ func (m tuiModel) pickUp(it *backlog.Item) (tea.Model, tea.Cmd) {
 	}
 	// The Board's copy too, until the next listing: a second a on the
 	// row would start a second session.
+	endGone(it, time.Now())
 	it.State = backlog.Active
 	it.Runs = append(it.Runs, backlog.Run{Kind: backlog.Code, Box: box, Started: time.Now(), Launched: true})
 	args := sessionArgs(it.Repo, box, it.Goal)
