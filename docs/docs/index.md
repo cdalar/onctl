@@ -56,6 +56,37 @@ onctl update
 
 Replaces the installed binary with the latest release when that is newer, verified against the release checksums as the installer does. It never installs a prerelease or the edge build. onctl also checks for a newer release once a day and mentions it on stderr when you're at a terminal; set `ONCTL_NO_UPDATE_NOTIFIER=1` to turn that off.
 
+#### From a Docker Hub mirror (no access to GitHub)
+
+Releases from v0.1.43 on are also on Docker Hub, as the image
+`cdalar/onctl`, for Linux, macOS and Windows on amd64 and arm64. Where
+the network only reaches a mirror of Docker Hub, such as Artifactory,
+install and update from there. The image only carries the binary; it
+isn't for running onctl in a container.
+
+Install, with docker or podman (`artifactory.example.com/docker-hub`
+stands for your mirror):
+
+```bash
+image=artifactory.example.com/docker-hub/cdalar/onctl
+id=$(docker create $image:latest)       # on a Mac: docker create --platform darwin/arm64 $image:latest
+mkdir -p ~/.local/bin
+docker cp $id:/onctl ~/.local/bin/onctl
+docker rm $id
+```
+
+Update, without docker or podman (onctl v0.1.43 or newer):
+
+```bash
+export ONCTL_UPDATE_IMAGE=artifactory.example.com/docker-hub/cdalar/onctl   # in ~/.bashrc, say
+onctl update
+```
+
+The daily check for a newer release then asks the mirror too. If the
+mirror needs a login, `docker login` or `podman login` once: onctl uses
+the credentials they store. A mirror can serve a `latest` it has cached
+for some hours, so a new release may take that long to show up.
+
 #### Edge build (latest `main`, Linux, macOS and Windows)
 
 To install or update to the `edge` build, a binary rebuilt from the tip of `main` on every push:
