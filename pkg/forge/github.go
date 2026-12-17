@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -224,6 +225,13 @@ func (g *GitHub) do(ctx context.Context, method, url string, body []byte) ([]byt
 	if g.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+g.Token)
 	}
+	key := g.Token + " " + url
+	var cached etagged
+	if method == http.MethodGet {
+		if cached = etags.get(key); cached.etag != "" {
+			req.Header.Set("If-None-Match", cached.etag)
+		}
+	}
 	client := g.HTTP
 	if client == nil {
 		client = http.DefaultClient
@@ -237,6 +245,14 @@ func (g *GitHub) do(ctx context.Context, method, url string, body []byte) ([]byt
 	if err != nil {
 		return nil, err
 	}
+	if method == http.MethodGet {
+		switch {
+		case resp.StatusCode == http.StatusNotModified && cached.etag != "":
+			return cached.body, nil
+		case resp.StatusCode == http.StatusOK && resp.Header.Get("ETag") != "":
+			etags.put(key, etagged{etag: resp.Header.Get("ETag"), body: out})
+		}
+	}
 	if resp.StatusCode >= 300 {
 		e := &APIError{Status: resp.StatusCode}
 		var m struct {
@@ -248,6 +264,35 @@ func (g *GitHub) do(ctx context.Context, method, url string, body []byte) ([]byt
 		return out, e
 	}
 	return out, nil
+}
+
+// etags are the GET answers GitHub gave this process, by token and URL,
+// with their ETags: asked again with If-None-Match, an unchanged one is a
+// 304, which GitHub doesn't count against the rate limit. The Board lists
+// the tasks' issues and their comments on every tick; most of them are
+// unchanged.
+var etags = &etagCache{m: map[string]etagged{}}
+
+type etagged struct {
+	etag string
+	body []byte
+}
+
+type etagCache struct {
+	mu sync.Mutex
+	m  map[string]etagged
+}
+
+func (c *etagCache) get(key string) etagged {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.m[key]
+}
+
+func (c *etagCache) put(key string, e etagged) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.m[key] = e
 }
 
 // APIError is an answer with an error status, in the forge's words.

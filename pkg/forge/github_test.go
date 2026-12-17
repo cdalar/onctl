@@ -171,3 +171,39 @@ func TestGitHubTokenAsGhFindsIt(t *testing.T) {
 	_, err = GitHubToken(t.Context(), "github.com")
 	assert.ErrorContains(t, err, "GH_TOKEN")
 }
+
+// A GET asked again carries the ETag of the last answer, and a 304 gives
+// that answer back: GitHub doesn't count a 304 against the rate limit, and
+// the Board asks for the same issues and comments every 15 seconds.
+func TestGitHubReusesUnchangedAnswers(t *testing.T) {
+	var asks []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asks = append(asks, r.Header.Get("If-None-Match"))
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		_, _ = w.Write([]byte(`[{"number":1,"title":"t","labels":[]}]`))
+	}))
+	defer srv.Close()
+	g := &GitHub{API: srv.URL, Token: "tok-etag-test"}
+	for range 2 {
+		raw, err := g.do(t.Context(), http.MethodGet, srv.URL+"/repos/o/r/issues", nil)
+		if err != nil || !strings.Contains(string(raw), `"number":1`) {
+			t.Fatalf("raw=%s err=%v", raw, err)
+		}
+	}
+	if len(asks) != 2 || asks[0] != "" || asks[1] != `"v1"` {
+		t.Errorf("If-None-Match sent: %q", asks)
+	}
+
+	// Another token's answer isn't reused: it may see other things.
+	other := &GitHub{API: srv.URL, Token: "tok-other"}
+	if _, err := other.do(t.Context(), http.MethodGet, srv.URL+"/repos/o/r/issues", nil); err != nil {
+		t.Fatal(err)
+	}
+	if asks[2] != "" {
+		t.Errorf("another token sent %q", asks[2])
+	}
+}
