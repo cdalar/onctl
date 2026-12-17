@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -50,6 +51,17 @@ func (f *egressRootfs) ConfigureEgress(_ string, caPEM []byte, proxyURL string) 
 func newTestEgressFCProvider(t *testing.T) (ProviderFC, *fakeFCProcess, *egressNet, *egressRootfs) {
 	t.Helper()
 	p, proc, _, net, rootfs := newTestFCProvider(t)
+	// A host's encryption, as far as a test can tell: not the same bytes.
+	seal, open := sealSecrets, openSecrets
+	t.Cleanup(func() { sealSecrets, openSecrets = seal, open })
+	flip := func(b []byte) ([]byte, error) {
+		out := make([]byte, len(b))
+		for i := range b {
+			out[i] = b[i] ^ 0xff
+		}
+		return out, nil
+	}
+	sealSecrets, openSecrets = flip, flip
 	en := &egressNet{fakeNetworkManager: net, restricted: map[string]string{}}
 	er := &egressRootfs{fakeRootfsPreparer: rootfs}
 	p.Net, p.Rootfs = en, er
@@ -263,4 +275,109 @@ func TestProviderFC_Deploy_EgressUnknownSecretFails(t *testing.T) {
 	assert.Equal(t, 0, proc.startCalls)
 	_, statErr := os.Stat(filepath.Join(p.Config.EgressProxy.sandboxesDir(), "test-vm.token"))
 	assert.True(t, os.IsNotExist(statErr))
+}
+
+// deployWithSecret deploys an egress VM whose rules need a credential.
+func deployWithSecret(t *testing.T, p *ProviderFC) {
+	t.Helper()
+	kernel := filepath.Join(t.TempDir(), "vmlinux")
+	require.NoError(t, os.WriteFile(kernel, []byte("k"), 0o644))
+	p.Config.KernelImage = kernel
+	_, err := p.Deploy(Vm{Name: "test-vm", EgressProxy: true,
+		EgressAllow: []map[string]any{{"host": "ado.internal", "azure_devops_repos": []any{"c/p/r"},
+			"inject": map[string]any{"basic_user": "pat", "from_secret": "azuredevops"}}},
+		EgressSecrets: map[string]string{"azuredevops": "pat_secret"},
+	})
+	require.NoError(t, err)
+}
+
+// A host reboot empties /run, the proxy's sandboxes with it. The VM has to
+// come back with the same access, as nobody is there to give it again:
+// the token its disk has, its rules and its credential.
+func TestProviderFC_EgressSurvivesAHostReboot(t *testing.T) {
+	for name, start := range map[string]func(p ProviderFC) (Vm, error){
+		"restart": func(p ProviderFC) (Vm, error) { return p.Restart(Vm{Name: "test-vm"}, RestartOptions{}) },
+		"resume": func(p ProviderFC) (Vm, error) {
+			return p.Resume(Vm{Name: "test-vm"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, _, _, _ := newTestEgressFCProvider(t)
+			deployWithSecret(t, &p)
+			if name == "resume" {
+				require.NoError(t, p.Pause(Vm{Name: "test-vm"}, true))
+			}
+			yamlPath, tokenPath := sandboxPaths(p, "test-vm")
+			wantYAML, err := os.ReadFile(yamlPath)
+			require.NoError(t, err)
+			wantToken, err := os.ReadFile(tokenPath)
+			require.NoError(t, err)
+			require.NoError(t, os.RemoveAll(p.Config.EgressProxy.sandboxesDir()))
+
+			vm, err := start(p)
+			require.NoError(t, err)
+			assert.False(t, vm.EgressCut)
+			got, err := os.ReadFile(yamlPath)
+			require.NoError(t, err)
+			assert.YAMLEq(t, string(wantYAML), string(got))
+			got, err = os.ReadFile(tokenPath)
+			require.NoError(t, err)
+			assert.Equal(t, string(wantToken), string(got), "the guest's proxy URL has the old one")
+			got, err = os.ReadFile(filepath.Join(p.Config.EgressProxy.sandboxesDir(), "test-vm.secrets", "azuredevops"))
+			require.NoError(t, err)
+			assert.Equal(t, "pat_secret", string(got))
+		})
+	}
+}
+
+// No credential may be readable in the VM's directory, which is on disk
+// and gets copied; and it goes with the VM.
+func TestProviderFC_EgressSecretsOnDiskAreEncrypted(t *testing.T) {
+	p, _, _, _ := newTestEgressFCProvider(t)
+	deployWithSecret(t, &p)
+	saved := p.savedSandboxPath("test-vm")
+	info, err := os.Stat(saved)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	b, err := os.ReadFile(saved)
+	require.NoError(t, err)
+	var s savedSandbox
+	require.NoError(t, json.Unmarshal(b, &s))
+	require.NotEmpty(t, s.Secrets)
+	assert.NotContains(t, string(b)+string(s.Secrets), "pat_secret")
+	require.NoError(t, p.Destroy(Vm{Name: "test-vm"}))
+	assert.NoFileExists(t, saved)
+}
+
+// Where they can't be encrypted, credentials aren't kept at all. The VM is
+// made, and says after a reboot that it is cut off, rather than come back
+// with rules the proxy would apply without their credential.
+func TestProviderFC_EgressSecretsNotKept(t *testing.T) {
+	p, _, _, _ := newTestEgressFCProvider(t)
+	sealSecrets = func([]byte) ([]byte, error) { return nil, errors.New("no systemd-creds") }
+	deployWithSecret(t, &p)
+	b, err := os.ReadFile(p.savedSandboxPath("test-vm"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), "pat_secret")
+	require.NoError(t, os.RemoveAll(p.Config.EgressProxy.sandboxesDir()))
+
+	vm, err := p.Restart(Vm{Name: "test-vm"}, RestartOptions{})
+	require.NoError(t, err)
+	assert.True(t, vm.EgressCut)
+	yamlPath, _ := sandboxPaths(p, "test-vm")
+	assert.NoFileExists(t, yamlPath)
+}
+
+// One made by an onctl that kept nothing still starts, and says so.
+func TestProviderFC_EgressNothingSaved(t *testing.T) {
+	p, _, _, _ := newTestEgressFCProvider(t)
+	deployWithSecret(t, &p)
+	require.NoError(t, os.Remove(p.savedSandboxPath("test-vm")))
+	vm, err := p.Restart(Vm{Name: "test-vm"}, RestartOptions{})
+	require.NoError(t, err)
+	assert.False(t, vm.EgressCut, "its sandbox is still there")
+	require.NoError(t, os.RemoveAll(p.Config.EgressProxy.sandboxesDir()))
+	vm, err = p.Restart(Vm{Name: "test-vm"}, RestartOptions{})
+	require.NoError(t, err)
+	assert.True(t, vm.EgressCut)
 }

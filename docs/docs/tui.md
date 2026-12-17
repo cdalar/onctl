@@ -196,8 +196,11 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   service `onctl-fc-boot.service`, which runs `onctl restart --dead` with the
   onctl and the `onctl.yaml` you turned it on with. Turn it on again if you
   move either. `journalctl -u onctl-fc-boot` shows what it did. A VM created
-  with `--egress proxy` boots too, but has no network: the proxy's access
-  rules and secrets are never kept on disk, so create it again.
+  with `--egress proxy` gets its access to the proxy back too. Its credentials
+  are kept for that in its directory, encrypted with the host's systemd key
+  (`systemd-creds`, systemd 250 or newer). On an older systemd they aren't
+  kept, and neither are those of a VM from onctl v0.1.43 or before: such a VM
+  boots without a network, so create it again.
 - `:provider` lists the providers onctl knows. The current one is marked
   with where it came from (`-p`, the saved pick, or `ONCTL_CLOUD`), and the
   ones this host can't run are greyed with why (fc and ch need Linux, ac a

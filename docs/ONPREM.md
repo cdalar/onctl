@@ -4,7 +4,7 @@
 
 **Goal:** coding agents on your own KVM host, with your own Git server and LLM, and no internet.
 
-**Status:** agent runs work end to end. A host without internet is set up from one file, and runs are recorded in an audit log. One piece of wave 3 is left; waves 4 and 5 still need approval.
+**Status:** agent runs work end to end. A host without internet is set up from one file, runs are recorded in an audit log, and boxes come back with their network after a reboot. Wave 3 is done; waves 4 and 5 still need approval.
 
 ## How a run works
 
@@ -23,23 +23,24 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  w1["✅ 1. Azure DevOps"] --> w2["✅ 2. Local LLM"] --> w3["🔨 3. Air gap"] --> w4["⬜ 4. Demo"] --> w5["⬜ 5. Web page"]
+  w1["✅ 1. Azure DevOps"] --> w2["✅ 2. Local LLM"] --> w3["✅ 3. Air gap"] --> w4["⬜ 4. Demo"] --> w5["⬜ 5. Web page"]
   classDef done fill:#1a7f37,color:#fff,stroke:#1a7f37
-  class w1,w2 done
+  class w1,w2,w3 done
 ```
 
 | ✅ Works | ⬜ Missing |
 | :-- | :-- |
-| Task to pull request on Azure DevOps | Boxes under the proxy keep their network when the host reboots |
-| Claude Code or OpenCode on a local LLM | |
+| Task to pull request on Azure DevOps | Demo |
+| Claude Code or OpenCode on a local LLM | Web page |
 | Credentials stay on the host | |
 | Box reaches only what the run needs | |
 | Offline install bundle (x86_64) | |
 | Own URLs for templates and images | |
 | DNS setting for boxes | |
 | Audit log of runs | |
+| Boxes come back after a host reboot, under the proxy too | |
 
-**Not tried yet:** vLLM, the pilot's LLM server. Tests used llama-server.
+**Not tried yet:** vLLM, the pilot's LLM server (tests used llama-server), and a RHEL host.
 
 ## Install without internet
 
@@ -66,6 +67,7 @@ sudo ./onctl offline-bundle install onctl-offline-x86_64.tar
 - **Only onctl itself, from a mirror of Docker Hub (Artifactory)?** Set `ONCTL_UPDATE_IMAGE=<mirror>/cdalar/onctl` and run `onctl update`. First install, logins and more: [Install from a registry](docs/install-from-registry.md).
 - **Templates or images from your own server?** Set `ONCTL_TEMPLATES_URL` (a URL, or a directory with a copy of [onctl-templates](https://github.com/cdalar/onctl-templates)) and `ONCTL_FC_CATALOG_URL` (a mirror of the image catalog). Both have an onctl.yaml setting, `templates.url` and `fc.catalogURL`.
 - **Boxes outside the proxy need your DNS servers?** Set `fc.network.nameservers` (IP addresses) in onctl.yaml. Boxes under `--egress proxy` don't need it.
+- **Boxes back after a reboot?** Turn on Start at boot in Settings (`sudo onctl`, then `,`). It needs systemd 250 or newer to bring back the access of boxes under the proxy. A task that was running when the host went down isn't continued: start it again.
 - **An audit log?** Set `audit.file: /var/log/onctl/audit.jsonl` in onctl.yaml: who ran what on which repository, the agent's commands and the pull request, one JSON line each ([format](docs/agent.md#audit-log)). What each box asked of the network is in `/var/log/sandbox-proxy/audit.jsonl`.
 
 ## Try it

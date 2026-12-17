@@ -18,6 +18,7 @@ import (
 type restartFake struct {
 	tuiFakeProvider
 	broken string
+	cut    bool // VMs come back with no network
 }
 
 func (f *restartFake) Restart(v cloud.Vm, _ cloud.RestartOptions) (cloud.Vm, error) {
@@ -25,6 +26,7 @@ func (f *restartFake) Restart(v cloud.Vm, _ cloud.RestartOptions) (cloud.Vm, err
 	if v.Name == f.broken {
 		return cloud.Vm{}, errors.New("no rootfs")
 	}
+	v.EgressCut = f.cut
 	return v, nil
 }
 
