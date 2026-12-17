@@ -227,3 +227,19 @@ func TestTUISettingsEditFile(t *testing.T) {
 	t.Setenv("EDITOR", "")
 	assert.Equal(t, []string{"vi", path}, editorCommand(path).Args, "vi with neither")
 }
+
+// enter on Settings' Provider row opens the provider pick over Settings:
+// esc there comes back to Settings, where you were, not to Home.
+func TestTUISettingsProviderEsc(t *testing.T) {
+	withAgentConfig(t)
+	m := listed(t, tuiFixture(), 160, 40)
+	m, _ = press(t, m, ":")
+	m = typeIn(t, m, "settings")
+	m, _ = press(t, m, "enter")
+	m.top().selected = "provider"
+	m, _ = press(t, m, "enter")
+	require.Equal(t, providersView, m.top().view)
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, settingsView, m.top().view)
+	assert.Equal(t, "provider", m.currentRow().key, "on the row it left from")
+}
