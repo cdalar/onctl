@@ -40,7 +40,7 @@ func claudeEnv(mode string) (env, apiKey string, err error) {
 	}
 	if name == "" {
 		if mode == claudeAuthAuto {
-			fmt.Fprintln(os.Stderr, "No saved Claude token, so log in on the box with /login. Run onctl agent login once to skip that on every box.")
+			fmt.Fprintln(os.Stderr, "No Claude login here (CLAUDE_CODE_OAUTH_TOKEN, onctl agent login's, or ANTHROPIC_API_KEY), so log in on the box with /login. Run onctl agent login once to skip that on every box.")
 		}
 		return "", "", nil
 	}
@@ -61,17 +61,24 @@ const (
 func claudeCredential(mode string) (name, value string, err error) {
 	switch mode {
 	case claudeAuthAuto, claudeAuthToken:
+		// This terminal's: its CLAUDE_CODE_OAUTH_TOKEN or the one onctl
+		// agent login saved (LoadClaudeToken), else (auto) its
+		// ANTHROPIC_API_KEY -- last, so a key set here for something else
+		// doesn't move a run off the subscription onto API billing.
 		token, err := boxrun.LoadClaudeToken()
 		if err != nil {
 			return "", "", err
 		}
-		if token == "" {
-			if mode == claudeAuthToken {
-				return "", "", errors.New("no saved Claude token -- run onctl agent login first")
-			}
-			return "", "", nil
+		if token != "" {
+			return claudeTokenVar, token, nil
 		}
-		return claudeTokenVar, token, nil
+		if mode == claudeAuthToken {
+			return "", "", errors.New("no saved Claude token -- run onctl agent login first")
+		}
+		if key := strings.TrimSpace(os.Getenv(claudeAPIKeyVar)); key != "" {
+			return claudeAPIKeyVar, key, nil
+		}
+		return "", "", nil
 	case claudeAuthAPIKey:
 		key := strings.TrimSpace(os.Getenv(claudeAPIKeyVar))
 		if key == "" {

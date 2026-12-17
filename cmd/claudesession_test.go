@@ -98,6 +98,7 @@ func noSavedClaudeToken(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	t.Setenv("ANTHROPIC_API_KEY", "")
 	bin := t.TempDir()
 	write(t, filepath.Join(bin, "security"), "#!/bin/sh\nexit 44\n")
 	if err := os.Chmod(filepath.Join(bin, "security"), 0o755); err != nil {
@@ -117,6 +118,26 @@ func TestClaudeEnvWithoutSavedToken(t *testing.T) {
 	}
 	if env, key, err := claudeEnv(claudeAuthAuto); err != nil || env != "" || key != "" {
 		t.Errorf("auto with no token should fall back to /login: %q %q %v", env, key, err)
+	}
+}
+
+// With no Claude token here, auto takes this terminal's ANTHROPIC_API_KEY
+// rather than leaving the box at /login, which nobody may be there to do
+// (a session the Board starts without you); token mode still refuses, as
+// it promises a subscription token. A token here wins over the key.
+func TestClaudeEnvAutoFallsBackToAPIKey(t *testing.T) {
+	noSavedClaudeToken(t)
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-api03-terminal-abcdefghijkl")
+	env, key, err := claudeEnv(claudeAuthAuto)
+	if err != nil || key != "sk-ant-api03-terminal-abcdefghijkl" || !strings.HasPrefix(env, "export ANTHROPIC_API_KEY=") {
+		t.Errorf("auto with only a key here: %q %q %v", env, key, err)
+	}
+	if _, _, err := claudeEnv(claudeAuthToken); err == nil {
+		t.Error("token mode took the API key")
+	}
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-terminal")
+	if env, key, _ := claudeEnv(claudeAuthAuto); key != "" || !strings.HasPrefix(env, "export CLAUDE_CODE_OAUTH_TOKEN=") {
+		t.Errorf("a token here comes first: %q %q", env, key)
 	}
 }
 
