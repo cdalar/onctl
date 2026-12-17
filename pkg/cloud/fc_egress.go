@@ -1,13 +1,16 @@
 package cloud
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -112,6 +115,9 @@ func (p ProviderFC) setUpEgress(server Vm, rootfsPath, tap, ip, gateway string) 
 		p.removeSandbox(name)
 		return fmt.Errorf("egress proxy: firewall: %w", err)
 	}
+	if err := p.saveSandbox(server, token); err != nil {
+		log.Printf("[WARN] egress proxy: a host reboot will cost %s its network: %v", name, err)
+	}
 	return nil
 }
 
@@ -195,14 +201,103 @@ func (p ProviderFC) writeSandbox(server Vm, ip, token string) error {
 	return nil
 }
 
-// warnSandboxGone says so when a restarted VM has no sandbox at the proxy
-// any more, which then refuses it. The sandboxes are in /run, so that
-// secrets are never on disk: a host reboot loses them.
-func (p ProviderFC) warnSandboxGone(name string) {
-	if _, err := os.Stat(filepath.Join(p.Config.EgressProxy.sandboxesDir(), name+".yaml")); os.IsNotExist(err) {
-		// log, not stderr: the tui restarts VMs too, and owns the screen.
-		log.Printf("[WARN] egress proxy: %s has no sandbox any more (a host reboot removes them), so it has no network; create it again to give it one", name)
+// savedSandbox is what of a VM's sandbox is kept in its directory, to give
+// it back after a host reboot: the proxy's copy is in /run. The token is on
+// the VM's disk as well. Secrets are encrypted for this host, so no
+// credential is readable on disk, or in a copy of the directory elsewhere.
+type savedSandbox struct {
+	Token   string           `json:"token"`
+	Allow   []map[string]any `json:"allow,omitempty"` // the VM's own rules
+	Secrets []byte           `json:"secrets,omitempty"`
+	// Unsaved is why Secrets is missing although the VM has some.
+	Unsaved string `json:"unsaved,omitempty"`
+}
+
+func (p ProviderFC) savedSandboxPath(name string) string {
+	return filepath.Join(p.vmDir(name), "egress.json")
+}
+
+// saveSandbox keeps the VM's sandbox for restoreSandbox.
+func (p ProviderFC) saveSandbox(server Vm, token string) error {
+	s := savedSandbox{Token: token, Allow: server.EgressAllow}
+	if len(server.EgressSecrets) > 0 {
+		raw, err := json.Marshal(server.EgressSecrets)
+		if err != nil {
+			return err
+		}
+		if s.Secrets, err = sealSecrets(raw); err != nil {
+			s.Unsaved = err.Error()
+			log.Printf("[WARN] egress proxy: %s's credentials can't be kept encrypted on this host, so a host reboot will cost it its network: %v", server.Name, err)
+		}
 	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p.savedSandboxPath(server.Name), b, 0o600)
+}
+
+// restoreSandbox gives a VM that starts again its sandbox at the proxy, if
+// a host reboot took it.
+func (p ProviderFC) restoreSandbox(name, ip string) error {
+	if _, err := os.Stat(filepath.Join(p.Config.EgressProxy.sandboxesDir(), name+".yaml")); !os.IsNotExist(err) {
+		return err
+	}
+	b, err := os.ReadFile(p.savedSandboxPath(name))
+	if os.IsNotExist(err) {
+		return errors.New("it was created before onctl kept what it needs")
+	}
+	if err != nil {
+		return err
+	}
+	var s savedSandbox
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	if s.Unsaved != "" {
+		return fmt.Errorf("its credentials weren't kept: %s", s.Unsaved)
+	}
+	vm := Vm{Name: name, EgressAllow: s.Allow}
+	if len(s.Secrets) > 0 {
+		raw, err := openSecrets(s.Secrets)
+		if err != nil {
+			return fmt.Errorf("decrypting its credentials: %w", err)
+		}
+		if err := json.Unmarshal(raw, &vm.EgressSecrets); err != nil {
+			return err
+		}
+	}
+	return p.writeSandbox(vm, ip, s.Token)
+}
+
+// restoredSandbox is restoreSandbox for a VM that runs either way; false
+// means that the proxy refuses it.
+func (p ProviderFC) restoredSandbox(name, ip string) bool {
+	err := p.restoreSandbox(name, ip)
+	if err != nil {
+		// log, not stderr: the tui restarts VMs too, and owns the screen.
+		log.Printf("[WARN] egress proxy: %s has no network: a host reboot removed its sandbox, and %v; create it again to give it one", name, err)
+	}
+	return err == nil
+}
+
+// sealSecrets and openSecrets encrypt for this host and decrypt, with the
+// key systemd keeps for it (in the TPM too, if there is one). No PCRs: a
+// firmware update mustn't lock the secrets. Variables for tests.
+var (
+	sealSecrets = func(raw []byte) ([]byte, error) { return systemdCreds(raw, "encrypt", "--tpm2-pcrs=") }
+	openSecrets = func(sealed []byte) ([]byte, error) { return systemdCreds(sealed, "decrypt") }
+)
+
+func systemdCreds(in []byte, args ...string) ([]byte, error) {
+	cmd := exec.Command("systemd-creds", append(args, "--name=onctl-egress", "-", "-")...)
+	var stderr bytes.Buffer
+	cmd.Stdin, cmd.Stderr = bytes.NewReader(in), &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("systemd-creds (systemd 250 or newer): %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
 }
 
 func (p ProviderFC) removeSandbox(name string) {

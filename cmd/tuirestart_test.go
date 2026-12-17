@@ -43,11 +43,11 @@ func TestTUIRestart_DeadAtOnce(t *testing.T) {
 	assert.Len(t, f.calls, 1)
 }
 
-// A VM under the egress proxy comes back without a network after a host
-// reboot: shown as plainly restarted, it would look broken for no reason.
+// A VM that comes back without a network, its access to the egress proxy
+// lost: shown as plainly restarted, it would look broken for no reason.
 func TestTUIRestart_EgressProxy(t *testing.T) {
-	m, _ := restartTUI(t, "fc")
-	m.vm("gone").EgressProxy = true
+	m, f := restartTUI(t, "fc")
+	f.cut = true
 	m.top().selected = "gone"
 	_, cmd := press(t, m, "ctrl+r")
 	assert.Contains(t, hasAction(cmd).result, "no network")

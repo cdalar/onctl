@@ -405,15 +405,13 @@ func (m tuiModel) restart(vm *cloud.Vm) (tea.Model, tea.Cmd) {
 	}
 	name := vm.Name
 	run := func(m tuiModel, vm *cloud.Vm) (tea.Model, tea.Cmd) {
-		// Its access to the proxy doesn't outlive a host reboot
-		// (pkg/cloud's warnSandboxGone, which only the log shows here).
-		cutOff := vm.EgressProxy && c.IsDead(*vm)
 		return m.act(vm, "restart", -1, func() (string, error) {
-			if _, err := c.Restart(name, cloud.RestartOptions{}); err != nil {
+			restarted, err := c.Restart(name, cloud.RestartOptions{})
+			if err != nil {
 				return "", err
 			}
-			if cutOff {
-				return fmt.Sprintf("restarted %s; if the host rebooted, it has no network: create it again", name), nil
+			if restarted.EgressCut { // why is only in the log
+				return fmt.Sprintf("restarted %s, but it has no network: create it again", name), nil
 			}
 			return "", nil
 		})

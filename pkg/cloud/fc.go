@@ -1155,11 +1155,13 @@ func (p ProviderFC) Resume(server Vm) (Vm, error) {
 	if err := p.Net.CreateTap(tapDevice, bridge); err != nil {
 		return Vm{}, fmt.Errorf("failed to create tap device: %w", err)
 	}
+	cut := false
 	if vm.EgressProxy {
 		if err := p.restrictEgress(server.Name, tapDevice, vm.IPAddress); err != nil {
 			_ = p.Net.DeleteTap(tapDevice)
 			return Vm{}, err
 		}
+		cut = !p.restoredSandbox(server.Name, vm.IPAddress)
 	}
 
 	logFile := filepath.Join(dir, "fc.log")
@@ -1201,7 +1203,9 @@ func (p ProviderFC) Resume(server Vm) (Vm, error) {
 		_ = p.Net.DeleteTap(tapDevice)
 		return Vm{}, fmt.Errorf("microVM %q resumed but failed to save metadata: %w", server.Name, err)
 	}
-	return mapFCVM(vm), nil
+	started := mapFCVM(vm)
+	started.EgressCut = cut
+	return started, nil
 }
 
 // repointMovedDrives points the drives of vm, loaded paused from a
@@ -1328,12 +1332,13 @@ func (p ProviderFC) Restart(server Vm, opts RestartOptions) (Vm, error) {
 	if err := p.Net.CreateTap(tapDevice, bridge); err != nil {
 		return Vm{}, fmt.Errorf("failed to create tap device: %w", err)
 	}
+	cut := false
 	if vm.EgressProxy {
 		if err := p.restrictEgress(server.Name, tapDevice, vm.IPAddress); err != nil {
 			_ = p.Net.DeleteTap(tapDevice)
 			return Vm{}, err
 		}
-		p.warnSandboxGone(server.Name)
+		cut = !p.restoredSandbox(server.Name, vm.IPAddress)
 	}
 	mac := vm.MacAddress
 	if mac == "" {
@@ -1393,7 +1398,9 @@ func (p ProviderFC) Restart(server Vm, opts RestartOptions) (Vm, error) {
 		_ = p.Net.DeleteTap(tapDevice)
 		return Vm{}, fmt.Errorf("microVM %q restarted but failed to save metadata: %w", server.Name, err)
 	}
-	return mapFCVM(vm), nil
+	started := mapFCVM(vm)
+	started.EgressCut = cut
+	return started, nil
 }
 
 // List returns all non-paused managed microVMs (see ListPaused for paused

@@ -52,6 +52,10 @@ type Vm struct {
 	// listed.
 	EgressAllow   []map[string]any  `json:"-" yaml:"-"`
 	EgressSecrets map[string]string `json:"-" yaml:"-"`
+	// EgressCut is set by Resume and Restart on a VM the proxy refuses: a
+	// host reboot took its sandbox, and it couldn't be brought back (the
+	// log says why).
+	EgressCut bool `json:"-" yaml:"-"`
 	// Status is the status of the instance
 	Status string
 	// SSHReady reports whether it's actually safe to open a terminal to

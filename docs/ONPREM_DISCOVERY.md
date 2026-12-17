@@ -224,7 +224,7 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
   - The bundle isn't signed: its checksums catch a damaged copy, not a replaced one.
 - **URL overrides: done.** `ONCTL_TEMPLATES_URL` (`templates.url`) takes a URL or a directory, for `-a <name>` and `onctl templates list`. `ONCTL_FC_CATALOG_URL` (`fc.catalogURL`) takes a mirror of the image catalog, for `onctl images -p fc` and `offline-bundle build`. A host set up from the bundle boots its images from disk and needs neither.
 - **Audit log: done** (`audit.file`, `ONCTL_AUDIT_FILE`). A JSON-lines file on the host, recording who, repo/branch, box, commands and PR. Tested end to end on 2026-12-17: an OpenCode `--task` on a real fc host, under the proxy, on the local LLM and Azure DevOps Server. Format and limits: [agent.md](docs/agent.md#audit-log).
-- **Left:** a box under `--egress proxy` loses its sandbox file, and so its network, when the host reboots, and has to be made again.
+- **Host reboots: done.** A box under `--egress proxy` gets its sandbox file back when it starts again: onctl keeps the box's rules in its directory, and its credentials there encrypted with `systemd-creds`. Tested on 2026-12-17: an Ubuntu 24.04 host without internet, set up from the published bundle, was rebooted, and its box reached the repository and the LLM again, and still nothing else. The agent's run doesn't survive the reboot.
 
 **Wave 4: demo; Wave 5: onctl.sh page.** As in the handoff.
 
