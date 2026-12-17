@@ -126,7 +126,7 @@ fc:
   # cacheImage: /opt/fc/cache.ext4 # a persistent cache disk, attached as a second drive; made on first use; default: none (--cache-image)
   # cacheSizeMib: 8192             # size to make cacheImage at, if it doesn't exist (--cache-size)
   binPath: firecracker            # path to the firecracker binary
-  # catalogURL: https://images.example.com  # a mirror of the image catalog, for `onctl images -p fc` and `offline-bundle build` (ONCTL_FC_CATALOG_URL); default: https://images.boxctl.io
+  # catalogURL: https://images.example.com  # a mirror of the image catalog, for `onctl images -p fc` and `offline-bundle build` (ONCTL_FC_CATALOG_URL); default: https://images.onctl.sh
   network:
     bridge: fcbr0                  # host bridge microVM TAP devices attach to
     cidr: 172.16.0.1/24            # bridge address/subnet; address is the microVM gateway

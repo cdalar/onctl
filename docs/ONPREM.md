@@ -47,8 +47,8 @@ flowchart LR
 On a machine with internet, download the bundle (about 770 MB) and copy it over:
 
 ```bash
-curl -fLO https://images.boxctl.io/offline/latest/onctl-offline-x86_64.tar
-curl -fLO https://images.boxctl.io/offline/latest/onctl-offline-x86_64.tar.sha256
+curl -fLO https://images.onctl.sh/offline/latest/onctl-offline-x86_64.tar
+curl -fLO https://images.onctl.sh/offline/latest/onctl-offline-x86_64.tar.sha256
 sha256sum -c onctl-offline-x86_64.tar.sha256
 ```
 

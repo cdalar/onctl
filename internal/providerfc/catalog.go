@@ -15,11 +15,11 @@ import (
 	"github.com/spf13/viper"
 )
 
-// PublicCatalogURL is where boxctl publishes the images an fc microVM can
-// boot (github.com/boxctl-io/boxctl-images): root filesystems and the
+// PublicCatalogURL is where the images an fc microVM can boot are published
+// (github.com/boxctl-io/boxctl-images): root filesystems and the
 // kernel they boot with, each a zstd-compressed file anyone can download
 // and hand to `onctl create -p fc --rootfs-image/--kernel-image`.
-const PublicCatalogURL = "https://images.boxctl.io"
+const PublicCatalogURL = "https://images.onctl.sh"
 
 // CatalogURL is the image catalog onctl lists and bundles from:
 // ONCTL_FC_CATALOG_URL, else fc.catalogURL in onctl.yaml, else
