@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"github.com/cdalar/onctl/internal/files"
 	"os"
 	"path/filepath"
 	"testing"
@@ -213,6 +214,20 @@ func TestInitializeOnctlEnv_DirectoryStructure(t *testing.T) {
 		assert.True(t, mode.IsDir(), "Should be a directory")
 		assert.True(t, mode.Perm()&0700 == 0700, "Should have owner rwx permissions")
 	})
+}
+
+// TestPopulateOnctlEnvWritesTheTemplate: onctl init writes the shipped
+// onctl.yaml as it is. Its read used filepath.Join, so on Windows the
+// embedded path had a backslash and init failed with "file does not
+// exist" (v0.1.36-edge); embed.FS paths are always slash-separated.
+func TestPopulateOnctlEnvWritesTheTemplate(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, populateOnctlEnv(dir))
+	want, err := files.EmbededFiles.ReadFile("init/onctl.yaml")
+	require.NoError(t, err)
+	got, err := os.ReadFile(filepath.Join(dir, "onctl.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(got))
 }
 
 func TestPopulateOnctlEnv_InvalidPath(t *testing.T) {

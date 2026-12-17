@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -151,7 +152,9 @@ func populateOnctlEnv(targetPath string) error {
 
 	for _, configFile := range embedDir {
 		log.Println("[DEBUG] initFile:", configFile.Name())
-		eFile, err := files.EmbededFiles.ReadFile(filepath.Join(initDir, configFile.Name()))
+		// embed.FS paths are always slash-separated: filepath.Join's
+		// backslashes on Windows make every read fail.
+		eFile, err := files.EmbededFiles.ReadFile(path.Join(initDir, configFile.Name()))
 		if err != nil {
 			return fmt.Errorf("failed to read file %s: %w", configFile.Name(), err)
 		}
