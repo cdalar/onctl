@@ -69,6 +69,20 @@ be named or picked. `onctl agent` is the exception: with nothing set it
 uses `boxes`.
 :::
 
+### fc and ch without a Linux box
+
+No bare-metal Linux with KVM? Create a GCP VM with nested virtualization
+(`gcp.vm.nestedVirtualization: true`) and set it up as a Firecracker host:
+
+```bash
+onctl -p gcp create -n fc-host -a firecracker/firecracker-host-setup.sh
+onctl ssh fc-host   # then, on it: ONCTL_CLOUD=fc onctl create -n my-microvm
+```
+
+`ch` also boots **Windows guests** with `--ch-os windows` (UEFI); see
+[TESTING-ch-windows.md](https://github.com/cdalar/onctl/blob/main/TESTING-ch-windows.md)
+for preparing the base image. It hasn't been tried on real hardware yet.
+
 ### An OpenShell gateway on a Mac
 
 onctl only talks to the gateway: whether a sandbox is a container or a

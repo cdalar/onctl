@@ -48,6 +48,14 @@ curl -fsSL https://onctl.sh/get.sh | bash
 
 The installer downloads the release for your OS and architecture, verifies it against the release checksums, installs `onctl` to `~/.local/bin` (override with `ONCTL_INSTALL_DIR`), and adds that directory to your PATH in `~/.bashrc`, `~/.zshrc` or fish's config if it isn't there already. No sudo. Open a new terminal afterwards. To install a specific version, set `ONCTL_VERSION=v0.1.34`. On Windows, run the same command in Git Bash, or grab `onctl-windows-amd64.zip` (or `-arm64.zip`) from the [releases page](https://github.com/cdalar/onctl/releases).
 
+#### Updating
+
+```bash
+onctl update
+```
+
+Replaces the installed binary with the latest release when that is newer, verified against the release checksums as the installer does. It never installs a prerelease or the edge build. onctl also checks for a newer release once a day and mentions it on stderr when you're at a terminal; set `ONCTL_NO_UPDATE_NOTIFIER=1` to turn that off.
+
 #### Edge build (latest `main`, Linux, macOS and Windows)
 
 To install or update to the `edge` build, a binary rebuilt from the tip of `main` on every push:
