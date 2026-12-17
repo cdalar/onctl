@@ -40,7 +40,7 @@ flowchart LR
 | Audit log of runs | |
 | Boxes come back after a host reboot, under the proxy too | |
 
-**Not tried yet:** vLLM, the pilot's LLM server (tests used llama-server), and a RHEL host.
+**Not tried yet:** vLLM, the pilot's LLM server (tests used llama-server, and Gemma 4 31B from OpenRouter), and a RHEL host.
 
 ## Install without internet
 
