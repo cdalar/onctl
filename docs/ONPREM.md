@@ -30,12 +30,13 @@ flowchart LR
 
 | ✅ Works | ⬜ Missing |
 | :-- | :-- |
-| Task to pull request on Azure DevOps | DNS setting for boxes |
-| Claude Code or OpenCode on a local LLM | Audit log of runs |
+| Task to pull request on Azure DevOps | Audit log of runs |
+| Claude Code or OpenCode on a local LLM | |
 | Credentials stay on the host | |
 | Box reaches only what the run needs | |
 | Offline install bundle (x86_64) | |
 | Own URLs for templates and images | |
+| DNS setting for boxes | |
 
 **Not tried yet:** vLLM, the pilot's LLM server. Tests used llama-server.
 
@@ -62,6 +63,7 @@ sudo ./onctl offline-bundle install onctl-offline-x86_64.tar
 - **Git server or LLM with a certificate from your own CA?** Set `upstream_ca` in `/etc/sandbox-proxy/config.yaml` and restart `sandbox-proxy`.
 - **To upgrade,** install a newer bundle. Your configuration is kept.
 - **Templates or images from your own server?** Set `ONCTL_TEMPLATES_URL` (a URL, or a directory with a copy of [onctl-templates](https://github.com/cdalar/onctl-templates)) and `ONCTL_FC_CATALOG_URL` (a mirror of the image catalog). Both have an onctl.yaml setting, `templates.url` and `fc.catalogURL`.
+- **Boxes outside the proxy need your DNS servers?** Set `fc.network.nameservers` (IP addresses) in onctl.yaml. Boxes under `--egress proxy` don't need it.
 
 ## Try it
 

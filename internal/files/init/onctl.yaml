@@ -127,6 +127,7 @@ fc:
   network:
     bridge: fcbr0                  # host bridge microVM TAP devices attach to
     cidr: 172.16.0.1/24            # bridge address/subnet; address is the microVM gateway
+    # nameservers: [10.0.0.53]     # each box's /etc/resolv.conf, IP addresses; default: the image's (public servers)
   vm:
     username: root                 # ssh user configured in the rootfs image
   # stateDir: /opt/fc              # default: /opt/fc
