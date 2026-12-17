@@ -47,8 +47,32 @@ the last one, so the hosted side gets attended sessions too, with no
 ssh.
 
 This replaces herdr as the source: tmux sessions show `blocked` and
-`done` too, and OpenCode can get the same script from its own plugin
-hook later.
+`done` too.
+
+The writer is one shell script on the box (`/usr/local/bin/onctl-status
+<status>`). Every agent calls that script, so there is one file, one
+format and one push, whichever agent runs.
+
+### 1b. OpenCode: the same script, from a plugin
+
+OpenCode (2.5.1, which `onctl agent --agent opencode` installs) has no
+shell hooks, but it has server plugins that subscribe to its event
+stream (`ctx.event.subscribe`). onctl puts a small plugin in the box's
+global plugin directory, `~/.config/opencode/plugins/onctl-status/index.js`,
+which OpenCode loads by itself. It maps events to the same statuses and
+runs the same script:
+
+| OpenCode event | Status |
+|---|---|
+| `session.execution.started`, `session.status` (busy), `permission.replied` | `working` |
+| `permission.asked`, `session.form.*` (a question for you) | `blocked` |
+| `session.idle` | `done` |
+| `session.execution.failed` | `done`, with the error |
+
+This needs one check on a real box before it's relied on: that a plugin
+with a plain `{id, setup}` default export, with no `@opencode/plugin`
+installed, loads in 2.5.1. If it doesn't, the plugin comes with a
+`package.json` that names the dependency.
 
 ### 2. onctl keeps one stream per box, and the box pushes over it
 
@@ -102,6 +126,9 @@ attended runs report herdr's status too".
 1. Status hooks and the writer script on the box: managed settings,
    `status.json`, `boxctl-status` where present. Tests: the settings the
    box gets, and the script's output for each hook.
+1b. The OpenCode plugin, calling the same script. Tests: the file the box
+   gets, and the event-to-status mapping, run under node with fake events.
+   Checked once by hand on a real box with OpenCode 2.5.1.
 2. `run.WatchScript` and `controlplane.Streamed`: one stream per box,
    reconnect with backoff, the Board reading from it. Tests: a fake box
    whose status changes reaches the Board without a tick; a dropped
