@@ -112,4 +112,6 @@ onctl -p fc destroy demo
 
 **So say in the task how to run the tests.** In the rehearsal the example was a folder of a test repository, not a repository of its own.
 
-**Not rehearsed:** vLLM, Gemma 4 31B, and a RHEL host. If the pilot has them, rehearse there first.
+**With Gemma 4 31B:** 3 of 3 runs ended in a correct fix and a pull request, about 25 seconds after the agent started, and their tests pass as the README runs them. The model came from OpenRouter, a hosted service, so this says how well the model does the task, not how fast your own server will be. onctl was that day's `main` (7e12e15), on a host with internet; the proxy and Azure DevOps Server were the same as above.
+
+**Not rehearsed:** vLLM, Gemma 4 31B on your own hardware, and a RHEL host. If the pilot has them, rehearse there first.
