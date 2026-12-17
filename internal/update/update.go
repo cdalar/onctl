@@ -6,6 +6,9 @@
 //
 //	onctl-<os>-<arch>.tar.gz   (.zip on windows) holding onctl(.exe)
 //	checksums.txt              sha256sum's format, one line per archive
+//
+// Without GitHub, ImageEnv names an image to read them from instead, as
+// scripts/release-image.sh pushes it.
 package update
 
 import (
@@ -36,6 +39,14 @@ var (
 	APIURL      = "https://api.github.com/repos/cdalar/onctl/releases/latest"
 	DownloadURL = "https://github.com/cdalar/onctl/releases/download"
 )
+
+// ImageEnv names the image releases are read from instead of GitHub: Docker
+// Hub's cdalar/onctl, or a mirror of it. Not a setting in onctl.yaml: that
+// can come with a cloned repository, which must not choose the binary
+// `onctl update` installs.
+const ImageEnv = "ONCTL_UPDATE_IMAGE"
+
+func image() string { return strings.TrimSpace(os.Getenv(ImageEnv)) }
 
 // maxArchive caps a download: a release archive is about 30 MB.
 const maxArchive = 256 << 20
@@ -94,8 +105,11 @@ func parse(v string) (n [3]int, prerelease bool, ok bool) {
 }
 
 // Latest is the tag of onctl's latest release. GITHUB_TOKEN, when set,
-// lifts GitHub's anonymous rate limit.
+// lifts GitHub's anonymous rate limit. With ImageEnv set, the image says.
 func Latest(ctx context.Context, client *http.Client) (string, error) {
+	if repo := image(); repo != "" {
+		return latestFromImage(ctx, client, repo)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, APIURL, nil)
 	if err != nil {
 		return "", err
@@ -141,8 +155,16 @@ func binName() string {
 }
 
 // Install replaces the binary at exe with release tag's, once its archive
-// matches the release's checksums.txt. exe is left as it was on any error.
+// matches the release's checksums.txt, or, with ImageEnv set, once the
+// image's layer matches its digest. exe is left as it was on any error.
 func Install(ctx context.Context, client *http.Client, tag, exe string) error {
+	if repo := image(); repo != "" {
+		bin, err := binaryFromImage(ctx, client, repo, tag)
+		if err != nil {
+			return err
+		}
+		return replace(exe, bin)
+	}
 	archive := archiveName()
 	sums, err := download(ctx, client, DownloadURL+"/"+tag+"/checksums.txt", 1<<20)
 	if err != nil {
@@ -194,6 +216,8 @@ func download(ctx context.Context, client *http.Client, url string, limit int64)
 	return data, nil
 }
 
+var errNoBinary = fmt.Errorf("no %s in the archive", binName())
+
 // extract is the onctl binary from a release archive.
 func extract(data []byte) ([]byte, error) {
 	if runtime.GOOS == "windows" {
@@ -211,8 +235,14 @@ func extract(data []byte) ([]byte, error) {
 				return io.ReadAll(io.LimitReader(rc, maxArchive))
 			}
 		}
-		return nil, fmt.Errorf("no %s in the archive", binName())
+		return nil, errNoBinary
 	}
+	return extractTarGz(data)
+}
+
+// extractTarGz is the onctl binary from a release's .tar.gz or an image's
+// layer. In a Windows image's layer it is Files/onctl.exe.
+func extractTarGz(data []byte) ([]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -221,12 +251,12 @@ func extract(data []byte) ([]byte, error) {
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			return nil, fmt.Errorf("no %s in the archive", binName())
+			return nil, errNoBinary
 		}
 		if err != nil {
 			return nil, err
 		}
-		if h.Name == binName() {
+		if h.Typeflag == tar.TypeReg && strings.TrimPrefix(h.Name, "Files/") == binName() {
 			return io.ReadAll(io.LimitReader(tr, maxArchive))
 		}
 	}

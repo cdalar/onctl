@@ -28,6 +28,14 @@ leads up to is published.
 Once a day onctl also checks for a newer release and says so on stderr.
 Set ONCTL_NO_UPDATE_NOTIFIER=1 to turn that off.
 
+Without access to GitHub, set ONCTL_UPDATE_IMAGE to the image that carries
+the releases, cdalar/onctl on Docker Hub, as your own registry mirrors it:
+
+  export ONCTL_UPDATE_IMAGE=artifactory.example.com/docker-hub/cdalar/onctl
+
+It needs neither docker nor podman, but uses the credentials their login
+command stored.
+
 Set GITHUB_TOKEN if GitHub's anonymous API rate limit gets in the way.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {

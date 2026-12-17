@@ -74,3 +74,14 @@ jobs:
           gh release create "$TAG" dist/*.tar.gz dist/*.zip dist/checksums.txt dist/checksums.txt.sig \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
             --generate-notes --notes-start-tag "$previous" "${flags[@]}"
+
+  # After the release, so a Docker Hub failure can't hold it back.
+  image:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-image.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

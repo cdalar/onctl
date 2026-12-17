@@ -56,6 +56,12 @@ onctl update
 
 Replaces the installed binary with the latest release when that is newer, verified against the release checksums as the installer does. It never installs a prerelease or the edge build. onctl also checks for a newer release once a day and mentions it on stderr when you're at a terminal; set `ONCTL_NO_UPDATE_NOTIFIER=1` to turn that off.
 
+#### Without access to GitHub
+
+Where the network only reaches a mirror of Docker Hub, such as Artifactory,
+onctl installs and updates from the image `cdalar/onctl`: see
+[Install from a registry](install-from-registry.md).
+
 #### Edge build (latest `main`, Linux, macOS and Windows)
 
 To install or update to the `edge` build, a binary rebuilt from the tip of `main` on every push:

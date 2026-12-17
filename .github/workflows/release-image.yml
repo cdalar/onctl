@@ -1,0 +1,65 @@
+name: release-image
+
+# Pushes a release's binaries to Docker Hub as docker.io/cdalar/onctl, for
+# networks that reach a mirror of Docker Hub but not GitHub. release.yml
+# calls it after each release; run it by hand for a release that has no
+# image. Needs the DOCKERHUB_TOKEN secret: an access token of the Docker
+# Hub user cdalar that can read and write.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release to push (e.g. v0.1.42)"
+        required: true
+
+permissions:
+  contents: read
+
+# One at a time, so an older release can't move :latest back.
+concurrency:
+  group: release-image
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::error::DOCKERHUB_TOKEN is not set, so $TAG has no image on Docker Hub. Set it and run this workflow for $TAG."
+            exit 1
+          fi
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u cdalar --password-stdin
+
+      - name: Push the image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist \
+            --pattern 'onctl-*' --pattern checksums.txt
+          # :latest follows GitHub's latest release, so never a prerelease.
+          latest=""
+          if [ "$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)" = "$TAG" ]; then
+            latest=latest
+          fi
+          docker buildx create --use
+          scripts/release-image.sh "$TAG" docker.io/cdalar/onctl $latest
