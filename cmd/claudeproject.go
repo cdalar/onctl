@@ -111,8 +111,8 @@ func (a *azureProject) Changed(ctx context.Context, u, base, head string) ([]str
 
 // projectSourceFor is what the project repository repo is read with,
 // here: GitHub with ghToken ("" for gh's, or ONCTL_GITHUB_TOKEN), or, for
-// one on Azure DevOps, its collection with the PAT (ONCTL_ADO_PAT), asked
-// from this host -- which has to trust the server's certificate.
+// one on Azure DevOps, its collection with this terminal's login
+// (azureDevOpsPAT), asked from this host -- which has to trust the server's certificate.
 func projectSourceFor(ctx context.Context, repo, ghToken string) (projectSource, error) {
 	if !boxrun.IsAzureDevOps(repo) {
 		if ghToken == "" {

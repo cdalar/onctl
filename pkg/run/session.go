@@ -80,6 +80,9 @@ type Options struct {
 	// GitHubToken is the token for GitHubStore: the CLI asks for it, or
 	// takes it from its environment. repo is owner/name, for what to say.
 	GitHubToken func(box, repo string) (string, error)
+	// AzureDevOps, unless nil, is the login kept on the box for the run's
+	// Azure DevOps repositories.
+	AzureDevOps *AzureDevOpsLogin
 	// GitHubLog is where the token server logs what it gave out.
 	GitHubLog string
 	// Env is the agent's environment, a sourceable file (its credentials),
@@ -327,6 +330,12 @@ func (s *Session) Prepare(ctx context.Context) error {
 			return err
 		}
 	}
+	if s.o.AzureDevOps != nil {
+		if err := StoreAzureDevOpsLogin(ctx, s.Box, *s.o.AzureDevOps); err != nil {
+			return err
+		}
+		say(s.o.Progress, "Stored the Azure DevOps login on %s.", s.Name)
+	}
 	s.Workspace = NewWorkspace(s.Dir, s.o.Workspace)
 	s.Workspace.Ephemeral = s.ephemeral
 
@@ -521,7 +530,7 @@ func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
 	extra, done := s.forwardGitHub(ctx, GitHubSocket)
 	defer done()
 	if err := s.Box.RunWith(ctx, extra, script); err != nil {
-		if s.o.GitHub == GitHubOff {
+		if s.o.GitHub == GitHubOff && s.o.AzureDevOps == nil {
 			return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", repo, s.Name, err)
 		}
 		return fmt.Errorf("cloning %s on %s: %w", repo, s.Name, err)
@@ -536,7 +545,7 @@ func (s *Session) clone(ctx context.Context, url string) error {
 	extra, done := s.forwardGitHub(ctx, GitHubSocket)
 	defer done()
 	if err := s.Box.RunWith(ctx, extra, CloneScript(url, s.Dir, s.o.Branch)); err != nil {
-		if s.o.GitHub == GitHubOff {
+		if s.o.GitHub == GitHubOff && s.o.AzureDevOps == nil {
 			return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", url, s.Name, err)
 		}
 		return fmt.Errorf("cloning %s on %s: %w", url, s.Name, err)

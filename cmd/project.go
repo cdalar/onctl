@@ -23,7 +23,6 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"github.com/spf13/viper"
 )
 
 // Projects found with the credentials there are (docs/plans/projects.md):
@@ -34,13 +33,6 @@ import (
 // of GitHub again when an hour old, as :repos is. `onctl project ls`,
 // `project use` and :repos (tuiprojects.go) show it, and `claude
 // --project shop` looks a short name up in it.
-
-// readProjectConfig reads onctl.yaml for azureDevOps.collections: no
-// provider is set up for onctl project, so it isn't read yet. Having
-// none is fine.
-func readProjectConfig() {
-	_ = ReadConfig()
-}
 
 // projectSuffix ends a project repository's name.
 const projectSuffix = "-project"
@@ -222,7 +214,7 @@ func findGitHubProjects(ctx context.Context, force bool) (*projectCache, error) 
 func azureCollections() []string {
 	var cs []string
 	seen := map[string]bool{}
-	for _, c := range append(strings.Split(os.Getenv("ONCTL_ADO_COLLECTIONS"), ","), viper.GetStringSlice("azureDevOps.collections")...) {
+	for _, c := range append(strings.Split(os.Getenv(envAzureCollections), ","), azureFileCollections()...) {
 		c = strings.TrimRight(strings.TrimSpace(c), "/")
 		if c != "" && !seen[strings.ToLower(c)] {
 			seen[strings.ToLower(c)] = true
@@ -258,15 +250,17 @@ func findAzureProjects(ctx context.Context, collection string) ([]foundProject, 
 		candidates = append(candidates, ghRepo{FullName: id, HTMLURL: r.WebURL, Private: true})
 	}
 	var found []foundProject
+	var src projectSource // one for the collection: finding the login can take a second
 	unconfirmed := map[string]string{}
 	for _, r := range candidates {
 		short := strings.TrimSuffix(strings.ToLower(path.Base(r.FullName)), projectSuffix)
 		if short == strings.ToLower(path.Base(r.FullName)) || short == "" {
 			continue
 		}
-		src, err := projectSourceFor(ctx, r.FullName, "")
-		if err != nil {
-			return nil, nil, err
+		if src == nil {
+			if src, err = projectSourceFor(ctx, r.FullName, ""); err != nil {
+				return nil, nil, err
+			}
 		}
 		p, why := confirmProject(ctx, src, r, short)
 		if why != "" {
@@ -504,7 +498,6 @@ var projectLsCmd = &cobra.Command{
 	Short:   "List the projects your GitHub account can reach",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		readProjectConfig()
 		c, err := loadProjects(cmd.Context(), projectLsRefresh)
 		if err != nil {
 			return err
@@ -574,7 +567,6 @@ with --project.`,
 			}
 			return errors.New("no project is active: onctl project use <name>")
 		}
-		readProjectConfig()
 		repo, err := lookupProject(cmd.Context(), args[0])
 		if err != nil {
 			return err

@@ -182,7 +182,10 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   row and writes it to that file, its comments kept. On the Provider row it
   opens the provider pick. On the File row it opens that file in your editor
   (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
-  you quit it. The API key is never written.
+  you quit it. The API key is never written. The Azure DevOps row is the
+  collections to look for projects in; the login row under it says where the
+  login comes from, and `enter` there checks it
+  (see [Azure DevOps access](./agent#azure-devops-access)).
 - Start at boot, in Settings, is for the `fc` provider: no Firecracker VM
   survives its host rebooting, so they show as `dead` afterwards. On, they
   boot again from their own disks when the host does; what was only in memory

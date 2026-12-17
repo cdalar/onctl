@@ -191,12 +191,12 @@ pilot, unless the customer needs the dashboard for the demo.
 Tested end to end on 2026-12-12 against a local Azure DevOps Server 20.0 (onctl-templates `azure-devops-server`). `onctl -p fc claude --egress proxy --repo https://<host>/<collection>/<project>/_git/<repo> --task "..."` cloned through the proxy, Claude pushed its branch, and the runner opened the pull request over REST. No credential reached the box.
 
 - **The forge comes from the repository.** `--repo` takes `owner/name` for GitHub, or an Azure DevOps repository's `https://host/collection/project/_git/repo` URL. Without `--repo`, a task uses the origin of the project here, on either forge. The clone uses that URL as given. `--forge` and `--git-url` turned out to be unnecessary.
-- **Credentials: decided, the same way as Claude Code's cloud environments (option D).** The PAT never reaches the box. It comes from `ONCTL_ADO_PAT` or `AZURE_DEVOPS_EXT_PAT`, or is asked for. Under `--egress proxy` the host-side proxy injects it for the run's repositories only (`azure_devops_repos`). That covers clone, push and the REST API. An Azure DevOps repository without `--egress proxy` is refused.
+- **Credentials: decided, the same way as Claude Code's cloud environments (option D).** The PAT never reaches the box. It comes from `ONCTL_ADO_PAT` or `AZURE_DEVOPS_EXT_PAT`, or is asked for. Under `--egress proxy` the host-side proxy injects it for the run's repositories only (`azure_devops_repos`). That covers clone, push and the REST API. Without `--egress proxy`, since 2026-12-17, this terminal's login is kept on the box instead, as GitHub's is.
 - **PRs: decided, opened from the box over REST (option D).** The runner opens the pull request from the agent's `pr.md` with `curl` and `jq`, through Azure DevOps' pull request API, targeting the default branch. A note in the system prompt points Claude at the same API, by the repository's name, for reading pull requests and commenting.
 - **Proxy:** sandbox-proxy's `azure_devops_repos` rules allow git smart-HTTP and the REST repository paths, by name, with branch-only pushes (sandbox-proxy #9).
 - **CA:** the box trusts only the proxy's CA. The forge's own CA (a self-signed or internal one) is the proxy's `upstream_ca`, configured on the host, so onctl needs no `--ca-bundle`. `--pr` also needs the host to trust it (below).
 - **Follow-ups:** `--pr N` works on an open pull request's own branch. onctl looks the pull request up from the host itself, not through the proxy, so the host must trust the forge's CA too (install it, or point `SSL_CERT_FILE` at it).
-- **Not yet on Azure DevOps:** `--issue`, `--project`, and the TUI's repository list. These are still GitHub-only.
+- **Not yet on Azure DevOps:** `--issue`, the backlog, and pull requests on the TUI's Board. These are still GitHub-only.
 
 **Wave 2: agent and LLM, done**
 

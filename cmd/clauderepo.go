@@ -68,17 +68,10 @@ func githubRepos(repos []string) []string {
 	return gh
 }
 
-// checkAzureDevOps refuses what an Azure DevOps repository can't do yet.
-// Its PAT never reaches the box (sandbox-proxy adds it), so it needs
-// --egress proxy; --issue talks to GitHub's API.
+// checkAzureDevOps refuses what an Azure DevOps repository can't do yet:
+// --issue talks to GitHub's API.
 func checkAzureDevOps(repos []string) error {
-	if len(githubRepos(repos)) == len(repos) {
-		return nil
-	}
-	switch {
-	case claudeEgress == "":
-		return errors.New("an Azure DevOps repository needs --egress proxy (onctl -p fc): its PAT stays on this host, and sandbox-proxy adds it to the box's requests")
-	case claudeIssue != 0:
+	if claudeIssue != 0 && len(azureDevOpsRepos(repos)) > 0 {
 		return errors.New("--issue works with GitHub repositories only, for now")
 	}
 	return nil
@@ -188,13 +181,16 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 				return none, nil, err
 			}
 		}
+		if err := azureDevOpsOnBox(&o, cloned, ""); err != nil {
+			return none, nil, err
+		}
 		return o, nil, applyEgress(&o, cloned, "")
 	}
 
 	// The run pushes with nobody attached to lend a token (or, for --pr,
 	// clones a branch before anyone is), so the box keeps one -- or, with
 	// --egress, the proxy does.
-	if claudeEgress == "" && cmd.Flags().Changed("github") && claudeGitHub != githubStore {
+	if claudeEgress == "" && len(githubRepos(cloned)) > 0 && cmd.Flags().Changed("github") && claudeGitHub != githubStore {
 		return none, nil, fmt.Errorf("--task, --issue and --pr keep a GitHub token on the box to push the branch and open the pull request, so they can't run with --github %s: leave --github out, and the box gets ONCTL_GITHUB_TOKEN, or the token you're asked for", claudeGitHub)
 	}
 	if task != "" {
@@ -221,7 +217,7 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 	// Asked for here, not when the box is prepared, so a run with no
 	// token fails before a box is made for it. Azure DevOps' PAT is
-	// applyEgress's, unless --pr needs it first.
+	// applyEgress's or azureDevOpsOnBox's, unless --pr needs it first.
 	var token string
 	if gh := githubRepos(cloned); len(gh) > 0 {
 		if token, err = githubToken(name, strings.Join(gh, ", ")); err != nil {
@@ -254,8 +250,15 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 			return none, nil, err
 		}
 	} else {
-		o.GitHub, o.GitHubSet = boxrun.GitHubStore, true
-		o.GitHubToken = func(string, string) (string, error) { return token, nil }
+		pat := token
+		if len(githubRepos(cloned)) > 0 {
+			o.GitHub, o.GitHubSet = boxrun.GitHubStore, true
+			o.GitHubToken = func(string, string) (string, error) { return token, nil }
+			pat = "" // token is GitHub's
+		}
+		if err := azureDevOpsOnBox(&o, cloned, pat); err != nil {
+			return none, nil, err
+		}
 	}
 	o.Repos = cloned
 	o.Spec.Labels = runLabels(kind, cloned, branch, claudeIssue, claudePR)
@@ -369,5 +372,5 @@ func repoAttachHint(repos []string, box string) string {
 }
 
 func init() {
-	claudeCmd.Flags().StringSliceVarP(&claudeRepos, "repo", "R", nil, "GitHub repository (owner/name), or Azure DevOps one (https://host/collection/project/_git/repo, with --egress proxy), to clone on a box of its own (claude-<name>), on a new onctl/... branch, instead of copying a project from here; repeat or comma-separate for several, cloned side by side (with --task, --issue or --pr the default is this directory's origin)")
+	claudeCmd.Flags().StringSliceVarP(&claudeRepos, "repo", "R", nil, "GitHub repository (owner/name), or Azure DevOps one (https://host/collection/project/_git/repo), to clone on a box of its own (claude-<name>), on a new onctl/... branch, instead of copying a project from here; repeat or comma-separate for several, cloned side by side (with --task, --issue or --pr the default is this directory's origin)")
 }

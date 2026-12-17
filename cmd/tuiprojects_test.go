@@ -89,12 +89,17 @@ func TestTUINoProjectsView(t *testing.T) {
 	assert.Nil(t, findView("projects"))
 }
 
-// a on an Azure DevOps project starts its session with --egress proxy:
-// without it the session is refused, its PAT never going to the box.
+// a on an Azure DevOps project starts its session with --egress proxy on
+// fc, where the PAT can stay on the host. Elsewhere there is no proxy, so
+// the session must not ask for one: it uses this terminal's login.
 func TestClaudeProjectArgsAzureDevOps(t *testing.T) {
-	args := claudeProjectArgs(adoProject, "")
-	assert.Contains(t, strings.Join(args, " "), "agent --project "+adoProject+" --egress proxy")
+	saved := cloudProvider
+	t.Cleanup(func() { cloudProvider = saved })
+	cloudProvider = "fc"
+	assert.Contains(t, strings.Join(claudeProjectArgs(adoProject, ""), " "), "agent --project "+adoProject+" --egress proxy")
 	assert.NotContains(t, strings.Join(claudeProjectArgs("acme/shop-project", ""), " "), "--egress")
+	cloudProvider = "hetzner"
+	assert.NotContains(t, strings.Join(claudeProjectArgs(adoProject, ""), " "), "--egress")
 }
 
 // A project's row says what of it is on the Board, from its repos'

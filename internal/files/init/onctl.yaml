@@ -22,8 +22,9 @@ actions:
 #   url: /srv/onctl-templates      # where -a <name> and `onctl templates ls` read templates: a URL or a directory (ONCTL_TEMPLATES_URL); default: https://templates.onctl.com/
 
 # ---- Projects on Azure DevOps (onctl project, claude --project) ----
-# The collections to look for projects in, since a PAT doesn't say which it
-# is for (or ONCTL_ADO_COLLECTIONS, comma-separated). The PAT is ONCTL_ADO_PAT.
+# The collections to look for projects in, since a login doesn't say which it
+# is for (or ONCTL_ADO_COLLECTIONS, comma-separated; the tui's Settings writes
+# them). The login is this terminal's: ONCTL_ADO_PAT, else git's or az's own.
 # azureDevOps:
 #   collections:
 #     - https://ado.example.com/DefaultCollection

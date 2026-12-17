@@ -3,12 +3,10 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/cdalar/onctl/pkg/cloud"
 	boxrun "github.com/cdalar/onctl/pkg/run"
-	"golang.org/x/term"
 )
 
 // --egress proxy: Claude on an fc microVM that reaches only sandbox-proxy
@@ -120,7 +118,7 @@ func applyEgress(o *boxrun.Options, repos []string, token string) error {
 	if ado := azureDevOpsRepos(repos); len(ado) > 0 {
 		pat := token
 		if pat == "" || len(ado) < len(repos) {
-			if pat, err = azureDevOpsPAT(box, strings.Join(ado, ", ")); err != nil {
+			if pat, err = azureDevOpsPAT(box, ado...); err != nil {
 				return err
 			}
 		}
@@ -139,7 +137,7 @@ func applyEgress(o *boxrun.Options, repos []string, token string) error {
 			rules = append(rules, map[string]any{"host": h, "azure_devops_repos": byHost[h],
 				"inject": map[string]any{"basic_user": "pat", "from_secret": "azuredevops"}})
 		}
-		instruct(o, azureDevOpsNote(ado))
+		instruct(o, azureDevOpsNote(ado, "a proxy adds the credentials, so send none"))
 	}
 	// sandbox-proxy keeps one rule per host: a second would replace the
 	// first, credentials and all.
@@ -198,45 +196,18 @@ func azureDevOpsRepos(repos []string) []string {
 	return ado
 }
 
-// azureDevOpsPAT is the personal access token sandbox-proxy adds to the
-// box's Azure DevOps requests: ONCTL_ADO_PAT, AZURE_DEVOPS_EXT_PAT (the az
-// devops CLI's), or asked for. It stays on this host.
-func azureDevOpsPAT(box, repos string) (string, error) {
-	for _, v := range []string{"ONCTL_ADO_PAT", "AZURE_DEVOPS_EXT_PAT"} {
-		if pat := strings.TrimSpace(os.Getenv(v)); pat != "" {
-			return pat, nil
-		}
-	}
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return "", fmt.Errorf("%s needs an Azure DevOps personal access token: set ONCTL_ADO_PAT", box)
-	}
-	fmt.Fprintf(os.Stderr, "%s needs an Azure DevOps personal access token for %s. It stays on this host:\n", box, repos)
-	fmt.Fprintf(os.Stderr, "sandbox-proxy adds it to the box's requests. Give it the Code (read & write) scope and an expiry.\nPAT: ")
-	raw, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(os.Stderr)
-	if err != nil {
-		return "", err
-	}
-	pat := strings.TrimSpace(string(raw))
-	if pat == "" {
-		return "", errors.New("no PAT given")
-	}
-	return pat, nil
-}
-
 // azureDevOpsNote is appended to Claude's system prompt on a VM that
 // reaches Azure DevOps repositories: gh is GitHub's, so Claude is pointed
-// at Azure DevOps' REST API, with curl, through the proxy that adds the
-// PAT -- and only for the repository by name, which is all the proxy
-// allows.
-func azureDevOpsNote(repos []string) string {
+// at Azure DevOps' REST API, with curl -- and only for the repository by
+// name, which is all the proxy allows. login says who adds the PAT.
+func azureDevOpsNote(repos []string, login string) string {
 	var apis []string
 	for _, r := range repos {
 		apis = append(apis, r+" (API: "+boxrun.AzureDevOpsAPI(r)+")")
 	}
 	return "These repositories are on Azure DevOps, not GitHub: " + strings.Join(apis, ", ") + ". " +
-		"gh doesn't work for them. Use Azure DevOps' REST API with curl; a proxy adds the credentials, so send none. " +
-		"Always name the repository by name as in the API URL above, never by its ID: the proxy allows only those paths. " +
+		"gh doesn't work for them. Use Azure DevOps' REST API with curl; " + login + ". " +
+		"Always name the repository by name as in the API URL above, never by its ID. " +
 		"With API standing for the repository's API URL: " +
 		"curl -s 'API/pullrequests?api-version=7.0&searchCriteria.sourceRefName=refs/heads/BRANCH' finds a pull request; " +
 		"curl -s 'API/pullRequests/N?api-version=7.0' reads one and 'API/pullRequests/N/threads?api-version=7.0' its comments; " +

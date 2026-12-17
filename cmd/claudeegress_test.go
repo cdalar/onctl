@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -163,8 +164,8 @@ func TestApplyEgressAzureDevOps(t *testing.T) {
 }
 
 // An unattended run on an Azure DevOps repository: no GitHub token asked
-// for, the PAT for the proxy, and --egress required, since the PAT must
-// not reach the box.
+// for, and the PAT for the proxy. Without --egress there is no proxy to
+// hold it, so this terminal's login goes on the box, as GitHub's does.
 func TestTaskOnAzureDevOps(t *testing.T) {
 	withTaskRun(t)
 	withEgress(t, egressProxy, claudeAuthAuto)
@@ -183,9 +184,21 @@ func TestTaskOnAzureDevOps(t *testing.T) {
 	assert.NotContains(t, task.Env, "ado-pat-real")
 	assert.Contains(t, task.Prompt, "a clone of "+repo)
 
+	assert.Nil(t, o.AzureDevOps, "with --egress the PAT isn't put on the box")
+
 	claudeEgress = ""
+	o, task, err = repoRun(claudeCmd, nil)
+	require.NoError(t, err)
+	assert.Equal(t, &boxrun.AzureDevOpsLogin{Repos: []string{repo}, Token: "ado-pat-real"}, o.AzureDevOps)
+	assert.Equal(t, boxrun.GitHubOff, o.GitHub, "no GitHub repository, no GitHub token")
+	assert.NotContains(t, strings.Join(task.Args, " ")+task.Env+task.Prompt, "ado-pat-real")
+
+	// No login anywhere: refused before a box is made.
+	t.Setenv("ONCTL_ADO_PAT", "")
+	t.Setenv("AZURE_DEVOPS_EXT_PAT", "")
 	_, _, err = repoRun(claudeCmd, nil)
-	assert.ErrorContains(t, err, "--egress proxy")
+	assert.ErrorContains(t, err, "ONCTL_ADO_PAT")
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
 
 	claudeEgress, claudeIssue = egressProxy, 3
 	t.Cleanup(func() { claudeIssue = 0 })
