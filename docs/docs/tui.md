@@ -51,6 +51,7 @@ A key on a row means the same thing in every table, or nothing there:
 | `enter` | open | details | details | attach to a session; a task's details | shell, as `s` |
 | `n` | new | a task on it | a task on it | a task | a VM (the create form) |
 | `a` | agent | on a box (asks which) | on a box, every repository | pick up a queued task, attached | on the VM |
+| `A` | agent, not attached | | | the same session as `a`, started without you: you stay on the Board, `enter` attaches later. Needs `ONCTL_GITHUB_TOKEN` (kept on the box, to push and open the pull request) and the saved Claude login (`onctl agent login`) | |
 | `s` | shell | | | | `onctl ssh` |
 | `u` | use | its project active | make it the active project | | |
 | `p` | pause / resume | | | | pause a running VM (asks), resume a paused one |
