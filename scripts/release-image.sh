@@ -3,6 +3,7 @@
 #
 #   scripts/release-image.sh v0.1.43 docker.io/cdalar/onctl          :v0.1.43
 #   scripts/release-image.sh v0.1.43 docker.io/cdalar/onctl latest   and :latest
+#   scripts/release-image.sh v0.1.44-edge docker.io/cdalar/onctl edge   and :edge
 #
 # dist/ is what scripts/release-build.sh made, or the release's assets
 # downloaded again; checksums.txt is checked first. `onctl update` reads the
@@ -12,10 +13,10 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-[[ "${1:-}" =~ ^v[0-9] && -n "${2:-}" ]] || { echo "usage: $0 vX.Y.Z <repository> [latest]" >&2; exit 2; }
+[[ "${1:-}" =~ ^v[0-9] && -n "${2:-}" ]] || { echo "usage: $0 vX.Y.Z <repository> [latest|edge]" >&2; exit 2; }
 version=$1 repo=$2
 tags=(--tag "$repo:$version")
-[ "${3:-}" = latest ] && tags+=(--tag "$repo:latest")
+[ -n "${3:-}" ] && tags+=(--tag "$repo:$3")
 
 if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
 (cd dist && "${sum[@]}" -c checksums.txt)

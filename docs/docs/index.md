@@ -71,7 +71,7 @@ To install or update to the `edge` build, a binary rebuilt from the tip of `main
 curl -fsSL https://onctl.sh/get-edge.sh | bash
 ```
 
-On Windows, run it in Git Bash, or download `onctl-windows-amd64.zip` (or `-arm64.zip`) from the [edge release](https://github.com/cdalar/onctl/releases/tag/edge).
+On Windows, run it in Git Bash, or download `onctl-windows-amd64.zip` (or `-arm64.zip`) from the [edge release](https://github.com/cdalar/onctl/releases/tag/edge). It is also on Docker Hub, as `cdalar/onctl:edge`: see [Install from a registry](install-from-registry.md).
 
 #### Short name: `on`
 

@@ -16,6 +16,12 @@ only carries the binary; it isn't for running onctl in a container.
 |---|---|
 | `latest` | the latest release |
 | `v0.1.43` | that release |
+| `edge` | the newest build of `main`, replaced on every push |
+| `v0.1.44-edge` | the same build, under the release it leads up to |
+
+To install the edge build, use `cdalar/onctl:edge` in the commands below,
+and run them again for a newer one: `onctl update` leaves an edge build as
+it is until the release it leads up to is out.
 
 ## When podman already goes to the mirror
 
