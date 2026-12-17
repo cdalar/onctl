@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -280,4 +281,22 @@ func TestOpenCodeBinary(t *testing.T) {
 	openCodePackage = saved
 	_, err = openCodeBinary(context.Background(), dir, "riscv64", nil)
 	require.ErrorContains(t, err, "no OpenCode for a riscv64")
+}
+
+// The way back to a run names its agent and LLM server when the command
+// line did: without them it starts Claude Code on OpenCode's box. What
+// comes from onctl.yaml isn't repeated, as it applies again by itself.
+func TestAttachArgs(t *testing.T) {
+	var agent, url, model string
+	cmd := &cobra.Command{}
+	cmd.Flags().StringVar(&agent, "agent", agentClaude, "")
+	cmd.Flags().StringVar(&url, "llm-base-url", "", "")
+	cmd.Flags().StringVar(&model, "llm-model", "", "")
+	assert.Empty(t, attachArgs(cmd))
+
+	url = "http://from-the-file:1" // as applyAgentSettings sets it
+	require.NoError(t, cmd.Flags().Set("agent", agentOpenCode))
+	assert.Equal(t, []string{"--agent", "opencode"}, attachArgs(cmd))
+	require.NoError(t, cmd.Flags().Set("llm-base-url", "http://llm:8080"))
+	assert.Equal(t, []string{"--agent", "opencode", "--llm-base-url", "http://llm:8080"}, attachArgs(cmd))
 }

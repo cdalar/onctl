@@ -199,6 +199,20 @@ func useAgent(o *boxrun.Options) {
 	o.Provide = func(ctx context.Context, box *boxSSH) error { return provideAgent(ctx, box, a, bin, progress) }
 }
 
+// attachArgs is the flags that come back to this run's agent: --agent and
+// the LLM server's, when they were given on the command line (from the
+// environment or onctl.yaml they apply again by themselves). Without them
+// the hint would start Claude Code on OpenCode's box.
+func attachArgs(cmd *cobra.Command) []string {
+	var args []string
+	for _, name := range []string{"agent", "llm-base-url", "llm-model"} {
+		if f := cmd.Flags().Lookup(name); f != nil && f.Changed {
+			args = append(args, "--"+name, f.Value.String())
+		}
+	}
+	return args
+}
+
 // provideAgent puts bin on the box as a's command, or without one the
 // pinned OpenCode, downloaded here once, unless the box has an OpenCode.
 func provideAgent(ctx context.Context, box *boxSSH, a *boxrun.Agent, bin string, progress io.Writer) error {

@@ -126,6 +126,9 @@ type Options struct {
 	// set, is the command that comes back to this run, in place of
 	// Command's --box form (--repo has its own).
 	Command, Destroy, AttachHint string
+	// AttachArgs are the flags the hint needs besides, to come back to
+	// this run's agent and not to the default one.
+	AttachArgs []string
 	// LoginHint is said when a new session starts with no Env: how to log
 	// the agent in.
 	LoginHint string
@@ -556,14 +559,14 @@ func (s *Session) clone(ctx context.Context, url string) error {
 
 // attachHint is the command that comes back to this run.
 func (s *Session) attachHint() string {
-	if s.o.AttachHint != "" {
-		return s.o.AttachHint
+	hint := s.o.AttachHint
+	if hint == "" {
+		hint = s.o.Command + " --box " + s.Name
+		if s.Workspace.Name != "" {
+			hint += " --workspace " + s.Workspace.Name
+		}
 	}
-	hint := s.o.Command + " --box " + s.Name
-	if s.Workspace.Name != "" {
-		hint += " --workspace " + s.Workspace.Name
-	}
-	return hint
+	return strings.Join(append([]string{hint}, s.o.AttachArgs...), " ")
 }
 
 // repoTrust is the clones the agent is trusted in beside its own
