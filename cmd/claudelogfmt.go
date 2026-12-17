@@ -231,9 +231,14 @@ func resultError(c json.RawMessage) string {
 // toolSummary is a tool call's input on one line: the argument people
 // recognise (command, path, pattern) if there is one, else all of them.
 func toolSummary(in map[string]interface{}) string {
+	return truncateLine(toolInput(in), 200)
+}
+
+// toolInput is toolSummary's, whole.
+func toolInput(in map[string]interface{}) string {
 	for _, k := range []string{"command", "file_path", "path", "pattern", "url", "description"} {
 		if v, ok := in[k].(string); ok {
-			return truncateLine(v, 200)
+			return v
 		}
 	}
 	keys := make([]string, 0, len(in))
@@ -245,7 +250,7 @@ func toolSummary(in map[string]interface{}) string {
 	for _, k := range keys {
 		parts = append(parts, fmt.Sprintf("%s=%v", k, in[k]))
 	}
-	return truncateLine(strings.Join(parts, " "), 200)
+	return strings.Join(parts, " ")
 }
 
 // resultText is a tool result's text: a string, or a list of text blocks.

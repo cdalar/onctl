@@ -124,6 +124,9 @@ func taskStatus(ctx context.Context, list func(context.Context) ([]boxesapi.VM, 
 		case !wait || (st != nil && taskFinished(st)):
 			stop()
 			printTaskStatus(vm, st)
+			if st != nil && taskFinished(st) {
+				auditBox(ctx, name, false)
+			}
 			if wait && st.Status == "failed" {
 				if st.Error != "" {
 					return fmt.Errorf("%s's task failed: %s", name, st.Error)

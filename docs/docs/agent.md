@@ -369,6 +369,44 @@ other special files are skipped.
 
 [`onctl agent ls`](#listing-sessions) lists every session.
 
+### Audit log
+
+`audit.file` in `onctl.yaml` (or `ONCTL_AUDIT_FILE`) names a file on this
+machine that records the agent's runs, one JSON object per line. Without it
+nothing is recorded.
+
+```yaml
+audit:
+  file: /var/log/onctl/audit.jsonl
+```
+
+| `event` | When | Besides who, host, run, box, repositories and branch |
+|---|---|---|
+| `run.start` | before the agent starts | `task`, `issue`, `pr`, `llm`, `egress` |
+| `run.command` | one per command or other tool the agent used | `tool`, `command`, and `failed` if it failed |
+| `run.end` | after them | `status`, `pr_urls`, how many `commands`, `error` |
+
+```bash
+jq -r 'select(.event=="run.command") | [.box, .tool, .command] | @tsv' /var/log/onctl/audit.jsonl
+```
+
+- `user` is who ran onctl, and `sudo_user` who ran `sudo`.
+- A run that can't be recorded doesn't start.
+- The commands are on the box until `onctl agent status` sees a `--task` run
+  finished, or onctl destroys the box: that is when they, and `run.end`, are
+  written (`time` is that moment). If the box can't be read then, because it's
+  paused, say, `run.end` has the reason in `error`.
+- An attended session is recorded when its box is destroyed: Claude Code's
+  commands, but not OpenCode's. A box on `-p boxes` that `onctl agent` deletes
+  itself gets no `run.end`.
+- The commands are what the box says. The agent is root there and could change
+  its own log. Under `--egress proxy`, sandbox-proxy's audit log has every
+  request the box made, with the box's name as `sandbox`, and the box can't
+  touch that one.
+- A command is recorded as it was run, up to 4096 characters, secrets in it
+  included. The file is readable by its owner only. onctl doesn't rotate it;
+  `logrotate` can.
+
 ## Listing sessions
 
 ```bash

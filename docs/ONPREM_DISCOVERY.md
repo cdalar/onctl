@@ -223,7 +223,8 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
   - The proxy runs as a systemd service. `build` downloads its pinned release ([sandbox-proxy](https://github.com/cdalar/sandbox-proxy), public since 2026-12-13).
   - The bundle isn't signed: its checksums catch a damaged copy, not a replaced one.
 - **URL overrides: done.** `ONCTL_TEMPLATES_URL` (`templates.url`) takes a URL or a directory, for `-a <name>` and `onctl templates list`. `ONCTL_FC_CATALOG_URL` (`fc.catalogURL`) takes a mirror of the image catalog, for `onctl images -p fc` and `offline-bundle build`. A host set up from the bundle boots its images from disk and needs neither.
-- **Audit:** a JSON-lines audit log in onctl for runs, recording who, repo/branch, box, commands and PR.
+- **Audit log: done** (`audit.file`, `ONCTL_AUDIT_FILE`). A JSON-lines file on the host, recording who, repo/branch, box, commands and PR. Tested end to end on 2026-12-17: an OpenCode `--task` on a real fc host, under the proxy, on the local LLM and Azure DevOps Server. Format and limits: [agent.md](docs/agent.md#audit-log).
+- **Left:** a box under `--egress proxy` loses its sandbox file, and so its network, when the host reboots, and has to be made again.
 
 **Wave 4: demo; Wave 5: onctl.sh page.** As in the handoff.
 
@@ -232,6 +233,6 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 1. **Pilot shape: decided (2026-12-13).** CLI plus one host, without the control plane.
 2. **Open vs closed:**
    - Egress allowlist: **decided (2026-12-13), open source.**
-   - Audit log: a local run log in onctl (open), or server-side only (closed)?
+   - Audit log: **decided (2026-12-17), a local run log in onctl, open source.**
 3. **PAT variable:** keep `AZURE_DEVOPS_EXT_PAT` and add `ONCTL_ADO_PAT` as an alias?
 4. **PR opening: decided (option D).** For every forge, the box opens the PR over the forge's REST API, and the token stays on the host because the proxy injects it. This is how Claude Code's cloud environments work. No host-side PR creation.

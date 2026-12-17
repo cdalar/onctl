@@ -452,7 +452,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	sp := bspinner.New(bspinner.WithSpinner(bspinner.Spinner{Frames: tuiSpinnerFrames, FPS: 80 * time.Millisecond}))
 	sp.Style = k9s.logo
 	m := tuiModel{
-		c:             box.Wrap(cloudProvider, p),
+		c:             newBoxClient(p),
 		loaded:        map[string]bool{},
 		loading:       map[string]bool{},
 		listAgain:     map[string]bool{},

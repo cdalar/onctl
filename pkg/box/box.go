@@ -64,6 +64,10 @@ type Options struct {
 type Client struct {
 	id string
 	p  cloud.CloudProviderInterface
+
+	// BeforeDestroy, when set, is called with the name of a VM Destroy is
+	// about to delete: the last chance to read something from it.
+	BeforeDestroy func(name string)
 }
 
 // New builds the provider opts.Provider names. A provider whose
@@ -270,6 +274,9 @@ func PausedStatus(status string) bool {
 // snapshot (Hetzner's pause deletes the server) has its snapshot deleted,
 // so it can never be resumed.
 func (c *Client) Destroy(name string) error {
+	if c.BeforeDestroy != nil {
+		c.BeforeDestroy(name)
+	}
 	if sd, ok := c.p.(cloud.SnapshotDestroyer); ok && c.IsSnapshot(name) {
 		return sd.DestroySnapshot(name)
 	}
