@@ -231,8 +231,7 @@ login this terminal has, the first of:
 
 With none of them onctl asks for a token. The login is **kept on the box**
 until it's destroyed, where git and `curl` send it to that host only. To keep
-it off the box, use `--egress proxy` (`-p fc`); the tui does so for a project
-on fc.
+it off the box, use `--egress proxy` (`-p fc`); the tui does so on fc.
 
 The box has to reach the server, and both it and this machine have to trust
 the server's certificate (here, `SSL_CERT_FILE` can name it). `--issue` and

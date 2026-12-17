@@ -193,7 +193,8 @@ func ghAPI(ctx context.Context, path string) ([]byte, error) {
 // :repos is the repositories with the projects as their groups: a
 // project's row heads its repositories (→ opens it, ← closes it; only
 // the active project is open at the start), and the repositories in no
-// project come last, newest push first. The <name>-project repository
+// project come last, newest push first, then the Azure DevOps
+// collections' (Settings). The <name>-project repository
 // is its heading, not a row of its own. With no projects it is a flat
 // list. / looks inside closed groups too, opening the ones it matches.
 var reposView = &tableView{
@@ -203,7 +204,7 @@ var reposView = &tableView{
 	columns:   []string{"REPO", "PUSHED", "LANGUAGE", "VISIBILITY", "DESCRIPTION"},
 	stateCol:  3,
 	ownFilter: true,
-	empty:     "No repositories: gh lists the ones its account can reach (gh auth login).",
+	empty:     "No repositories: gh lists the ones its account can reach (gh auth login); Azure DevOps' collections go in Settings (,).",
 	hotkeys:   []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"u", "use"}, {"+", "add to project"}, {"y", "json"}},
 	rows: func(m *tuiModel) []tableRow {
 		filter := m.filter.Value()
@@ -238,6 +239,11 @@ var reposView = &tableView{
 		for _, r := range m.repos {
 			if !grouped[strings.ToLower(r.FullName)] {
 				loose = append(loose, m.repoRow(r.FullName, ""))
+			}
+		}
+		for _, r := range m.azureRepos {
+			if !grouped[strings.ToLower(r)] {
+				loose = append(loose, m.repoRow(r, ""))
 			}
 		}
 		return append(rows, filterRows(loose, filter)...)
@@ -372,10 +378,11 @@ func (m *tuiModel) repo(name string) *ghRepo {
 // binary: `onctl agent --repo` on the tui's provider, with --box when
 // box names one (else the repo's own box, claude-<name>).
 func claudeRepoArgs(repo, box string) []string {
-	if box == "" {
-		return tuiChildArgs("agent", "--repo", repo)
+	args := []string{"agent", "--repo", repo}
+	if box != "" {
+		args = append(args, "--box", box)
 	}
-	return tuiChildArgs("agent", "--repo", repo, "--box", box)
+	return tuiChildArgs(azureEgress(args, repo)...)
 }
 
 // askRepoBox is a on a repository: which box Claude works on it
@@ -472,6 +479,9 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	switch key {
 	case "enter":
 		if pick := m.pickRepo; pick != nil {
+			if boxrun.IsAzureDevOps(repo) {
+				return m, m.fail("%s is on Azure DevOps: a (a session) works there; backlog tasks don't yet", repo), true
+			}
 			m.pickRepo = nil
 			next, cmd = pick(m, repo)
 			return next, cmd, true
@@ -507,6 +517,13 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 func (m *tuiModel) describeRepoRow(repo string) tea.Cmd {
 	if gr := m.repo(repo); gr != nil {
 		m.push(page{kind: pageText, title: gr.FullName, lines: describeRepo(*gr)})
+		return nil
+	}
+	if boxrun.IsAzureDevOps(repo) {
+		m.push(page{kind: pageText, title: repo, lines: []string{"Repo:           " + repo, "",
+			"a starts the agent on a box with it cloned (`" + strings.Join(append([]string{"onctl"}, claudeRepoArgs(repo, "")...), " ") + "`),",
+			"asking which: a new box, " + repoBoxPrefix(repo) + "-<word>-<word>-<id> (--box), or the repo's own, " + boxrun.BoxName(boxrun.RepoDir(repo)) + ".",
+			"It needs no project. Backlog tasks don't work on Azure DevOps yet."}})
 		return nil
 	}
 	m.push(page{kind: pageText, title: repo, lines: []string{"Repo:           " + repo, "", "Not in gh's list: on another forge, or out of this account's reach."}})

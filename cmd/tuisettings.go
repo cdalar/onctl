@@ -121,7 +121,7 @@ var settingRows = []settingRow{
 				from = append(from, "onctl.yaml")
 			}
 			if len(from) == 0 {
-				return "- (the collections to look for projects in)", "default"
+				return "- (the collections whose repositories to list)", "default"
 			}
 			return strings.Join(azureCollections(), ", "), strings.Join(from, " + ")
 		},
