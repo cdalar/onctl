@@ -330,7 +330,7 @@ func TestTUIBoardSessionKeys(t *testing.T) {
 	_, cmd := press(t, m, "enter")
 	assert.NotNil(t, cmd)
 	m.top().selected = "s:gone"
-	m, cmd = press(t, m, "enter")
+	m, _ = press(t, m, "enter")
 	assert.Equal(t, "can't reach gone", m.flash)
 	m = ack(t, m)
 

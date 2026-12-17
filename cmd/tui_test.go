@@ -825,7 +825,7 @@ func TestTUICreateForm(t *testing.T) {
 	}
 	// A name that exists is refused.
 	form.name.SetValue("web")
-	m, cmd = press(t, m, "enter")
+	m, _ = press(t, m, "enter")
 	if m.create == nil || !strings.Contains(m.flash, "already exists") {
 		t.Errorf("enter with an existing name: flash=%q", m.flash)
 	}
