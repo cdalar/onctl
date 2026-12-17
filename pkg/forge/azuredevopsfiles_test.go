@@ -12,16 +12,18 @@ import (
 )
 
 // The collection's repositories, but disabled ones: the list projects
-// are found in.
+// are found in. Each URL is on the address the collection was reached at:
+// a server's own idea of it (webUrl) can be http, or a name not known
+// here, and --repo takes neither.
 func TestAzureRepos(t *testing.T) {
 	a, _ := fakeAzure(t, map[string]func(int) (int, string){
 		"GET /DefaultCollection/_apis/git/repositories": ok(`{"value":[
-			{"name":"shop-project","webUrl":"https://ado/DefaultCollection/Web%20Shop/_git/shop-project","defaultBranch":"refs/heads/main","project":{"name":"Web Shop"}},
+			{"name":"shop-project","webUrl":"http://WIN-ADO/DefaultCollection/Web%20Shop/_git/shop-project","defaultBranch":"refs/heads/main","project":{"name":"Web Shop"}},
 			{"name":"old","isDisabled":true,"project":{"name":"Web Shop"}}]}`),
 	})
 	repos, err := a.Repos(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, []AzureRepo{{Project: "Web Shop", Name: "shop-project", WebURL: "https://ado/DefaultCollection/Web%20Shop/_git/shop-project", DefaultBranch: "refs/heads/main"}}, repos)
+	assert.Equal(t, []AzureRepo{{Project: "Web Shop", Name: "shop-project", WebURL: a.Collection + "/Web%20Shop/_git/shop-project", DefaultBranch: "refs/heads/main"}}, repos)
 }
 
 // A file on the default branch, its content; none is fs.ErrNotExist, as

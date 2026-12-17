@@ -33,7 +33,6 @@ func (a *AzureDevOps) Repos(ctx context.Context) ([]AzureRepo, error) {
 	var list struct {
 		Value []struct {
 			Name          string `json:"name"`
-			WebURL        string `json:"webUrl"`
 			DefaultBranch string `json:"defaultBranch"`
 			IsDisabled    bool   `json:"isDisabled"`
 			Project       struct {
@@ -49,7 +48,10 @@ func (a *AzureDevOps) Repos(ctx context.Context) ([]AzureRepo, error) {
 		if r.IsDisabled {
 			continue
 		}
-		repos = append(repos, AzureRepo{Project: r.Project.Name, Name: r.Name, WebURL: r.WebURL, DefaultBranch: r.DefaultBranch})
+		// Not the answer's webUrl: that has the server's configured public
+		// URL, often http or a name not known here. The collection's works.
+		web := a.Collection + "/" + url.PathEscape(r.Project.Name) + "/_git/" + url.PathEscape(r.Name)
+		repos = append(repos, AzureRepo{Project: r.Project.Name, Name: r.Name, WebURL: web, DefaultBranch: r.DefaultBranch})
 	}
 	return repos, nil
 }
