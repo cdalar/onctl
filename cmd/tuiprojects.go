@@ -278,7 +278,16 @@ func (m tuiModel) claudeChild(what, box string, args []string) (tea.Model, tea.C
 
 // claudeChildFor is claudeChild for a run of the Board's task item.
 func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea.Model, tea.Cmd) {
-	return m.claudeChildAfter(nil, item, what, box, args)
+	exe, err := os.Executable()
+	if err != nil {
+		return m, m.fail("finding onctl: %v", err)
+	}
+	cmd := exec.Command(exe, args...)
+	tail := &tailBuffer{max: 4096}
+	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
+	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String()}
+	})
 }
 
 // backgroundChild runs `onctl <args>` without the terminal: the tui stays
@@ -309,24 +318,6 @@ var backgroundOnctl = func(args []string) (*exec.Cmd, error) {
 		return nil, err
 	}
 	return exec.Command(exe, args...), nil
-}
-
-// claudeChildAfter is claudeChildFor whose end, once onctl agent exits,
-// is reported only after done is closed (nil: at once).
-func (m tuiModel) claudeChildAfter(done <-chan struct{}, item int, what, box string, args []string) (tea.Model, tea.Cmd) {
-	exe, err := os.Executable()
-	if err != nil {
-		return m, m.fail("finding onctl: %v", err)
-	}
-	cmd := exec.Command(exe, args...)
-	tail := &tailBuffer{max: 4096}
-	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
-	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
-		if done != nil {
-			<-done
-		}
-		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String()}
-	})
 }
 
 // handleProjectKey is :repos' keys on project's heading; ok is false

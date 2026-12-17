@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -253,11 +252,42 @@ func TestTUIBoardAddWhileListing(t *testing.T) {
 	assert.Equal(t, "g:QUEUED t:1", keys(m.rows()))
 }
 
-// a on a queued task starts a session you're attached to, with the task
-// as its first message -- never a detached -p -- on a new box the task
-// is marked working on, so the Board shows the two as one row. Nothing
-// else starts a session: a on a task that isn't queued says so.
+// stubOnctl stands in for the onctl a starts in the background: it
+// records the command lines, and fails with stderr when that isn't "".
+func stubOnctl(t *testing.T, stderr string) *[][]string {
+	t.Helper()
+	var ran [][]string
+	prev := backgroundOnctl
+	t.Cleanup(func() { backgroundOnctl = prev })
+	backgroundOnctl = func(args []string) (*exec.Cmd, error) {
+		ran = append(ran, args)
+		if stderr != "" {
+			return exec.Command("sh", "-c", "echo \"$0\" >&2; exit 1", stderr), nil
+		}
+		return exec.Command("true"), nil
+	}
+	return &ran
+}
+
+// deliverStart is deliver for a's commands: every message, the start's
+// end too, which deliver leaves out.
+func deliverStart(t *testing.T, m tuiModel, cmd tea.Cmd) tuiModel {
+	t.Helper()
+	for _, msg := range runCmd(cmd) {
+		next, more := m.Update(msg)
+		m = deliver(t, next.(tuiModel), more)
+	}
+	return m
+}
+
+// a on a queued task starts its session without you -- the agent in
+// herdr on a new box, the task as its first message -- and you stay on
+// the Board: enter on the row attaches, to watch or talk to it, whenever
+// you like. The task is marked working on that box, so the Board shows
+// the two as one row. Nothing else starts a session: a on a task that
+// isn't queued says so.
 func TestTUIBoardPickUp(t *testing.T) {
+	ran := stubOnctl(t, "")
 	path := stubBacklogHere(t, boardForge())
 	seedBacklog(t, path)
 	withCloudProvider(t, "hetzner")
@@ -274,10 +304,17 @@ func TestTUIBoardPickUp(t *testing.T) {
 
 	m.top().selected = "t:1"
 	m, cmd := press(t, m, "a")
-	require.NotNil(t, cmd, "onctl agent, in the foreground")
+	require.NotNil(t, cmd, "onctl agent, in the background")
+	assert.Equal(t, boardView, m.top().view, "you stay on the Board")
 	q, _ := backlog.Load(path)
 	assert.Equal(t, backlog.Queued, q.Item(1).State, "not written before the session starts: the tui doesn't wait on the backlog")
-	m = deliver(t, m, cmd) // written alongside it
+	m = deliverStart(t, m, cmd) // written alongside it
+	require.Len(t, *ran, 1)
+	args := strings.Join((*ran)[0], " ")
+	for _, want := range []string{"agent --repo o/r", "--mux herdr", "--prompt fix the bug", "--detach"} {
+		assert.Contains(t, args, want)
+	}
+	assert.Contains(t, m.View(), "enter attaches")
 	q, _ = backlog.Load(path)
 	it := q.Item(1)
 	assert.Equal(t, backlog.Active, it.State)
@@ -307,6 +344,7 @@ func TestTUIBoardPickUp(t *testing.T) {
 // left under NEEDS YOU with a session that never was ("its session is
 // gone"), and a picks it up again. The failure is said once, in red.
 func TestTUIBoardPickUpFails(t *testing.T) {
+	stubOnctl(t, "Error: HCLOUD_TOKEN is not set")
 	path := stubBacklogHere(t, boardForge())
 	seedBacklog(t, path)
 	withCloudProvider(t, "hetzner")
@@ -318,13 +356,8 @@ func TestTUIBoardPickUpFails(t *testing.T) {
 
 	m.top().selected = "t:1"
 	m, cmd := press(t, m, "a")
-	m = deliver(t, m, cmd)
+	m = deliverStart(t, m, cmd)
 	q, _ := backlog.Load(path)
-	box := q.Item(1).Runs[0].Box
-
-	next, cmd := m.Update(tuiClaudeDoneMsg{repo: "#1", box: box, item: 1, err: errors.New("exit status 1"), stderr: "Error: HCLOUD_TOKEN is not set"})
-	m = deliver(t, next.(tuiModel), cmd)
-	q, _ = backlog.Load(path)
 	it := q.Item(1)
 	assert.Equal(t, backlog.Queued, it.State)
 	require.Len(t, it.Runs, 1)
@@ -376,6 +409,7 @@ func TestSessionArgs(t *testing.T) {
 // the task isn't tied to a dead box. Before, a only picked up a queued
 // task: such a task could only be closed and added again.
 func TestTUIBoardPickUpGoneSession(t *testing.T) {
+	stubOnctl(t, "")
 	path := stubBacklogHere(t, boardForge())
 	require.NoError(t, backlog.Update(path, func(q *backlog.Backlog) error {
 		it := q.Add("o/r", "fix the bug", "", 0, time.Now())
@@ -429,15 +463,28 @@ func TestTUIBoardLongTask(t *testing.T) {
 	assert.Contains(t, m.View(), "queued", "STATE is on screen")
 }
 
-// A is a's session without the terminal: the same `onctl agent` session
-// (herdr, the task as its first message), started --detach, so you stay
-// on the Board and enter attaches later. Nobody is there to lend GitHub
-// or log in, so it keeps ONCTL_GITHUB_TOKEN on the box and uses the saved
-// Claude login -- and without that token it starts nothing. When it
-// fails to start, the task is queued again with why, as for a.
-func TestTUIBoardPickUpNotAttached(t *testing.T) {
-	for _, fails := range []bool{false, true} {
-		t.Run(fmt.Sprint("fails=", fails), func(t *testing.T) {
+// Nobody is attached to a session a starts to lend it gh's login, so it
+// keeps this terminal's GitHub token on its box -- ONCTL_GITHUB_TOKEN, or
+// gh's -- to push and open its pull request itself. With no token here it
+// still starts -- you can attach and work with it -- and says that P then
+// pushes its branch and opens the pull request from here.
+func TestTUIBoardPickUpGitHub(t *testing.T) {
+	for _, c := range []struct{ env, gh, want string }{
+		{"github_pat_x", "", "--github store"},
+		{"", "gho_from_gh", "--github store"},
+		{"", "", ""},
+	} {
+		token, want := c.env, c.want
+		t.Run("env="+c.env+",gh="+c.gh, func(t *testing.T) {
+			prevGH := ghAuthToken
+			t.Cleanup(func() { ghAuthToken = prevGH })
+			ghAuthToken = func() (string, error) {
+				if c.gh == "" {
+					return "", errors.New("not logged in")
+				}
+				return c.gh, nil
+			}
+			ran := stubOnctl(t, "")
 			path := stubBacklogHere(t, boardForge())
 			seedBacklog(t, path)
 			withCloudProvider(t, "hetzner")
@@ -445,51 +492,21 @@ func TestTUIBoardPickUpNotAttached(t *testing.T) {
 			prevReg := boxrun.RegistryPath
 			t.Cleanup(func() { boxrun.RegistryPath = prevReg })
 			boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
-			var ran [][]string
-			prevRun := backgroundOnctl
-			t.Cleanup(func() { backgroundOnctl = prevRun })
-			backgroundOnctl = func(args []string) (*exec.Cmd, error) {
-				ran = append(ran, args)
-				if fails {
-					return exec.Command("sh", "-c", "echo 'Error: no saved Claude login' >&2; exit 1"), nil
-				}
-				return exec.Command("true"), nil
-			}
+			t.Setenv("ONCTL_GITHUB_TOKEN", token)
 			m := openBoard(t)
 			m.top().selected = "t:1"
-
-			t.Setenv("ONCTL_GITHUB_TOKEN", "")
-			m, _ = press(t, m, "A")
-			assert.Contains(t, m.View(), "set ONCTL_GITHUB_TOKEN")
-			m = ack(t, m)
-			q, _ := backlog.Load(path)
-			assert.Equal(t, backlog.Queued, q.Item(1).State, "nothing started, nothing recorded")
-			assert.Empty(t, ran)
-
-			t.Setenv("ONCTL_GITHUB_TOKEN", "github_pat_x")
-			m, cmd := press(t, m, "A")
-			require.NotNil(t, cmd)
-			assert.Equal(t, boardView, m.top().view, "you stay on the Board")
-			for _, msg := range runCmd(cmd) { // the record, then the session's start
-				next, more := m.Update(msg)
-				m = deliver(t, next.(tuiModel), more)
-			}
-			require.Len(t, ran, 1)
-			args := strings.Join(ran[0], " ")
-			for _, want := range []string{"agent --repo o/r", "--mux herdr", "--prompt fix the bug", "--detach", "--claude-auth token", "--github store"} {
+			m, cmd := press(t, m, "a")
+			m = deliverStart(t, m, cmd)
+			require.Len(t, *ran, 1)
+			args := strings.Join((*ran)[0], " ")
+			if want != "" {
 				assert.Contains(t, args, want)
-			}
-			q, _ = backlog.Load(path)
-			it := q.Item(1)
-			require.Len(t, it.Runs, 1)
-			if !fails {
-				assert.Equal(t, backlog.Active, it.State)
-				assert.Contains(t, m.View(), "enter on its row attaches")
+				assert.NotContains(t, m.View(), "P opens")
 				return
 			}
-			assert.Equal(t, backlog.Queued, it.State, "queued again")
-			assert.Equal(t, backlog.OutcomeFailed, it.Runs[0].Outcome)
-			assert.Equal(t, "no saved Claude login", it.Runs[0].Error)
+			assert.NotContains(t, args, "--github")
+			assert.Contains(t, m.View(), "so P opens its PR")
+			assert.Contains(t, m.View(), "gh auth login")
 		})
 	}
 }
