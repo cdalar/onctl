@@ -119,3 +119,38 @@ jobs:
             gh release create edge dist/*.tar.gz dist/*.zip dist/checksums.txt --repo "$repo" \
               --target "${{ github.sha }}" --title "$title" --notes "$notes" --prerelease
           fi
+
+  # The same build on Docker Hub, as release-image.yml does for releases:
+  # cdalar/onctl:edge, and :vX.Y.Z-edge for the release it leads up to.
+  # Both are moved on every push; :latest is left to releases.
+  image:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: edge-image
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: edge-dist
+          path: dist
+
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login -u cdalar --password-stdin
+
+      - name: Push the image
+        run: |
+          set -euo pipefail
+          # The build knows its version: v0.1.44-edge-1348e0b, whose commit
+          # is left off so that there is one tag per release, not per push.
+          tar -xzf dist/onctl-linux-amd64.tar.gz -C "$RUNNER_TEMP" onctl
+          version=$("$RUNNER_TEMP/onctl" version | sed -nE 's/^Version: (v[0-9.]+-edge)-[0-9a-f]+$/\1/p')
+          [ -n "$version" ] || { echo "::error::no edge version in the build"; exit 1; }
+          docker buildx create --use
+          scripts/release-image.sh "$version" docker.io/cdalar/onctl edge
