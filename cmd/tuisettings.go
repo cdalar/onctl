@@ -108,6 +108,7 @@ var settingRows = []settingRow{
 		chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
 	agentRow("harness", "Rules", "default (~/.onctl/harness/default, else pr-only for a task)",
 		askSetting("harness", "The rules on the box: none, pr-only, a harness name or a directory")),
+	bootRow,
 	{key: "file", label: "File",
 		value: func(*tuiModel) (string, string) {
 			path, err := agentConfigPath()

@@ -249,7 +249,11 @@ onctl pause my-vm        # snapshot the disk, keep the IP, delete the server: no
 onctl resume my-vm       # recreate it from the snapshot, IP re-attached where the provider allows
 onctl destroy my-vm      # gone, after asking (-f skips the question)
 onctl restart my-vm      # fc only: cold-boot it from its own disk, optionally --kernel-image a new kernel
+onctl restart --dead     # fc only: every VM whose process died, as after a host reboot
 ```
+
+To have an fc host start its VMs again whenever it boots, turn on
+"Start at boot" in the [tui](tui.md)'s Settings (`,`).
 
 `pause --hot` snapshots without shutting down first (faster, crash-consistent).
 On `ac`, pause and resume stop and start the container, and on `openshell`

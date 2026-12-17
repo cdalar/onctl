@@ -194,6 +194,15 @@ func (p ProviderFC) writeSandbox(server Vm, ip, token string) error {
 	return nil
 }
 
+// warnSandboxGone says so when a restarted VM has no sandbox at the proxy
+// any more, which then refuses it. The sandboxes are in /run, so that
+// secrets are never on disk: a host reboot loses them.
+func (p ProviderFC) warnSandboxGone(name string) {
+	if _, err := os.Stat(filepath.Join(p.Config.EgressProxy.sandboxesDir(), name+".yaml")); os.IsNotExist(err) {
+		fmt.Fprintf(os.Stderr, "warning: egress proxy: %s has no sandbox any more (a host reboot removes them), so it has no network; create it again to give it one\n", name)
+	}
+}
+
 func (p ProviderFC) removeSandbox(name string) {
 	dir := p.Config.EgressProxy.sandboxesDir()
 	for _, f := range []string{name + ".yaml", name + ".token", name + ".secrets"} {
