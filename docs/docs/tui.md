@@ -58,6 +58,7 @@ A key on a row means the same thing in every table, or nothing there:
 | `r` | redo | | | a session on the pull request's branch, asked what to change | |
 | `P` | push + PR | | | push a session's branch, `gh pr create` | |
 | `o` | open PR | | | in the browser | |
+| `L` | start log | | | what a session printed while starting, as it comes | |
 | `y` | JSON | raw | raw | raw | raw |
 | `+` | add to project | asks which project; a run adds it, modules and notes, in a pull request | | | |
 | `ctrl-d` | delete | | | a session's box, or close the task (asks) | destroy (asks) |
@@ -159,7 +160,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   on its row attaches, to watch the agent or talk to it (`ctrl-b q` comes
   back). It keeps this terminal's GitHub token (`ONCTL_GITHUB_TOKEN`, else
   `gh`'s) on its box to push and open its pull request; with neither, `P`
-  does it from here. If that session fails to start, its run is
+  does it from here. While it starts, its row is under WORKING with how far
+  it has got (`starting: cloning …`), and `L` shows the whole start log as it
+  comes. If that session fails to start, its run is
   recorded as failed with why, and the task goes back to QUEUED. `enter` attaches to a session, or shows a
   task. `m` squash-merges a READY pull request at the commit CI passed on
   (asking first). `r` asks what to change and starts a session on the pull

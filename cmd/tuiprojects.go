@@ -294,12 +294,13 @@ func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea
 // on screen, and its end, reported once done is closed, says said or why
 // it failed (the Board then ends the task's run, as for a). Its stdin is
 // no terminal, so it can't ask for anything: what it needs is given.
-func (m tuiModel) backgroundChild(done <-chan struct{}, item int, what, box string, args []string, said string) tea.Cmd {
+func (m tuiModel) backgroundChild(done <-chan struct{}, item int, what, box string, args []string, said string, log io.Writer) tea.Cmd {
 	return func() tea.Msg {
 		cmd, err := backgroundOnctl(args)
 		if err == nil {
 			tail := &tailBuffer{max: 4096}
-			cmd.Stdout, cmd.Stderr = tail, tail
+			out := io.MultiWriter(tail, log)
+			cmd.Stdout, cmd.Stderr = out, out
 			err = cmd.Run()
 			if done != nil {
 				<-done

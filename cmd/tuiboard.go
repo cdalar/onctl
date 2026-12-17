@@ -212,6 +212,19 @@ func (m *tuiModel) classify(e boardEntry) boardEntry {
 		return set(groupWorking, "pull request open")
 	case e.it != nil && e.it.State == backlog.Queued:
 		return set(groupQueued, "queued")
+	case e.it != nil && starting(e.it):
+		// Its box isn't listed yet: still being made, as its log says.
+		why := "starting"
+		if log := m.startLogs[e.it.Current().Box]; log != nil {
+			line := lastLine(log.String())
+			if i := strings.LastIndex(line, "\r"); i >= 0 {
+				line = strings.TrimSpace(line[i+1:]) // a progress line redrawn in place
+			}
+			if line != "" {
+				why += ": " + line
+			}
+		}
+		return set(groupWorking, why)
 	}
 	return set(groupNeedsYou, "its session is gone")
 }
@@ -229,7 +242,7 @@ var boardView = &tableView{
 	empty:    "Nothing on the board. Press n to add a task.",
 	hotkeys: []hotkey{
 		{"enter", "open"}, {"n", "new"}, {"a", "agent"}, {"m", "merge"}, {"r", "redo"},
-		{"P", "push+PR"}, {"o", "open PR"}, {"y", "json"}, {"ctrl-d", "delete"},
+		{"P", "push+PR"}, {"o", "open PR"}, {"L", "start log"}, {"y", "json"}, {"ctrl-d", "delete"},
 	},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
@@ -255,8 +268,11 @@ var boardView = &tableView{
 					// the row is where it is -- off the screen.
 					task = fmt.Sprintf("  #%d %s", e.it.ID, truncateLine(firstLine(e.it.Goal), boardTaskWidth))
 				}
-				if e.s != nil {
+				switch {
+				case e.s != nil:
 					box = e.s.Box
+				case e.it != nil && e.it.Current() != nil:
+					box = e.it.Current().Box // still starting, or gone
 				}
 				if e.prN != 0 {
 					pr = "#" + strconv.Itoa(e.prN)
@@ -378,7 +394,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		e = m.boardEntry(r.key)
 	}
 	switch key {
-	case "enter", "a", "m", "r", "P", "o", "y", "ctrl+d":
+	case "enter", "a", "m", "r", "P", "o", "L", "y", "ctrl+d":
 		if e == nil {
 			return m, nil, true // a heading, or nothing
 		}
@@ -429,6 +445,9 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 			return m, m.fail("P pushes a session's branch; this task has no session"), true
 		}
 		return m, tea.Batch(m.openPR(*e.s), m.say("pushing %s and opening a pull request…", e.s.Box)), true
+	case "L":
+		next, cmd = m.showStartLog(*e)
+		return next, cmd, true
 	case "o":
 		if u := e.prURL(); u != "" {
 			openbrowser(u)
@@ -541,7 +560,12 @@ func (m tuiModel) pickUp(it *backlog.Item) (tea.Model, tea.Cmd) {
 	github, note := detachedGitHub()
 	args = append(append(args, "--detach"), github...)
 	said := fmt.Sprintf("#%d started on %s: enter attaches%s", id, box, note)
-	return m, tea.Batch(record, m.backgroundChild(recorded, id, fmt.Sprintf("#%d", id), box, args, said))
+	if m.startLogs == nil {
+		m.startLogs, m.startsGoing = map[string]*tailBuffer{}, map[string]bool{}
+	}
+	log := &tailBuffer{max: 256 << 10}
+	m.startLogs[box], m.startsGoing[box] = log, true
+	return m, tea.Batch(record, m.backgroundChild(recorded, id, fmt.Sprintf("#%d", id), box, args, said, log), m.spinIfBusy())
 }
 
 // detachedGitHub is how a session started without you reaches GitHub,
@@ -560,6 +584,31 @@ func detachedGitHub() (args []string, note string) {
 		}
 	}
 	return []string{"--github", "store"}, ""
+}
+
+// showStartLog is L on a row: what onctl agent printed starting its
+// session -- making the box, cloning, starting the agent -- as it goes.
+func (m tuiModel) showStartLog(e boardEntry) (tea.Model, tea.Cmd) {
+	box := ""
+	switch {
+	case e.s != nil:
+		box = e.s.Box
+	case e.it != nil && e.it.Last() != nil:
+		box = e.it.Last().Box
+	}
+	log := m.startLogs[box]
+	if log == nil {
+		return m, m.fail("no start log here: L shows a session this tui started")
+	}
+	lines := func(m *tuiModel) []string {
+		out := strings.Split(strings.TrimRight(log.String(), "\n"), "\n")
+		if m.startsGoing[box] {
+			out = append(out, "", "… still starting")
+		}
+		return out
+	}
+	m.push(page{kind: pageText, title: box + " start", lines: lines(&m), refresh: lines})
+	return m, nil
 }
 
 // sessionArgs is the `onctl agent` command line of a session the Board

@@ -395,6 +395,10 @@ type tuiModel struct {
 	branchPRs    map[string]int       // pull request numbers found from a branch, by branchKey
 	prsAt        time.Time            // when they were looked up
 	redoItem     int                  // the task r on the Board is for, 0 for none
+	// startLogs is what each session the Board started printed while
+	// starting, by box (L shows it); startsGoing the boxes still starting.
+	startLogs   map[string]*tailBuffer
+	startsGoing map[string]bool
 
 	pages      []page // the navigation stack; the last is shown
 	filter     textinput.Model
@@ -621,7 +625,7 @@ func (m tuiModel) tick() tea.Cmd {
 // busy reports whether something is in flight, i.e. the spinner should
 // turn.
 func (m tuiModel) busy() bool {
-	return len(m.loading) > 0 || len(m.pending) > 0
+	return len(m.loading) > 0 || len(m.pending) > 0 || len(m.startsGoing) > 0
 }
 
 // spinIfBusy starts the spinner when work begins and it isn't turning.
@@ -689,6 +693,11 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.busy() {
 			m.spinning = false
 			return m, nil
+		}
+		if p := m.top(); p.kind == pageText && p.refresh != nil && len(m.startsGoing) > 0 {
+			if lines := p.refresh(&m); lines != nil {
+				p.lines = lines // a start's log, as it comes
+			}
 		}
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
@@ -842,6 +851,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.refresh()
 
 	case tuiClaudeDoneMsg:
+		delete(m.startsGoing, msg.box)
 		if msg.err != nil {
 			why := claudeFailure(msg.stderr, msg.err)
 			if end := m.endFailedRun(msg.item, msg.box, why); end != nil {
