@@ -17,6 +17,34 @@ only carries the binary; it isn't for running onctl in a container.
 | `latest` | the latest release |
 | `v0.1.43` | that release |
 
+## When podman already goes to the mirror
+
+If `podman pull nginx/nginx:latest` works on the host, its podman is set up
+to use the mirror, and `cdalar/onctl` works the same way:
+
+```bash
+podman pull cdalar/onctl:latest
+id=$(podman create cdalar/onctl:latest)
+mkdir -p ~/.local/bin
+podman cp $id:/onctl ~/.local/bin/onctl
+podman rm $id
+
+onctl version
+```
+
+The same commands update it later. To use `onctl update` instead, it needs
+the mirror's address, since it doesn't read podman's settings. podman shows
+it on the `Trying to pull ...` line, or, when it is set up as a mirror of
+docker.io, in its configuration:
+
+```bash
+podman info --format '{{json .Registries}}'
+cat /etc/containers/registries.conf /etc/containers/registries.conf.d/*.conf
+```
+
+Put `/cdalar/onctl` after the address (`location`) found there, and see
+[Configure `onctl update`](#configure-onctl-update).
+
 ## Find the image's name on your mirror
 
 It is your mirror's address, then `cdalar/onctl`. In Artifactory, with a
@@ -38,7 +66,8 @@ Docker or podman copies the binary out of the image (for podman, put
 image=artifactory.example.com/docker-hub/cdalar/onctl
 
 docker login artifactory.example.com     # only if the mirror needs it
-id=$(docker create $image:latest)        # or :v0.1.43
+docker pull $image:latest                # or :v0.1.43
+id=$(docker create $image:latest)
 mkdir -p ~/.local/bin
 docker cp $id:/onctl ~/.local/bin/onctl
 docker rm $id
@@ -53,6 +82,7 @@ onctl version
 (`darwin/amd64` on an Intel Mac):
 
 ```bash
+docker pull --platform darwin/arm64 $image:latest
 id=$(docker create --platform darwin/arm64 $image:latest)
 ```
 
