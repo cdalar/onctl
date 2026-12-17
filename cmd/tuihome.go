@@ -34,6 +34,7 @@ func homePage() page { return page{kind: pageHome, title: "home"} }
 
 // goHome makes Home the only page.
 func (m *tuiModel) goHome() {
+	m.clearFlash()
 	m.pages = []page{homePage()}
 	m.filter.SetValue("")
 }

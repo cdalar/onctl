@@ -125,7 +125,6 @@ func TestSettingsNeverWriteTheAPIKey(t *testing.T) {
 // :settings shows each value and where it came from; enter changes it in
 // onctl.yaml, and says so when the shell's variable still wins.
 func TestTUISettings(t *testing.T) {
-	tuiFlashFor = 0
 	path := withAgentConfig(t)
 	m := listed(t, tuiFixture(), 160, 40)
 	m, _ = press(t, m, ":")
@@ -201,7 +200,6 @@ func TestTUIProviderPickSaysWhy(t *testing.T) {
 // $VISUAL, else $EDITOR, flags and all, else vi -- and what you save there
 // is what the rows say once you're back.
 func TestTUISettingsEditFile(t *testing.T) {
-	tuiFlashFor = 0
 	path := withAgentConfig(t)
 	m := listed(t, tuiFixture(), 160, 40)
 	m, _ = press(t, m, ":")

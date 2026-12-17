@@ -44,7 +44,6 @@ func TestAgentsRegistry(t *testing.T) {
 // for what was already waiting when the Board opened), and from then on
 // the sessions are polled whichever view shows.
 func TestTUIBoardSessions(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	stubBacklogHere(t, &mergeForge{})
 	origNotify := notifyDesktop
@@ -265,7 +264,6 @@ func TestRunAttachScript(t *testing.T) {
 // opened, its URL flashed -- and pressing it again doesn't open a second
 // one; a box that can't be reached says so.
 func TestTUIRunsPushPR(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	root, log, _ := fakeRunBox(t)
 	dir, bare := boxProject(t, root)
 	stubBacklogHere(t, &mergeForge{})
@@ -301,7 +299,6 @@ func TestTUIRunsPushPR(t *testing.T) {
 // so), r asks what to change on a session's pull request and starts a
 // session on its branch.
 func TestTUIBoardSessionKeys(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	fakeRunBox(t)
 	stubBacklogHere(t, &mergeForge{})
@@ -333,9 +330,8 @@ func TestTUIBoardSessionKeys(t *testing.T) {
 	_, cmd := press(t, m, "enter")
 	assert.NotNil(t, cmd)
 	m.top().selected = "s:gone"
-	m, cmd = press(t, m, "enter")
+	m, _ = press(t, m, "enter")
 	assert.Equal(t, "can't reach gone", m.flash)
-	assert.NotNil(t, cmd, "the flash's timer")
 	m = ack(t, m)
 
 	// The help page explains the Board.

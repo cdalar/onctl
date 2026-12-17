@@ -68,10 +68,9 @@ func (noSessions) List(context.Context) ([]boxrun.Run, error) { return nil, nil 
 // requests.
 func openBoard(t *testing.T) tuiModel {
 	t.Helper()
-	old, oldSrc := tuiFlashFor, runsSource
-	tuiFlashFor = time.Millisecond
+	oldSrc := runsSource
 	runsSource = func() controlplane.Runs { return noSessions{} }
-	t.Cleanup(func() { tuiFlashFor, runsSource = old, oldSrc })
+	t.Cleanup(func() { runsSource = oldSrc })
 	m := listed(t, tuiFixture(), 160, 40)
 	return deliver(t, m, m.openView(boardView))
 }

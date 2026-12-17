@@ -19,7 +19,6 @@ import (
 // project active, and again none; a asks which box, offering the
 // project's own; enter shows its details.
 func TestTUIReposGroups(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	now := time.Now()
 	withProjects(t, []ghRepo{
@@ -121,7 +120,6 @@ func TestTUIProjectRowBoardTally(t *testing.T) {
 // be expected to write -- as `onctl agent --project P --bootstrap --repo
 // R`. On a heading it says where + works.
 func TestTUIAddRepoToProject(t *testing.T) {
-	tuiFlashFor = time.Millisecond
 	withCloudProvider(t, "hetzner")
 	now := time.Now()
 	withProjects(t, []ghRepo{
