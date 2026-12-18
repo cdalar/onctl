@@ -109,9 +109,7 @@ func TestSettingsNeverWriteTheAPIKey(t *testing.T) {
 	before, _ := os.ReadFile(path)
 	m := listed(t, tuiFixture(), 140, 40)
 	_ = m.openView(settingsView)
-	for m.currentRow().key != "apiKey" {
-		m, _ = press(t, m, "j")
-	}
+	m.top().selected = "apiKey"
 	assert.Regexp(t, `API key\s+set\s`, m.View())
 	assert.NotContains(t, m.View(), "sk-secret")
 	m, _ = press(t, m, "enter")
@@ -131,7 +129,7 @@ func TestTUISettings(t *testing.T) {
 	m = typeIn(t, m, "settings")
 	m, _ = press(t, m, "enter")
 	require.Equal(t, settingsView, m.top().view)
-	assert.Equal(t, "g:BOXES provider egress boot g:AGENT name mux harness agentBin g:LLM llmBaseURL llmModel apiKey g:REPOS reposFrom azureDevOps azureLogin g:CONFIG file", keys(m.rows()))
+	assert.Equal(t, "g:Boxes provider egress boot g:Agent name mux harness agentBin g:LLM llmBaseURL llmModel apiKey g:Repos reposFrom azureDevOps azureLogin g:Config file", keys(m.rows()))
 	assert.Equal(t, "provider", m.currentRow().key, "the cursor starts past the first heading")
 	assert.Contains(t, m.View(), path, "the file it writes is shown")
 
@@ -173,22 +171,45 @@ func TestTUISettings(t *testing.T) {
 	assert.Regexp(t, `Agent\s+claude-code\s+ONCTL_AGENT`, m.View())
 }
 
-// Settings are grouped: the cursor passes over a group's heading, and the
-// / filter keeps a heading over its rows that match, and only those.
-func TestTUISettingsGroups(t *testing.T) {
+// Settings are boxes in a grid, as Home's tiles: at 200 columns two
+// across (Boxes | Agent, LLM | Repos, Config). up and down move within a
+// box and on to the one above or below it, left and right to the box
+// beside; the / filter keeps only the boxes with rows that match.
+func TestTUISettingsBoxes(t *testing.T) {
 	withAgentConfig(t)
-	m := listed(t, tuiFixture(), 160, 40)
+	m := listed(t, tuiFixture(), 200, 40)
+	_ = m.openView(settingsView)
+	assert.Equal(t, "provider", m.currentRow().key)
+	assert.Contains(t, m.View(), "╭─ Boxes ")
+
+	for _, step := range []struct{ key, want, why string }{
+		{"l", "name", "right: the Agent box, beside Boxes"},
+		{"j", "mux", "down within the box"},
+		{"h", "egress", "left: Boxes, on the same line"},
+		{"j", "boot", ""},
+		{"j", "llmBaseURL", "down past a box's end: the box below (LLM), not the one beside"},
+		{"k", "boot", "and back up into the end of the box above"},
+		{"tab", "name", "tab: the next box"},
+		{"shift+tab", "provider", ""},
+	} {
+		m, _ = press(t, m, step.key)
+		assert.Equal(t, step.want, m.currentRow().key, "%s: %s", step.key, step.why)
+	}
+
+	// One box across when narrow: down runs through every box in turn.
+	m = listed(t, tuiFixture(), 100, 40)
 	_ = m.openView(settingsView)
 	m.top().selected = "boot"
 	m, _ = press(t, m, "j")
-	assert.Equal(t, "name", m.currentRow().key, "j steps over the AGENT heading")
-	m, _ = press(t, m, "k")
-	assert.Equal(t, "boot", m.currentRow().key, "k steps back over it")
+	assert.Equal(t, "name", m.currentRow().key, "one column: the box below Boxes is Agent")
+	m, _ = press(t, m, "l")
+	assert.Equal(t, "name", m.currentRow().key, "no box beside")
 
 	m, _ = press(t, m, "/")
 	m = typeIn(t, m, "multiplexer")
 	m, _ = press(t, m, "enter")
-	assert.Equal(t, "g:AGENT mux", keys(m.rows()))
+	assert.Equal(t, "g:Agent mux", keys(m.rows()))
+	assert.NotContains(t, m.View(), "╭─ Boxes ")
 }
 
 // The provider pick greys what this host can't run, with why, and says

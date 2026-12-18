@@ -306,6 +306,8 @@ func (m tuiModel) boxView() string {
 		title, lines = m.textPage(w, inner)
 	case m.top().kind == pageHome:
 		title, lines = m.homeView(w, inner)
+	case m.top().view == settingsView:
+		title, lines = m.settingsBoxes(w, inner)
 	default:
 		title, lines = m.table(w, inner)
 	}

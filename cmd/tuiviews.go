@@ -68,6 +68,7 @@ var rowKeys = map[string]string{
 	"d":      "describe", // VMs only: enter is the shell there
 	"+":      "add to project",
 	"L":      "start log", // Board: what a session printed starting (l is right, as in vi)
+	"←↑↓→":   "move",      // Settings: across its boxes, as on Home
 }
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is
