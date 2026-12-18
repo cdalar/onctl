@@ -774,6 +774,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotProjects(msg.projects)
 		case "runs":
 			m.gotRuns(msg.runs)
+			// The sessions come after the tasks (ssh is slower): theirs
+			// are looked up once they are here too, no more often than
+			// prRefreshEvery.
+			if m.prsAt.IsZero() || time.Since(m.prsAt) >= prRefreshEvery {
+				cmd = tea.Batch(cmd, m.listPRs())
+			}
 		case "backlog":
 			m.backlog, m.backlogAt = msg.backlog, time.Now()
 			paced := m.backlogPaced

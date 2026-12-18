@@ -71,18 +71,23 @@ func (e boardEntry) key() string {
 	return "s:" + e.s.Box
 }
 
-// prURL is the entry's pull request on GitHub, "" without one.
+// prURL is the entry's pull request, "" without one.
 func (e boardEntry) prURL() string {
 	if e.s != nil && e.s.PR != "" {
 		return e.s.PR
 	}
-	if e.prN != 0 {
-		return fmt.Sprintf("https://github.com/%s/pull/%d", e.repo, e.prN)
+	switch {
+	case e.prN == 0:
+		return ""
+	case boxrun.IsAzureDevOps(e.repo):
+		return fmt.Sprintf("%s/pullrequest/%d", e.repo, e.prN)
 	}
-	return ""
+	return fmt.Sprintf("https://github.com/%s/pull/%d", e.repo, e.prN)
 }
 
-var prNumber = regexp.MustCompile(`/pull/(\d+)`)
+// prNumber finds the number in a pull request's URL: GitHub's .../pull/N,
+// Azure DevOps' .../pullrequest/N.
+var prNumber = regexp.MustCompile(`/pull(?:request)?/(\d+)(?:$|[/?#])`)
 
 // prOf is the pull request number in a session's PR URL, 0 for none.
 func prOf(url string) int {
@@ -141,9 +146,10 @@ func (m *tuiModel) boardEntries() []boardEntry {
 func branchKey(repo, branch string) string { return strings.ToLower(repo) + "@" + branch }
 
 // lookUpBranch reports whether e's pull request is to be found from its
-// branch: it has none yet, and a branch of its own on GitHub.
+// branch: it has none yet, and a branch of its own -- the one the box is
+// on now, which an agent may have switched to.
 func (e boardEntry) lookUpBranch() bool {
-	return e.prN == 0 && e.branch != "" && e.branch != "main" && e.branch != "master" && !strings.Contains(e.repo, "://")
+	return e.prN == 0 && e.branch != "" && e.branch != "main" && e.branch != "master"
 }
 
 // withBranchPR is e with the pull request its branch heads, when that's
@@ -331,27 +337,25 @@ func (m *tuiModel) listBoard() tea.Cmd {
 	return tea.Batch(m.list("runs"), m.list("backlog"))
 }
 
-// listPRs looks the Board's pull requests up on GitHub: state, checks,
-// head. Azure DevOps' aren't, yet.
+// listPRs looks the Board's pull requests up, on GitHub and on Azure
+// DevOps: state, checks, head -- and, for a session that didn't say, which
+// pull request its branch heads.
 func (m *tuiModel) listPRs() tea.Cmd {
 	if m.loading["prs"] {
 		return nil
 	}
-	type ref struct {
-		repo string
-		n    int
-	}
-	var refs []ref
-	var branches []boardEntry
+	var gh, ado []boardEntry
 	for _, e := range m.boardEntries() {
-		switch {
-		case e.prN != 0 && !strings.Contains(e.repo, "://"):
-			refs = append(refs, ref{e.repo, e.prN})
-		case e.lookUpBranch():
-			branches = append(branches, e)
+		if e.prN == 0 && !e.lookUpBranch() {
+			continue
+		}
+		if boxrun.IsAzureDevOps(e.repo) {
+			ado = append(ado, e)
+		} else {
+			gh = append(gh, e)
 		}
 	}
-	if len(refs) == 0 && len(branches) == 0 {
+	if len(gh) == 0 && len(ado) == 0 {
 		return nil
 	}
 	m.loading["prs"] = true
@@ -359,27 +363,56 @@ func (m *tuiModel) listPRs() tea.Cmd {
 		ctx, cancel := backlogCtx(context.Background())
 		defer cancel()
 		msg := tuiListMsg{resource: "prs", prs: map[string]*forge.PR{}, byBranch: map[string]int{}}
-		code, err := backlogForge(ctx)
-		if err != nil {
-			msg.err = err
-			return msg
-		}
-		if find, ok := code.(forge.BranchPRs); ok {
-			for _, e := range branches {
-				if n, err := find.PRForBranch(ctx, e.repo, e.branch); err == nil && n != 0 {
-					msg.byBranch[branchKey(e.repo, e.branch)] = n
-					refs = append(refs, ref{e.repo, n})
-				}
-			}
-		}
-		for _, r := range refs {
-			pr, err := code.PR(ctx, r.repo, r.n, "")
+		if len(gh) > 0 {
+			code, err := backlogForge(ctx)
 			if err != nil {
-				continue // shown as an open pull request, its checks unknown
+				msg.err = err
+			} else {
+				lookUpPRs(ctx, code, gh, func(e boardEntry) string { return e.repo }, false, &msg)
 			}
-			msg.prs[prKey(r.repo, r.n)] = pr
+		}
+		for _, e := range ado {
+			collection, repo, err := forge.AzureRepoURL(e.repo)
+			if err != nil {
+				continue
+			}
+			pat, _ := azureDevOpsLogin(e.repo)
+			lookUpPRs(ctx, boardAzure(collection, pat), []boardEntry{e}, func(boardEntry) string { return repo }, true, &msg)
 		}
 		return msg
+	}
+}
+
+// boardAzure is the Board's Azure DevOps, on collection with pat. A
+// variable for tests.
+var boardAzure = func(collection, pat string) forge.Code { return forge.NewAzureDevOps(collection, pat) }
+
+// lookUpPRs finds entries' pull requests on code, which names a
+// repository as name(e) does, into msg by the Board's own keys: by the
+// branch for an entry that has no number, then how each is. One that
+// can't be read stays an open pull request, its checks unknown. withHead
+// gives the branch as the head: Azure DevOps needs it to say how far
+// behind it is, GitHub reads it from the pull request.
+func lookUpPRs(ctx context.Context, code forge.Code, entries []boardEntry, name func(boardEntry) string, withHead bool, msg *tuiListMsg) {
+	find, _ := code.(forge.BranchPRs)
+	for _, e := range entries {
+		n := e.prN
+		if n == 0 && find != nil {
+			if found, err := find.PRForBranch(ctx, name(e), e.branch); err == nil && found != 0 {
+				n = found
+				msg.byBranch[branchKey(e.repo, e.branch)] = n
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		head := ""
+		if withHead {
+			head = e.branch
+		}
+		if pr, err := code.PR(ctx, name(e), n, head); err == nil {
+			msg.prs[prKey(e.repo, n)] = pr
+		}
 	}
 }
 

@@ -237,3 +237,25 @@ func TestAzureUpdateBranchConflictLeavesTheBranch(t *testing.T) {
 		assert.NotContains(t, c.Method+" "+c.URI, "POST "+azRepo+"/refs")
 	}
 }
+
+// The newest pull request from a branch, open or not, is found by its
+// ref; none is 0.
+func TestAzurePRForBranch(t *testing.T) {
+	a, seen := fakeAzure(t, map[string]func(int) (int, string){
+		"GET /DefaultCollection/Web Shop/_apis/git/repositories/api/pullrequests": func(n int) (int, string) {
+			if n == 0 {
+				return 200, `{"value":[{"pullRequestId":26},{"pullRequestId":3}],"count":2}`
+			}
+			return 200, `{"value":[],"count":0}`
+		},
+	})
+	n, err := a.PRForBranch(t.Context(), "Web Shop/api", "fix-discount-bounds")
+	require.NoError(t, err)
+	assert.Equal(t, 26, n)
+	assert.Contains(t, (*seen)[0].URI, "searchCriteria.sourceRefName=refs%2Fheads%2Ffix-discount-bounds")
+	assert.Contains(t, (*seen)[0].URI, "searchCriteria.status=all")
+
+	n, err = a.PRForBranch(t.Context(), "Web Shop/api", "nothing")
+	require.NoError(t, err)
+	assert.Zero(t, n)
+}
