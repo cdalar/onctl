@@ -317,7 +317,8 @@ func projectSession(ctx context.Context, o *boxrun.Options, repos, cloned []stri
 	// DirSet: a box holding something else is refused, not worked on.
 	o.Repos, o.DirSet = cloned, true
 	o.AttachHint = projectAttachHint(repos, claudeBox)
-	instruct(o, project.SessionPrompt(cloned[n], dirs[n], ts))
+	ledger, _ := backlogLocalFor(cloned[n]).Ledger() // "": its tasks are in a file here, out of the box's reach
+	instruct(o, project.SessionPrompt(cloned[n], dirs[n], ts, ledger != ""))
 	return nil
 }
 

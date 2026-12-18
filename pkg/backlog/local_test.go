@@ -2,10 +2,12 @@ package backlog
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/cdalar/onctl/pkg/forge"
+	"github.com/cdalar/onctl/pkg/project"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -110,18 +112,98 @@ func TestLocalItemCommands(t *testing.T) {
 	assert.Equal(t, Limits{Global: 3, PerRepo: 1}, lim)
 }
 
-// A project's backlog is its ledger for good: neither a ledger nor
-// repositories set by hand move it elsewhere.
+// A project's backlog never moves to repositories' issues or another
+// ledger by hand. Its tasks are kept in the file unless this machine
+// listed them from its issues before (their index is here): a project
+// made before the file could hold them keeps them where they are.
 func TestLocalProject(t *testing.T) {
 	l := &Local{Path: filepath.Join(t.TempDir(), "backlog.json"), Command: "onctl", Project: "acme/shop-project"}
-	got, err := l.Ledger()
-	if err != nil || got != "acme/shop-project" {
-		t.Fatalf("Ledger() = %q, %v", got, err)
+	where, err := l.KeptIn()
+	require.NoError(t, err)
+	assert.Equal(t, InFile, where, "a new project's tasks stay off the forge")
+	ledger, err := l.Ledger()
+	require.NoError(t, err)
+	assert.Empty(t, ledger)
+	s, err := l.Store(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, File(l.Path), s)
+
+	require.NoError(t, os.WriteFile(l.Path+".index", []byte("{}"), 0o600))
+	where, _ = l.KeptIn()
+	assert.Equal(t, InIssues, where, "listed from its issues before: still there")
+	ledger, _ = l.Ledger()
+	assert.Equal(t, "acme/shop-project", ledger)
+
+	require.NoError(t, l.SetKeptIn(InFile))
+	where, _ = l.KeptIn()
+	assert.Equal(t, InFile, where, "said: the index no longer decides")
+	assert.Error(t, l.SetKeptIn("work items"))
+	assert.Error(t, l.SetLedger("acme/other-project"), "SetLedger moved a project's backlog")
+	assert.Error(t, l.SetRepos([]string{"acme/web"}), "SetRepos moved a project's backlog")
+	_, err = (&Local{Path: l.Path}).KeptIn()
+	assert.Error(t, err, "this machine's own backlog has repos and ledger instead")
+}
+
+// In the file, a task on a repository the project's project.yaml doesn't
+// list is refused, as its issue would be on the ledger; and nothing is
+// asked of the forge's issues.
+func TestLocalProjectFileChecksRepos(t *testing.T) {
+	ctx := context.Background()
+	f := newMemForge()
+	l := local(t, f)
+	l.Project = "acme/shop-project"
+	l.ReadProject = func(context.Context) (*project.Project, error) {
+		return project.Parse([]byte(ledgerProject))
 	}
-	if err := l.SetLedger("acme/other-project"); err == nil {
-		t.Error("SetLedger moved a project's backlog")
+	it, err := l.Add(ctx, "acme/web", "fix the bug", "", "", 0)
+	require.NoError(t, err)
+	assert.Equal(t, 1, it.ID)
+	_, err = l.Add(ctx, "acme/elsewhere", "g", "", "", 0)
+	assert.ErrorContains(t, err, "isn't a repository of the project shop")
+	q, err := l.Load(ctx)
+	require.NoError(t, err)
+	assert.Len(t, q.Items, 1, "the refused task isn't kept")
+	assert.Empty(t, f.calls, "the forge's issues are neither read nor written")
+}
+
+// Moving a project's tasks out of its issues copies the open ones into
+// the file under the numbers they had, with their runs, and keeps them
+// there; the issues are only read -- they stay open, unchanged.
+func TestLocalMoveToFile(t *testing.T) {
+	ctx := context.Background()
+	f := &fileTasks{memForge: newMemForge(), files: map[string]string{"acme/shop-project:project.yaml": ledgerProject}}
+	l := &Local{Path: filepath.Join(t.TempDir(), "backlog.json"), Command: "onctl", Project: "acme/shop-project",
+		Tasks: func(context.Context) (forge.Tasks, error) { return f, nil }}
+	f.addIssue("acme/shop-project", forge.Issue{Title: "fix the bug", Labels: []string{Label, "onctl:queued", RepoLabel + "web"}})
+	f.addIssue("acme/shop-project", forge.Issue{Title: "add a page", Labels: []string{Label, "onctl:needs-you", RepoLabel + "api"}})
+	require.NoError(t, l.SetKeptIn(InIssues))
+	before, err := l.Load(ctx)
+	require.NoError(t, err)
+	require.Len(t, before.Items, 2)
+	f.calls = nil
+
+	moved, err := l.MoveToFile(ctx)
+	require.NoError(t, err)
+	require.Len(t, moved, 2)
+	assert.Empty(t, f.calls, "nothing written to the forge")
+	where, _ := l.KeptIn()
+	assert.Equal(t, InFile, where)
+	q, err := l.Load(ctx)
+	require.NoError(t, err)
+	require.Len(t, q.Items, 2)
+	for _, it := range before.Items {
+		got := q.Item(it.ID)
+		require.NotNil(t, got, "#%d keeps its number", it.ID)
+		assert.Equal(t, it.Goal, got.Goal)
+		assert.Equal(t, it.State, got.State)
+		assert.Equal(t, it.Repo, got.Repo)
+		assert.NotEmpty(t, got.Repo)
 	}
-	if err := l.SetRepos([]string{"acme/web"}); err == nil {
-		t.Error("SetRepos moved a project's backlog")
-	}
+	added, err := l.Add(ctx, "acme/web", "next", "", "", 0) // no ReadProject here: not checked
+	require.NoError(t, err)
+	assert.Greater(t, added.ID, 2, "new numbers follow the moved ones")
+
+	again, err := l.MoveToFile(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, again, "in the file already: nothing to move")
 }

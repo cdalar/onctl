@@ -34,7 +34,8 @@ it works the tasks: a session you start (onctl agent) does.
 The backlog is in ~/.onctl/backlog.json until onctl backlog repos names
 repositories: then it's their open issues labelled onctl, with an item's
 state and priority as labels, so anything that reads those issues can
-pick its tasks up.
+pick its tasks up. A project's is a file of its own on this machine,
+unless onctl backlog kept says its issues.
 
   onctl backlog add --repo owner/name "bump Go and fix what breaks"
   onctl backlog                     # list it
@@ -356,7 +357,7 @@ func init() {
 	backlogMergeCmd.Flags().StringVar(&backlogMethod, "method", "squash", "merge, squash or rebase")
 	backlogCmd.PersistentFlags().StringVar(&backlogProjectFlag, "project", "", "a project's backlog (shop, owner/shop or owner/shop-project; default: the active project, onctl project use, else this machine's own)")
 	backlogCmd.AddCommand(backlogLsCmd, backlogAddCmd, backlogMergeCmd, backlogCancelCmd,
-		backlogReposCmd, backlogLedgerCmd, backlogImportCmd)
+		backlogReposCmd, backlogLedgerCmd, backlogImportCmd, backlogKeptCmd)
 	rootCmd.AddCommand(backlogCmd)
 }
 

@@ -57,16 +57,20 @@ func TestPromptNoRepoNotes(t *testing.T) {
 
 // A session on an Azure DevOps project isn't told of a backlog in GitHub
 // issues, which it hasn't: it would run gh against a repository that
-// isn't on GitHub.
+// isn't on GitHub. Nor is one whose project keeps its tasks in a file on
+// this machine: an issue it opened would never be read.
 func TestSessionPromptAzureDevOps(t *testing.T) {
-	got := SessionPrompt("https://ado/c/p/_git/shop-project", "/root/workspace/shop-project", nil)
+	got := SessionPrompt("https://ado/c/p/_git/shop-project", "/root/workspace/shop-project", nil, true)
 	if strings.Contains(got, "gh api") || strings.Contains(got, "GitHub issues") {
 		t.Errorf("an Azure DevOps project's session is told of GitHub issues:\n%s", got)
 	}
 	if !strings.Contains(got, "Never merge the notes' pull request") || !strings.Contains(got, "When a task is done, record") {
 		t.Errorf("the rest of the prompt is missing:\n%s", got)
 	}
-	if gh := SessionPrompt("acme/shop-project", "/root/workspace/shop-project", nil); !strings.Contains(gh, "gh api repos/acme/shop-project/issues") {
+	if gh := SessionPrompt("acme/shop-project", "/root/workspace/shop-project", nil, true); !strings.Contains(gh, "gh api repos/acme/shop-project/issues") {
 		t.Errorf("a GitHub project lost its backlog:\n%s", gh)
+	}
+	if local := SessionPrompt("acme/shop-project", "/root/workspace/shop-project", nil, false); strings.Contains(local, "gh api") || strings.Contains(local, "GitHub issues") {
+		t.Errorf("a project whose tasks are in a file here is told to open issues:\n%s", local)
 	}
 }
