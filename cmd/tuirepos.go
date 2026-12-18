@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -308,7 +309,7 @@ func (m *tuiModel) repoRow(repo, project string) tableRow {
 	}
 	r := m.repo(repo)
 	if r == nil {
-		return tableRow{key: key, cells: []string{indent + repo, "", "", "", ""}}
+		return tableRow{key: key, cells: []string{indent + repoLabel(repo), "", "", "", ""}}
 	}
 	state := repoVisibility(*r)
 	if r.Archived {
@@ -549,6 +550,25 @@ func (m *tuiModel) describeRepoRow(repo string) tea.Cmd {
 // instead: the browser build (browserrepos_js.go), which can't run
 // `onctl agent`, starts a local LLM session there.
 var repoInPage func(m tuiModel, repo string) (tea.Model, tea.Cmd)
+
+// repoLabel is how Repos and the Board name repo: owner/name on GitHub,
+// project/name on Azure DevOps -- its URL, the server and collection
+// included, is the row's key and in the commands, not on the screen.
+func repoLabel(repo string) string {
+	if !boxrun.IsAzureDevOps(repo) {
+		return repo
+	}
+	base, name, ok := strings.Cut(repo, "/_git/")
+	if !ok {
+		return repo
+	}
+	project := base[strings.LastIndex(base, "/")+1:]
+	label := project + "/" + name
+	if l, err := url.PathUnescape(label); err == nil {
+		label = l
+	}
+	return label
+}
 
 // repoBoxPrefix is the first part of a box name for repo: its name,
 // as a name part.
