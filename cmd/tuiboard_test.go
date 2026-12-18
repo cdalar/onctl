@@ -604,3 +604,54 @@ func TestTUIBoardPickUpGitHub(t *testing.T) {
 		})
 	}
 }
+
+// A session on Azure DevOps whose agent opened its pull request itself --
+// from a branch it switched to, not onctl's -- gets its number on the
+// Board too: Azure DevOps is asked for the pull request the box's branch
+// heads now, by the repository's project/name in its collection, and GitHub
+// isn't asked for it. o opens it on Azure DevOps.
+func TestTUIBoardFindsAzureDevOpsPR(t *testing.T) {
+	const repo = "https://ado.internal/DefaultCollection/proj/_git/invoice"
+	stubBacklogHere(t, &mergeForge{})
+	backlogForge = func(context.Context) (forge.Code, error) {
+		t.Error("GitHub asked about an Azure DevOps pull request")
+		return nil, errors.New("no")
+	}
+	f := &mergeForge{branches: map[string]int{"fix-discount-bounds": 26},
+		prs: map[int]*forge.PR{26: {State: "OPEN", Mergeable: "MERGEABLE", Base: "main", Checks: "none"}}}
+	var asked []string
+	saved := boardAzure
+	t.Cleanup(func() { boardAzure = saved })
+	boardAzure = func(collection, pat string) forge.Code {
+		asked = append(asked, collection+" "+pat)
+		return f
+	}
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat")
+
+	m := openBoard(t)
+	m.forge = forgeAzure
+	next, cmd := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "b1", Repo: repo, Branch: "fix-discount-bounds", Status: "done"}}})
+	m = deliver(t, next.(tuiModel), cmd) // the sessions' arrival looks their pull requests up
+
+	assert.Equal(t, []string{"https://ado.internal/DefaultCollection ado-pat"}, asked)
+	e := m.boardEntry("s:b1")
+	require.NotNil(t, e)
+	assert.Equal(t, 26, e.prN)
+	assert.Equal(t, repo+"/pullrequest/26", e.prURL())
+	var row []string
+	for _, r := range m.rows() {
+		if r.key == "s:b1" {
+			row = r.cells
+		}
+	}
+	require.NotNil(t, row)
+	assert.Equal(t, "#26", row[3], "the PR column")
+}
+
+// A pull request's number is read from GitHub's URLs and Azure DevOps'.
+func TestPROf(t *testing.T) {
+	assert.Equal(t, 12, prOf("https://github.com/o/r/pull/12"))
+	assert.Equal(t, 26, prOf("https://ado.internal/DefaultCollection/proj/_git/invoice/pullrequest/26"))
+	assert.Equal(t, 0, prOf("https://ado.internal/DefaultCollection/proj/_git/invoice/pullrequests"))
+	assert.Equal(t, 0, prOf(""))
+}

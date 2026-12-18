@@ -104,6 +104,32 @@ func (a *AzureDevOps) PR(ctx context.Context, repo string, n int, head string) (
 	return pr, nil
 }
 
+// PRForBranch is the number of repo's newest pull request from branch,
+// open or not; 0 for none.
+func (a *AzureDevOps) PRForBranch(ctx context.Context, repo, branch string) (int, error) {
+	base, err := a.repoURL(repo)
+	if err != nil {
+		return 0, err
+	}
+	raw, err := a.do(ctx, http.MethodGet, fmt.Sprintf("%s/pullrequests?searchCriteria.sourceRefName=%s&searchCriteria.status=all&$top=1&api-version=%s",
+		base, url.QueryEscape("refs/heads/"+branch), azureAPI), nil)
+	if err != nil {
+		return 0, err
+	}
+	var l struct {
+		Value []struct {
+			ID int `json:"pullRequestId"`
+		} `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return 0, fmt.Errorf("reading Azure DevOps' pull requests: %w", err)
+	}
+	if len(l.Value) == 0 {
+		return 0, nil
+	}
+	return l.Value[0].ID, nil
+}
+
 // PRBranch is pull request n's branch, its status (active, completed or
 // abandoned), and whether the branch is in a fork of repo.
 func (a *AzureDevOps) PRBranch(ctx context.Context, repo string, n int) (branch, status string, fork bool, err error) {
