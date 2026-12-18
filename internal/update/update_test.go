@@ -2,10 +2,12 @@ package update
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -120,4 +122,34 @@ func TestCheck_DoesNotCacheFailures(t *testing.T) {
 	require.Error(t, err)
 	_, statErr := os.Stat(stateFile)
 	assert.True(t, os.IsNotExist(statErr))
+}
+
+// The edge release's notes name the commit its assets were built from;
+// the edge tag moves before the assets do, so it is the notes that count.
+func TestEdgeCommit_FromReleaseNotes(t *testing.T) {
+	sha := strings.Repeat("cd", 20)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"tag_name":"edge","body":"Automated, unsigned build of main @ %s. Not a tagged release."}`, sha)
+	}))
+	defer srv.Close()
+	old := EdgeURL
+	EdgeURL = srv.URL
+	defer func() { EdgeURL = old }()
+
+	commit, err := EdgeCommit(context.Background(), http.DefaultClient)
+	require.NoError(t, err)
+	assert.Equal(t, sha, commit)
+}
+
+func TestCommit(t *testing.T) {
+	for build, want := range map[string]string{
+		"v0.1.45-edge-4f18713": "4f18713",
+		"v0.1.44-1348e0b":      "1348e0b",
+		"Not Set":              "",
+		"1348e0b":              "",
+	} {
+		got, ok := Commit(build)
+		assert.Equal(t, want, got, build)
+		assert.Equal(t, want != "", ok, build)
+	}
 }

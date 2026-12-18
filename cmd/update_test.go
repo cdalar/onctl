@@ -26,6 +26,7 @@ import (
 // this platform's archive and checksums.txt.
 type fakeReleases struct {
 	latest string
+	edge   string // the commit the edge release's notes name
 	files  map[string][]byte // "<tag>/<asset>"
 }
 
@@ -37,6 +38,10 @@ func newFakeReleases(t *testing.T) *fakeReleases {
 			_, _ = fmt.Fprintf(w, `{"tag_name":%q}`, f.latest)
 			return
 		}
+		if r.URL.Path == "/edge" {
+			_, _ = fmt.Fprintf(w, `{"tag_name":"edge","body":"Automated, unsigned build of main @ %s."}`, f.edge)
+			return
+		}
 		data, ok := f.files[r.URL.Path[len("/download/"):]]
 		if !ok {
 			http.NotFound(w, r)
@@ -45,9 +50,9 @@ func newFakeReleases(t *testing.T) *fakeReleases {
 		_, _ = w.Write(data)
 	}))
 	t.Cleanup(srv.Close)
-	oldAPI, oldDL := update.APIURL, update.DownloadURL
-	update.APIURL, update.DownloadURL = srv.URL+"/latest", srv.URL+"/download"
-	t.Cleanup(func() { update.APIURL, update.DownloadURL = oldAPI, oldDL })
+	oldAPI, oldEdge, oldDL := update.APIURL, update.EdgeURL, update.DownloadURL
+	update.APIURL, update.EdgeURL, update.DownloadURL = srv.URL+"/latest", srv.URL+"/edge", srv.URL+"/download"
+	t.Cleanup(func() { update.APIURL, update.EdgeURL, update.DownloadURL = oldAPI, oldEdge, oldDL })
 	return f
 }
 
@@ -192,4 +197,73 @@ func TestRunUpdate_RefusesDevelopmentBuild(t *testing.T) {
 
 	require.ErrorContains(t, err, "get.sh")
 	assert.Equal(t, "old binary", readFile(t, exe))
+}
+
+const edgeSHA = "a09b30cf25d8154451ebaa94d1bcef84f37255be"
+
+// --edge follows main, not version numbers: a release build, an older
+// edge build and a development build all move to the edge build.
+func TestRunUpdateEdge_InstallsEdgeBuild(t *testing.T) {
+	for _, version := range []string{"v0.1.44-1348e0b", "v0.1.45-edge-4f18713", "Not Set"} {
+		releases := newFakeReleases(t)
+		releases.publish(t, "edge", "onctl edge", "")
+		releases.edge = edgeSHA
+		exe := installedOnctl(t)
+
+		var out bytes.Buffer
+		require.NoError(t, runUpdateEdge(context.Background(), &out, http.DefaultClient, version, exe, "latest"), version)
+
+		assert.Equal(t, "onctl edge", readFile(t, exe), version)
+		assert.Contains(t, out.String(), "a09b30c", version)
+	}
+}
+
+// Already on the edge build's commit: reinstalling it on every run would
+// be the bug.
+func TestRunUpdateEdge_LeavesCurrentEdgeAlone(t *testing.T) {
+	releases := newFakeReleases(t)
+	releases.publish(t, "edge", "onctl edge", "")
+	releases.edge = edgeSHA
+	exe := installedOnctl(t)
+
+	var out bytes.Buffer
+	require.NoError(t, runUpdateEdge(context.Background(), &out, http.DefaultClient, "v0.1.45-edge-a09b30c", exe, "latest"))
+
+	assert.Equal(t, "old binary", readFile(t, exe))
+	assert.Contains(t, out.String(), "latest edge build")
+}
+
+// Edge is unsigned; checksums.txt is still all that vouches for it.
+func TestRunUpdateEdge_RefusesChecksumMismatch(t *testing.T) {
+	releases := newFakeReleases(t)
+	releases.publish(t, "edge", "tampered", fmt.Sprintf("%x", sha256.Sum256([]byte("another archive"))))
+	releases.edge = edgeSHA
+	exe := installedOnctl(t)
+
+	require.ErrorContains(t, runUpdateEdge(context.Background(), io.Discard, http.DefaultClient, "v0.1.44-1348e0b", exe, "latest"), "checksums.txt")
+	assert.Equal(t, "old binary", readFile(t, exe))
+}
+
+// GitHub holds only the latest edge build, so a pinned commit can only
+// come from the image; without one, say so rather than install latest.
+func TestRunUpdateEdge_CommitNeedsImage(t *testing.T) {
+	t.Setenv(update.ImageEnv, "")
+	exe := installedOnctl(t)
+
+	err := runUpdateEdge(context.Background(), io.Discard, http.DefaultClient, "v0.1.44-1348e0b", exe, "a09b30c")
+
+	require.ErrorContains(t, err, update.ImageEnv)
+	assert.Equal(t, "old binary", readFile(t, exe))
+}
+
+// Already on the pinned commit: nothing to fetch, not even from the mirror.
+func TestRunUpdateEdge_CommitAlreadyInstalled(t *testing.T) {
+	t.Setenv(update.ImageEnv, "registry.invalid/cdalar/onctl")
+	exe := installedOnctl(t)
+
+	var out bytes.Buffer
+	require.NoError(t, runUpdateEdge(context.Background(), &out, http.DefaultClient, "v0.1.45-edge-a09b30c", exe, edgeSHA))
+
+	assert.Equal(t, "old binary", readFile(t, exe))
+	assert.Contains(t, out.String(), "already")
 }

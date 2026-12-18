@@ -37,8 +37,13 @@ import (
 // fake server.
 var (
 	APIURL      = "https://api.github.com/repos/cdalar/onctl/releases/latest"
+	EdgeURL     = "https://api.github.com/repos/cdalar/onctl/releases/tags/" + EdgeTag
 	DownloadURL = "https://github.com/cdalar/onctl/releases/download"
 )
+
+// EdgeTag is the rolling prerelease .github/workflows/edge.yml rebuilds
+// from the tip of main on every push.
+const EdgeTag = "edge"
 
 // ImageEnv names the image releases are read from instead of GitHub: Docker
 // Hub's cdalar/onctl, or a mirror of it. Not a setting in onctl.yaml: that
@@ -110,9 +115,75 @@ func Latest(ctx context.Context, client *http.Client) (string, error) {
 	if repo := image(); repo != "" {
 		return latestFromImage(ctx, client, repo)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, APIURL, nil)
+	release, err := githubRelease(ctx, client, APIURL)
 	if err != nil {
 		return "", err
+	}
+	if !reRelease.MatchString(release.TagName) {
+		return "", fmt.Errorf("latest release %q is not a vX.Y.Z tag", release.TagName)
+	}
+	return release.TagName, nil
+}
+
+// reEdgeCommit is the commit edge.yml writes into the edge release's
+// notes: "Automated, unsigned build of main @ <sha>". The notes are edited
+// after the assets are uploaded, so they name the commit the assets were
+// built from; the edge tag is moved before, and can run ahead of them.
+var reEdgeCommit = regexp.MustCompile(`main @ ([0-9a-f]{40})`)
+
+var reCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// EdgeCommit is the commit the edge build was built from. With ImageEnv
+// set, the image's :edge says, through its revision label; "" when it
+// carries none.
+func EdgeCommit(ctx context.Context, client *http.Client) (string, error) {
+	if repo := image(); repo != "" {
+		return edgeFromImage(ctx, client, repo)
+	}
+	release, err := githubRelease(ctx, client, EdgeURL)
+	if err != nil {
+		return "", err
+	}
+	m := reEdgeCommit.FindStringSubmatch(release.Body)
+	if m == nil {
+		return "", errors.New("the edge release's notes name no commit")
+	}
+	return m[1], nil
+}
+
+var reShortCommit = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+
+// EdgeCommitTag is the image tag of commit's edge build, edge-<7 hex>, as
+// edge.yml pushes it beside :edge. Unlike :edge it never moves, so a
+// mirror's cache can't serve an older build under it.
+func EdgeCommitTag(commit string) (string, error) {
+	if !reShortCommit.MatchString(commit) {
+		return "", fmt.Errorf("%q is not a commit: give at least 7 hex digits, as in v0.1.45-edge-a09b30c", commit)
+	}
+	return EdgeTag + "-" + commit[:7], nil
+}
+
+// Commit is the short commit a build's Version ends in: v0.1.37-edge-1348e0b
+// is 1348e0b. ok is false for builds that carry none.
+func Commit(build string) (commit string, ok bool) {
+	if _, ok := ReleaseVersion(build); !ok {
+		return "", false
+	}
+	return build[len(build)-7:], true
+}
+
+type githubReleaseJSON struct {
+	TagName string `json:"tag_name"`
+	Body    string `json:"body"`
+}
+
+// githubRelease reads a release from GitHub's API. GITHUB_TOKEN, when set,
+// lifts GitHub's anonymous rate limit.
+func githubRelease(ctx context.Context, client *http.Client, url string) (githubReleaseJSON, error) {
+	var release githubReleaseJSON
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return release, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
@@ -120,22 +191,14 @@ func Latest(ctx context.Context, client *http.Client) (string, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return release, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GitHub answered %s", resp.Status)
+		return release, fmt.Errorf("GitHub answered %s", resp.Status)
 	}
-	var release struct {
-		TagName string `json:"tag_name"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&release); err != nil {
-		return "", err
-	}
-	if !reRelease.MatchString(release.TagName) {
-		return "", fmt.Errorf("latest release %q is not a vX.Y.Z tag", release.TagName)
-	}
-	return release.TagName, nil
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&release)
+	return release, err
 }
 
 // archiveName and binName are this platform's release archive and the

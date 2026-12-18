@@ -19,3 +19,7 @@ func latestFromImage(context.Context, *http.Client, string) (string, error) {
 func binaryFromImage(context.Context, *http.Client, string, string) ([]byte, error) {
 	return nil, errNoRegistry
 }
+
+func edgeFromImage(context.Context, *http.Client, string) (string, error) {
+	return "", errNoRegistry
+}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/cdalar/onctl/internal/update"
@@ -24,6 +25,17 @@ The download is verified against the release's checksums.txt, as the
 installer (onctl.sh/get.sh) does. Prereleases, the edge build included,
 are never installed: an edge build stays as it is until the release it
 leads up to is published.
+
+With --edge, it installs the edge build instead: unsigned, built from the
+tip of main on every push, as get-edge.sh installs it. It does so whenever
+that build's commit is not this binary's, whatever the version numbers say.
+With ONCTL_UPDATE_IMAGE set, it comes from the image's :edge tag.
+
+A mirror may keep serving a cached :edge. Every edge build is also pushed
+as :edge-<commit>, which never changes, so --edge=<commit> installs that
+build from the mirror (with ONCTL_UPDATE_IMAGE set):
+
+  onctl update --edge=a09b30c
 
 Once a day onctl also checks for a newer release and says so on stderr.
 Set ONCTL_NO_UPDATE_NOTIFIER=1 to turn that off.
@@ -46,9 +58,16 @@ Set GITHUB_TOKEN if GitHub's anonymous API rate limit gets in the way.`,
 		if exe, err = filepath.EvalSymlinks(exe); err != nil {
 			return fmt.Errorf("could not locate the running onctl: %w", err)
 		}
-		return runUpdate(cmd.Context(), cmd.OutOrStdout(), &http.Client{Timeout: 5 * time.Minute}, Version, exe)
+		client := &http.Client{Timeout: 5 * time.Minute}
+		if updateEdge != "" {
+			return runUpdateEdge(cmd.Context(), cmd.OutOrStdout(), client, Version, exe, updateEdge)
+		}
+		return runUpdate(cmd.Context(), cmd.OutOrStdout(), client, Version, exe)
 	},
 }
+
+// updateEdge is --edge: "latest" when given bare, else a commit.
+var updateEdge string
 
 // runUpdate replaces the binary at exe with the latest release when that
 // is newer than version (a build's Version).
@@ -70,6 +89,58 @@ func runUpdate(ctx context.Context, out io.Writer, client *http.Client, version,
 		return fmt.Errorf("could not update %s: %w", exe, err)
 	}
 	_, _ = fmt.Fprintf(out, "Updated %s to %s\n", exe, latest)
+	return nil
+}
+
+// runUpdateEdge replaces the binary at exe with the edge build of want, a
+// commit or "latest", unless version (a build's Version) already is it.
+func runUpdateEdge(ctx context.Context, out io.Writer, client *http.Client, version, exe, want string) error {
+	if want != "latest" {
+		return runUpdateEdgeCommit(ctx, out, client, version, exe, want)
+	}
+	edge, err := update.EdgeCommit(ctx, client)
+	if err != nil {
+		return fmt.Errorf("could not look up the edge build: %w", err)
+	}
+	// An image pushed before it carried its commit can't be compared with
+	// this build, so it is installed: --edge asks for it.
+	short := "an unknown commit"
+	if edge != "" {
+		short = edge[:7]
+		if commit, ok := update.Commit(version); ok && strings.HasPrefix(edge, commit) {
+			_, _ = fmt.Fprintf(out, "onctl %s is the latest edge build (main @ %s)\n", version, short)
+			return nil
+		}
+	}
+	_, _ = fmt.Fprintf(out, "Updating onctl %s to the edge build of main @ %s\n", version, short)
+	if err := update.Install(ctx, client, update.EdgeTag, exe); err != nil {
+		return fmt.Errorf("could not update %s: %w", exe, err)
+	}
+	_, _ = fmt.Fprintf(out, "Updated %s to the edge build of main @ %s\n", exe, short)
+	return nil
+}
+
+// runUpdateEdgeCommit installs the edge build of commit from the image's
+// :edge-<commit> tag. GitHub keeps only the latest edge build, so a commit
+// can come from the image only.
+func runUpdateEdgeCommit(ctx context.Context, out io.Writer, client *http.Client, version, exe, commit string) error {
+	tag, err := update.EdgeCommitTag(commit)
+	if err != nil {
+		return err
+	}
+	if os.Getenv(update.ImageEnv) == "" {
+		return fmt.Errorf("--edge=<commit> installs from an image; set %s (GitHub keeps only the latest edge build: use --edge alone)", update.ImageEnv)
+	}
+	short := commit[:7]
+	if current, ok := update.Commit(version); ok && current == short {
+		_, _ = fmt.Fprintf(out, "onctl %s is already the edge build of main @ %s\n", version, short)
+		return nil
+	}
+	_, _ = fmt.Fprintf(out, "Updating onctl %s to the edge build of main @ %s\n", version, short)
+	if err := update.Install(ctx, client, tag, exe); err != nil {
+		return fmt.Errorf("could not update %s: %w", exe, err)
+	}
+	_, _ = fmt.Fprintf(out, "Updated %s to the edge build of main @ %s\n", exe, short)
 	return nil
 }
 
@@ -107,5 +178,7 @@ func startUpdateNotice(args []string) func(io.Writer) {
 }
 
 func init() {
+	updateCmd.Flags().StringVar(&updateEdge, "edge", "", "install the edge build of the latest commit on main, not the latest release; --edge=<commit> for that commit's build (from ONCTL_UPDATE_IMAGE)")
+	updateCmd.Flags().Lookup("edge").NoOptDefVal = "latest"
 	rootCmd.AddCommand(updateCmd)
 }
