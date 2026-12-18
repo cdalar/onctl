@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -139,4 +140,26 @@ func TestTUIOneSetOfKeys(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Home scrolls as the tables do: up from the last tile moves the
+// selection, and the tiles stay put while the selected one is on screen.
+func TestTUIHomeWindowStaysWhileTileFits(t *testing.T) {
+	m := listed(t, tuiFixture(), 40, 40) // one tile across
+	m.goHome()
+	const inner = 1 + 2*homeTileH // two tile rows fit
+	shown := func() string {
+		_, lines := m.homeView(38, inner)
+		return strings.Join(lines, "\n")
+	}
+	m, _ = press(t, m, "G")
+	assert.Contains(t, shown(), ":"+vmsView.name)
+	assert.NotContains(t, shown(), ":"+reposView.name)
+
+	m, _ = press(t, m, "k")
+	assert.Contains(t, shown(), ":"+vmsView.name, "the tiles must not move while the selected one is on screen")
+	assert.NotContains(t, shown(), ":"+reposView.name)
+
+	m, _ = press(t, m, "k")
+	assert.Contains(t, shown(), ":"+reposView.name, "past the top, Home scrolls")
 }
