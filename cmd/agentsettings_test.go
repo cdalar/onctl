@@ -131,11 +131,12 @@ func TestTUISettings(t *testing.T) {
 	m = typeIn(t, m, "settings")
 	m, _ = press(t, m, "enter")
 	require.Equal(t, settingsView, m.top().view)
-	assert.Equal(t, "provider name llmBaseURL llmModel apiKey egress agentBin mux harness reposFrom azureDevOps azureLogin boot file", keys(m.rows()))
+	assert.Equal(t, "g:BOXES provider egress boot g:AGENT name mux harness agentBin g:LLM llmBaseURL llmModel apiKey g:REPOS reposFrom azureDevOps azureLogin g:CONFIG file", keys(m.rows()))
+	assert.Equal(t, "provider", m.currentRow().key, "the cursor starts past the first heading")
 	assert.Contains(t, m.View(), path, "the file it writes is shown")
 
 	// Agent: a pick of two, written to onctl.yaml.
-	m, _ = press(t, m, "j")
+	m.top().selected = "name"
 	m, _ = press(t, m, "enter")
 	require.NotNil(t, m.dialog)
 	m, _ = press(t, m, "2")
@@ -143,7 +144,7 @@ func TestTUISettings(t *testing.T) {
 	assert.Regexp(t, `Agent\s+opencode\s+onctl.yaml`, m.View())
 
 	// LLM server: typed, checked, written; empty is the default again.
-	m, _ = press(t, m, "j")
+	m.top().selected = "llmBaseURL"
 	m, _ = press(t, m, "enter")
 	require.True(t, m.tasking)
 	m = typeIn(t, m, "not a url")
@@ -165,11 +166,29 @@ func TestTUISettings(t *testing.T) {
 
 	// The shell's variable wins over the file, and the row says so.
 	t.Setenv(envTUIAgent, agentClaude)
-	m, _ = press(t, m, "k")
+	m.top().selected = "name"
 	m, _ = press(t, m, "enter")
 	m, _ = press(t, m, "2")
 	assert.Contains(t, m.flash, "ONCTL_AGENT in your shell still wins")
 	assert.Regexp(t, `Agent\s+claude-code\s+ONCTL_AGENT`, m.View())
+}
+
+// Settings are grouped: the cursor passes over a group's heading, and the
+// / filter keeps a heading over its rows that match, and only those.
+func TestTUISettingsGroups(t *testing.T) {
+	withAgentConfig(t)
+	m := listed(t, tuiFixture(), 160, 40)
+	_ = m.openView(settingsView)
+	m.top().selected = "boot"
+	m, _ = press(t, m, "j")
+	assert.Equal(t, "name", m.currentRow().key, "j steps over the AGENT heading")
+	m, _ = press(t, m, "k")
+	assert.Equal(t, "boot", m.currentRow().key, "k steps back over it")
+
+	m, _ = press(t, m, "/")
+	m = typeIn(t, m, "multiplexer")
+	m, _ = press(t, m, "enter")
+	assert.Equal(t, "g:AGENT mux", keys(m.rows()))
 }
 
 // The provider pick greys what this host can't run, with why, and says

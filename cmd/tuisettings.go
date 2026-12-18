@@ -76,103 +76,129 @@ func chooseSetting(key, title string, values ...string) func(m tuiModel) (tea.Mo
 	}
 }
 
-var settingRows = []settingRow{
-	{key: "provider", label: "Provider",
-		value: func(*tuiModel) (string, string) {
-			if cloudProvider == "" {
-				return "- (enter picks one)", ""
-			}
-			return cloudProvider, providerSource()
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			// Over Settings, so esc comes back to them, not Home.
-			m.push(page{kind: pageTable, view: providersView})
-			return m, nil
-		}},
-	agentRow("name", "Agent", agentClaude,
-		chooseSetting("name", "Which coding agent runs on a box?", agentClaude, agentOpenCode)),
-	agentRow("llmBaseURL", "LLM server", "- (Anthropic, on Claude's login)",
-		askSetting("llmBaseURL", "Your LLM server, http://host:port (Claude Code and OpenCode use it in place of Anthropic's API)")),
-	agentRow("llmModel", "LLM model", "- (the server's only one)",
-		askSetting("llmModel", "Which of the LLM server's models?")),
-	{key: "apiKey", label: "API key",
-		value: func(*tuiModel) (string, string) {
-			if os.Getenv(envLLMAPIKey) != "" {
-				return "set", envLLMAPIKey
-			}
-			return "- (none: export " + envLLMAPIKey + " if the server wants one)", "default"
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			return m, m.say("the API key is %s in your shell: it is never written to onctl.yaml", envLLMAPIKey)
-		}},
-	agentRow("egress", "Network", "direct",
-		chooseSetting("egress", "How does a box reach the internet?", "direct", egressProxy+" (fc: only through the host's sandbox-proxy)")),
-	agentRow("agentBin", "Agent binary", "- (installed on the box)",
-		askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
-	agentRow("mux", "Multiplexer", "herdr",
-		chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
-	agentRow("harness", "Rules", "default (~/.onctl/harness/default, else pr-only for a task)",
-		askSetting("harness", "The rules on the box: none, pr-only, a harness name or a directory")),
-	{key: forgeSetting, label: "Repos from",
-		value: func(m *tuiModel) (string, string) {
-			_, from := loadForge()
-			return forgeName(m.forge), from
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) { return m.chooseForge() }},
-	{key: azureSetting, label: "Azure DevOps",
-		value: func(*tuiModel) (string, string) {
-			var from []string
-			if strings.TrimSpace(os.Getenv(envAzureCollections)) != "" {
-				from = append(from, envAzureCollections)
-			}
-			if len(azureFileCollections()) > 0 {
-				from = append(from, "onctl.yaml")
-			}
-			if len(from) == 0 {
-				return "- (the collections whose repositories to list)", "default"
-			}
-			return strings.Join(azureCollections(), ", "), strings.Join(from, " + ")
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			next, cmd := m.askText(taskForSetting, azureSetting, 0, "Your Azure DevOps collections, https://dev.azure.com/org or https://server/collection, comma-separated (empty: none)")
-			nm := next.(tuiModel)
-			nm.task.SetValue(strings.Join(azureFileCollections(), ", "))
-			nm.task.CursorEnd()
-			return nm, cmd
-		}},
-	{key: "azureLogin", label: "Azure DevOps login",
-		value: func(*tuiModel) (string, string) {
-			for _, v := range azurePATVars {
-				if strings.TrimSpace(os.Getenv(v)) != "" {
-					return "set (enter checks it)", v
-				}
-			}
-			return "this terminal's, git's or az's (enter checks it)", "default"
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			cs := azureCollections()
-			if len(cs) == 0 {
-				return m, m.fail("name a collection on the Azure DevOps row first")
-			}
-			return m, tea.Batch(m.say("signing in to %s...", strings.Join(cs, ", ")), checkAzureLogin(cs))
-		}},
-	bootRow,
-	{key: "file", label: "File",
-		value: func(*tuiModel) (string, string) {
-			path, err := agentConfigPath()
-			if err != nil {
-				return "- (none: onctl init makes one)", ""
-			}
-			return path, ""
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			path, err := agentConfigPath()
-			if err != nil {
-				return m, m.fail("no onctl.yaml to edit: %v (onctl init makes one)", err)
-			}
-			return m, editFile(path)
-		}},
+// settingGroup is a heading of Settings and the rows under it.
+type settingGroup struct {
+	title string
+	rows  []settingRow
 }
+
+// settingGroups are Settings' rows, grouped by what they're about.
+var settingGroups = []settingGroup{
+	{"BOXES", []settingRow{
+		{key: "provider", label: "Provider",
+			value: func(*tuiModel) (string, string) {
+				if cloudProvider == "" {
+					return "- (enter picks one)", ""
+				}
+				return cloudProvider, providerSource()
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				// Over Settings, so esc comes back to them, not Home.
+				m.push(page{kind: pageTable, view: providersView})
+				return m, nil
+			}},
+		agentRow("egress", "Network", "direct",
+			chooseSetting("egress", "How does a box reach the internet?", "direct", egressProxy+" (fc: only through the host's sandbox-proxy)")),
+		bootRow,
+	}},
+	{"AGENT", []settingRow{
+		agentRow("name", "Agent", agentClaude,
+			chooseSetting("name", "Which coding agent runs on a box?", agentClaude, agentOpenCode)),
+		agentRow("mux", "Multiplexer", "herdr",
+			chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
+		agentRow("harness", "Rules", "default (~/.onctl/harness/default, else pr-only for a task)",
+			askSetting("harness", "The rules on the box: none, pr-only, a harness name or a directory")),
+		agentRow("agentBin", "Agent binary", "- (installed on the box)",
+			askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
+	}},
+	{"LLM", []settingRow{
+		agentRow("llmBaseURL", "LLM server", "- (Anthropic, on Claude's login)",
+			askSetting("llmBaseURL", "Your LLM server, http://host:port (Claude Code and OpenCode use it in place of Anthropic's API)")),
+		agentRow("llmModel", "LLM model", "- (the server's only one)",
+			askSetting("llmModel", "Which of the LLM server's models?")),
+		{key: "apiKey", label: "API key",
+			value: func(*tuiModel) (string, string) {
+				if os.Getenv(envLLMAPIKey) != "" {
+					return "set", envLLMAPIKey
+				}
+				return "- (none: export " + envLLMAPIKey + " if the server wants one)", "default"
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				return m, m.say("the API key is %s in your shell: it is never written to onctl.yaml", envLLMAPIKey)
+			}},
+	}},
+	{"REPOS", []settingRow{
+		{key: forgeSetting, label: "Repos from",
+			value: func(m *tuiModel) (string, string) {
+				_, from := loadForge()
+				return forgeName(m.forge), from
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) { return m.chooseForge() }},
+		{key: azureSetting, label: "Azure DevOps",
+			value: func(*tuiModel) (string, string) {
+				var from []string
+				if strings.TrimSpace(os.Getenv(envAzureCollections)) != "" {
+					from = append(from, envAzureCollections)
+				}
+				if len(azureFileCollections()) > 0 {
+					from = append(from, "onctl.yaml")
+				}
+				if len(from) == 0 {
+					return "- (the collections whose repositories to list)", "default"
+				}
+				return strings.Join(azureCollections(), ", "), strings.Join(from, " + ")
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				next, cmd := m.askText(taskForSetting, azureSetting, 0, "Your Azure DevOps collections, https://dev.azure.com/org or https://server/collection, comma-separated (empty: none)")
+				nm := next.(tuiModel)
+				nm.task.SetValue(strings.Join(azureFileCollections(), ", "))
+				nm.task.CursorEnd()
+				return nm, cmd
+			}},
+		{key: "azureLogin", label: "Azure DevOps login",
+			value: func(*tuiModel) (string, string) {
+				for _, v := range azurePATVars {
+					if strings.TrimSpace(os.Getenv(v)) != "" {
+						return "set (enter checks it)", v
+					}
+				}
+				return "this terminal's, git's or az's (enter checks it)", "default"
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				cs := azureCollections()
+				if len(cs) == 0 {
+					return m, m.fail("name a collection on the Azure DevOps row first")
+				}
+				return m, tea.Batch(m.say("signing in to %s...", strings.Join(cs, ", ")), checkAzureLogin(cs))
+			}},
+	}},
+	{"CONFIG", []settingRow{
+		{key: "file", label: "File",
+			value: func(*tuiModel) (string, string) {
+				path, err := agentConfigPath()
+				if err != nil {
+					return "- (none: onctl init makes one)", ""
+				}
+				return path, ""
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				path, err := agentConfigPath()
+				if err != nil {
+					return m, m.fail("no onctl.yaml to edit: %v (onctl init makes one)", err)
+				}
+				return m, editFile(path)
+			}},
+	}},
+}
+
+// settingRows are every group's rows, in order.
+var settingRows = func() []settingRow {
+	var rows []settingRow
+	for _, g := range settingGroups {
+		rows = append(rows, g.rows...)
+	}
+	return rows
+}()
 
 // azureSetting is the row of Azure DevOps' collections, in onctl.yaml's
 // azureDevOps: section rather than agent:.
@@ -309,11 +335,20 @@ var settingsView = &tableView{
 	stateCol: -1,
 	empty:    "No settings.",
 	hotkeys:  []hotkey{{"enter", "change"}},
+	// A group's heading stays over its rows that match the / filter.
+	ownFilter: true,
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
-		for _, r := range settingRows {
-			v, from := r.value(m)
-			rows = append(rows, tableRow{key: r.key, cells: []string{r.label, v, from}})
+		for _, g := range settingGroups {
+			var group []tableRow
+			for _, r := range g.rows {
+				v, from := r.value(m)
+				group = append(group, tableRow{key: r.key, cells: []string{r.label, v, from}})
+			}
+			if group = filterRows(group, m.filter.Value()); len(group) > 0 {
+				rows = append(rows, tableRow{key: "g:" + g.title, heading: true, cells: []string{g.title, "", ""}})
+				rows = append(rows, group...)
+			}
 		}
 		return rows
 	},
