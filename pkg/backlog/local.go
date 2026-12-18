@@ -28,9 +28,15 @@ type Local struct {
 	Tasks func(ctx context.Context) (forge.Tasks, error)
 	// Command is the CLI's, for what to tell you to run.
 	Command string
-	// Project, when set, is the project repository this backlog is the
-	// ledger of, for good: Ledger is it, and it can't be set otherwise.
+	// Project, when set, is the project repository this backlog is
+	// for, for good: its tasks are kept in the file, or in the project
+	// repository's issues as its ledger (KeptIn), and neither Repos nor
+	// Ledger can be set by hand.
 	Project string
+	// ReadProject, when set, is Project's project.yaml: in the file, a
+	// task on a repository it doesn't list is refused, as an issue on
+	// the ledger would be.
+	ReadProject func(ctx context.Context) (*project.Project, error)
 
 	mu     sync.Mutex
 	key    string  // the repositories issues is for
@@ -62,7 +68,7 @@ func (l *Local) Repos() ([]string, error) {
 // again.
 func (l *Local) SetRepos(repos []string) error {
 	if l.Project != "" && len(repos) > 0 {
-		return fmt.Errorf("this is the project %s's backlog, in its issues: its repositories are its project.yaml's", l.Project)
+		return fmt.Errorf("this is the project %s's backlog: its repositories are its project.yaml's", l.Project)
 	}
 	if err := os.MkdirAll(filepath.Dir(l.reposPath()), 0o700); err != nil {
 		return err
@@ -76,10 +82,110 @@ func (l *Local) SetRepos(repos []string) error {
 
 func (l *Local) ledgerPath() string { return l.Path + ".ledger" }
 
+// Where a project's tasks are kept (Local.KeptIn).
+const (
+	InFile   = "file"   // the file at Path, on this machine: nothing on the forge
+	InIssues = "issues" // the project repository's issues
+)
+
+func (l *Local) keptPath() string { return l.Path + ".kept" }
+
+// KeptIn is where a project's tasks are kept: InFile or InIssues, as
+// SetKeptIn said; until it says, the issues when this machine has listed
+// them before (their index is here: a project made before tasks could be
+// kept in the file), else the file.
+func (l *Local) KeptIn() (string, error) {
+	if l.Project == "" {
+		return "", errors.New("this machine's own backlog: onctl backlog repos and onctl backlog ledger say where it is")
+	}
+	data, err := os.ReadFile(l.keptPath())
+	if err == nil {
+		switch w := strings.TrimSpace(string(data)); w {
+		case InFile, InIssues:
+			return w, nil
+		default:
+			return "", fmt.Errorf("%s: %q is neither %s nor %s", l.keptPath(), w, InFile, InIssues)
+		}
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if _, err := os.Stat(l.Path + ".index"); err == nil {
+		return InIssues, nil
+	}
+	return InFile, nil
+}
+
+// SetKeptIn says where a project's tasks are kept from now on. Nothing is
+// moved, and nothing on the forge changes: see MoveToFile.
+func (l *Local) SetKeptIn(where string) error {
+	if l.Project == "" {
+		return errors.New("this machine's own backlog: onctl backlog repos and onctl backlog ledger say where it is")
+	}
+	if where != InFile && where != InIssues {
+		return fmt.Errorf("%q: the tasks are kept in the %s or the %s", where, InFile, InIssues)
+	}
+	if err := os.MkdirAll(filepath.Dir(l.keptPath()), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(l.keptPath(), []byte(where+"\n"), 0o600)
+}
+
+// MoveToFile copies the open tasks of a project kept in its issues into
+// the file, and keeps them there from now on. The issues are only read:
+// they stay open on the forge, unchanged, for you to close or keep.
+func (l *Local) MoveToFile(ctx context.Context) ([]*Item, error) {
+	where, err := l.KeptIn()
+	if err != nil {
+		return nil, err
+	}
+	if where == InFile {
+		return nil, nil
+	}
+	from, err := l.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var added []*Item
+	if err := Update(l.Path, func(q *Backlog) error {
+		// Each keeps its number, which box names and notes use: the
+		// file holds no tasks of a project kept in its issues.
+		for _, it := range from.Items {
+			if it.State == Done || it.State == Cancelled {
+				continue
+			}
+			c := cloneItem(it)
+			c.BlockedBy = nil // a ledger issue's line: the file has no such issue to read it from
+			if q.Item(c.ID) != nil {
+				q.Next++
+				c.ID = q.Next
+			}
+			q.Next = max(q.Next, c.ID)
+			q.Items = append(q.Items, c)
+			added = append(added, c)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := l.SetKeptIn(InFile); err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	l.issues = nil
+	l.mu.Unlock()
+	return added, nil
+}
+
 // Ledger is the project repository whose issues are the backlog, as a
-// project's ledger (Issues.Project); "" when it isn't one.
+// project's ledger (Issues.Project); "" when it isn't one -- for a
+// project, when its tasks are kept in the file.
 func (l *Local) Ledger() (string, error) {
 	if l.Project != "" {
+		where, err := l.KeptIn()
+		if err != nil || where != InIssues {
+			return "", err
+		}
 		return l.Project, nil
 	}
 	data, err := os.ReadFile(l.ledgerPath())
@@ -94,7 +200,7 @@ func (l *Local) Ledger() (string, error) {
 // moved.
 func (l *Local) SetLedger(repo string) error {
 	if l.Project != "" {
-		return fmt.Errorf("this is the project %s's backlog, in its issues: it stays there", l.Project)
+		return fmt.Errorf("this is the project %s's backlog: onctl backlog kept says where its tasks are", l.Project)
 	}
 	if repo == "" {
 		err := os.Remove(l.ledgerPath())
@@ -255,6 +361,15 @@ func (l *Local) Add(ctx context.Context, repo, goal, model, harness string, prio
 	}
 	if len(repos) > 0 && !slices.Contains(repos, repo) {
 		return nil, fmt.Errorf("the backlog is the issues of %s, not %s: %s backlog repos add %s first", strings.Join(repos, ", "), repo, l.Command, repo)
+	}
+	if ledger, _ := l.Ledger(); l.Project != "" && ledger == "" && l.ReadProject != nil {
+		p, err := l.ReadProject(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("the project %s's %s: %w", l.Project, project.ProjectFile, err)
+		}
+		if p.RepoFor(repo) == nil {
+			return nil, fmt.Errorf("%s isn't a repository of the project %s (its %s)", repo, p.Name, project.ProjectFile)
+		}
 	}
 	var it *Item
 	err = l.Update(ctx, func(q *Backlog) error {

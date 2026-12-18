@@ -11,6 +11,7 @@ import (
 
 	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/forge"
+	"github.com/cdalar/onctl/pkg/project"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,23 +27,80 @@ func withProjectsDir(t *testing.T) string {
 }
 
 // Each project's backlog state is apart from every other's and from this
-// machine's own, and its ledger is its project repository for good: two
-// projects' claims, limits and numbering never meet.
+// machine's own: two projects' claims, limits and numbering never meet.
+// Its tasks are kept there, off the forge, unless it says its issues --
+// on GitHub only, for good: issues are its project repository's.
 func TestBacklogLocalFor(t *testing.T) {
 	dir := withProjectsDir(t)
 	l := backlogLocalFor("Acme/Shop-Project")
 	assert.Equal(t, filepath.Join(dir, "acme", "shop-project", "backlog.json"), l.Path)
 	ledger, err := l.Ledger()
 	require.NoError(t, err)
+	assert.Empty(t, ledger, "a new project's tasks are kept here, not in issues")
+	require.NoError(t, l.SetKeptIn(backlog.InIssues))
+	ledger, _ = l.Ledger()
 	assert.Equal(t, "Acme/Shop-Project", ledger)
 	assert.NotEqual(t, l.Path, backlogLocalFor("acme/blog-project").Path)
 	assert.Empty(t, backlogLocalFor("").Project, "no project: this machine's own backlog, as before")
 
-	// Nothing outside ~/.onctl/projects/<owner>/.
-	for _, bad := range []string{"acme/../x", "../x", "acme/..", "acme"} {
+	// An Azure DevOps project's is under its host, collection and project.
+	ado := backlogLocalFor("https://ado.internal/DefaultCollection/Proj/_git/Web-Project")
+	assert.Equal(t, filepath.Join(dir, "ado.internal", "defaultcollection", "proj", "web-project", "backlog.json"), ado.Path)
+
+	// Nothing outside ~/.onctl/projects/.
+	for _, bad := range []string{"acme/../x", "../x", "acme/..", "acme", "a/b/c",
+		"https://ado.internal/../proj/_git/x", "https://ado.internal/c/../_git/x", "https://ado.internal/c/p/_git/..", "https://ado.internal/c/p/x"} {
 		_, err = projectStateDir(bad)
 		assert.Error(t, err, bad)
 	}
+}
+
+// onctl backlog kept says where a project's tasks are kept, and moves
+// them out of its issues into the file here without writing to the forge;
+// an Azure DevOps project keeps none in work items.
+func TestBacklogKept(t *testing.T) {
+	withProjectsDir(t)
+	backlogKeptCmd.SetContext(t.Context())
+	t.Cleanup(func() { backlogProject = "" })
+	backlogProject = "https://ado.internal/c/p/_git/web-project"
+	out, err := stdout(t, func() error { return backlogKeptCmd.RunE(backlogKeptCmd, nil) })
+	require.NoError(t, err)
+	assert.Contains(t, out, "kept in "+backlogLocalFor(backlogProject).Path)
+	_, err = stdout(t, func() error { return backlogKeptCmd.RunE(backlogKeptCmd, []string{"issues"}) })
+	assert.ErrorContains(t, err, "Azure DevOps")
+
+	backlogProject = "acme/shop-project"
+	l := backlogLocalFor(backlogProject)
+	l.Tasks = func(context.Context) (forge.Tasks, error) { return oneIssue{noIssues{shopYAML("shop")}}, nil }
+	l.ReadProject = func(context.Context) (*project.Project, error) { return project.Parse([]byte(shopYAML("shop"))) }
+	stubbed := backlogLocalFor
+	backlogLocalFor = func(string) *backlog.Local { return l }
+	t.Cleanup(func() { backlogLocalFor = stubbed })
+	_, err = stdout(t, func() error { return backlogKeptCmd.RunE(backlogKeptCmd, []string{"issues"}) })
+	require.NoError(t, err)
+	where, _ := l.KeptIn()
+	assert.Equal(t, backlog.InIssues, where)
+	out, err = stdout(t, func() error { return backlogKeptCmd.RunE(backlogKeptCmd, []string{"file"}) })
+	require.NoError(t, err)
+	assert.Contains(t, out, "Copied 1 open task(s) here. Their issues stay open on GitHub")
+	where, _ = l.KeptIn()
+	assert.Equal(t, backlog.InFile, where)
+	q, err := backlog.Load(l.Path)
+	require.NoError(t, err)
+	require.NotNil(t, q.Item(1))
+	assert.Equal(t, "acme/web", q.Item(1).Repo)
+
+	// Back to issues with tasks in the file would hide them: refused.
+	_, err = l.Add(t.Context(), "acme/web", "a task", "", "", 0)
+	require.NoError(t, err)
+	_, err = stdout(t, func() error { return backlogKeptCmd.RunE(backlogKeptCmd, []string{"issues"}) })
+	assert.ErrorContains(t, err, "open task")
+	_, err = stdout(t, func() error { return backlogKeptCmd.RunE(backlogKeptCmd, []string{"work-items"}) })
+	assert.Error(t, err)
+
+	backlogProject = ""
+	_, err = stdout(t, func() error { return backlogKeptCmd.RunE(backlogKeptCmd, nil) })
+	assert.ErrorContains(t, err, "project")
 }
 
 // The backlog commands follow --project, else the active project, else
@@ -141,6 +199,13 @@ func TestProjectMigrate(t *testing.T) {
 	q, err := backlog.Load(backlogLocalFor("acme/shop-project").Path)
 	require.NoError(t, err)
 	assert.Equal(t, backlog.Limits{Global: 5, PerRepo: 2}, q.Limits)
+}
+
+// oneIssue is noIssues with one task open in its issues.
+type oneIssue struct{ noIssues }
+
+func (oneIssue) Issues(context.Context, string, string) ([]forge.Issue, error) {
+	return []forge.Issue{{Number: 4, Title: "fix the login", Labels: []string{backlog.Label, "onctl:queued", backlog.RepoLabel + "web"}}}, nil
 }
 
 // noIssues is a forge with no issues, whose repositories' project.yaml is

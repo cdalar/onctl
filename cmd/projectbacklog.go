@@ -17,11 +17,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// A project's backlog is its project repository's issues, with the rest
-// of its state -- the index of its issues -- in
-// ~/.onctl/projects/<owner>/<repository>/, apart from every other
-// project's: #12 is one project's 12. See docs/plans/projects.md,
-// "Backlogs apart".
+// A project's backlog is in ~/.onctl/projects/<owner>/<repository>/ (for
+// one on Azure DevOps, .../<host>/<collection>/<project>/<repository>/),
+// apart from every other project's: #12 is one project's 12. Its tasks
+// are kept there, in backlog.json, and nothing of them goes to the forge
+// -- or, for a project on GitHub that says so (onctl backlog kept), in
+// its project repository's issues, with only their index here. See
+// docs/plans/projects.md, "Backlogs apart", and docs/plans/local-board.md.
 
 // backlogProjectFlag is onctl backlog --project, as given; backlogProject
 // is the project the backlog commands work on, resolved before they run:
@@ -56,39 +58,59 @@ var projectsDir = func() (string, error) {
 
 // projectStateDir is project repository repo's directory here.
 func projectStateDir(repo string) (string, error) {
-	owner, name, ok := strings.Cut(repo, "/")
-	if !ok || owner == "" || name == "" || strings.ContainsAny(name, `/\`) || owner == ".." || name == ".." {
+	parts := strings.Split(repo, "/")
+	if boxrun.IsAzureDevOps(repo) {
+		collection, name, err := forge.AzureRepoURL(repo)
+		if err != nil {
+			return "", err
+		}
+		parts = append(strings.Split(strings.TrimPrefix(collection, "https://"), "/"), strings.Split(name, "/")...)
+	} else if len(parts) != 2 {
 		return "", errors.New(repo + " isn't a project repository (owner/name)")
+	}
+	for _, p := range parts {
+		if p == "" || p == "." || p == ".." || strings.ContainsAny(p, `\:`) {
+			return "", errors.New(repo + " isn't a project repository (owner/name, or an Azure DevOps repository's URL)")
+		}
 	}
 	dir, err := projectsDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, strings.ToLower(owner), strings.ToLower(name)), nil
+	return filepath.Join(append([]string{dir}, strings.Split(strings.ToLower(strings.Join(parts, "/")), "/")...)...), nil
 }
 
-// backlogLocalFor is project's backlog, "" this machine's own (the one
-// before projects: backlog.json, or what backlog repos/ledger set).
-var backlogLocalFor = func(project string) *backlog.Local {
-	if project == "" {
+// backlogLocalFor is the backlog of the project in repo, "" this
+// machine's own (the one before projects: backlog.json, or what backlog
+// repos/ledger set).
+var backlogLocalFor = func(repo string) *backlog.Local {
+	if repo == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			home = "."
 		}
 		return &backlog.Local{Path: filepath.Join(home, boxrun.CLI.Dir, "backlog.json"), Command: "onctl"}
 	}
-	if boxrun.IsAzureDevOps(project) {
-		// Its tasks would be work items: not built yet. Every use says so.
-		return &backlog.Local{Path: filepath.Join(os.TempDir(), "onctl-no-backlog.json"), Command: "onctl", Project: project,
-			Tasks: func(context.Context) (forge.Tasks, error) {
-				return nil, errors.New("an Azure DevOps project has no backlog yet: its tasks would be work items, which onctl doesn't keep tasks in yet")
-			}}
-	}
-	dir, err := projectStateDir(project)
+	dir, err := projectStateDir(repo)
 	if err != nil {
-		dir = filepath.Join(".", "invalid-project") // refused by its ledger's project.yaml read, not here
+		// Refused when a task is added (its project.yaml read), not here;
+		// until then, nothing lands in the working directory.
+		dir = filepath.Join(os.TempDir(), "onctl-invalid-project")
 	}
-	return &backlog.Local{Path: filepath.Join(dir, "backlog.json"), Command: "onctl backlog --project " + project, Project: project}
+	l := &backlog.Local{Path: filepath.Join(dir, "backlog.json"), Command: "onctl backlog --project " + repo, Project: repo,
+		ReadProject: func(ctx context.Context) (*project.Project, error) {
+			src, err := projectSourceFor(ctx, repo, "")
+			if err != nil {
+				return nil, err
+			}
+			return readProject(ctx, src, repo)
+		}}
+	if boxrun.IsAzureDevOps(repo) {
+		l.Tasks = func(context.Context) (forge.Tasks, error) {
+			return nil, errors.New("an Azure DevOps project keeps its tasks in a file here, not in work items: onctl backlog kept file")
+		}
+	}
+	return l
 }
 
 // projectMigrateYes is project migrate --yes: rename without asking.
@@ -183,6 +205,9 @@ func migrateLedger(ctx context.Context, out io.Writer, ok func() bool) error {
 	}); err != nil {
 		return fmt.Errorf("keeping the limits: %w", err)
 	}
+	if err := pl.SetKeptIn(backlog.InIssues); err != nil { // where they are: onctl backlog kept file moves them
+		return err
+	}
 	if err := l.SetLedger(""); err != nil {
 		return err
 	}
@@ -191,4 +216,83 @@ func migrateLedger(ctx context.Context, out io.Writer, ok func() bool) error {
 	}
 	_, _ = fmt.Fprintf(out, "%s is the active project, and its backlog is %s's issues: onctl backlog lists it. This machine's own backlog is backlog.json again.\n", p.Name, target)
 	return nil
+}
+
+var backlogKeptCmd = &cobra.Command{
+	Use:   "kept [file|issues]",
+	Short: "Say where a project's tasks are kept: a file here, or its GitHub issues",
+	Long: `A project's tasks are kept in a file on this machine,
+~/.onctl/projects/<owner>/<repository>/backlog.json: the Board reads and
+writes nothing of them on GitHub or Azure DevOps, so it works with no
+access to them beyond the pull requests', and air-gapped. A project on
+GitHub can keep them in its project repository's issues instead, labelled
+onctl, for others to read and file; one whose tasks this machine listed
+from its issues before keeps them there until told.
+
+  onctl backlog kept           # where the active project's are
+  onctl backlog kept file      # copy the open ones out of its issues, keep them here
+  onctl backlog kept issues    # keep them in its issues (GitHub only)
+
+file copies each open task in under its number, with its runs, and only
+reads the issues: they stay open on GitHub, for you to close or keep.
+issues is refused while the file holds open tasks, as they would no
+longer be listed.`,
+	Args:      cobra.MaximumNArgs(1),
+	ValidArgs: []string{backlog.InFile, backlog.InIssues},
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if backlogProject == "" {
+			return errors.New("this machine's own backlog: onctl backlog repos and onctl backlog ledger say where it is; kept is a project's (--project, or onctl project use)")
+		}
+		ctx, cancel := backlogCtx(cmd.Context())
+		defer cancel()
+		l := backlogLocalFor(backlogProject)
+		if len(args) == 1 {
+			if err := setKept(ctx, l, args[0]); err != nil {
+				return err
+			}
+		}
+		where, err := l.KeptIn()
+		if err != nil {
+			return err
+		}
+		if where == backlog.InIssues {
+			fmt.Printf("The project's tasks are kept in %s's issues.\n", backlogProject)
+		} else {
+			fmt.Printf("The project's tasks are kept in %s, on this machine: nothing of them is on the forge.\n", l.Path)
+		}
+		return nil
+	},
+}
+
+// setKept keeps l's tasks where from now on: moved into the file, or
+// back in the issues while the file holds none.
+func setKept(ctx context.Context, l *backlog.Local, where string) error {
+	switch where {
+	case backlog.InFile:
+		moved, err := l.MoveToFile(ctx)
+		if err != nil {
+			return err
+		}
+		if len(moved) > 0 {
+			fmt.Printf("Copied %d open task(s) here. Their issues stay open on GitHub, unchanged: close them there if you want.\n", len(moved))
+		}
+		return l.SetKeptIn(backlog.InFile)
+	case backlog.InIssues:
+		if boxrun.IsAzureDevOps(l.Project) {
+			return errors.New("an Azure DevOps project keeps its tasks in a file here: onctl keeps none in work items")
+		}
+		q, err := backlog.Load(l.Path)
+		if err != nil {
+			return err
+		}
+		if where, _ := l.KeptIn(); where == backlog.InFile {
+			for _, it := range q.Items {
+				if it.State != backlog.Done && it.State != backlog.Cancelled {
+					return fmt.Errorf("#%d is an open task in %s: in the issues it would no longer be listed; finish or cancel the file's tasks first", it.ID, l.Path)
+				}
+			}
+		}
+		return l.SetKeptIn(backlog.InIssues)
+	}
+	return fmt.Errorf("%q: kept file, or kept issues", where)
 }

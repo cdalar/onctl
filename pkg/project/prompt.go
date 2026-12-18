@@ -43,11 +43,13 @@ Before you start, read %s, then for each repository you work in its notes and th
 
 // SessionPrompt is Prompt for a session someone is attached to, as part
 // of the system prompt: there's no task yet, nothing opens pull requests
-// but the agent, and the project's backlog is there to file tasks in.
-func SessionPrompt(repo, dir string, targets []Target) string {
-	// A project on Azure DevOps (repo is its URL) has no backlog yet: its
-	// tasks would be work items, not issues.
-	github := !strings.Contains(repo, "://")
+// but the agent, and, when issues says the project's tasks are kept in
+// its GitHub issues, the backlog is there to file tasks in.
+func SessionPrompt(repo, dir string, targets []Target, issues bool) string {
+	// Kept in a file on the machine that started the box, the backlog
+	// isn't the box's to reach; and a project on Azure DevOps (repo is
+	// its URL) keeps none in its work items.
+	github := issues && !strings.Contains(repo, "://")
 	backlog := ""
 	if github {
 		backlog = ", and in its GitHub issues the project's backlog"

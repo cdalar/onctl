@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/cdalar/onctl/pkg/backlog"
 	"github.com/cdalar/onctl/pkg/forge"
 	"github.com/cdalar/onctl/pkg/project"
 	"io/fs"
@@ -67,6 +68,7 @@ repos:
 // withProject is withTaskRun with GitHub's answers for --project faked.
 func withProject(t *testing.T) (*taskStart, *fakeProject) {
 	started := withTaskRun(t)
+	withProjectsDir(t)
 	f := &fakeProject{
 		files: map[string]string{
 			"acme/web-project:project.yaml":                     webProject,
@@ -262,7 +264,13 @@ func TestProjectSession(t *testing.T) {
 	assert.Contains(t, p, "/root/workspace/web-project is a clone of acme/web-project")
 	assert.Contains(t, p, "acme/web, module auth: 1 file(s) changed since old")
 	assert.Contains(t, p, "For acme/api that commit is head2.")
-	assert.Contains(t, p, "gh api repos/acme/web-project/issues")
+	assert.NotContains(t, p, "gh api", "its tasks are kept on this machine: an issue would never be read")
+
+	// A project whose tasks are kept in its issues is told to file them there.
+	require.NoError(t, backlogLocalFor("acme/web-project").SetKeptIn(backlog.InIssues))
+	o, _, err = repoRun(claudeCmd, []string{"--model", "opus"})
+	require.NoError(t, err)
+	assert.Contains(t, o.Args[3], "gh api repos/acme/web-project/issues")
 }
 
 // --repo narrows a project's session, and the way back says so: without
