@@ -26,7 +26,7 @@ import (
 // this platform's archive and checksums.txt.
 type fakeReleases struct {
 	latest string
-	edge   string // the commit the edge release's notes name
+	edge   string            // the commit the edge release's notes name
 	files  map[string][]byte // "<tag>/<asset>"
 }
 
