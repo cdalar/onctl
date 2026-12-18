@@ -97,7 +97,8 @@ func prOf(url string) int {
 func prKey(repo string, n int) string { return strings.ToLower(repo) + "#" + strconv.Itoa(n) }
 
 // boardEntries is the Board's rows, grouped and in order: a task with a
-// live session is one row, the session's.
+// live session is one row, the session's. Only those on Settings' Repos
+// from forge.
 func (m *tuiModel) boardEntries() []boardEntry {
 	byBox := map[string]*boxrun.Run{}
 	for i := range m.runs {
@@ -128,7 +129,7 @@ func (m *tuiModel) boardEntries() []boardEntry {
 	var sorted []boardEntry
 	for g := range boardGroups {
 		for _, e := range out {
-			if int(e.group) == g {
+			if int(e.group) == g && m.onForge(e.repo) {
 				sorted = append(sorted, e)
 			}
 		}

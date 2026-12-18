@@ -134,8 +134,12 @@ func writeRepoCache(repos []ghRepo) {
 // listRepos is list("repos"): the cache first, shown at once when
 // there is one, then GitHub in the background if the cache is stale or
 // missing -- or always, with force (the R key). What GitHub answers
-// replaces the cache.
+// replaces the cache. On Azure DevOps (Repos from) it is the projects'
+// listing, which has the collections' repositories.
 func (m *tuiModel) listRepos(force bool) tea.Cmd {
+	if m.forge == forgeAzure { // GitHub isn't asked: the projects' listing has Azure DevOps'
+		return m.listProjects(force)
+	}
 	if m.loading["repos"] {
 		return nil
 	}
@@ -193,8 +197,8 @@ func ghAPI(ctx context.Context, path string) ([]byte, error) {
 // :repos is the repositories with the projects as their groups: a
 // project's row heads its repositories (→ opens it, ← closes it; only
 // the active project is open at the start), and the repositories in no
-// project come last, newest push first, then the Azure DevOps
-// collections' (Settings). The <name>-project repository
+// project come last, newest push first. Only those on the forge Settings'
+// Repos from names: GitHub's, or the Azure DevOps collections'. The <name>-project repository
 // is its heading, not a row of its own. With no projects it is a flat
 // list. / looks inside closed groups too, opening the ones it matches.
 var reposView = &tableView{
@@ -204,13 +208,16 @@ var reposView = &tableView{
 	columns:   []string{"REPO", "PUSHED", "LANGUAGE", "VISIBILITY", "DESCRIPTION"},
 	stateCol:  3,
 	ownFilter: true,
-	empty:     "No repositories: gh lists the ones its account can reach (gh auth login); Azure DevOps' collections go in Settings (,).",
+	empty:     "No repositories: gh lists the ones its account can reach (gh auth login); for Azure DevOps', set Repos from and the collections in Settings (,).",
 	hotkeys:   []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"u", "use"}, {"+", "add to project"}, {"y", "json"}},
 	rows: func(m *tuiModel) []tableRow {
 		filter := m.filter.Value()
 		grouped := map[string]bool{}
 		var rows []tableRow
 		for _, p := range m.projects {
+			if !m.onForge(p.Repo) {
+				continue
+			}
 			grouped[strings.ToLower(p.Repo)] = true
 			var repos []tableRow
 			for _, r := range p.Repos {
@@ -236,18 +243,26 @@ var reposView = &tableView{
 			}
 		}
 		var loose []tableRow
-		for _, r := range m.repos {
-			if !grouped[strings.ToLower(r.FullName)] {
-				loose = append(loose, m.repoRow(r.FullName, ""))
-			}
-		}
-		for _, r := range m.azureRepos {
+		for _, r := range m.forgeRepos() {
 			if !grouped[strings.ToLower(r)] {
 				loose = append(loose, m.repoRow(r, ""))
 			}
 		}
 		return append(rows, filterRows(loose, filter)...)
 	},
+}
+
+// forgeRepos is the forge's repositories (Settings' Repos from): gh's,
+// newest push first, or the Azure DevOps collections'.
+func (m *tuiModel) forgeRepos() []string {
+	if m.forge == forgeAzure {
+		return m.azureRepos
+	}
+	var out []string
+	for _, r := range m.repos {
+		out = append(out, r.FullName)
+	}
+	return out
 }
 
 // A :repos row's key says what it is: a project's heading

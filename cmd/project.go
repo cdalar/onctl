@@ -157,29 +157,49 @@ func loadProjects(ctx context.Context, force bool) (*projectCache, error) {
 	if c := readProjectCache(); c != nil && !force && time.Since(c.FetchedAt) < repoCacheMaxAge {
 		return c, nil
 	}
-	return refreshProjects(ctx, force)
+	return refreshProjects(ctx, force, "")
 }
 
 // refreshProjects looks for the projects again, past the projects cache:
 // in the repositories cached (gh's listing again when it is an hour old,
-// or always with forceRepos), and in the Azure DevOps collections.
-func refreshProjects(ctx context.Context, forceRepos bool) (*projectCache, error) {
-	c, err := findGitHubProjects(ctx, forceRepos)
+// or always with forceRepos), and in the Azure DevOps collections. only
+// asks one of them, forgeGitHub or forgeAzure (the tui's Repos from); the
+// other's, found before, stay in the cache: not being asked isn't being
+// gone.
+func refreshProjects(ctx context.Context, forceRepos bool, only string) (*projectCache, error) {
 	collections := azureCollections()
-	if err != nil {
-		if len(collections) == 0 {
+	if only == forgeGitHub {
+		collections = nil
+	}
+	var c *projectCache
+	var err error
+	if only != forgeAzure {
+		if c, err = findGitHubProjects(ctx, forceRepos); err != nil && len(collections) == 0 {
 			return nil, err
 		}
+	}
+	old := readProjectCache()
+	if c == nil {
 		// Azure DevOps' projects are worth listing all the same.
-		c = &projectCache{FetchedAt: time.Now(), Unconfirmed: map[string]string{}, Failed: []string{"GitHub: " + err.Error()}}
-		// GitHub's, found before, stay: not being asked isn't being gone.
-		if old := readProjectCache(); old != nil {
+		c = &projectCache{FetchedAt: time.Now(), Unconfirmed: map[string]string{}}
+		if err != nil {
+			c.Failed = []string{"GitHub: " + err.Error()}
+		}
+		if old != nil {
 			for _, p := range old.Projects {
 				if !boxrun.IsAzureDevOps(p.Repo) {
 					c.Projects = append(c.Projects, p)
 				}
 			}
 		}
+	}
+	if only == forgeGitHub && old != nil {
+		for _, p := range old.Projects {
+			if boxrun.IsAzureDevOps(p.Repo) {
+				c.Projects = append(c.Projects, p)
+			}
+		}
+		c.AzureRepos = old.AzureRepos
 	}
 	for _, col := range collections {
 		ps, unconfirmed, repos, err := findAzureProjects(ctx, col)
@@ -193,7 +213,11 @@ func refreshProjects(ctx context.Context, forceRepos bool) (*projectCache, error
 			c.Unconfirmed[r] = why
 		}
 	}
-	if len(c.Failed) > len(collections) {
+	asked := len(collections)
+	if only != forgeAzure {
+		asked++
+	}
+	if asked > 0 && len(c.Failed) == asked {
 		// Every place failed: nothing to cache.
 		return nil, errors.New(strings.Join(c.Failed, "; "))
 	}

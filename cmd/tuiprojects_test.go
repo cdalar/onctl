@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -224,4 +225,69 @@ func TestTUIReposAzureDevOps(t *testing.T) {
 	m, _ = press(t, m, "enter")
 	assert.False(t, picked, "no backlog on Azure DevOps to put a task on")
 	assert.Contains(t, m.flash, "backlog tasks don't yet")
+}
+
+// Settings' Repos from picks one forge for Repos and the Board: an
+// on-prem host works on its Azure DevOps server and has GitHub repos
+// that aren't the customer's, and a GitHub user's list shouldn't carry a
+// collection's. On Azure DevOps GitHub isn't asked at all -- it has no
+// GitHub to answer. Set, it is kept in onctl.yaml; unset, collections
+// mean Azure DevOps.
+func TestTUIReposFrom(t *testing.T) {
+	withCloudProvider(t, "fc")
+	path := withAgentConfig(t)
+	asked := withProjects(t, []ghRepo{{FullName: "acme/web"}}, nil)
+	withAzureProject(t)
+	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
+	t.Setenv("ONCTL_ADO_COLLECTIONS", "https://ado.internal/DefaultCollection")
+	const loose = "https://ado.internal/DefaultCollection/proj/_git/invoice"
+	saved := listAzureRepos
+	t.Cleanup(func() { listAzureRepos = saved })
+	listAzureRepos = func(context.Context, string) ([]forge.AzureRepo, error) {
+		return []forge.AzureRepo{{WebURL: loose}}, nil
+	}
+
+	m := listed(t, tuiFixture(), 140, 40)
+	require.Equal(t, forgeAzure, m.forge, "collections set, nothing chosen: Azure DevOps")
+	m.runs = []boxrun.Run{{Box: "gh-1", Repo: "acme/web"}, {Box: "ado-1", Repo: loose}}
+	m, _ = press(t, m, ":")
+	m = typeIn(t, m, "repos")
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, loose, keys(m.rows()))
+	assert.Zero(t, *asked, "GitHub isn't asked on Azure DevOps")
+	assert.Equal(t, []string{"ado-1"}, boardBoxes(m))
+
+	// Settings: Repos from → GitHub, kept in onctl.yaml.
+	m, _ = press(t, m, ",")
+	for m.currentRow().key != forgeSetting {
+		m, _ = press(t, m, "j")
+	}
+	m, _ = press(t, m, "enter")
+	m, cmd = press(t, m, "1")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, forgeGitHub, m.forge)
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(b), "repos:\n  from: github")
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, "acme/web", keys(m.rows()))
+	assert.Equal(t, []string{"gh-1"}, boardBoxes(m))
+	// Azure DevOps wasn't asked, but what it had stays for switching back.
+	require.NotNil(t, readProjectCache())
+	assert.Equal(t, []string{loose}, readProjectCache().AzureRepos)
+
+	// A new tui reads it back, collections or not.
+	assert.Equal(t, forgeGitHub, listed(t, tuiFixture(), 140, 40).forge)
+}
+
+// boardBoxes is the boxes of the Board's sessions.
+func boardBoxes(m tuiModel) []string {
+	var out []string
+	for _, e := range m.boardEntries() {
+		if e.s != nil {
+			out = append(out, e.s.Box)
+		}
+	}
+	return out
 }

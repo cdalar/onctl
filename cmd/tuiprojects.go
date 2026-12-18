@@ -38,11 +38,12 @@ func (m *tuiModel) listProjects(force bool) tea.Cmd {
 		return nil
 	}
 	m.loading["projects"] = true
+	forge := m.forge
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		msg := tuiListMsg{resource: "projects"}
-		msg.projects, msg.err = refreshProjects(ctx, false)
+		msg.projects, msg.err = refreshProjects(ctx, false, forge)
 		return msg
 	}
 }

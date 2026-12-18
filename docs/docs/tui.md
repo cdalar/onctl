@@ -109,13 +109,16 @@ switches without it. `:help` and `:q` are the rest.
 The provider's images and sizes, the ones `--image` and `--type` take, are
 `onctl images` and `onctl sizes`; the create form (`n`) offers them too.
 
-- `:repos` lists the GitHub repositories `gh`'s account can reach, with
-  your projects as their groups. A project is a repository named
+- `:repos` lists the repositories of one forge, Settings' Repos from:
+  GitHub's, those `gh`'s account can reach, or those of the Azure DevOps
+  collections named in Settings. Unset, it is Azure DevOps when collections
+  are named, else GitHub. The Board shows that forge's sessions and tasks
+  only, and the other forge isn't asked. Your projects are the
+  repositories' groups. A project is a repository named
   `<name>-project`, confirmed by its `project.yaml` (see
   [Working on a project](./agent#working-on-a-project)); its row heads the
   repositories it names, and the repositories in no project come last,
-  newest push first, then those of the Azure DevOps collections named in
-  Settings. `→` opens a group, `←` closes it; only the active
+  newest push first. `→` opens a group, `←` closes it; only the active
   project's is open at the start. `/` looks inside closed groups too. Once
   the Board has been listed, a project's row also says what of it is on the
   Board: `onctl (1 repo; 1 need you, 2 working)`. With no projects it's a
@@ -190,7 +193,8 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   row and writes it to that file, its comments kept. On the Provider row it
   opens the provider pick. On the File row it opens that file in your editor
   (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
-  you quit it. The API key is never written. The Azure DevOps row is the
+  you quit it. The API key is never written. Repos from is `github` or
+  `azure`, in `repos.from`. The Azure DevOps row is the
   collections whose repositories, and projects, `:repos` lists; the login row under it says where the
   login comes from, and `enter` there checks it
   (see [Azure DevOps access](./agent#azure-devops-access)).
