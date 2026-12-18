@@ -629,10 +629,9 @@ with --project.`,
 func init() {
 	projectLsCmd.Flags().BoolVar(&projectLsRefresh, "refresh", false, "ask GitHub again instead of using the list found in the last hour")
 	projectUseCmd.Flags().BoolVar(&projectUseNone, "none", false, "make no project active")
-	projectMigrateCmd.Flags().BoolVar(&projectMigrateYes, "yes", false, "rename the repository without asking")
 	projectInitCmd.Flags().StringSliceVarP(&projectInitRepos, "repo", "R", nil, "a repository of the project (owner/name); repeat or comma-separate")
 	projectInitCmd.Flags().StringVar(&projectInitOwner, "owner", "", "the account or organization the project repository is created under (default: the first --repo's owner)")
-	projectCmd.AddCommand(projectLsCmd, projectUseCmd, projectMigrateCmd, projectInitCmd)
+	projectCmd.AddCommand(projectLsCmd, projectUseCmd, projectInitCmd)
 	rootCmd.AddCommand(projectCmd)
 }
 

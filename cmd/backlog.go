@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -31,11 +30,9 @@ var backlogCmd = &cobra.Command{
 list -- add, list, merge a ready pull request, cancel -- and nothing in
 it works the tasks: a session you start (onctl agent) does.
 
-The backlog is in ~/.onctl/backlog.json until onctl backlog repos names
-repositories: then it's their open issues labelled onctl, with an item's
-state and priority as labels, so anything that reads those issues can
-pick its tasks up. A project's is a file of its own on this machine,
-unless onctl backlog kept says its issues.
+The backlog is a file on this machine: ~/.onctl/backlog.json, and a
+project's its own under ~/.onctl/projects/. Nothing of it is read from
+or written to GitHub or Azure DevOps: only the tasks' pull requests are.
 
   onctl backlog add --repo owner/name "bump Go and fix what breaks"
   onctl backlog                     # list it
@@ -187,158 +184,32 @@ func backlogItemCmd(use, short string, do func(l *backlog.Local, ctx context.Con
 var backlogCancelCmd = backlogItemCmd("cancel <id>", "Stop working on an item (its pull request and branch stay)",
 	(*backlog.Local).Cancel, "Cancelled #%d; the next pass deletes its boxes.")
 
-var backlogReposCmd = &cobra.Command{
-	Use:   "repos [add|rm owner/name...]",
-	Short: "Keep the backlog on these repositories' issues (none: in backlog.json)",
-	Long: `With no repositories, the backlog is in ~/.onctl/backlog.json. Name
-some and it's their open issues labelled onctl instead: an item's state
-and priority are labels on its issue (onctl:queued, onctl:p2, ...) and
-its runs are comments there, so it's the same on every machine, and an
-issue anyone labels onctl is a task. Adding an item opens an issue.
-
-Items already in backlog.json stay there: onctl backlog import moves the
-open ones of these repositories to issues.
-
-  onctl backlog repos add acme/api acme/web
-  onctl backlog repos               # list them
-  onctl backlog repos rm acme/web`,
-	Args: cobra.ArbitraryArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		l := backlogLocal()
-		repos, err := l.Repos()
-		if err != nil {
-			return err
-		}
-		if len(args) > 0 {
-			if args[0] != "add" && args[0] != "rm" {
-				return fmt.Errorf("%q: add or rm", args[0])
-			}
-			if len(args) == 1 {
-				return fmt.Errorf("%s which repositories?", args[0])
-			}
-			for _, a := range args[1:] {
-				r, err := boxrun.ParseRepo(a)
-				if err != nil {
-					return err
-				}
-				if args[0] == "add" && !slices.Contains(repos, r) {
-					repos = append(repos, r)
-				}
-				if args[0] == "rm" {
-					repos = slices.DeleteFunc(repos, func(x string) bool { return x == r })
-				}
-			}
-			if err := l.SetRepos(repos); err != nil {
-				return err
-			}
-		}
-		if len(repos) == 0 {
-			fmt.Println("The backlog is in " + l.Path + ".")
-			return nil
-		}
-		fmt.Println("The backlog is the open issues labelled onctl in:")
-		for _, r := range repos {
-			fmt.Println("  " + r)
-		}
-		return nil
-	},
-}
-
-var backlogLedgerCmd = &cobra.Command{
-	Use:   "ledger [owner/name|none]",
-	Short: "Keep the backlog in a project's repository, as its ledger",
-	Long: `Names the project repository whose issues are the backlog: the
-private repository that also holds the project's notes for agents and
-its project.yaml (onctl agent --project). An item's issue opens there,
-whichever of the project's repositories the task is on, with a
-repo:<name> label naming that repository as project.yaml does; label an
-issue there onctl and repo:<name> by hand and it's a task too. Each code
-run gets the project's notes cloned beside the code, and what it learns
-comes back as a pull request of its own there, which only a person
-merges: the backlog merges the code's pull request only.
-
-A line "blocked-by: #12, #15" in an issue's body holds its first run
-until those tasks' pull requests are merged. A blocker that never will
-be (cancelled, closed undone, not a task, a cycle) makes it need you.
-
-Nothing already in the backlog moves: items in backlog.json, or in other
-repositories' issues, stay where they are.
-
-  onctl backlog ledger acme/shop    # the project's repository
-  onctl backlog ledger              # which one it is
-  onctl backlog ledger none         # back to backlog.json`,
-	Args: cobra.MaximumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		l := backlogLocal()
-		if len(args) == 1 {
-			repo := ""
-			if args[0] != "none" {
-				r, err := boxrun.ParseRepo(args[0])
-				if err != nil {
-					return err
-				}
-				repo = r
-			}
-			if err := l.SetLedger(repo); err != nil {
-				return err
-			}
-		}
-		ledger, err := l.Ledger()
-		if err != nil {
-			return err
-		}
-		if ledger == "" {
-			fmt.Println("The backlog isn't a project's ledger.")
-			return nil
-		}
-		fmt.Println("The backlog is the ledger in " + ledger + "'s issues.")
-		return nil
-	},
-}
-
 var backlogImportCmd = &cobra.Command{
-	Use:   "import",
-	Short: "Move backlog.json's open items of the backlog's repositories to issues",
-	Long: `Opens an issue for each open item in ~/.onctl/backlog.json of a
-repository onctl backlog repos names, with its runs as comments, so it
-carries on there with the attempts it has used. In backlog.json each one
-is then cancelled, with the issue it moved to.
-
-With --from, copies another backlog file's open items into this backlog
-instead, each under a new number and with its state, branch, pull request
-and runs, so it carries on where it was. Items already here, by
-repository and task, are skipped, and the other file is left as it is:
-stop whatever runs its passes first, or its runs are followed twice.
+	Use:   "import --from <file>",
+	Short: "Copy another backlog file's open items into this backlog",
+	Long: `Copies another backlog file's open items into this backlog, each
+under a new number and with its state, branch, pull request and runs, so
+it carries on where it was. Items already here, by repository and task,
+are skipped, and the other file is left as it is: stop whatever runs its
+passes first, or its runs are followed twice.
 
   onctl backlog import --from other/backlog.json`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if backlogFrom == "" {
+			return errors.New("--from: the backlog file to copy the open items of")
+		}
 		ctx, cancel := backlogCtx(cmd.Context())
 		defer cancel()
-		l := backlogLocal()
-		if backlogFrom != "" {
-			added, err := l.ImportFrom(ctx, backlogFrom)
-			if err != nil {
-				return err
-			}
-			for _, it := range added {
-				fmt.Printf("Imported #%d on %s.\n", it.ID, it.Repo)
-			}
-			if len(added) == 0 {
-				fmt.Println("Nothing to import: " + backlogFrom + " has no open items that aren't in the backlog already.")
-			}
-			return nil
-		}
-		opened, err := l.Import(ctx)
-		for _, o := range opened {
-			fmt.Println("Opened " + o)
-		}
+		added, err := backlogLocal().ImportFrom(ctx, backlogFrom)
 		if err != nil {
 			return err
 		}
-		if len(opened) == 0 {
-			repos, _ := l.Repos()
-			fmt.Println("Nothing to move: backlog.json has no open items of " + strings.Join(repos, ", ") + ".")
+		for _, it := range added {
+			fmt.Printf("Imported #%d on %s.\n", it.ID, it.Repo)
+		}
+		if len(added) == 0 {
+			fmt.Println("Nothing to import: " + backlogFrom + " has no open items that aren't in the backlog already.")
 		}
 		return nil
 	},
@@ -356,8 +227,7 @@ func init() {
 	backlogImportCmd.Flags().StringVar(&backlogFrom, "from", "", "copy the open items of this backlog file into the backlog")
 	backlogMergeCmd.Flags().StringVar(&backlogMethod, "method", "squash", "merge, squash or rebase")
 	backlogCmd.PersistentFlags().StringVar(&backlogProjectFlag, "project", "", "a project's backlog (shop, owner/shop or owner/shop-project; default: the active project, onctl project use, else this machine's own)")
-	backlogCmd.AddCommand(backlogLsCmd, backlogAddCmd, backlogMergeCmd, backlogCancelCmd,
-		backlogReposCmd, backlogLedgerCmd, backlogImportCmd, backlogKeptCmd)
+	backlogCmd.AddCommand(backlogLsCmd, backlogAddCmd, backlogMergeCmd, backlogCancelCmd, backlogImportCmd)
 	rootCmd.AddCommand(backlogCmd)
 }
 

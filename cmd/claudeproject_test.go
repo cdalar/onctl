@@ -4,14 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/cdalar/onctl/pkg/backlog"
-	"github.com/cdalar/onctl/pkg/forge"
-	"github.com/cdalar/onctl/pkg/project"
 	"io/fs"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/cdalar/onctl/pkg/forge"
+	"github.com/cdalar/onctl/pkg/project"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/stretchr/testify/assert"
@@ -265,12 +265,6 @@ func TestProjectSession(t *testing.T) {
 	assert.Contains(t, p, "acme/web, module auth: 1 file(s) changed since old")
 	assert.Contains(t, p, "For acme/api that commit is head2.")
 	assert.NotContains(t, p, "gh api", "its tasks are kept on this machine: an issue would never be read")
-
-	// A project whose tasks are kept in its issues is told to file them there.
-	require.NoError(t, backlogLocalFor("acme/web-project").SetKeptIn(backlog.InIssues))
-	o, _, err = repoRun(claudeCmd, []string{"--model", "opus"})
-	require.NoError(t, err)
-	assert.Contains(t, o.Args[3], "gh api repos/acme/web-project/issues")
 }
 
 // --repo narrows a project's session, and the way back says so: without

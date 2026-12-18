@@ -33,7 +33,7 @@ func TestImportFromCarriesOpenItemsOnce(t *testing.T) {
 		q.Add("o/r", "merged long ago", "", 0, now).State = Done
 		q.Add("o/r", "called off", "", 0, now).State = Cancelled
 	})
-	l := local(t, newMemForge())
+	l := local(t)
 
 	added, err := l.ImportFrom(ctx, from)
 	require.NoError(t, err)
@@ -61,7 +61,7 @@ func TestImportFromGivesNewIDsAndKeepsSettings(t *testing.T) {
 		it := q.Add("o/r", "theirs", "opus", 3, now)
 		it.Harness = "review"
 	})
-	l := local(t, newMemForge())
+	l := local(t)
 	mine, err := l.Add(ctx, "o/r", "mine", "", "", 0)
 	require.NoError(t, err)
 	require.Equal(t, 1, mine.ID)
@@ -95,7 +95,7 @@ func TestImportFromKeepsAnActiveItemGoing(t *testing.T) {
 		it.State, it.Branch, it.PR, it.Extra = Active, "fix-bug", 7, 1
 		it.Runs = []Run{{Kind: Code, Box: "q9-code-1", Started: ended.Add(-time.Hour), Launched: true, Ended: &ended, Outcome: OutcomeDone}}
 	})
-	l := local(t, newMemForge())
+	l := local(t)
 
 	_, err := l.ImportFrom(ctx, from)
 	require.NoError(t, err)
@@ -130,7 +130,7 @@ func TestImportFromKeepsAnActiveItemGoing(t *testing.T) {
 // since fields this version doesn't know would be dropped on the way in.
 func TestImportFromRefusesWhatItCannotRead(t *testing.T) {
 	ctx := context.Background()
-	l := local(t, newMemForge())
+	l := local(t)
 
 	missing := filepath.Join(t.TempDir(), "nope.json")
 	_, err := l.ImportFrom(ctx, missing)
@@ -145,22 +145,4 @@ func TestImportFromRefusesWhatItCannotRead(t *testing.T) {
 	q, err := l.Load(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, q.Items)
-}
-
-// While the backlog is repositories' issues, an item of a repository not
-// named would open an issue that's never read, and again on every import:
-// the import is refused before anything is opened.
-func TestImportFromRefusesAnUnnamedRepository(t *testing.T) {
-	ctx, now := context.Background(), time.Now()
-	from := otherBacklog(t, func(q *Backlog) {
-		q.Add("o/r", "here", "", 0, now)
-		q.Add("o/elsewhere", "not here", "", 0, now)
-	})
-	f := newMemForge()
-	l := local(t, f)
-	require.NoError(t, l.SetRepos([]string{"o/r"}))
-
-	_, err := l.ImportFrom(ctx, from)
-	assert.ErrorContains(t, err, "onctl backlog repos add o/elsewhere first")
-	assert.Empty(t, f.calls, "nothing is opened")
 }

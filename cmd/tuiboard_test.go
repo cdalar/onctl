@@ -457,8 +457,7 @@ func TestTUIBoardFindsPRFromBranch(t *testing.T) {
 }
 
 // The tasks are listed again on the tui's tick only while the Board
-// shows, and at most every backlogRefreshEvery: on issues, a listing is
-// a call per item to GitHub.
+// shows, and at most every backlogRefreshEvery.
 func TestTUIBoardRefreshPace(t *testing.T) {
 	stubBacklogHere(t, &mergeForge{})
 	m := openBoard(t)

@@ -559,8 +559,7 @@ func endGone(it *backlog.Item, now time.Time) {
 // attaches to it, to watch or to talk to the agent, whenever you like.
 // The task is marked working on that box, so the Board shows the two as
 // one row: in the Board's copy at once, and in the backlog while the
-// session starts -- a project's backlog is GitHub issues, seconds of
-// round trips the tui would otherwise sit frozen through.
+// session starts.
 func (m tuiModel) pickUp(it *backlog.Item) (tea.Model, tea.Cmd) {
 	box, err := m.sessionBox(it.Repo, it.Goal)
 	if err != nil {

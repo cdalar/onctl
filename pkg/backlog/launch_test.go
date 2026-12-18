@@ -45,7 +45,7 @@ func TestStartOptions(t *testing.T) {
 	assert.Contains(t, task.Prompt, "don't open a new pull request")
 }
 
-// On a project's ledger a code run gets the project's notes cloned beside
+// With the project's notes, a code run gets the project's notes cloned beside
 // the code on the same branch, with a pull request file of their own; a
 // follow-up on the code's pull request branch doesn't, since it pushes to
 // that one branch only.
