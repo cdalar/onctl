@@ -386,6 +386,7 @@ type tuiModel struct {
 	projects            []foundProject
 	projectsUnconfirmed map[string]string
 	azureRepos          []string // the Azure DevOps collections' repositories, by URL
+	forge               string   // forgeGitHub or forgeAzure: whose repositories Repos and the Board show
 	projectsAt          time.Time
 	projectNotes        map[string][]string // a project's details: which notes are out of date, by repository
 	taskItem            int                 // the backlog item a change request is for
@@ -468,6 +469,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		pending:       map[string]string{},
 		spin:          sp,
 	}
+	m.forge, _ = loadForge()
 	// The projects found last, for the header and :repos' groups before
 	// they are looked for again.
 	if c := readProjectCache(); c != nil {

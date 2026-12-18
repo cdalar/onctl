@@ -131,7 +131,7 @@ func TestTUISettings(t *testing.T) {
 	m = typeIn(t, m, "settings")
 	m, _ = press(t, m, "enter")
 	require.Equal(t, settingsView, m.top().view)
-	assert.Equal(t, "provider name llmBaseURL llmModel apiKey egress agentBin mux harness azureDevOps azureLogin boot file", keys(m.rows()))
+	assert.Equal(t, "provider name llmBaseURL llmModel apiKey egress agentBin mux harness reposFrom azureDevOps azureLogin boot file", keys(m.rows()))
 	assert.Contains(t, m.View(), path, "the file it writes is shown")
 
 	// Agent: a pick of two, written to onctl.yaml.

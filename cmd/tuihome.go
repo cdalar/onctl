@@ -61,9 +61,15 @@ func (m tuiModel) tileCount(ht homeTile) string {
 	case boardView:
 		return m.boardCount()
 	case reposView:
-		s := plural(len(m.repos)+len(m.azureRepos), "repo")
-		if len(m.projects) > 0 {
-			s += ", " + plural(len(m.projects), "project")
+		s := plural(len(m.forgeRepos()), "repo")
+		n := 0
+		for _, p := range m.projects {
+			if m.onForge(p.Repo) {
+				n++
+			}
+		}
+		if n > 0 {
+			s += ", " + plural(n, "project")
 		}
 		return s
 	}

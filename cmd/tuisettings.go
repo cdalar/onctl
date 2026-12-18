@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/box"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	tea "github.com/charmbracelet/bubbletea"
+	"gopkg.in/yaml.v3"
 )
 
 // `:settings`: where onctl makes boxes and what runs on them -- the
@@ -17,7 +19,7 @@ import (
 // server and model, the API key, the network, the agent binary, the
 // rules. Each row says where its value comes from; enter changes it, in
 // onctl.yaml's agent: section (the provider as :provider does). Azure
-// DevOps' collections go in azureDevOps:. The API key is only ever the
+// DevOps' collections go in azureDevOps:, Repos from in repos:. The API key is only ever the
 // environment's, and Azure DevOps' login this terminal's (azuredevops.go).
 
 // settingRow is one of Settings' rows.
@@ -111,6 +113,12 @@ var settingRows = []settingRow{
 		chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
 	agentRow("harness", "Rules", "default (~/.onctl/harness/default, else pr-only for a task)",
 		askSetting("harness", "The rules on the box: none, pr-only, a harness name or a directory")),
+	{key: forgeSetting, label: "Repos from",
+		value: func(m *tuiModel) (string, string) {
+			_, from := loadForge()
+			return forgeName(m.forge), from
+		},
+		change: func(m tuiModel) (tea.Model, tea.Cmd) { return m.chooseForge() }},
 	{key: azureSetting, label: "Azure DevOps",
 		value: func(*tuiModel) (string, string) {
 			var from []string
@@ -169,6 +177,76 @@ var settingRows = []settingRow{
 // azureSetting is the row of Azure DevOps' collections, in onctl.yaml's
 // azureDevOps: section rather than agent:.
 const azureSetting = "azureDevOps"
+
+// The forge the tui works on, Settings' "Repos from" row: Repos and the
+// Board show its repositories only, and the other isn't asked -- an
+// on-prem host has no GitHub. repos.from in onctl.yaml; without it Azure
+// DevOps when collections are set, else GitHub.
+const (
+	forgeSetting = "reposFrom"
+	forgeGitHub  = "github"
+	forgeAzure   = "azure"
+)
+
+// loadForge is the forge, and where that came from.
+func loadForge() (forge, from string) {
+	path, err := agentConfigPath()
+	if err == nil {
+		if b, err := os.ReadFile(path); err == nil {
+			var f struct {
+				Repos struct {
+					From string `yaml:"from"`
+				} `yaml:"repos"`
+			}
+			if yaml.Unmarshal(b, &f) == nil && (f.Repos.From == forgeGitHub || f.Repos.From == forgeAzure) {
+				return f.Repos.From, "onctl.yaml"
+			}
+		}
+	}
+	if len(azureCollections()) > 0 {
+		return forgeAzure, "default (collections set)"
+	}
+	return forgeGitHub, "default"
+}
+
+// saveForge writes the forge into onctl.yaml's repos: section.
+func saveForge(forge string) error {
+	return editConfigSection("repos", "---- Where the tui's repositories come from (Settings) ----", false, func(s *yaml.Node) {
+		setMapping(s, "from", forge)
+	})
+}
+
+// onForge reports whether repo is on the tui's forge; a session on no
+// repository is on both.
+func (m *tuiModel) onForge(repo string) bool {
+	return repo == "" || boxrun.IsAzureDevOps(repo) == (m.forge == forgeAzure)
+}
+
+// forgeName is how Settings and the flash name forge.
+func forgeName(forge string) string {
+	if forge == forgeAzure {
+		return "Azure DevOps"
+	}
+	return "GitHub"
+}
+
+// chooseForge is enter on Repos from.
+func (m tuiModel) chooseForge() (tea.Model, tea.Cmd) {
+	pick := func(forge string) func(m tuiModel) (tea.Model, tea.Cmd) {
+		return func(m tuiModel) (tea.Model, tea.Cmd) {
+			if err := saveForge(forge); err != nil {
+				return m, m.fail("saving the setting: %v", err)
+			}
+			m.forge = forge
+			return m, tea.Batch(m.say("Repos and the Board show %s's repositories", forgeName(forge)), m.listRepos(true))
+		}
+	}
+	m.choose("Repos from", []string{"Whose repositories do Repos and the Board show?", "",
+		"1  GitHub (gh's login)", "2  Azure DevOps (the collections on the Azure DevOps row)"},
+		tuiChoice{key: "1", label: "GitHub", do: pick(forgeGitHub)},
+		tuiChoice{key: "2", label: "Azure DevOps", do: pick(forgeAzure)})
+	return m, nil
+}
 
 // checkAzureLogin says whether this terminal's login works on cs.
 func checkAzureLogin(cs []string) tea.Cmd {
