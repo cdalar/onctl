@@ -46,9 +46,9 @@ func fakeRegistry(t *testing.T, tamper func([]byte) []byte) (repo string) {
 		t.Errorf("asked GitHub for %s", r.URL)
 	}))
 	t.Cleanup(github.Close)
-	oldAPI, oldDL := APIURL, DownloadURL
-	APIURL, DownloadURL = github.URL, github.URL
-	t.Cleanup(func() { APIURL, DownloadURL = oldAPI, oldDL })
+	oldAPI, oldEdge, oldDL := APIURL, EdgeURL, DownloadURL
+	APIURL, EdgeURL, DownloadURL = github.URL, github.URL, github.URL
+	t.Cleanup(func() { APIURL, EdgeURL, DownloadURL = oldAPI, oldEdge, oldDL })
 
 	t.Setenv("DOCKER_CONFIG", t.TempDir()) // not this machine's logins
 	repo = strings.TrimPrefix(srv.URL, "http://") + "/docker-hub/cdalar/onctl"
@@ -173,4 +173,77 @@ func TestImage_RejectsTagInSetting(t *testing.T) {
 	t.Setenv(ImageEnv, "registry.example.com/cdalar/onctl:latest")
 	_, err := Latest(context.Background(), http.DefaultClient)
 	assert.ErrorContains(t, err, ImageEnv)
+}
+
+// pushEdge pushes this platform's edge build as :edge and :edge-<commit>
+// (when revision is set), labelled with the
+// commit it was built from unless revision is "".
+func pushEdge(t *testing.T, repo, revision, content string) {
+	t.Helper()
+	img := onctlImage(t, "v0.1.44-edge", runtime.GOOS, runtime.GOARCH, content)
+	if revision != "" {
+		cfg, err := img.ConfigFile()
+		require.NoError(t, err)
+		cfg = cfg.DeepCopy()
+		cfg.Config.Labels[revisionLabel] = revision
+		img, err = mutate.ConfigFile(img, cfg)
+		require.NoError(t, err)
+	}
+	tags := []string{EdgeTag}
+	if revision != "" {
+		tags = append(tags, EdgeTag+"-"+revision[:7])
+	}
+	for _, tag := range tags {
+		ref, err := name.ParseReference(repo + ":" + tag)
+		require.NoError(t, err)
+		require.NoError(t, remote.Write(ref, img))
+	}
+}
+
+// A mirror may serve a stale :edge; the build's own :edge-<commit> tag is
+// what a pinned update installs.
+func TestImage_InstallsPinnedEdgeCommit(t *testing.T) {
+	repo := fakeRegistry(t, nil)
+	sha := strings.Repeat("ab", 20)
+	pushEdge(t, repo, sha, "onctl edge abababa")
+	pushEdge(t, repo, strings.Repeat("cd", 20), "onctl edge cdcdcdc") // a newer :edge
+	exe := oldOnctl(t)
+
+	tag, err := EdgeCommitTag(sha)
+	require.NoError(t, err)
+	require.NoError(t, Install(context.Background(), http.DefaultClient, tag, exe))
+	assert.Equal(t, "onctl edge abababa", contentOf(t, exe))
+}
+
+func TestEdgeCommitTag_RefusesNonCommit(t *testing.T) {
+	for _, bad := range []string{"", "latest", "a09b30", "A09B30C", "a09b30c;rm"} {
+		_, err := EdgeCommitTag(bad)
+		assert.Error(t, err, bad)
+	}
+}
+
+// An air-gapped host gets edge builds from the mirror too, and learns
+// :edge's commit there, so it can tell whether it already runs that build.
+func TestImage_EdgeWithoutGitHub(t *testing.T) {
+	repo := fakeRegistry(t, nil)
+	sha := strings.Repeat("ab", 20)
+	pushEdge(t, repo, sha, "onctl edge")
+	exe := oldOnctl(t)
+
+	commit, err := EdgeCommit(context.Background(), http.DefaultClient)
+	require.NoError(t, err)
+	assert.Equal(t, sha, commit)
+	require.NoError(t, Install(context.Background(), http.DefaultClient, EdgeTag, exe))
+	assert.Equal(t, "onctl edge", contentOf(t, exe))
+}
+
+// :edge images pushed before the revision label existed say nothing of
+// their commit: that is "unknown", not an error, so they still install.
+func TestImage_EdgeWithoutRevision(t *testing.T) {
+	repo := fakeRegistry(t, nil)
+	pushEdge(t, repo, "", "onctl edge")
+
+	commit, err := EdgeCommit(context.Background(), http.DefaultClient)
+	require.NoError(t, err)
+	assert.Empty(t, commit)
 }
