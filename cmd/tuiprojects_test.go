@@ -255,8 +255,12 @@ func TestTUIReposFrom(t *testing.T) {
 	m, cmd := press(t, m, "enter")
 	m = deliver(t, m, cmd)
 	assert.Equal(t, loose, keys(m.rows()))
+	assert.Equal(t, "  proj/invoice", m.rows()[0].cells[0], "project/name, as GitHub's owner/name: the URL is the key, not the screen")
 	assert.Zero(t, *asked, "GitHub isn't asked on Azure DevOps")
 	assert.Equal(t, []string{"ado-1"}, boardBoxes(m))
+	board := boardView.rows(&m)
+	require.Len(t, board, 2, "a heading and the session")
+	assert.Equal(t, "proj/invoice", board[1].cells[1])
 
 	// Settings: Repos from → GitHub, kept in onctl.yaml.
 	m, _ = press(t, m, ",")
@@ -290,4 +294,12 @@ func boardBoxes(m tuiModel) []string {
 		}
 	}
 	return out
+}
+
+// An Azure DevOps repository is named as GitHub's are, project/name --
+// a project's spaces as typed, not %20.
+func TestRepoLabel(t *testing.T) {
+	assert.Equal(t, "acme/web", repoLabel("acme/web"))
+	assert.Equal(t, "egress-trial/egress-trial", repoLabel("https://172.20.0.2/DefaultCollection/egress-trial/_git/egress-trial"))
+	assert.Equal(t, "Web Shop/shop", repoLabel("https://dev.azure.com/org/Web%20Shop/_git/shop"))
 }

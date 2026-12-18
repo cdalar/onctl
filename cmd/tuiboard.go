@@ -279,7 +279,7 @@ var boardView = &tableView{
 					pr = "#" + strconv.Itoa(e.prN)
 				}
 				rows = append(rows, tableRow{key: e.key(), state: grp.colour,
-					cells: []string{task, orDash(e.repo), e.why, pr, box}})
+					cells: []string{task, orDash(repoLabel(e.repo)), e.why, pr, box}})
 			}
 		}
 		return rows
