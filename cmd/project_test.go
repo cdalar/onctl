@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/cdalar/onctl/pkg/backlog"
 	"path/filepath"
 	"testing"
 	"time"
@@ -230,16 +229,10 @@ func TestAzureDevOpsProjects(t *testing.T) {
 	_, err = lookupProject(t.Context(), "api")
 	assert.ErrorContains(t, err, "isn't a project yet")
 
-	// Using it makes it active; its tasks are kept in a file here, never
-	// in work items.
+	// Using it makes it active.
 	err = useProject(&p)
 	require.NoError(t, err)
 	assert.Equal(t, adoProject, loadActiveProject())
-	s, err := backlogLocalFor(adoProject).Store(t.Context())
-	require.NoError(t, err)
-	assert.IsType(t, backlog.File(""), s)
-	_, err = backlogLocalFor(adoProject).Tasks(t.Context())
-	assert.ErrorContains(t, err, "not in work items")
 	_ = f
 
 	assert.Equal(t, []string{adoProject[:len(adoProject)-len("web-project")] + "api-project", adoWeb, adoProject}, c.AzureRepos, "every repository, in a project or not")

@@ -90,11 +90,12 @@ The list is kept for an hour in `~/.onctl/projects.json` (`project ls
 is what the tui shows (`:repos` groups the repositories by project);
 `onctl agent` doesn't follow it.
 
-A project's backlog is its repository's issues, labelled `onctl`, each for
-one of its repositories. Each project's backlog is kept apart, with its own
-numbering; an index of the issues is in
-`~/.onctl/projects/<owner>/<name>-project/`, and the issues are the backlog.
-onctl keeps the list; it doesn't work the tasks on its own.
+A project's backlog is a file on this machine,
+`~/.onctl/projects/<owner>/<name>-project/backlog.json`, each task for one of
+its repositories. Each project's backlog is kept apart, with its own
+numbering. Nothing of it is read from or written to GitHub or Azure DevOps:
+only the tasks' pull requests are. onctl keeps the list; it doesn't work the
+tasks on its own.
 
 ```bash
 onctl backlog                          # the active project's backlog
@@ -102,10 +103,7 @@ onctl backlog --project shop add --repo owner/web "fix the login bug"
 ```
 
 Without `--project` and no active project, `onctl backlog` is this machine's
-own backlog, as before projects. A backlog kept in a project repository with
-`onctl backlog ledger` before projects becomes that project's with `onctl
-project migrate`: the repository is renamed to `<name>-project` (asked
-first), and the project made active.
+own backlog, `~/.onctl/backlog.json`.
 
 All of the project's repositories are cloned side by side on the project's own
 box, `claude-shop-project`, on the same new branch. The same command comes back
@@ -152,8 +150,8 @@ azureDevOps:
 (or `ONCTL_ADO_COLLECTIONS`, comma-separated, or the Azure DevOps row of the
 tui's Settings, which writes this and checks the login). See
 [Azure DevOps access](#azure-devops-access) for the login. An Azure DevOps
-project has no backlog yet, and `project init` makes GitHub repositories
-only.
+project's backlog is a file here, as a GitHub project's is. `project init`
+makes GitHub repositories only.
 
 ## Logging in
 

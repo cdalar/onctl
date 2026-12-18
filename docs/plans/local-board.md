@@ -1,6 +1,6 @@
 # The Board's tasks off the forge
 
-Status: step 1 built (this branch). Steps 2 and 3 are open.
+Status: steps 1 and 4 built. Steps 2 and 3 are open.
 
 ## The idea
 
@@ -85,12 +85,29 @@ same stream: the agent writes it to a file on the box, the Board shows it
 under NEEDS YOU, and you accept it into the backlog. Nothing goes to the
 forge, and nothing new is opened on the box.
 
+## Step 4: the file is the only store (built)
+
+Step 1 kept the issues as an option. It is gone, with all of its code:
+
+- `pkg/backlog`'s issue store (`Issues`), `Local.Repos`, `Ledger` and
+  `KeptIn`, and the `blocked-by` blockers (only a ledger issue had them).
+- `onctl backlog repos`, `backlog ledger`, `backlog kept` and `project
+  migrate`. `backlog import` keeps only `--from`.
+- `forge.Tasks` and GitHub's issue calls. `pkg/forge` is the pull
+  requests, plus `Me` and `CreateRepo` for `project init`.
+- A session is never told to file tasks as issues.
+
+**Upgrading:** the `.repos`, `.ledger`, `.kept` and `.index` files beside
+a `backlog.json` are now ignored, and the file is listed. Tasks still
+open in issues no longer show on the Board. Before upgrading, run
+`onctl backlog kept file` with the release before this change to copy
+them in. Their issues stay on GitHub either way.
+
 ## Not here
 
 - **Sharing one Board between machines or people.** "Local" means one
   machine. A team that needs a shared Board keeps its tasks in issues
-  (GitHub), or later on the on-prem control plane host. That needs its
-  own plan.
+  on the on-prem control plane host, later. That needs its own plan.
 - **Azure DevOps work items as a store.** Not needed for the Board any
   more. If someone wants their tasks in work items for their own
   tooling, it would be `forge.Tasks` on work items, as projects.md

@@ -15,11 +15,10 @@ import (
 // Board's tasks (tuiboard.go). n queues one, as `onctl backlog add`
 // does. Nothing here works the tasks: onctl only reads them.
 //
-// With repositories named (onctl backlog repos) the backlog is their
-// issues, and listing it reads every item's issue and comments, so it is
-// listed when the Board opens, after an action, on R, and otherwise on
-// every tick (tuiRefreshEvery, as the header's "Refreshed" clock) while
-// the Board is showing, so a task added elsewhere shows up by itself.
+// The backlog is a file here. It is listed when the Board opens, after
+// an action, on R, and otherwise on every tick (tuiRefreshEvery, as the
+// header's "Refreshed" clock) while the Board is showing, so a task added
+// elsewhere (onctl backlog add) shows up by itself.
 
 // backlogRefreshEvery paces the Board's own refreshes of the tasks.
 const backlogRefreshEvery = tuiRefreshEvery

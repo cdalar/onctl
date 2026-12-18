@@ -120,8 +120,7 @@ func TestBacklogCommands(t *testing.T) {
 
 // onctl backlog import --from carries another backlog file's open items
 // in, once: a second import of the same file adds nothing, so no task is
-// run twice. Without --from the command still moves the file's items to
-// issues, which needs repositories named.
+// run twice. Without --from there is nothing to copy: refused.
 func TestBacklogImportFrom(t *testing.T) {
 	stubBacklogHere(t, &mergeForge{})
 	from := filepath.Join(t.TempDir(), "other.json")
@@ -142,8 +141,7 @@ func TestBacklogImportFrom(t *testing.T) {
 	backlogOutput = "json"
 	t.Cleanup(func() { backlogOutput, backlogFrom = "tab", "" })
 
-	assert.ErrorContains(t, backlogImportCmd.RunE(backlogImportCmd, nil), "onctl backlog repos add",
-		"without --from it moves the file's items to issues")
+	assert.ErrorContains(t, backlogImportCmd.RunE(backlogImportCmd, nil), "--from")
 	assert.Empty(t, list())
 
 	backlogFrom = from
@@ -161,7 +159,7 @@ func TestBacklogImportFrom(t *testing.T) {
 	assert.ErrorContains(t, backlogImportCmd.RunE(backlogImportCmd, nil), backlogFrom)
 }
 
-// The backlog is a file or a forge's issues: its commands need no
+// The backlog is a file here: its commands need no
 // provider, so no login. Dispatching left onctl: nothing here starts a
 // run on its own.
 func TestBacklogCommandsNeedNoProvider(t *testing.T) {
