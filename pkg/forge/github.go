@@ -280,9 +280,27 @@ func (g *GitHub) do(ctx context.Context, method, url string, body []byte) ([]byt
 		e := &APIError{Status: resp.StatusCode}
 		var m struct {
 			Message string `json:"message"`
+			// Errors says what a 422's Validation Failed was about.
+			Errors []struct {
+				Resource string `json:"resource"`
+				Field    string `json:"field"`
+				Code     string `json:"code"`
+				Message  string `json:"message"`
+			} `json:"errors"`
 		}
 		if json.Unmarshal(out, &m) == nil {
 			e.Message = m.Message
+			var why []string
+			for _, x := range m.Errors {
+				if x.Message != "" {
+					why = append(why, x.Message)
+				} else if x.Code != "" {
+					why = append(why, strings.TrimSpace(x.Resource+" "+x.Field+" "+x.Code))
+				}
+			}
+			if len(why) > 0 {
+				e.Message += ": " + strings.Join(why, "; ")
+			}
 		}
 		return out, e
 	}

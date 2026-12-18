@@ -150,13 +150,29 @@ func (g *GitHub) Relabel(ctx context.Context, repo string, n int, add, remove []
 	return nil
 }
 
+// commentWaits are the pauses before Comment asks again after a 422:
+// GitHub can refuse a comment on an issue opened a moment before, as
+// Validation Failed, until the issue has reached every replica -- the
+// backlog comments on each issue it opens at once. A variable for tests.
+var commentWaits = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
+
 func (g *GitHub) Comment(ctx context.Context, repo string, n int, body string) error {
 	if _, _, err := splitRepo(repo); err != nil {
 		return err
 	}
 	req, _ := json.Marshal(map[string]string{"body": body})
-	_, err := g.do(ctx, http.MethodPost, fmt.Sprintf("%s/repos/%s/issues/%d/comments", g.API, repo, n), req)
-	return err
+	for i := 0; ; i++ {
+		_, err := g.do(ctx, http.MethodPost, fmt.Sprintf("%s/repos/%s/issues/%d/comments", g.API, repo, n), req)
+		var e *APIError
+		if i == len(commentWaits) || !errors.As(err, &e) || e.Status != http.StatusUnprocessableEntity {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(commentWaits[i]):
+		}
+	}
 }
 
 func (g *GitHub) Close(ctx context.Context, repo string, n int) error {

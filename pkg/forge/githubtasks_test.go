@@ -136,6 +136,39 @@ func TestComment(t *testing.T) {
 	assert.Equal(t, "GitHub: Not Found (404)", fmt.Sprint(err))
 }
 
+// GitHub can refuse a comment on an issue opened a moment before (422,
+// Validation Failed) until the issue has reached every replica: the
+// backlog's first comment on a new issue is asked for again rather than
+// lost. Another refusal isn't, and a 422 that persists says why.
+func TestCommentRetriesAFreshIssue(t *testing.T) {
+	orig := commentWaits
+	commentWaits = []time.Duration{0, 0}
+	t.Cleanup(func() { commentWaits = orig })
+	tries := 0
+	g, seen, _ := routedGitHub(t, map[string]func(int) (int, string){
+		"POST /repos/acme/api/issues/3/comments": func(int) (int, string) {
+			if tries++; tries < 3 {
+				return 422, `{"message":"Validation Failed","errors":[{"resource":"IssueComment","code":"unprocessable","field":"data"}]}`
+			}
+			return 201, `{"id":9}`
+		},
+		"POST /repos/acme/api/issues/4/comments": func(int) (int, string) {
+			return 422, `{"message":"Validation Failed","errors":[{"message":"Body is too long (maximum is 65536 characters)"}]}`
+		},
+	})
+	require.NoError(t, g.Comment(t.Context(), "acme/api", 3, "onctl: queued"))
+	assert.Len(t, *seen, 3, "refused twice, then made")
+
+	*seen = nil
+	err := g.Comment(t.Context(), "acme/api", 4, "x")
+	assert.EqualError(t, err, "GitHub: Validation Failed: Body is too long (maximum is 65536 characters) (422)")
+	assert.Len(t, *seen, 3, "asked once and again after each wait, then given up")
+
+	*seen = nil
+	require.Error(t, g.Comment(t.Context(), "acme/api", 5, "x"))
+	assert.Len(t, *seen, 1, "a 404 isn't asked again")
+}
+
 func TestCloseAndMe(t *testing.T) {
 	g, seen, bodies := routedGitHub(t, map[string]func(int) (int, string){
 		"PATCH /repos/acme/api/issues/3": answer(`{}`),
