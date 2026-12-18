@@ -264,9 +264,7 @@ func TestTUIReposFrom(t *testing.T) {
 
 	// Settings: Repos from → GitHub, kept in onctl.yaml.
 	m, _ = press(t, m, ",")
-	for m.currentRow().key != forgeSetting {
-		m, _ = press(t, m, "j")
-	}
+	m.top().selected = forgeSetting
 	m, _ = press(t, m, "enter")
 	m, cmd = press(t, m, "1")
 	m = deliver(t, m, cmd)

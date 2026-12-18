@@ -11,6 +11,7 @@ import (
 	"github.com/cdalar/onctl/pkg/box"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"gopkg.in/yaml.v3"
 )
 
@@ -84,7 +85,7 @@ type settingGroup struct {
 
 // settingGroups are Settings' rows, grouped by what they're about.
 var settingGroups = []settingGroup{
-	{"BOXES", []settingRow{
+	{"Boxes", []settingRow{
 		{key: "provider", label: "Provider",
 			value: func(*tuiModel) (string, string) {
 				if cloudProvider == "" {
@@ -101,7 +102,7 @@ var settingGroups = []settingGroup{
 			chooseSetting("egress", "How does a box reach the internet?", "direct", egressProxy+" (fc: only through the host's sandbox-proxy)")),
 		bootRow,
 	}},
-	{"AGENT", []settingRow{
+	{"Agent", []settingRow{
 		agentRow("name", "Agent", agentClaude,
 			chooseSetting("name", "Which coding agent runs on a box?", agentClaude, agentOpenCode)),
 		agentRow("mux", "Multiplexer", "herdr",
@@ -127,7 +128,7 @@ var settingGroups = []settingGroup{
 				return m, m.say("the API key is %s in your shell: it is never written to onctl.yaml", envLLMAPIKey)
 			}},
 	}},
-	{"REPOS", []settingRow{
+	{"Repos", []settingRow{
 		{key: forgeSetting, label: "Repos from",
 			value: func(m *tuiModel) (string, string) {
 				_, from := loadForge()
@@ -172,7 +173,7 @@ var settingGroups = []settingGroup{
 				return m, tea.Batch(m.say("signing in to %s...", strings.Join(cs, ", ")), checkAzureLogin(cs))
 			}},
 	}},
-	{"CONFIG", []settingRow{
+	{"Config", []settingRow{
 		{key: "file", label: "File",
 			value: func(*tuiModel) (string, string) {
 				path, err := agentConfigPath()
@@ -334,7 +335,7 @@ var settingsView = &tableView{
 	columns:  []string{"SETTING", "VALUE", "FROM"},
 	stateCol: -1,
 	empty:    "No settings.",
-	hotkeys:  []hotkey{{"enter", "change"}},
+	hotkeys:  []hotkey{{"enter", "change"}, {"←↑↓→", "move"}},
 	// A group's heading stays over its rows that match the / filter.
 	ownFilter: true,
 	rows: func(m *tuiModel) []tableRow {
@@ -354,8 +355,14 @@ var settingsView = &tableView{
 	},
 }
 
-// handleSettingsKey is :settings' enter; ok is false for the other keys.
+// handleSettingsKey is :settings' enter and arrows; ok is false for the
+// other keys.
 func (m tuiModel) handleSettingsKey(key string) (tea.Model, tea.Cmd, bool) {
+	switch key {
+	case "up", "k", "down", "j", "left", "h", "right", "l", "tab", "shift+tab":
+		m.moveSetting(key)
+		return m, nil, true
+	}
 	r := m.currentRow()
 	if key != "enter" || r == nil {
 		return m, nil, false
@@ -444,4 +451,187 @@ func (m *tuiModel) openSettings() tea.Cmd {
 	m.push(page{kind: pageTable, view: settingsView})
 	m.filter.SetValue("")
 	return m.list(settingsView.resource)
+}
+
+// Settings are drawn as Home's tiles are: a box per group, laid out in
+// columns as the width allows, the arrows moving across them.
+const (
+	settingsBoxMin = 80 // a box's narrowest, borders included: room for a value and where it is from
+	settingsBoxGap = 2
+)
+
+// settingsGroup is a group as shown: its title and its rows (filtered).
+type settingsGroup struct {
+	title string
+	rows  []tableRow
+}
+
+// settingsLayout is the groups shown, from rows (headings and their rows),
+// and where the cursor is among them: group gi, row ri.
+func settingsLayout(rows []tableRow, cursor int) (groups []settingsGroup, gi, ri int) {
+	for i, r := range rows {
+		if r.heading {
+			groups = append(groups, settingsGroup{title: r.cells[0]})
+			continue
+		}
+		if len(groups) == 0 {
+			groups = append(groups, settingsGroup{})
+		}
+		g := &groups[len(groups)-1]
+		if i == cursor {
+			gi, ri = len(groups)-1, len(g.rows)
+		}
+		g.rows = append(g.rows, r)
+	}
+	return groups, gi, ri
+}
+
+// settingsCols is how many boxes fit across w.
+func settingsCols(w int) int {
+	return max(1, (w-2+settingsBoxGap)/(settingsBoxMin+settingsBoxGap))
+}
+
+// moveSetting moves the cursor: up and down within a box and on to the
+// one above or below, left and right to the box beside, tab to the next.
+func (m *tuiModel) moveSetting(key string) {
+	rows := m.rows()
+	t := m.top()
+	groups, gi, ri := settingsLayout(rows, t.cursor)
+	if len(groups) == 0 {
+		return
+	}
+	cols := settingsCols(max(m.width-2, 1))
+	to := func(g, r int) {
+		if g < 0 || g >= len(groups) || len(groups[g].rows) == 0 {
+			return
+		}
+		t.selected = groups[g].rows[min(max(r, 0), len(groups[g].rows)-1)].key
+		m.rows() // puts the cursor on it
+	}
+	switch key {
+	case "down", "j":
+		if ri+1 < len(groups[gi].rows) {
+			to(gi, ri+1)
+		} else {
+			to(gi+cols, 0)
+		}
+	case "up", "k":
+		if ri > 0 {
+			to(gi, ri-1)
+		} else if gi-cols >= 0 {
+			to(gi-cols, len(groups[gi-cols].rows)-1)
+		}
+	case "right", "l":
+		if gi%cols < cols-1 {
+			to(gi+1, ri)
+		}
+	case "left", "h":
+		if gi%cols > 0 {
+			to(gi-1, ri)
+		}
+	case "tab":
+		to((gi+1)%len(groups), 0)
+	case "shift+tab":
+		to((gi+len(groups)-1)%len(groups), 0)
+	}
+}
+
+// settingsBoxes renders Settings: the groups' boxes, row by row of the
+// grid, scrolled as a table is (the window stays until the cursor leaves
+// it).
+func (m tuiModel) settingsBoxes(w, inner int) (string, []string) {
+	t := m.top()
+	rows := m.rows()
+	title := k9s.title.Render(t.view.title)
+	if f := m.filter.Value(); f != "" {
+		title += k9s.title.Render("</" + f + ">")
+	}
+	groups, gi, ri := settingsLayout(rows, t.cursor)
+	if len(groups) == 0 {
+		return title, []string{"", " " + k9s.dim.Render("No rows match the filter.")}
+	}
+	cols := settingsCols(w)
+	labelW := 0
+	for _, g := range groups {
+		for _, r := range g.rows {
+			labelW = max(labelW, lipgloss.Width(r.cells[0]))
+		}
+	}
+	lines := []string{""}
+	selLine := 0
+	for start := 0; start < len(groups); start += cols {
+		end := min(start+cols, len(groups))
+		// The boxes of a line share its width: the last line's fewer
+		// boxes get more of it, File's long path with them.
+		n := end - start
+		boxW := (w - 2 - settingsBoxGap*(n-1)) / n
+		height := 0
+		for _, g := range groups[start:end] {
+			height = max(height, len(g.rows))
+		}
+		var boxes [][]string
+		for i := start; i < end; i++ {
+			sel := -1
+			if i == gi {
+				sel = ri
+				selLine = len(lines) + 1 + ri
+			}
+			boxes = append(boxes, settingsBox(groups[i], boxW, labelW, height, sel))
+		}
+		for l := 0; l < height+2; l++ {
+			var parts []string
+			for _, b := range boxes {
+				parts = append(parts, b[l])
+			}
+			lines = append(lines, " "+strings.Join(parts, strings.Repeat(" ", settingsBoxGap)))
+		}
+	}
+	top := min(max(t.offset, 0), max(len(lines)-inner, 0))
+	switch {
+	case selLine < top+1:
+		top = max(selLine-1, 0) // with the box's top border
+	case selLine >= top+inner:
+		top = selLine - inner + 2 // and its bottom one
+	}
+	top = min(top, max(len(lines)-inner, 0))
+	t.offset = top
+	return title, lines[top:]
+}
+
+// settingsBox is one group's box, w wide, height rows high inside; the
+// row sel is highlighted, -1 for none.
+func settingsBox(g settingsGroup, w, labelW, height, sel int) []string {
+	inner := w - 2
+	border := k9s.border
+	name := k9s.header.Render(" " + g.title + " ")
+	if sel >= 0 {
+		border = selectedBorder
+		name = k9s.selected.Render(" " + g.title + " ")
+	}
+	out := []string{border.Render("╭─") + name + border.Render(strings.Repeat("─", max(inner-1-lipgloss.Width(name), 0))+"╮")}
+	for i := 0; i < height; i++ {
+		line := ""
+		if i < len(g.rows) {
+			c := g.rows[i].cells
+			label, value, from := c[0], c[1], c[2]
+			valueW := inner - 1 - labelW - 2
+			if from != "" {
+				valueW -= lipgloss.Width(from) + 2
+			}
+			plain := " " + padRight(label, labelW) + "  " + padRight(fit(value, max(valueW, 1)), max(valueW, 1))
+			if i == sel {
+				if from != "" {
+					plain += "  " + from
+				}
+				line = k9s.selected.Render(padRight(fit(plain, inner), inner))
+			} else {
+				line = plain
+				if from != "" {
+					line += "  " + k9s.dim.Render(from)
+				}
+			}
+		}
+		out = append(out, border.Render("│")+padRight(fit(line, inner), inner)+border.Render("│"))
+	}
+	return append(out, border.Render("╰"+strings.Repeat("─", inner)+"╯"))
 }
