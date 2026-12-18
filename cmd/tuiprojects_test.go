@@ -93,17 +93,13 @@ func TestTUINoProjectsView(t *testing.T) {
 	assert.Nil(t, findView("projects"))
 }
 
-// a on an Azure DevOps project starts its session with --egress proxy on
-// fc, where the PAT can stay on the host. Elsewhere there is no proxy, so
-// the session must not ask for one: it uses this terminal's login.
-func TestClaudeProjectArgsAzureDevOps(t *testing.T) {
-	saved := cloudProvider
-	t.Cleanup(func() { cloudProvider = saved })
-	cloudProvider = "fc"
-	assert.Contains(t, strings.Join(claudeProjectArgs(adoProject, ""), " "), "agent --project "+adoProject+" --egress proxy")
-	assert.NotContains(t, strings.Join(claudeProjectArgs("acme/shop-project", ""), " "), "--egress")
-	cloudProvider = "hetzner"
-	assert.NotContains(t, strings.Join(claudeProjectArgs(adoProject, ""), " "), "--egress")
+// a on Azure DevOps leaves the network to Settings' Network row, as on
+// GitHub: forcing --egress proxy on fc failed every session on a host
+// without sandbox-proxy, with no way round it in the tui.
+func TestClaudeArgsAzureDevOpsEgressFromSettings(t *testing.T) {
+	withCloudProvider(t, "fc")
+	assert.Equal(t, "agent --project "+adoProject+" --provider fc", strings.Join(claudeProjectArgs(adoProject, ""), " "))
+	assert.Equal(t, "agent --repo "+adoWeb+" --box b --provider fc", strings.Join(claudeRepoArgs(adoWeb, "b"), " "))
 }
 
 // A project's row says what of it is on the Board, from its repos'
@@ -216,7 +212,7 @@ func TestTUIReposAzureDevOps(t *testing.T) {
 
 	m, _ = press(t, m, "j")
 	m, _ = press(t, m, "enter")
-	assert.Contains(t, strings.Join(m.top().lines, "\n"), "onctl agent --repo "+loose+" --egress proxy")
+	assert.Contains(t, strings.Join(m.top().lines, "\n"), "onctl agent --repo "+loose+" --provider fc`")
 	m, _ = press(t, m, "esc")
 	m, _ = press(t, m, "a")
 	require.NotNil(t, m.dialog)
@@ -228,14 +224,4 @@ func TestTUIReposAzureDevOps(t *testing.T) {
 	m, _ = press(t, m, "enter")
 	assert.False(t, picked, "no backlog on Azure DevOps to put a task on")
 	assert.Contains(t, m.flash, "backlog tasks don't yet")
-}
-
-// The same on one repository: the PAT stays on an fc host, and --egress
-// isn't asked for where there is no proxy.
-func TestClaudeRepoArgsAzureDevOps(t *testing.T) {
-	withCloudProvider(t, "fc")
-	assert.Contains(t, strings.Join(claudeRepoArgs(adoWeb, "b"), " "), "agent --repo "+adoWeb+" --box b --egress proxy")
-	assert.NotContains(t, strings.Join(claudeRepoArgs("acme/web", ""), " "), "--egress")
-	withCloudProvider(t, "hetzner")
-	assert.NotContains(t, strings.Join(claudeRepoArgs(adoWeb, ""), " "), "--egress")
 }

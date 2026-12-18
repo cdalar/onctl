@@ -236,17 +236,7 @@ func claudeProjectArgs(repo, box string) []string {
 	if box != "" {
 		args = append(args, "--box", box)
 	}
-	return tuiChildArgs(azureEgress(args, repo)...)
-}
-
-// azureEgress is args, with --egress proxy for an Azure DevOps repo on
-// fc, where its PAT can stay on this host: sandbox-proxy adds it.
-// Elsewhere this terminal's login goes on the box (azureDevOpsOnBox).
-func azureEgress(args []string, repo string) []string {
-	if boxrun.IsAzureDevOps(repo) && cloudProvider == "fc" {
-		return append(args, "--egress", egressProxy)
-	}
-	return args
+	return tuiChildArgs(args...)
 }
 
 // askProjectBox is a on a project: which box Claude works on the project

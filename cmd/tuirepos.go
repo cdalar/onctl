@@ -382,7 +382,7 @@ func claudeRepoArgs(repo, box string) []string {
 	if box != "" {
 		args = append(args, "--box", box)
 	}
-	return tuiChildArgs(azureEgress(args, repo)...)
+	return tuiChildArgs(args...)
 }
 
 // askRepoBox is a on a repository: which box Claude works on it
