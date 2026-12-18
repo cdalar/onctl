@@ -105,10 +105,17 @@ func (m tuiModel) homeView(w, inner int) (string, []string) {
 	tiles := homeTiles
 	cols := m.homeCols()
 	rowsFit := max(1, (inner-1)/homeTileH)
-	first := 0
-	if r := t.cursor / cols; r >= rowsFit {
+	// As in a table (tuirender.go): the window of tile rows stays until
+	// the selected tile leaves it.
+	rowsAll := (len(tiles) + cols - 1) / cols
+	first := min(max(t.offset, 0), max(rowsAll-rowsFit, 0))
+	switch r := t.cursor / cols; {
+	case r < first:
+		first = r
+	case r >= first+rowsFit:
 		first = r - rowsFit + 1
 	}
+	t.offset = first
 	lines := []string{""}
 	for start := first * cols; start < len(tiles) && len(lines)+homeTileH <= inner+1; start += cols {
 		end := min(start+cols, len(tiles))

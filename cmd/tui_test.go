@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1588,5 +1589,59 @@ func TestTUIFlashStays(t *testing.T) {
 	m.push(page{kind: pageHome, title: "home"})
 	if m.flash != "" {
 		t.Errorf("flash %q after switching screen", m.flash)
+	}
+}
+
+// rowLine is the index among the table's lines of the one showing name,
+// -1 when it is off screen.
+func rowLine(lines []string, name string) int {
+	for i, l := range lines {
+		if strings.Contains(l, " "+name+" ") {
+			return i
+		}
+	}
+	return -1
+}
+
+// Going back up from the end of a long list moves the highlight, not the
+// list: a window that followed the cursor kept the highlight pinned to the
+// bottom line while the rows slid under it.
+func TestTUIListWindowStaysWhileCursorFits(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := &tuiFakeProvider{}
+	now := time.Now()
+	for i := range 30 {
+		f.vms = append(f.vms, cloud.Vm{ID: fmt.Sprint(i), Name: fmt.Sprintf("vm%02d", i), Status: "running",
+			Provider: "hetzner", CreatedAt: now.Add(-time.Duration(i) * time.Hour)})
+	}
+	m := listed(t, f, 120, 20)
+	const inner = 8 // header row and 7 rows
+	m, _ = press(t, m, "G")
+	_, lines := m.table(120, inner)
+	last := len(lines) - 1
+	if got := rowLine(lines, "vm29"); got != last {
+		t.Fatalf("after G, vm29 is on line %d, want the bottom line %d", got, last)
+	}
+
+	m, _ = press(t, m, "k")
+	_, lines = m.table(120, inner)
+	if got := rowLine(lines, "vm29"); got != last {
+		t.Errorf("after k, vm29 moved to line %d: the list must not move while the cursor is on screen", got)
+	}
+	if got := m.currentRow().key; got != "vm28" {
+		t.Errorf("cursor on %q, want vm28", got)
+	}
+
+	for range inner - 2 {
+		m, _ = press(t, m, "k")
+	}
+	_, lines = m.table(120, inner)
+	if got := rowLine(lines, "vm22"); got != 1 {
+		t.Errorf("vm22 on line %d, want 1: the window stays until the cursor reaches its top", got)
+	}
+	m, _ = press(t, m, "k")
+	_, lines = m.table(120, inner)
+	if a, b := rowLine(lines, "vm21"), rowLine(lines, "vm22"); a != 1 || b != 2 {
+		t.Errorf("vm21, vm22 on lines %d, %d, want 1, 2: past the top the list scrolls by one", a, b)
 	}
 }

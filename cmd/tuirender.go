@@ -373,12 +373,22 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	}
 	lines := []string{" " + strings.Join(header, "  ")}
 
-	// The window of rows that keeps the cursor on screen.
-	top := 0
-	if t.cursor >= inner-1 {
-		top = t.cursor - (inner - 1) + 1
+	// The window of rows stays where it was until the cursor leaves it, so
+	// going back up from the end moves the cursor, not the list. Stored on
+	// the page, as rows() stores the cursor: pages is shared with the model.
+	visible := inner - 1
+	top := min(max(t.offset, 0), max(len(rows)-visible, 0))
+	switch {
+	case t.cursor < top:
+		top = t.cursor
+		for top > 0 && rows[top-1].heading {
+			top-- // the group's title above it, too
+		}
+	case t.cursor >= top+visible:
+		top = t.cursor - visible + 1
 	}
-	end := min(top+inner-1, len(rows))
+	t.offset = top
+	end := min(top+visible, len(rows))
 	for r := top; r < end; r++ {
 		row := rows[r]
 		var cells []string

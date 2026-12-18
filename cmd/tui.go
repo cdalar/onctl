@@ -315,6 +315,7 @@ type page struct {
 	view     *tableView // pageTable
 	cursor   int
 	selected string // the row key under the cursor, to find it again after a refresh
+	offset   int    // the first row shown (Home: of tiles); it moves only when the cursor leaves the window
 
 	title  string   // pageText: the crumb
 	vm     string   // pageText: the VM it describes, "" when not about one
