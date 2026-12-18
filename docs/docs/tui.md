@@ -130,8 +130,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   later `a`s come back to. `n` queues a task on it.
 
   A repository on Azure DevOps needs no project, and no GitHub login: `a`
-  works on it the same way, on `fc` with `--egress proxy`, which keeps the
-  Azure DevOps token on the host. `n` doesn't yet.
+  works on it the same way. Settings' Network row decides whether its box goes
+  through sandbox-proxy, which keeps the Azure DevOps token on the host. `n`
+  doesn't yet.
 
   On a project, `enter` shows its repositories and which notes are out of
   date: code under them changed since they were checked, or there are none
