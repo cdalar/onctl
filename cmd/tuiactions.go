@@ -558,11 +558,11 @@ func (m *tuiModel) pushHelp() {
 			"  The repositories of Settings' Repos from: gh's account's (gh api user/repos), or the Azure DevOps",
 			"  collections' in Settings. Your projects are their groups: a project's row heads its repositories",
 			"  (→ opens it, ← closes it; the active project's is open), and the repositories in no project come",
-			"  last, newest push first. The Board shows that forge's only. / looks inside closed groups too.",
-			"  On a project's row: enter its details and which notes are out of date, n a task on its backlog",
+			"  last, newest push first. / looks inside closed groups too.",
+			"  On a project's row: enter its details and which notes are out of date, n a task on the Board",
 			"  (asking which repository), a the agent on a box with all of them cloned (`onctl agent --project`),",
-			"  u makes it the active project (● and Project: on the header; :backlog is its backlog).",
-			"  On a repository: enter its details, n a task on it, u its project active, and",
+			"  u makes it the active project (● and Project: on the header).",
+			"  On a repository: enter its details, n a task on it on the Board, u its project active, and",
 			"  a, an agent on a box: `onctl agent --repo owner/name` on this provider, a box with the repo",
 			"  cloned on a new onctl/... branch and you attached to the agent in herdr. It asks which box: n, a new one",
 			"  (<name>-<word>-<word>-<id>, so two pieces of work never share a box; kept when the agent exits, for :vms",
@@ -571,19 +571,15 @@ func (m *tuiModel) pushHelp() {
 	}
 	if v == boardView {
 		lines = append(lines, "", "Board",
-			"  The tasks (the active project's backlog, `onctl backlog`) and the agent sessions working on them, grouped:",
-			"  NEEDS YOU (a session waiting for an answer, a pull request whose CI failed or that conflicts),",
-			"  READY (CI passed and no session at work), WORKING (sessions running, yours too), QUEUED (no session yet).",
-			"  onctl only reads here: the tasks, the sessions on their boxes (polled over ssh, herdr's status), and each",
-			"  pull request's checks on GitHub. Nothing starts on its own.",
-			"  n queues a task (which repo: the active project's, or one picked in :repos). a on a task with no session (queued,",
-			"  or its box gone) starts one on a new box with the task as its first message, without you: you stay here,",
-			"  and enter on its row attaches, to watch or talk to it (herdr: ctrl-b q comes back).",
-			"  enter attaches to a session, or shows a task; m squash-merges a READY pull request at the commit CI",
-			"  passed on (asking first); r asks what to change and starts a session on the pull request's branch;",
-			"  P pushes a session's branch and runs gh pr create --fill; o opens the pull request; ctrl-d deletes a",
-			"  session's box, or closes a task (asking first). Once the Board has been opened the sessions are polled",
-			"  on every refresh, and a desktop notification goes out when an agent starts waiting for you.")
+			"  The tasks in ~/.onctl/board.json (`onctl board`), one row each, and nothing else. STATE is the file's:",
+			"  todo (no box yet), working (a box is on it), done; on a working task, what its box says too:",
+			"  waiting for you, or box gone. Nothing starts on its own.",
+			"  enter takes you to the task's agent: attached to its box when that's there, else a new box with",
+			"  the task as the agent's first message, written into the file, and attached (herdr: ctrl-b q",
+			"  detaches; the agent keeps working). n adds a task (picking the repo in :repos); o opens the pull",
+			"  request the agent opened, which its box reports and the Board writes into the task; ctrl-d takes",
+			"  a task off the Board (asking first; its box stays, for :vms). Once the Board has been opened the",
+			"  boxes are polled on every refresh, and a desktop notification goes out when an agent starts waiting.")
 	}
 	if v == settingsView {
 		lines = append(lines, "", "Settings",
@@ -592,7 +588,7 @@ func (m *tuiModel) pushHelp() {
 			"  ONCTL_EGRESS, ONCTL_AGENT_BIN), which beats the agent: section of the onctl.yaml on the File row.",
 			"  enter changes a row: the Provider opens the provider pick (as :provider), the rest are written",
 			"  to onctl.yaml, its comments kept. The API key is ONCTL_LLM_API_KEY's only: never written to a file.",
-			"  Repos from is whose repositories :repos and the Board show: GitHub's or Azure DevOps'.",
+			"  Repos from is whose repositories :repos shows: GitHub's or Azure DevOps'.",
 			"  Azure DevOps is the collections whose repositories :repos lists. Its login is this terminal's: ONCTL_ADO_PAT,",
 			"  else the one git has stored for the server, else az login's; enter on that row checks it.")
 	}

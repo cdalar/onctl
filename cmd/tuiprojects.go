@@ -55,15 +55,7 @@ func (m tuiModel) askProjectTask(repo string) (tea.Model, tea.Cmd) {
 	if p == nil {
 		return m, nil
 	}
-	if boxrun.IsAzureDevOps(p.Repo) {
-		return m, m.fail("%s is on Azure DevOps: a (a session) works there; backlog tasks don't yet", p.Name)
-	}
-	return m.askProjectRepo(*p, "the task", func(m tuiModel, code string) (tea.Model, tea.Cmd) {
-		next, cmd := m.askText(taskForBacklog, code, 0, "what should Claude do on "+code+"? (a task on "+p.Name+"'s backlog)")
-		nm := next.(tuiModel)
-		nm.taskProject = p.Repo
-		return nm, cmd
-	})
+	return m.askProjectRepo(*p, "the task", tuiModel.askBoardTask)
 }
 
 // askProjectRepo asks which of p's GitHub repositories what is on, when
@@ -123,15 +115,13 @@ func (m tuiModel) setActiveProject(repo string) (tea.Model, tea.Cmd) {
 			return m, m.fail("%v", err)
 		}
 		m.activeProject = ""
-		m.switchBacklog()
-		return m, m.say("no project is active: :backlog is this machine's own")
+		return m, m.say("no project is active")
 	}
 	if err := useProject(p); err != nil {
 		return m, m.fail("%v", err)
 	}
 	m.activeProject = p.Repo
 	m.groupsOpen[strings.ToLower(p.Repo)] = true
-	m.switchBacklog()
 	return m, m.say("%s is the active project", p.Name)
 }
 
@@ -286,37 +276,6 @@ func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea
 	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
 		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String()}
 	})
-}
-
-// backgroundChild runs `onctl <args>` without the terminal: the tui stays
-// on screen, and its end, reported once done is closed, says said or why
-// it failed (the Board then ends the task's run, as for a). Its stdin is
-// no terminal, so it can't ask for anything: what it needs is given.
-func (m tuiModel) backgroundChild(done <-chan struct{}, item int, what, box string, args []string, said string, log io.Writer) tea.Cmd {
-	return func() tea.Msg {
-		cmd, err := backgroundOnctl(args)
-		if err == nil {
-			tail := &tailBuffer{max: 4096}
-			out := io.MultiWriter(tail, log)
-			cmd.Stdout, cmd.Stderr = out, out
-			err = cmd.Run()
-			if done != nil {
-				<-done
-			}
-			return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String(), said: said}
-		}
-		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: fmt.Errorf("finding onctl: %w", err)}
-	}
-}
-
-// backgroundOnctl is backgroundChild's command: this onctl with args. A
-// variable so tests run something else.
-var backgroundOnctl = func(args []string) (*exec.Cmd, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
-	return exec.Command(exe, args...), nil
 }
 
 // handleProjectKey is :repos' keys on project's heading; ok is false

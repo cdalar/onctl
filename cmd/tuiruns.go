@@ -2,13 +2,11 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"os"
 	"os/exec"
 	"strings"
-	"time"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
@@ -16,10 +14,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// The Board's sessions (tuiboard.go): the boxes running an agent
-// (runs.go), with what it is doing -- herdr's status: working, blocked,
-// idle, done -- and its pull request; and the task prompt the tui's n
-// and r ask in.
+// The agents' boxes (runs.go), with what each is doing -- herdr's
+// status: working, blocked, idle, done -- and its pull request, which the
+// Board (tuiboard.go) shows on its tasks; and the prompt the tui's n asks
+// in.
 
 // gotRuns takes a poll's runs, notifying for each that started
 // waiting since the last one.
@@ -48,31 +46,26 @@ func (m *tuiModel) landOn(view *tableView) tea.Cmd {
 type taskKind int
 
 const (
-	taskForBacklog taskKind = iota // a new task (the Board, :repos)
-	taskForRedo                    // r on the Board: what to change on the pull request taskItem
+	taskForBoard   taskKind = iota // a new task on the Board (the Board, :repos)
 	taskForSetting                 // an agent setting typed in (:settings); taskRepo is its key
 )
 
-// askText opens the task prompt for kind, about repo (and item).
-func (m tuiModel) askText(kind taskKind, repo string, item int, ask string) (tea.Model, tea.Cmd) {
-	m.startTask(kind, repo, item, ask)
+// askText opens the task prompt for kind, about repo.
+func (m tuiModel) askText(kind taskKind, repo string, ask string) (tea.Model, tea.Cmd) {
+	m.startTask(kind, repo, ask)
 	return m, m.task.Focus()
 }
 
 // startTask readies the prompt for kind, asking ask; the caller focuses it.
-func (m *tuiModel) startTask(kind taskKind, repo string, item int, ask string) {
-	m.tasking, m.taskRepo, m.taskFor, m.taskItem, m.taskAsk = true, repo, kind, item, ask
-	m.taskProject, m.redoItem = "", 0
+func (m *tuiModel) startTask(kind taskKind, repo string, ask string) {
+	m.tasking, m.taskRepo, m.taskFor, m.taskAsk = true, repo, kind, ask
 	m.task.SetValue("")
 	m.task.EchoMode = textinput.EchoNormal
 }
 
 // taskTitle is the task dialog's title: what the text typed is for.
 func (m tuiModel) taskTitle() string {
-	switch m.taskFor {
-	case taskForRedo:
-		return fmt.Sprintf("Redo %s#%d", m.taskRepo, m.taskItem)
-	case taskForSetting:
+	if m.taskFor == taskForSetting {
 		return "Settings: " + m.taskRepo
 	}
 	return "New task on " + m.taskRepo
@@ -96,10 +89,7 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.tasking = false
 		m.task.Blur()
-		if m.taskFor == taskForRedo {
-			return m.redo(m.taskRepo, m.taskItem, task)
-		}
-		return m.addBacklogTask(m.taskRepo, task)
+		return m.addTask(m.taskRepo, task)
 	}
 	var cmd tea.Cmd
 	m.task, cmd = m.task.Update(msg)
@@ -108,12 +98,10 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // attachRun hands the terminal to the run on its box.
 func (m tuiModel) attachRun(s boxrun.Run) (tea.Model, tea.Cmd) {
-	b := agentConn(context.Background(), s.Box)
-	if b == nil {
-		return m, m.fail("can't reach %s", s.Box)
+	c, err := attachCommand(s)
+	if err != nil {
+		return m, m.fail("%v", err)
 	}
-	c := exec.Command("ssh", b.AttachArgs(boxrun.AttachScript(s), nil)...)
-	c.Env = append(os.Environ(), "TERM=xterm-256color")
 	return m, tea.ExecProcess(c, func(err error) tea.Msg {
 		// Leaving herdr or tmux ends ssh with their status; there's
 		// nothing to tell then.
@@ -121,26 +109,14 @@ func (m tuiModel) attachRun(s boxrun.Run) (tea.Model, tea.Cmd) {
 	})
 }
 
-// openPR is P: the box's branch pushed and a pull request opened from
-// it, its URL flashed.
-func (m tuiModel) openPR(s boxrun.Run) tea.Cmd {
-	return func() tea.Msg {
-		msg := tuiActionMsg{name: s.Box, verb: "push"}
-		b := agentConn(context.Background(), s.Box)
-		if b == nil {
-			msg.err = errUnreachable
-			return msg
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		out, err := b.Output(ctx, boxrun.OpenPRScript(s.Dir))
-		if err != nil {
-			msg.err = err
-			return msg
-		}
-		msg.result = "pull request: " + strings.TrimSpace(string(out))
-		return msg
+// attachCommand is the ssh that attaches this terminal to the run on its
+// box.
+func attachCommand(s boxrun.Run) (*exec.Cmd, error) {
+	b := agentConn(context.Background(), s.Box)
+	if b == nil {
+		return nil, fmt.Errorf("can't reach %s", s.Box)
 	}
+	c := exec.Command("ssh", b.AttachArgs(boxrun.AttachScript(s), nil)...)
+	c.Env = append(os.Environ(), "TERM=xterm-256color")
+	return c, nil
 }
-
-var errUnreachable = errors.New("can't reach the box")

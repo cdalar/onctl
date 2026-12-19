@@ -49,7 +49,7 @@ func agentRow(key, label, def string, change func(m tuiModel) (tea.Model, tea.Cm
 func askSetting(key, ask string) func(m tuiModel) (tea.Model, tea.Cmd) {
 	return func(m tuiModel) (tea.Model, tea.Cmd) {
 		v, _ := findAgentSetting(key).value(agentFileSettings())
-		next, cmd := m.askText(taskForSetting, key, 0, ask+" (empty: the default)")
+		next, cmd := m.askText(taskForSetting, key, ask+" (empty: the default)")
 		nm := next.(tuiModel)
 		nm.task.SetValue(v)
 		nm.task.CursorEnd()
@@ -150,7 +150,7 @@ var settingGroups = []settingGroup{
 				return strings.Join(azureCollections(), ", "), strings.Join(from, " + ")
 			},
 			change: func(m tuiModel) (tea.Model, tea.Cmd) {
-				next, cmd := m.askText(taskForSetting, azureSetting, 0, "Your Azure DevOps collections, https://dev.azure.com/org or https://server/collection, comma-separated (empty: none)")
+				next, cmd := m.askText(taskForSetting, azureSetting, "Your Azure DevOps collections, https://dev.azure.com/org or https://server/collection, comma-separated (empty: none)")
 				nm := next.(tuiModel)
 				nm.task.SetValue(strings.Join(azureFileCollections(), ", "))
 				nm.task.CursorEnd()

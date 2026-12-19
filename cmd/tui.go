@@ -15,9 +15,8 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/cdalar/onctl/internal/tools"
-	"github.com/cdalar/onctl/pkg/backlog"
+	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/cloud"
-	"github.com/cdalar/onctl/pkg/forge"
 	bspinner "github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -259,17 +258,14 @@ const tuiRefreshEvery = 15 * time.Second
 // Messages from the commands the model runs.
 type (
 	tuiListMsg struct {
-		resource string // vms, repos, projects, runs, backlog, prs
+		resource string // vms, repos, projects, runs, board
 		vms      []cloud.Vm
 		images   []cloud.CloudImage
 		sizes    []cloud.CloudSize
 		repos    []ghRepo
 		projects *projectCache
-		project  string // backlog: the project it is the backlog of ("" this machine's)
 		runs     []boxrun.Run
-		backlog  []*backlog.Item
-		prs      map[string]*forge.PR // the Board's pull requests, by prKey
-		byBranch map[string]int       // prs: those found from their branch, by branchKey
+		tasks    []*board.Task
 		err      error
 	}
 	tuiActionMsg struct {
@@ -287,7 +283,7 @@ type (
 	tuiClaudeDoneMsg struct { // `onctl agent --repo` from :repos ended
 		repo   string
 		box    string // the box it ran on; "" for the repo's own
-		item   int    // the Board's task the session is a run of; 0 for none
+		item   int    // the Board's task the session was started for; 0 for none
 		err    error
 		stderr string
 		said   string // what to say when it went well, instead of that it ended (the page's local LLM session)
@@ -372,7 +368,6 @@ type tuiModel struct {
 	task        textinput.Model
 	taskRepo    string
 	taskFor     taskKind // what the task prompt is for
-	taskProject string   // n on a project in :repos: the project it is for
 	taskAsk     string   // the task prompt's question, shown in its dialog
 
 	// groupsOpen is which of :repos' project groups → opened (true) or ←
@@ -390,20 +385,8 @@ type tuiModel struct {
 	forge               string   // forgeGitHub or forgeAzure: whose repositories Repos and the Board show
 	projectsAt          time.Time
 	projectNotes        map[string][]string // a project's details: which notes are out of date, by repository
-	taskItem            int                 // the backlog item a change request is for
 
-	backlog      []*backlog.Item // the backlog's open items: the Board's tasks (tuibacklog.go)
-	backlogAt    time.Time       // when they were listed
-	backlogPaced bool            // the listing under way is the tick's own
-	bl           *backlog.Local
-	prs          map[string]*forge.PR // the Board's pull requests, by prKey (tuiboard.go)
-	branchPRs    map[string]int       // pull request numbers found from a branch, by branchKey
-	prsAt        time.Time            // when they were looked up
-	redoItem     int                  // the task r on the Board is for, 0 for none
-	// startLogs is what each session the Board started printed while
-	// starting, by box (L shows it); startsGoing the boxes still starting.
-	startLogs   map[string]*tailBuffer
-	startsGoing map[string]bool
+	tasks []*board.Task // the Board's: board.json's (tuiboard.go)
 
 	pages      []page // the navigation stack; the last is shown
 	filter     textinput.Model
@@ -539,18 +522,16 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 	if resource == "board" {
 		return m.listBoard()
 	}
+	if resource == "tasks" {
+		return m.listTasks()
+	}
 	if resource == "" || m.loading[resource] {
 		return nil
 	}
 	m.loading[resource] = true
 	c := m.c
-	var l *backlog.Local
-	if resource == "backlog" {
-		l = m.backlogLocal()
-	}
-	project := m.activeProject
 	return func() tea.Msg {
-		msg := tuiListMsg{resource: resource, project: project}
+		msg := tuiListMsg{resource: resource}
 		switch resource {
 		case "vms":
 			running, paused, err := c.List()
@@ -562,8 +543,6 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 			msg.sizes, msg.err = tuiListSizes(c)
 		case "runs":
 			msg.runs, msg.err = pollRuns()
-		case "backlog":
-			msg.backlog, msg.err = listBacklog(l)
 		}
 		return msg
 	}
@@ -597,18 +576,17 @@ func (m *tuiModel) refresh() tea.Cmd {
 	if m.picking {
 		return nil
 	}
-	var backlogCmd tea.Cmd
-	if t := m.top(); t.kind == pageTable && t.view == boardView && time.Since(m.backlogAt) >= backlogRefreshEvery {
-		backlogCmd = m.list("backlog") // the pull requests follow
-		m.backlogPaced = backlogCmd != nil
+	var boardCmd tea.Cmd
+	if t := m.top(); t.kind == pageTable && t.view == boardView {
+		boardCmd = m.listTasks() // a file: cheap to read on every tick
 	}
 	if m.loaded["runs"] {
 		// Once the Board has been opened its sessions are polled in
 		// every view, so an agent waiting for you is noticed wherever
 		// you are.
-		return tea.Batch(m.list("vms"), m.list("runs"), backlogCmd, m.spinIfBusy())
+		return tea.Batch(m.list("vms"), m.list("runs"), boardCmd, m.spinIfBusy())
 	}
-	return tea.Batch(m.list("vms"), backlogCmd, m.spinIfBusy())
+	return tea.Batch(m.list("vms"), boardCmd, m.spinIfBusy())
 }
 
 // refreshAll is R: the VMs and the top page's catalog too.
@@ -631,7 +609,7 @@ func (m tuiModel) tick() tea.Cmd {
 // busy reports whether something is in flight, i.e. the spinner should
 // turn.
 func (m tuiModel) busy() bool {
-	return len(m.loading) > 0 || len(m.pending) > 0 || len(m.startsGoing) > 0
+	return len(m.loading) > 0 || len(m.pending) > 0
 }
 
 // spinIfBusy starts the spinner when work begins and it isn't turning.
@@ -700,11 +678,6 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.spinning = false
 			return m, nil
 		}
-		if p := m.top(); p.kind == pageText && p.refresh != nil && len(m.startsGoing) > 0 {
-			if lines := p.refresh(&m); lines != nil {
-				p.lines = lines // a start's log, as it comes
-			}
-		}
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
 		return m, cmd
@@ -721,9 +694,6 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.listAgain[msg.resource] {
 			delete(m.listAgain, msg.resource)
 			return m, m.list(msg.resource)
-		}
-		if msg.resource == "backlog" && msg.project != m.activeProject {
-			return m, nil // listed before the project changed: not this backlog
 		}
 		// Listed, even when it failed: the table then says why it is
 		// empty (the flash goes away) instead of "Loading…" for ever.
@@ -775,24 +745,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotProjects(msg.projects)
 		case "runs":
 			m.gotRuns(msg.runs)
-			// The sessions come after the tasks (ssh is slower): theirs
-			// are looked up once they are here too, no more often than
-			// prRefreshEvery.
-			if m.prsAt.IsZero() || time.Since(m.prsAt) >= prRefreshEvery {
-				cmd = tea.Batch(cmd, m.listPRs())
-			}
-		case "backlog":
-			m.backlog, m.backlogAt = msg.backlog, time.Now()
-			paced := m.backlogPaced
-			m.backlogPaced = false
-			// The tasks' pull requests, looked up when the tasks are.
-			// On the Board's own paced refreshes, no more often than
-			// prRefreshEvery.
-			if m.prsAt.IsZero() || time.Since(m.prsAt) >= prRefreshEvery || !paced {
-				cmd = tea.Batch(cmd, m.listPRs())
-			}
-		case "prs":
-			m.prs, m.prsAt, m.branchPRs = msg.prs, time.Now(), msg.byBranch
+			cmd = tea.Batch(cmd, m.recordPRs())
+		case "board":
+			m.tasks = msg.tasks
 			cmd = tea.Batch(cmd, m.recordPRs())
 		}
 		// A describe/json page follows its VM.
@@ -868,12 +823,16 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.refresh()
 
 	case tuiClaudeDoneMsg:
-		delete(m.startsGoing, msg.box)
+		if msg.item != 0 {
+			// A task's start: back to todo when its box never got made.
+			why := ""
+			if msg.err != nil {
+				why = claudeFailure(msg.stderr, msg.err)
+			}
+			return m, tea.Batch(m.refresh(), taskStartDone(msg.item, msg.box, why))
+		}
 		if msg.err != nil {
 			why := claudeFailure(msg.stderr, msg.err)
-			if end := m.endFailedRun(msg.item, msg.box, why); end != nil {
-				return m, tea.Batch(m.refresh(), end) // it says why
-			}
 			return m, tea.Batch(m.fail("claude on %s: %s", msg.repo, why), m.refresh())
 		}
 		if msg.said != "" {
@@ -1003,8 +962,8 @@ func (m *tuiModel) currentVM() *cloud.Vm {
 		}
 	case t.view == boardView:
 		if r := m.currentRow(); r != nil {
-			if e := m.boardEntry(r.key); e != nil && e.s != nil {
-				name = e.s.Box
+			if t := m.boardTask(r.key); t != nil {
+				name = t.Box
 			}
 		}
 	}

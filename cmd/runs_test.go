@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,7 +16,7 @@ import (
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
-	"github.com/cdalar/onctl/pkg/backlog"
+	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/spf13/cobra"
@@ -36,61 +35,6 @@ func TestAgentsRegistry(t *testing.T) {
 	assert.NoError(t, boxrun.AddToRegistry("a", "o/a"))
 	assert.NoError(t, boxrun.AddToRegistry("b", "o/b"))
 	assert.Equal(t, map[string]string{"a": "o/a", "b": "o/b"}, boxrun.ReadRegistry())
-}
-
-// The Board's sessions come in with each poll: a waiting one needs you,
-// a working one is WORKING, a session with no task shows as one. A
-// desktop notification goes out only when an agent starts waiting (not
-// for what was already waiting when the Board opened), and from then on
-// the sessions are polled whichever view shows.
-func TestTUIBoardSessions(t *testing.T) {
-	withCloudProvider(t, "hetzner")
-	stubBacklogHere(t, &mergeForge{})
-	origNotify := notifyDesktop
-	t.Cleanup(func() { notifyDesktop = origNotify })
-	var notified []string
-	var mu sync.Mutex
-	notifyDesktop = func(title, _ string) { mu.Lock(); notified = append(notified, title); mu.Unlock() }
-	notifications := func() []string {
-		time.Sleep(20 * time.Millisecond) // notifications go out on their own goroutine
-		mu.Lock()
-		defer mu.Unlock()
-		return append([]string(nil), notified...)
-	}
-
-	m := openBoard(t)
-	m.runStatuses = nil // as if this were the first poll
-	poll := func(runs ...boxrun.Run) {
-		next, _ := m.Update(tuiListMsg{resource: "runs", runs: runs})
-		m = next.(tuiModel)
-	}
-	poll(boxrun.Run{Box: "db", Status: "working"}, boxrun.Run{Box: "web", Repo: "acme/web", Status: "blocked"})
-	assert.Equal(t, "g:NEEDS YOU s:web g:WORKING s:db", keys(m.rows()))
-	assert.Contains(t, m.View(), "● a session, no task")
-	assert.Contains(t, m.View(), "waiting for you")
-	assert.Empty(t, notifications(), "already waiting when the Board opened")
-	poll(boxrun.Run{Box: "db", Status: "blocked"}, boxrun.Run{Box: "web", Repo: "acme/web", Status: "blocked"})
-	assert.Equal(t, []string{"Claude is waiting: db"}, notifications())
-	assert.Equal(t, "2 need you", m.tileCount(homeTile{view: boardView}))
-
-	// Polled from now on in any view.
-	m.openView(vmsView)
-	m.refresh()
-	assert.True(t, m.loading["runs"])
-	delete(m.loading, "runs")
-	_ = m.openView(boardView)
-	delete(m.loading, "runs")
-
-	// ctrl-d on a session is its box's destroy, asked first.
-	m.top().selected = "s:web"
-	m, _ = press(t, m, "ctrl+d")
-	assert.NotNil(t, m.dialog)
-	m.dialog = nil
-
-	// a on a session: it has one; enter attaches.
-	m, _ = press(t, m, "a")
-	assert.True(t, m.flashErr)
-	assert.Contains(t, m.flash, "enter attaches")
 }
 
 // --- the box side, run for real against a fake box -------------------------
@@ -260,121 +204,6 @@ func TestRunAttachScript(t *testing.T) {
 	assert.Equal(t, "tmux -u attach -t =claude\n", log())
 }
 
-// P publishes what Claude committed -- the branch pushed, a pull request
-// opened, its URL flashed -- and pressing it again doesn't open a second
-// one; a box that can't be reached says so.
-func TestTUIRunsPushPR(t *testing.T) {
-	root, log, _ := fakeRunBox(t)
-	dir, bare := boxProject(t, root)
-	stubBacklogHere(t, &mergeForge{})
-	m := openBoard(t)
-	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "gone"}, {Box: "web", Dir: dir}}})
-	m = next.(tuiModel)
-
-	pressP := func(box string) tuiModel {
-		m.top().selected = "s:" + box
-		mm, cmd := press(t, m, "P")
-		am := hasAction(cmd)
-		if !assert.NotNil(t, am) {
-			return mm
-		}
-		next, _ := mm.Update(*am)
-		return next.(tuiModel)
-	}
-	m = pressP("web")
-	assert.Equal(t, "pull request: https://github.com/acme/web/pull/1", m.flash)
-	out, err := exec.Command("git", "-C", bare, "rev-parse", "--verify", "onctl/abc").CombinedOutput()
-	assert.NoError(t, err, "the branch was pushed: %s", out)
-	m = pressP("web")
-	assert.Equal(t, "pull request: https://github.com/acme/web/pull/1", m.flash)
-	assert.Equal(t, 1, strings.Count(log(), "gh pr create"), "one pull request, however often P is pressed")
-
-	m = pressP("gone")
-	assert.True(t, m.flashErr)
-	assert.Contains(t, m.flash, "pushing gone: can't reach the box")
-}
-
-// The Board's keys on a session: o without a pull request says so,
-// enter hands the terminal to the box (one that can't be reached says
-// so), r asks what to change on a session's pull request and starts a
-// session on its branch.
-func TestTUIBoardSessionKeys(t *testing.T) {
-	withCloudProvider(t, "hetzner")
-	fakeRunBox(t)
-	stubBacklogHere(t, &mergeForge{})
-	dir := t.TempDir()
-	prevReg := boxrun.RegistryPath
-	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
-	boxrun.RegistryPath = func() (string, error) { return filepath.Join(dir, "agents.json"), nil }
-
-	m := openBoard(t)
-	// Nothing on the board: the keys that act on a row do nothing.
-	for _, k := range []string{"enter", "o", "P", "a", "m", "r"} {
-		mm, cmd := press(t, m, k)
-		assert.Nil(t, cmd, k)
-		assert.Empty(t, mm.flash, k)
-	}
-
-	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "gone"}, {Box: "web", Repo: "acme/web", Mux: "herdr"}}})
-	m = next.(tuiModel)
-
-	m.top().selected = "s:web"
-	m, _ = press(t, m, "o")
-	assert.True(t, m.flashErr)
-	assert.Equal(t, "no pull request yet", m.flash)
-	m = ack(t, m)
-	m, _ = press(t, m, "r")
-	assert.True(t, m.flashErr, "r needs a pull request")
-	m = ack(t, m)
-
-	_, cmd := press(t, m, "enter")
-	assert.NotNil(t, cmd)
-	m.top().selected = "s:gone"
-	m, _ = press(t, m, "enter")
-	assert.Equal(t, "can't reach gone", m.flash)
-	m = ack(t, m)
-
-	// The help page explains the Board.
-	m, _ = press(t, m, "?")
-	assert.Contains(t, strings.Join(m.top().lines, "\n"), "Nothing starts on its own.")
-	m.pop()
-
-	// r on a session with a pull request: what to change, then a session
-	// on its branch (--pr), on a new box.
-	next, _ = m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "web", Repo: "acme/web", Status: "idle", PR: "https://github.com/acme/web/pull/7"}}})
-	m = next.(tuiModel)
-	m.top().selected = "s:web"
-	m, _ = press(t, m, "r")
-	require.True(t, m.tasking)
-	assert.Contains(t, m.View(), "Redo acme/web#7")
-	m, _ = press(t, m, "enter")
-	assert.True(t, m.tasking, "an empty change starts nothing")
-	m, _ = press(t, m, "esc")
-	assert.False(t, m.tasking)
-	m, _ = press(t, m, "r")
-	m = typeIn(t, m, "rename the flag")
-	m, cmd = press(t, m, "enter")
-	assert.NotNil(t, cmd, "onctl agent --pr 7, in the foreground")
-	reg := boxrun.ReadRegistry()
-	require.Len(t, reg, 1)
-	for box := range reg {
-		assert.True(t, strings.HasPrefix(box, "web-rename-flag-"), box)
-	}
-
-	// A box that couldn't be remembered isn't started: off the boxes
-	// provider it would never be polled.
-	boxrun.RegistryPath = func() (string, error) { return "", errors.New("no home") }
-	m, _ = press(t, m, "r")
-	m = typeIn(t, m, "again")
-	m, cmd = press(t, m, "enter")
-	assert.True(t, m.flashErr)
-	assert.Contains(t, m.flash, "remembering web-again-")
-	for _, msg := range runCmd(cmd) {
-		_, isExec := msg.(tuiClaudeDoneMsg)
-		assert.False(t, isExec, "no onctl agent ran")
-	}
-}
-
 // fakeRunsBoxes serves the boxes list that onctl agent ls reads.
 func fakeRunsBoxes(t *testing.T, vms []boxesapi.VM) *httptest.Server {
 	t.Helper()
@@ -405,11 +234,7 @@ func runAgentLs(t *testing.T, args ...string) (stdout, stderr string, err error)
 // going is on top, then the newest. A box no session made is not one.
 func TestAgentLsListsSessions(t *testing.T) {
 	now := time.Now()
-	path := stubBacklogHere(t, nil)
-	require.NoError(t, backlog.Update(path, func(q *backlog.Backlog) error {
-		q.Items = append(q.Items, &backlog.Item{ID: 14, Repo: "o/r", Runs: []backlog.Run{{Kind: backlog.Code, Box: "r-fix", Started: now.Add(-3 * time.Hour)}}})
-		return nil
-	}))
+	seedBoard(t, &board.Task{ID: 14, Repo: "o/r", Task: "fix", State: board.Working, Box: "r-fix"})
 	srv := fakeRunsBoxes(t, []boxesapi.VM{
 		{Name: "r-fix", State: "running", CreatedAt: now.Add(-2 * time.Hour), Labels: map[string]string{boxrun.LabelRun: "code", boxrun.LabelRepo: "o/r"},
 			RunStatus: json.RawMessage(`{"status":"done"}`)},
@@ -436,7 +261,7 @@ func TestAgentLsListsSessions(t *testing.T) {
 // and not the table's sentence.
 func TestAgentLsJSON(t *testing.T) {
 	started := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-	stubBacklogHere(t, nil)
+	useBoard(t)
 	srv := fakeRunsBoxes(t, []boxesapi.VM{{Name: "r-fix", State: "running", CreatedAt: started,
 		Labels:    map[string]string{boxrun.LabelRun: "code", boxrun.LabelRepo: "o/r"},
 		RunStatus: json.RawMessage(`{"status":"failed","error":"no pr"}`)}})
