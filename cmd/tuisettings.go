@@ -435,6 +435,21 @@ func currentAgent() string {
 	return agent
 }
 
+// currentLLM is the model the agent talks to, as Settings' LLM rows
+// say: Anthropic's, or the LLM server's -- which Claude Code uses too, in
+// place of Anthropic's API, so it is said wherever a session starts.
+func currentLLM() string {
+	file := agentFileSettings()
+	base, _ := findAgentSetting("llmBaseURL").value(file)
+	if base == "" {
+		return "Anthropic"
+	}
+	if model, _ := findAgentSetting("llmModel").value(file); model != "" {
+		return model + " at " + base
+	}
+	return base
+}
+
 // openSettings is , (and :settings): Settings over the page you're on,
 // not a view of its own -- esc comes back to that page.
 func (m *tuiModel) openSettings() tea.Cmd {

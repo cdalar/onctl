@@ -24,7 +24,8 @@ opened, so a session of the tui that only looks at VMs never connects to a box.
 
 Settings isn't a tile: `,` opens it from anywhere (`:settings` too), over the
 page you're on, and `esc` comes back to that page. The header shows the
-provider and the agent, so you see what's set without opening it.
+provider, the agent and its LLM (Anthropic, or the LLM server Settings name,
+which Claude Code uses too), so you see what's set without opening it.
 
 ![onctl tui: the VMs view](/img/tui/vms.png)
 

@@ -228,6 +228,7 @@ func (m tuiModel) infoBlock() []string {
 	return []string{
 		kv("Provider", orDash(cloudProvider)),
 		kv("Agent", currentAgent()),
+		kv("LLM", currentLLM()),
 		kv("VMs", vms),
 		kv("Refreshed", status),
 		kv("Rev", Version),
