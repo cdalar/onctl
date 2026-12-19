@@ -3,9 +3,10 @@ package cmd
 import (
 	"context"
 	"fmt"
-
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
@@ -98,11 +99,12 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // attachRun hands the terminal to the run on its box.
 func (m tuiModel) attachRun(s boxrun.Run) (tea.Model, tea.Cmd) {
-	c, err := attachCommand(s)
+	c, done, err := attachCommand(s, nil)
 	if err != nil {
 		return m, m.fail("%v", err)
 	}
 	return m, tea.ExecProcess(c, func(err error) tea.Msg {
+		done()
 		// Leaving herdr or tmux ends ssh with their status; there's
 		// nothing to tell then.
 		return tuiChildDoneMsg{verb: "attach", name: s.Box}
@@ -110,13 +112,27 @@ func (m tuiModel) attachRun(s boxrun.Run) (tea.Model, tea.Cmd) {
 }
 
 // attachCommand is the ssh that attaches this terminal to the run on its
-// box.
-func attachCommand(s boxrun.Run) (*exec.Cmd, error) {
+// box. It lends the box this terminal's GitHub token while attached, as
+// onctl agent's own attach does (--github forward): the agent's git push
+// and gh go through it. done, once ssh has ended, takes it away again and
+// says on progress (nil: nowhere) how often it was used.
+func attachCommand(s boxrun.Run, progress io.Writer) (c *exec.Cmd, done func(), err error) {
 	b := agentConn(context.Background(), s.Box)
 	if b == nil {
-		return nil, fmt.Errorf("can't reach %s", s.Box)
+		return nil, nil, fmt.Errorf("can't reach %s", s.Box)
 	}
-	c := exec.Command("ssh", b.AttachArgs(boxrun.AttachScript(s), nil)...)
+	extra, done := boxrun.ForwardGitHub(context.Background(), b, s.Box, boxrun.GitHubSocket, githubLogPath(), progress)
+	c = exec.Command("ssh", b.AttachArgs(boxrun.AttachScript(s), extra)...)
 	c.Env = append(os.Environ(), "TERM=xterm-256color")
-	return c, nil
+	return c, done, nil
+}
+
+// githubLogPath is where the token server logs what it gave the boxes;
+// "" without a home directory.
+func githubLogPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".onctl", "claude", "github.log")
 }
