@@ -107,7 +107,7 @@ var vmsView = &tableView{
 			rows = append(rows, tableRow{
 				key:   vm.Name,
 				state: vm.Status,
-				cells: []string{vm.Name, state, orDash(vm.IP), orDash(vm.Type), orDash(vm.Image), orDash(vm.Location), vmAge(vm.CreatedAt), costPerHour(*vm)},
+				cells: []string{vm.Name, state, orDash(vm.IP), orDash(vm.Type), orDash(shortImage(vm.Image)), orDash(vm.Location), vmAge(vm.CreatedAt), costPerHour(*vm)},
 			})
 		}
 		return rows
@@ -217,6 +217,16 @@ func orDash(s string) string {
 }
 
 // vmAge is ls's AGE column; "-" when the provider didn't say.
+// shortImage is an image reference without its registry and path --
+// "ghcr.io/org/dev:latest" is "dev:latest" -- so the IMAGE column stays
+// narrow. describe has the full reference.
+func shortImage(img string) string {
+	if i := strings.LastIndex(img, "/"); i >= 0 && i < len(img)-1 {
+		return img[i+1:]
+	}
+	return img
+}
+
 func vmAge(t time.Time) string {
 	if t.IsZero() {
 		return "-"

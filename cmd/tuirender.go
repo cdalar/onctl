@@ -366,6 +366,7 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			}
 		}
 	}
+	shrinkColumns(widths, w-1, 2)
 	var header []string
 	for i, col := range t.view.columns {
 		header = append(header, k9s.header.Render(padRight(col, widths[i])))
@@ -396,7 +397,7 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			if i < len(row.cells) {
 				c = row.cells[i]
 			}
-			cells = append(cells, padRight(c, widths[i]))
+			cells = append(cells, padRight(ellipsize(c, widths[i]), widths[i]))
 		}
 		plain := " " + strings.Join(cells, "  ")
 		if r == t.cursor {
@@ -413,6 +414,36 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 		lines = append(lines, " "+strings.Join(cells, "  "))
 	}
 	return title, lines
+}
+
+// shrinkColumns narrows the widest columns until the table, with gap
+// cells between columns, fits in total, so the last columns stay on screen.
+// No column goes below 8 cells.
+func shrinkColumns(widths []int, total, gap int) {
+	sum := gap * max(len(widths)-1, 0)
+	for _, w := range widths {
+		sum += w
+	}
+	for ; sum > total; sum-- {
+		widest := -1
+		for i, w := range widths {
+			if w > 8 && (widest < 0 || w > widths[widest]) {
+				widest = i
+			}
+		}
+		if widest < 0 {
+			return
+		}
+		widths[widest]--
+	}
+}
+
+// ellipsize cuts s to w cells, ending in … when it was cut.
+func ellipsize(s string, w int) string {
+	if w <= 0 || lipgloss.Width(s) <= w {
+		return s
+	}
+	return fit(s, w-1) + "…"
 }
 
 // textPage renders a describe/json/help page, scrolled.
