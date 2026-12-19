@@ -1469,10 +1469,10 @@ func TestTUISavedProviderBeatsOnctlCloud(t *testing.T) {
 	}
 }
 
-// The tests' tuis keep their active project, and the projects found, in a
-// directory of their own, not in ~/.onctl: a developer's saved project
-// would otherwise change :backlog in every test, and u on :repos would
-// overwrite it.
+// The tests' tuis keep their active project, the projects found and the
+// Board in a directory of their own, not in ~/.onctl: u on :repos would
+// overwrite a developer's saved project, and opening the Board would copy
+// their old backlog into a board.json of theirs.
 func init() {
 	dir, err := os.MkdirTemp("", "onctl-tui-repo-")
 	if err != nil {
@@ -1480,7 +1480,7 @@ func init() {
 	}
 	tuiProjectPath = func() (string, error) { return filepath.Join(dir, "tui-project"), nil }
 	projectCachePath = func() (string, error) { return filepath.Join(dir, "projects.json"), nil }
-	projectsDir = func() (string, error) { return filepath.Join(dir, "projects"), nil }
+	boardPath = func() string { return filepath.Join(dir, "board.json") }
 	// No agent: settings but a test's own (withAgentConfig).
 	agentConfigPath = func() (string, error) { return filepath.Join(dir, "onctl.yaml"), nil }
 	// Nor the developer's own Azure DevOps login, from the keychain or az.

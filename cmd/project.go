@@ -526,7 +526,7 @@ var projectCmd = &cobra.Command{
 	Use:   "project",
 	Short: "List projects and pick the active one",
 	Long: `A project is a private repository named <name>-project, with a project.yaml
-listing its code repositories, notes for agents, and its backlog as issues.
+listing its code repositories and notes for agents.
 The ones your GitHub account (gh) can reach are found by that name and
 confirmed by their project.yaml. Work on one with onctl agent --project <name>.`,
 }
@@ -581,9 +581,9 @@ func printProjects(out io.Writer, c *projectCache, active string) {
 
 var projectUseCmd = &cobra.Command{
 	Use:   "use [name]",
-	Short: "Make a project the active one (:backlog and the tui follow it), or show which is",
+	Short: "Make a project the active one (the tui follows it), or show which is",
 	Long: `Makes a project the active one, as u on :repos does: the tui's
-header shows it, :repos opens its group, :backlog is its backlog. Without
+header shows it and :repos opens its group. Without
 a name it says which is active;
 --none makes none active. onctl agent doesn't follow it: name the project
 with --project.`,
@@ -756,7 +756,7 @@ func initProject(ctx context.Context, name, owner string, repos []string, out io
 	}
 	if _, _, err := src.Head(ctx, repo); err != nil {
 		_, _ = fmt.Fprintf(out, "Creating %s, private, with a README...\n", repo)
-		if err := createProjectRepo(ctx, owner, short+projectSuffix, "Project "+short+": notes for agents and the backlog (onctl)"); err != nil {
+		if err := createProjectRepo(ctx, owner, short+projectSuffix, "Project "+short+": notes for agents (onctl)"); err != nil {
 			return "", fmt.Errorf("creating %s: %w (if it exists, push a first commit to it: a README will do)", repo, err)
 		}
 		// Its README commit, which the notes pull request starts from,

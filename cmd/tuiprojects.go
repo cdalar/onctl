@@ -49,7 +49,7 @@ func (m *tuiModel) listProjects(force bool) tea.Cmd {
 }
 
 // askProjectTask is n on a project's heading: which of its
-// repositories, when it has several, then the task, on its backlog.
+// repositories, when it has several, then the task, on the Board.
 func (m tuiModel) askProjectTask(repo string) (tea.Model, tea.Cmd) {
 	p := m.project(repo)
 	if p == nil {

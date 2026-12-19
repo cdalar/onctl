@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -366,4 +367,16 @@ func importBacklogs(path, dir string) error {
 		}
 		return nil
 	})
+}
+
+// readLimited reads r to its end, refusing more than max bytes.
+func readLimited(r io.Reader, max int64) (string, error) {
+	data, err := io.ReadAll(io.LimitReader(r, max+1))
+	if err != nil {
+		return "", err
+	}
+	if int64(len(data)) > max {
+		return "", fmt.Errorf("a task over %d bytes", max)
+	}
+	return string(data), nil
 }

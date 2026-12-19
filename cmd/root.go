@@ -65,10 +65,6 @@ var (
 			if cmd.Parent().Name() == offlineBundleName {
 				return nil
 			}
-			// The backlog is a file here: it needs no provider.
-			if isBacklogCommand(cmd) {
-				return resolveBacklogProject(cmd.Context())
-			}
 			// The Board is a file here: only open, which starts or attaches
 			// to an agent, needs a provider -- onctl agent's.
 			if isBoardCommand(cmd) && cmd.Name() != "open" {
@@ -286,17 +282,6 @@ func isBoardCommand(cmd *cobra.Command) bool {
 		cmd = p
 	}
 	return cmd.Name() == "board" && cmd.Parent() != nil && !cmd.Parent().HasParent()
-}
-
-// isBacklogCommand reports whether cmd is onctl backlog or one of its
-// subcommands.
-func isBacklogCommand(cmd *cobra.Command) bool {
-	for c := cmd; c != nil; c = c.Parent() {
-		if c == backlogCmd {
-			return true
-		}
-	}
-	return false
 }
 
 // useSavedProvider makes the provider last picked in the tui the one a

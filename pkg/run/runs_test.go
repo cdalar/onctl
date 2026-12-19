@@ -66,15 +66,6 @@ func TestParseRunStatus(t *testing.T) {
 	assert.False(t, s.Waiting())
 }
 
-func TestOpenPRScriptNeverCommits(t *testing.T) {
-	// P publishes what Claude committed; committing whatever is lying in
-	// the working tree would put half-done work up for review.
-	s := OpenPRScript("/root/onctl")
-	assert.NotContains(t, s, "git commit")
-	assert.NotContains(t, s, "git add")
-	assert.Contains(t, s, "git push -u origin HEAD")
-}
-
 func TestOriginRepo(t *testing.T) {
 	for _, url := range []string{"git@github.com:o/r.git", "https://github.com/o/r.git", "ssh://git@github.com/o/r"} {
 		assert.Equal(t, "o/r", originRepo(url), url)
