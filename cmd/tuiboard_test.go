@@ -255,6 +255,29 @@ func TestTUIBoardOpenAttaches(t *testing.T) {
 	assert.Equal(t, board.Todo, loadTasks(t, path)[2].State)
 }
 
+// A box whose agent never started (its setup failed: an LLM it couldn't
+// reach) has nothing to attach to: the row says so, and enter starts the
+// agent on that same box instead of attaching to no session. Failing
+// again, the task stays on its box, and enter tries again.
+func TestTUIBoardOpenNotStarted(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Working, Box: "r-t"})
+	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: boxrun.NotStarted})
+	m := openBoard(t)
+	assert.Equal(t, "agent not started: enter starts it", m.rows()[0].cells[3])
+
+	m.top().selected = "1"
+	m, cmd := press(t, m, "enter")
+	require.NotNil(t, cmd, "onctl agent on r-t, not an ssh attach (no fake box here: that would fail)")
+	assert.False(t, m.flashErr, m.flash)
+	assert.Equal(t, "r-t", loadTasks(t, path)[0].Box, "the same box, not a new one")
+
+	next, more := m.Update(tuiClaudeDoneMsg{repo: "#1", box: "r-t", item: 1, err: errors.New("exit status 1"), stderr: "Error: setting Claude up for the LLM: exit status 3"})
+	m = deliver(t, next.(tuiModel), more)
+	assert.Contains(t, m.flash, "r-t is kept: enter tries again")
+	assert.Equal(t, board.Working, loadTasks(t, path)[0].State)
+}
+
 // The pull request a task's agent opened is written into the task when
 // its box reports it: the box may go, the file stays. o opens it; with
 // none, o says so.

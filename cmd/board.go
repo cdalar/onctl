@@ -94,7 +94,7 @@ var boardAddCmd = &cobra.Command{
 
 var boardOpenCmd = &cobra.Command{
 	Use:   "open <id>",
-	Short: "Attach to the task's agent, or start one on a new box and attach",
+	Short: "Attach to the task's agent, or start it (on its box if the agent never started there, else a new one) and attach",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := boardID(args[0])
@@ -109,7 +109,8 @@ var boardOpenCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("listing the agents' boxes: %w", err)
 		}
-		if r := findRun(runs, t.Box); t.Box != "" && r != nil {
+		r := findRun(runs, t.Box)
+		if t.Box != "" && r != nil && r.Status != boxrun.NotStarted {
 			c, err := attachCommand(*r)
 			if err != nil {
 				return err
@@ -118,8 +119,12 @@ var boardOpenCmd = &cobra.Command{
 			_ = c.Run() // leaving the multiplexer ends ssh with its status
 			return nil
 		}
-		box := ""
-		{
+		box := t.Box
+		if r != nil {
+			// The box is there, the agent never started on it (its
+			// setup failed): start it there.
+			fmt.Printf("Starting #%d's agent on %s.\n", t.ID, box)
+		} else {
 			taken := map[string]bool{}
 			for _, r := range runs {
 				taken[r.Box] = true

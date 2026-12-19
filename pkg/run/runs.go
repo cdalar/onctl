@@ -76,6 +76,10 @@ echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
 echo "task=$(cat ` + TasksDir + `/latest/status.json 2>/dev/null | tr -d '\n')"`
 }
 
+// NotStarted is the status of a run whose agent never started: the box
+// holds the project but no multiplexer session -- nothing to attach to.
+const NotStarted = "not started"
+
 // ParseStatus reads runStatusScript's output for the box named
 // box; ok is false when the box holds no project.
 func ParseStatus(box, out string) (s Run, ok bool) {
@@ -96,7 +100,7 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 			s.Status = "stopped"
 		}
 	case "":
-		s.Status = "not started"
+		s.Status = NotStarted
 	default:
 		s.Status = s.Mux // tmux tells nothing of what Claude is doing
 	}
