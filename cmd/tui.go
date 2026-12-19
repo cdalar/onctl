@@ -370,21 +370,12 @@ type tuiModel struct {
 	taskFor     taskKind // what the task prompt is for
 	taskAsk     string   // the task prompt's question, shown in its dialog
 
-	// groupsOpen is which of :repos' project groups → opened (true) or ←
-	// closed, by lower-case project repository; the rest are open only
-	// for the active project. pickRepo, when set, is what enter on a
-	// repository in :repos does next: n on the Board sent you there.
-	groupsOpen map[string]bool
+	// pickRepo, when set, is what enter on a repository in :repos does
+	// next: n on the Board sent you there.
 	pickRepo   func(m tuiModel, repo string) (tea.Model, tea.Cmd)
-	// activeProject is the active project's repository (tui-project,
-	// tuiprojects.go).
-	activeProject       string
-	projects            []foundProject
-	projectsUnconfirmed map[string]string
-	azureRepos          []string // the Azure DevOps collections' repositories, by URL
-	forge               string   // forgeGitHub or forgeAzure: whose repositories Repos and the Board show
-	projectsAt          time.Time
-	projectNotes        map[string][]string // a project's details: which notes are out of date, by repository
+	azureRepos []string // the Azure DevOps collections' repositories, by URL
+	forge      string   // forgeGitHub or forgeAzure: whose repositories Repos and the Board show
+	projectsAt time.Time
 
 	tasks []*board.Task // the Board's: board.json's (tuiboard.go)
 
@@ -438,24 +429,22 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	sp := bspinner.New(bspinner.WithSpinner(bspinner.Spinner{Frames: tuiSpinnerFrames, FPS: 80 * time.Millisecond}))
 	sp.Style = k9s.logo
 	m := tuiModel{
-		c:             newBoxClient(p),
-		loaded:        map[string]bool{},
-		loading:       map[string]bool{},
-		listAgain:     map[string]bool{},
-		listErr:       map[string]error{},
-		listErrShown:  map[string]string{},
-		pages:         []page{homePage(), {kind: pageTable, view: vmsView}},
-		groupsOpen:    map[string]bool{},
-		activeProject: loadActiveProject(),
-		filter:        f,
-		command:       cmd,
-		task:          task,
-		pending:       map[string]string{},
-		spin:          sp,
+		c:            newBoxClient(p),
+		loaded:       map[string]bool{},
+		loading:      map[string]bool{},
+		listAgain:    map[string]bool{},
+		listErr:      map[string]error{},
+		listErrShown: map[string]string{},
+		pages:        []page{homePage(), {kind: pageTable, view: vmsView}},
+		filter:       f,
+		command:      cmd,
+		task:         task,
+		pending:      map[string]string{},
+		spin:         sp,
 	}
 	m.forge, _ = loadForge()
-	// The projects found last, for the header and :repos' groups before
-	// they are looked for again.
+	// The Azure DevOps repositories found last, for :repos before they
+	// are looked for again.
 	if c := readProjectCache(); c != nil {
 		m.gotProjects(c)
 	}
@@ -512,7 +501,7 @@ func (m *tuiModel) listAfterAction(resource string) tea.Cmd {
 func (m *tuiModel) list(resource string) tea.Cmd {
 	if resource == "repos" {
 		if cmd := m.listRepos(false); cmd != nil {
-			return cmd // the projects follow the listing
+			return cmd // the Azure DevOps listing follows
 		}
 		return m.listProjects(false)
 	}
@@ -842,20 +831,6 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.say("claude on %s ended (%s is kept)", msg.repo, msg.box), m.refresh())
 		}
 		return m, tea.Batch(m.say("claude on %s ended", msg.repo), m.refresh())
-
-	case tuiProjectNotesMsg:
-		if m.projectNotes == nil {
-			m.projectNotes = map[string][]string{}
-		}
-		m.projectNotes[msg.repo] = msg.lines
-		for i := range m.pages {
-			if p := &m.pages[i]; p.kind == pageText && p.refresh != nil {
-				if lines := p.refresh(&m); lines != nil {
-					p.lines = lines
-				}
-			}
-		}
-		return m, nil
 
 	case tuiCatalogMsg:
 		if m.create != nil {

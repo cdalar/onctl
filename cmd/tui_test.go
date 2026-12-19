@@ -900,7 +900,7 @@ func TestTUIRepos(t *testing.T) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
 	view := m.View()
-	for _, want := range []string{"Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<a>", "agent", "<n>", "new", "<u>", "use"} {
+	for _, want := range []string{"Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<a>", "agent", "<n>", "new"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}
@@ -931,13 +931,6 @@ func TestTUIRepos(t *testing.T) {
 		t.Errorf("json page: title=%q\n%s", m.top().title, m.View())
 	}
 	m, _ = press(t, m, "esc")
-	// u makes a project active; this repository is in none.
-	m, _ = press(t, m, "u")
-	if m.dialog == nil || !m.flashErr || !strings.Contains(m.flash, "in none") {
-		t.Errorf("u on a repo in no project: flash=%q", m.flash)
-	}
-	m = ack(t, m)
-	m.flash = ""
 	// a asks which box -- a new one, or the repo's own, claude-onctl,
 	// not made yet here -- and esc cancels; n or r hands the terminal to
 	// onctl agent --repo. The VM keys do nothing here (there's no VM
