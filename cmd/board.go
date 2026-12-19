@@ -111,12 +111,13 @@ var boardOpenCmd = &cobra.Command{
 		}
 		r := findRun(runs, t.Box)
 		if t.Box != "" && r != nil && r.Status != boxrun.NotStarted {
-			c, err := attachCommand(*r)
+			c, done, err := attachCommand(*r, os.Stderr)
 			if err != nil {
 				return err
 			}
 			c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 			_ = c.Run() // leaving the multiplexer ends ssh with its status
+			done()
 			return nil
 		}
 		box := t.Box

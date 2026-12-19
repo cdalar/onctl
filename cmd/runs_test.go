@@ -3,6 +3,8 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -202,6 +204,50 @@ func TestRunAttachScript(t *testing.T) {
 	out, err = exec.Command("sh", "-c", boxrun.AttachScript(boxrun.Run{Mux: "tmux"})).CombinedOutput()
 	assert.NoError(t, err, string(out))
 	assert.Equal(t, "tmux -u attach -t =claude\n", log())
+}
+
+// The Board's and the tui's attach must lend the box this terminal's
+// GitHub token the way onctl agent's own attach does: an agent started
+// from the Board is only ever attached to this way, and without the
+// forward its git push and gh pr create fail on the box ("no GitHub
+// credentials forwarded to this box"). Once ssh ends the token must be
+// out of reach again.
+func TestAttachCommandForwardsGitHub(t *testing.T) {
+	root, _, _ := fakeRunBox(t)
+	prev := boxrun.GHToken
+	t.Cleanup(func() { boxrun.GHToken = prev })
+	boxrun.GHToken = func(_ context.Context, host string) (string, error) { return "tok-" + host, nil }
+
+	var progress strings.Builder
+	c, done, err := attachCommand(boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
+	require.NoError(t, err)
+
+	var local string
+	for i, a := range c.Args {
+		if a == "-R" && i+1 < len(c.Args) {
+			box, here, ok := strings.Cut(c.Args[i+1], ":")
+			require.True(t, ok, c.Args[i+1])
+			assert.Equal(t, boxrun.GitHubSocket, box)
+			local = here
+		}
+	}
+	require.NotEmpty(t, local, "no -R forward in %q", c.Args)
+
+	client := http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", local)
+	}}}
+	resp, err := client.Get("http://box/token?host=github.com&for=git")
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	assert.Equal(t, "tok-github.com", string(body))
+
+	done()
+	_, err = os.Stat(local)
+	assert.True(t, os.IsNotExist(err), "the token server outlived the attach")
+	assert.Contains(t, progress.String(), "web used your GitHub token 1 time(s)")
+	logged, _ := os.ReadFile(filepath.Join(root, ".onctl", "claude", "github.log"))
+	assert.Contains(t, string(logged), "web asked for a github.com token for git: given")
 }
 
 // fakeRunsBoxes serves the boxes list that onctl agent ls reads.
