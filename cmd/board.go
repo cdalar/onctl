@@ -123,7 +123,7 @@ var boardOpenCmd = &cobra.Command{
 		if r != nil {
 			// The box is there, the agent never started on it (its
 			// setup failed): start it there.
-			fmt.Printf("Starting #%d's agent on %s.\n", t.ID, box)
+			fmt.Printf("Starting #%d's agent on %s (LLM: %s).\n", t.ID, box, currentLLM())
 		} else {
 			taken := map[string]bool{}
 			for _, r := range runs {
@@ -135,7 +135,7 @@ var boardOpenCmd = &cobra.Command{
 			if err := startingTask(t.ID, box); err != nil {
 				return err
 			}
-			fmt.Printf("Starting #%d on a new box, %s.\n", t.ID, box)
+			fmt.Printf("Starting #%d on a new box, %s (LLM: %s).\n", t.ID, box, currentLLM())
 		}
 		exe, err := os.Executable()
 		if err != nil {

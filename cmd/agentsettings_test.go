@@ -281,3 +281,19 @@ func TestTUISettingsProviderEsc(t *testing.T) {
 	assert.Equal(t, settingsView, m.top().view)
 	assert.Equal(t, "provider", m.currentRow().key, "on the row it left from")
 }
+
+// The header says which model the agent talks to: with an LLM server set,
+// Claude Code uses it in place of Anthropic's API, which nothing else on
+// the screen shows -- a task once went to a local LLM unnoticed.
+func TestCurrentLLM(t *testing.T) {
+	withAgentConfig(t)
+	assert.Equal(t, "Anthropic", currentLLM())
+	t.Setenv(envTUILLM, "http://10.0.0.5:8080")
+	assert.Equal(t, "http://10.0.0.5:8080", currentLLM())
+	t.Setenv(envTUILLMName, "gemma")
+	assert.Equal(t, "gemma at http://10.0.0.5:8080", currentLLM())
+
+	m := listed(t, tuiFixture(), 160, 40)
+	assert.Contains(t, m.View(), "LLM:")
+	assert.Contains(t, m.View(), "gemma at http://10.0.0.5:8080")
+}
