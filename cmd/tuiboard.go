@@ -63,6 +63,8 @@ func (m *tuiModel) taskState(t *board.Task) (state, colour string) {
 		return "box gone: enter starts a new one", "dead"
 	case r.Err != "":
 		return "can't reach the box", "blocked"
+	case r.Status == boxrun.NotStarted:
+		return "agent not started: enter starts it", "dead"
 	case r.Waiting():
 		return "waiting for you", "blocked"
 	}
@@ -247,7 +249,12 @@ func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
 // (tuiClaudeDoneMsg).
 func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	if r := findRun(m.runs, t.Box); t.Box != "" && r != nil {
-		return m.attachRun(*r)
+		if r.Status != boxrun.NotStarted {
+			return m.attachRun(*r)
+		}
+		// The box is there, the agent never started on it (its setup
+		// failed): start it there, rather than attach to nothing.
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, sessionArgs(t.Repo, t.Box, t.Task))
 	}
 	if !m.loaded["runs"] {
 		return m, tea.Batch(m.list("runs"), m.say("listing the agents' boxes first: enter again in a moment"))
@@ -287,7 +294,7 @@ func taskStartDone(item int, box, failure string) tea.Cmd {
 		case reverted:
 			msg.err = fmt.Errorf("its box %s wasn't made; it's todo again", box)
 		case failure != "":
-			msg.err = fmt.Errorf("%s (%s is there: enter attaches)", failure, box)
+			msg.err = fmt.Errorf("%s (%s is kept: enter tries again)", failure, box)
 		}
 		return msg
 	}
