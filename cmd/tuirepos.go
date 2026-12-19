@@ -290,10 +290,6 @@ func (m *tuiModel) projectRow(p foundProject) tableRow {
 		mark = "● "
 	}
 	what := plural(len(p.Repos), "repo")
-	// What of the project is on the Board, once the Board has been listed.
-	if t := m.boardTally(p.Repos); len(p.Repos) > 0 && t != "" {
-		what += "; " + t
-	}
 	name := fmt.Sprintf("▸ %s%s (%s)", mark, projectShortName(m.projects, p.Repo), what)
 	return tableRow{key: projectRowPrefix + p.Repo, state: "project",
 		cells: []string{name, vmAge(p.PushedAt), "", "project", p.Description}}
@@ -429,23 +425,6 @@ func (m tuiModel) askRepoBox(repo string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// newOnRepo is n on the Board: ask on a repository -- one of
-// the active project's, asking which when it has several, or with none
-// active the one picked on :repos (enter there).
-func (m tuiModel) newOnRepo(what string, ask func(m tuiModel, repo string) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
-	if p := m.project(m.activeProject); p != nil {
-		return m.askProjectRepo(*p, what, ask)
-	}
-	m.push(page{kind: pageTable, view: reposView})
-	m.pickRepo = ask
-	return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("which repo is %s on? enter picks it, esc cancels", what))
-}
-
-// askBacklogTask asks for a backlog task on repo.
-func (m tuiModel) askBacklogTask(repo string) (tea.Model, tea.Cmd) {
-	return m.askText(taskForBacklog, repo, 0, "what should Claude do on "+repo+"? (a backlog task)")
-}
-
 // handleReposKey is :repos' own keys, the same however it was opened.
 // On a project's heading they are the project's: enter its details, n a
 // task on its backlog, a the agent on all of its repositories, u makes
@@ -495,9 +474,6 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	switch key {
 	case "enter":
 		if pick := m.pickRepo; pick != nil {
-			if boxrun.IsAzureDevOps(repo) {
-				return m, m.fail("%s is on Azure DevOps: a (a session) works there; backlog tasks don't yet", repo), true
-			}
 			m.pickRepo = nil
 			next, cmd = pick(m, repo)
 			return next, cmd, true
@@ -510,15 +486,7 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		next, cmd = m.askAddToProject(repo)
 		return next, cmd, true
 	case "n":
-		if strings.Contains(repo, "://") {
-			return m, m.fail("%s is on Azure DevOps: a (a session) works there; backlog tasks don't yet", repo), true
-		}
-		next, cmd = m.askBacklogTask(repo)
-		if project != "" {
-			nm := next.(tuiModel)
-			nm.taskProject = project
-			next = nm
-		}
+		next, cmd = m.askBoardTask(repo)
 		return next, cmd, true
 	case "y":
 		if gr := m.repo(repo); gr != nil {
@@ -539,7 +507,7 @@ func (m *tuiModel) describeRepoRow(repo string) tea.Cmd {
 		m.push(page{kind: pageText, title: repo, lines: []string{"Repo:           " + repo, "",
 			"a starts the agent on a box with it cloned (`" + strings.Join(append([]string{"onctl"}, claudeRepoArgs(repo, "")...), " ") + "`),",
 			"asking which: a new box, " + repoBoxPrefix(repo) + "-<word>-<word>-<id> (--box), or the repo's own, " + boxrun.BoxName(boxrun.RepoDir(repo)) + ".",
-			"It needs no project. Backlog tasks don't work on Azure DevOps yet."}})
+			"It needs no project. n adds a task on it to the Board."}})
 		return nil
 	}
 	m.push(page{kind: pageText, title: repo, lines: []string{"Repo:           " + repo, "", "Not in gh's list: on another forge, or out of this account's reach."}})

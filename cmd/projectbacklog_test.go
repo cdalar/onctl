@@ -64,9 +64,9 @@ func TestResolveBacklogProject(t *testing.T) {
 	assert.Error(t, resolveBacklogProject(t.Context()))
 }
 
-// Making a project active (u on its row in :repos) makes :backlog its backlog,
-// and u again this machine's own. It enrols nothing: no state is kept
-// for the project, since nothing in onctl works its tasks.
+// Making a project active (u on its row in :repos), and u again none. It
+// enrols nothing: no state is kept for the project. The Board doesn't
+// follow it: it is one file on this machine.
 func TestTUIProjectBacklog(t *testing.T) {
 	dir := withProjectsDir(t)
 	withCloudProvider(t, "boxes")
@@ -78,12 +78,12 @@ func TestTUIProjectBacklog(t *testing.T) {
 	require.Equal(t, "project:acme/shop-project", keys(m.rows()))
 
 	m, _ = press(t, m, "u")
-	assert.Equal(t, "acme/shop-project", m.backlogLocal().Project)
+	assert.Equal(t, "acme/shop-project", m.activeProject)
 	entries, _ := os.ReadDir(dir)
 	assert.Empty(t, entries, "made active: nothing enrolled")
 
 	m, _ = press(t, m, "u")
-	assert.Empty(t, m.backlogLocal().Project)
+	assert.Empty(t, m.activeProject)
 }
 
 // A project's details say which notes can't be trusted: a module whose code
@@ -107,12 +107,12 @@ func TestProjectNotesLines(t *testing.T) {
 }
 
 // n on a project's row in :repos asks which repository when the project
-// has several, then for the task -- for that project: it goes on its
-// backlog even when another project is the active one, without leaving
-// :repos. r, the run it once also offered, is no key here.
+// has several, then for the task, which goes on the Board. r, the run it
+// once also offered, is no key here.
 func TestTUIProjectTasks(t *testing.T) {
 	withProjectsDir(t)
-	stubBacklogHere(t, &mergeForge{})
+	path := useBoard(t)
+	withRuns(t)
 	withProjects(t, []ghRepo{{FullName: "acme/shop-project"}}, map[string]string{"acme/shop-project:project.yaml": shopYAML("shop")})
 
 	m := listed(t, tuiFixture(), 160, 40)
@@ -120,23 +120,23 @@ func TestTUIProjectTasks(t *testing.T) {
 	m = deliver(t, m, m.list("repos"))
 	require.Equal(t, "project:acme/shop-project", keys(m.rows()))
 
+	m, _ = press(t, m, "r")
+	assert.Nil(t, m.dialog)
+	assert.False(t, m.tasking)
+
 	m, _ = press(t, m, "n")
 	require.NotNil(t, m.dialog)
 	assert.Contains(t, m.View(), "acme/api")
 	m, _ = press(t, m, "2")
 	require.True(t, m.tasking)
-	assert.Equal(t, taskForBacklog, m.taskFor)
+	assert.Equal(t, taskForBoard, m.taskFor)
 	assert.Equal(t, "acme/api", m.taskRepo)
-	assert.Equal(t, "acme/shop-project", m.taskProject)
 
-	next, cmd := m.addBacklogTask("acme/api", "fix the login bug")
-	m = next.(tuiModel)
-	assert.Equal(t, reposView, m.top().view, "not the active project's: :backlog doesn't show it")
-	assert.NotNil(t, cmd)
-	assert.Equal(t, "add", m.pending["a task"])
-
-	m.tasking = false
-	m, _ = press(t, m, "r")
-	assert.Nil(t, m.dialog)
-	assert.False(t, m.tasking)
+	m = typeIn(t, m, "fix the login bug")
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, boardView, m.top().view)
+	tasks := loadTasks(t, path)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, "acme/api", tasks[0].Repo)
 }

@@ -1,0 +1,146 @@
+// Package board is the Board's file, board.json: a list of tasks, each a
+// repository and what to do there, and the box working on it. The Board
+// shows what is in it and nothing else.
+package board
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// State is where a task is.
+type State string
+
+const (
+	Todo    State = "todo"    // no box yet
+	Working State = "working" // a box is on it
+	Done    State = "done"    // finished, kept for the record
+)
+
+// Task is one row of the Board.
+type Task struct {
+	ID      int       `json:"id"`
+	Repo    string    `json:"repo"`
+	Task    string    `json:"task"`
+	State   State     `json:"state"`
+	Box     string    `json:"box,omitempty"`
+	PR      string    `json:"pr,omitempty"` // the pull request's URL, once the agent opened one
+	Created time.Time `json:"created"`
+}
+
+// Title is the task's first line.
+func (t Task) Title() string {
+	first, _, _ := strings.Cut(strings.TrimSpace(t.Task), "\n")
+	return strings.TrimSpace(first)
+}
+
+// File is board.json.
+type File struct {
+	Tasks []*Task `json:"tasks"`
+}
+
+// Get is the task with id, nil when there's none.
+func (f *File) Get(id int) *Task {
+	for _, t := range f.Tasks {
+		if t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+// Add appends a todo task on repo and returns it.
+func (f *File) Add(repo, task string, now time.Time) *Task {
+	id := 1
+	for _, t := range f.Tasks {
+		if t.ID >= id {
+			id = t.ID + 1
+		}
+	}
+	t := &Task{ID: id, Repo: repo, Task: strings.TrimSpace(task), State: Todo, Created: now}
+	f.Tasks = append(f.Tasks, t)
+	return t
+}
+
+// Load reads the file at path; a missing one is an empty Board.
+func Load(path string) (*File, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return &File{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var f File
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	return &f, nil
+}
+
+// lockStale is how old a lock file may be before it's taken as left
+// behind by an onctl that died.
+const lockStale = 30 * time.Second
+
+// Update reads the file at path, lets fn change it, and writes it back,
+// holding path.lock meanwhile so two onctls don't lose each other's
+// change. fn's error writes nothing.
+func Update(path string, fn func(f *File) error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	lock := path + ".lock"
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		l, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_ = l.Close()
+			break
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		if st, serr := os.Stat(lock); serr == nil && time.Since(st.ModTime()) > lockStale {
+			_ = os.Remove(lock)
+			continue
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the Board is locked (%s); remove it if no onctl is running", lock)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	defer func() { _ = os.Remove(lock) }()
+	f, err := Load(path)
+	if err != nil {
+		return err
+	}
+	if err := fn(f); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// Change is Update on task id alone; a missing task is an error.
+func Change(path string, id int, fn func(t *Task)) error {
+	return Update(path, func(f *File) error {
+		t := f.Get(id)
+		if t == nil {
+			return fmt.Errorf("no task #%d on the Board", id)
+		}
+		fn(t)
+		return nil
+	})
+}

@@ -346,9 +346,6 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	title += k9s.count.Render(fmt.Sprintf("[%d]", len(rows)))
 	if len(rows) == 0 {
 		msg, resource := t.view.empty, t.view.resource
-		if resource == "board" {
-			resource = "backlog" // its tasks: the sessions are polled on their own
-		}
 		if err := m.listErr[resource]; err != nil {
 			msg = fmt.Sprintf("Listing %s failed: %v. R retries.", resource, err)
 		} else if !m.loaded[resource] {

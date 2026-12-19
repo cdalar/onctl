@@ -103,19 +103,12 @@ func TestClaudeArgsAzureDevOpsEgressFromSettings(t *testing.T) {
 	assert.Equal(t, "agent --repo "+adoWeb+" --box b --provider fc", strings.Join(claudeRepoArgs(adoWeb, "b"), " "))
 }
 
-// A project's row says what of it is on the Board, from its repos'
-// sessions and tasks, so you see where you're needed without opening the
-// Board; a project with nothing there says nothing.
-func TestTUIProjectRowBoardTally(t *testing.T) {
+// A project's row says how many repos it has; no repos is not every repo.
+func TestTUIProjectRowRepos(t *testing.T) {
 	withCloudProvider(t, "hetzner")
 	m := listed(t, tuiFixture(), 140, 40)
-	m.runs = []boxrun.Run{
-		{Box: "web-1", Repo: "acme/web", Status: "blocked"},
-		{Box: "api-1", Repo: "ACME/api", Status: "working"},
-		{Box: "other", Repo: "cdalar/onctl", Status: "blocked"},
-	}
 	shop := foundProject{Repo: "acme/shop-project", Repos: []string{"acme/web", "acme/api"}}
-	assert.True(t, strings.HasSuffix(m.projectRow(shop).cells[0], " (2 repos; 1 need you, 1 working)"), m.projectRow(shop).cells[0])
+	assert.True(t, strings.HasSuffix(m.projectRow(shop).cells[0], " (2 repos)"), m.projectRow(shop).cells[0])
 	empty := foundProject{Repo: "acme/empty-project"}
 	assert.True(t, strings.HasSuffix(m.projectRow(empty).cells[0], " (0 repos)"), "no repos is not every repo: %s", m.projectRow(empty).cells[0])
 }
@@ -223,8 +216,7 @@ func TestTUIReposAzureDevOps(t *testing.T) {
 	picked := false
 	m.pickRepo = func(m tuiModel, _ string) (tea.Model, tea.Cmd) { picked = true; return m, nil }
 	m, _ = press(t, m, "enter")
-	assert.False(t, picked, "no backlog on Azure DevOps to put a task on")
-	assert.Contains(t, m.flash, "backlog tasks don't yet")
+	assert.True(t, picked, "a task on the Board can be on Azure DevOps: enter starts it with --repo <url>")
 }
 
 // Settings' Repos from picks one forge for Repos and the Board: an
@@ -257,10 +249,6 @@ func TestTUIReposFrom(t *testing.T) {
 	assert.Equal(t, loose, keys(m.rows()))
 	assert.Equal(t, "  proj/invoice", m.rows()[0].cells[0], "project/name, as GitHub's owner/name: the URL is the key, not the screen")
 	assert.Zero(t, *asked, "GitHub isn't asked on Azure DevOps")
-	assert.Equal(t, []string{"ado-1"}, boardBoxes(m))
-	board := boardView.rows(&m)
-	require.Len(t, board, 2, "a heading and the session")
-	assert.Equal(t, "proj/invoice", board[1].cells[1])
 
 	// Settings: Repos from → GitHub, kept in onctl.yaml.
 	m, _ = press(t, m, ",")
@@ -274,24 +262,12 @@ func TestTUIReposFrom(t *testing.T) {
 	assert.Contains(t, string(b), "repos:\n  from: github")
 	m, _ = press(t, m, "esc")
 	assert.Equal(t, "acme/web", keys(m.rows()))
-	assert.Equal(t, []string{"gh-1"}, boardBoxes(m))
 	// Azure DevOps wasn't asked, but what it had stays for switching back.
 	require.NotNil(t, readProjectCache())
 	assert.Equal(t, []string{loose}, readProjectCache().AzureRepos)
 
 	// A new tui reads it back, collections or not.
 	assert.Equal(t, forgeGitHub, listed(t, tuiFixture(), 140, 40).forge)
-}
-
-// boardBoxes is the boxes of the Board's sessions.
-func boardBoxes(m tuiModel) []string {
-	var out []string
-	for _, e := range m.boardEntries() {
-		if e.s != nil {
-			out = append(out, e.s.Box)
-		}
-	}
-	return out
 }
 
 // An Azure DevOps repository is named as GitHub's are, project/name --
