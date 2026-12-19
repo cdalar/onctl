@@ -65,7 +65,7 @@ var (
 			if cmd.Parent().Name() == offlineBundleName {
 				return nil
 			}
-			// The backlog is a file or a forge's issues: it needs no provider.
+			// The backlog is a file here: it needs no provider.
 			if isBacklogCommand(cmd) {
 				return resolveBacklogProject(cmd.Context())
 			}
@@ -143,6 +143,7 @@ func InterruptHandled() bool { return interruptHandled.Load() }
 func Execute() error {
 	log.Println("[DEBUG] Args: " + strings.Join(os.Args, ","))
 	notice := startUpdateNotice(os.Args[1:])
+	cleanOnctlDir(os.Stderr)
 	err := rootCmd.Execute()
 	notice(os.Stderr)
 	return err
