@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -195,13 +196,8 @@ func ghAPI(ctx context.Context, path string) ([]byte, error) {
 	return out, nil
 }
 
-// :repos is the repositories with the projects as their groups: a
-// project's row heads its repositories (→ opens it, ← closes it; only
-// the active project is open at the start), and the repositories in no
-// project come last, newest push first. Only those on the forge Settings'
-// Repos from names: GitHub's, or the Azure DevOps collections'. The <name>-project repository
-// is its heading, not a row of its own. With no projects it is a flat
-// list. / looks inside closed groups too, opening the ones it matches.
+// :repos is the forge's repositories (Settings' Repos from): GitHub's,
+// newest push first, or the Azure DevOps collections'. One flat list.
 var reposView = &tableView{
 	name:      "repos",
 	title:     "Repos",
@@ -210,46 +206,13 @@ var reposView = &tableView{
 	stateCol:  3,
 	ownFilter: true,
 	empty:     "No repositories: gh lists the ones its account can reach (gh auth login); for Azure DevOps', set Repos from and the collections in Settings (,).",
-	hotkeys:   []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"u", "use"}, {"+", "add to project"}, {"y", "json"}},
+	hotkeys:   []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"y", "json"}},
 	rows: func(m *tuiModel) []tableRow {
-		filter := m.filter.Value()
-		grouped := map[string]bool{}
 		var rows []tableRow
-		for _, p := range m.projects {
-			if !m.onForge(p.Repo) {
-				continue
-			}
-			grouped[strings.ToLower(p.Repo)] = true
-			var repos []tableRow
-			for _, r := range p.Repos {
-				grouped[strings.ToLower(r)] = true
-				repos = append(repos, m.repoRow(r, p.Repo))
-			}
-			head := m.projectRow(p)
-			open := m.groupOpen(p.Repo)
-			if strings.TrimSpace(filter) != "" {
-				matched := filterRows(repos, filter)
-				if len(matched) > 0 {
-					open, repos = true, matched
-				} else if len(filterRows([]tableRow{head}, filter)) == 0 {
-					continue
-				}
-			}
-			if open {
-				head.cells[0] = "▾" + head.cells[0][len("▸"):]
-			}
-			rows = append(rows, head)
-			if open {
-				rows = append(rows, repos...)
-			}
-		}
-		var loose []tableRow
 		for _, r := range m.forgeRepos() {
-			if !grouped[strings.ToLower(r)] {
-				loose = append(loose, m.repoRow(r, ""))
-			}
+			rows = append(rows, m.repoRow(r))
 		}
-		return append(rows, filterRows(loose, filter)...)
+		return filterRows(rows, m.filter.Value())
 	},
 }
 
@@ -266,43 +229,10 @@ func (m *tuiModel) forgeRepos() []string {
 	return out
 }
 
-// A :repos row's key says what it is: a project's heading
-// (projectRowPrefix + the project's repository), a repository in a
-// project (project + "|" + repository), or one in none (the repository).
-const projectRowPrefix = "project:"
-
-// repoRowParts reads a :repos row key: the repository ("" on a heading)
-// and the project it is under ("" for none).
-func repoRowParts(key string) (repo, project string) {
-	if p, ok := strings.CutPrefix(key, projectRowPrefix); ok {
-		return "", p
-	}
-	if p, r, ok := strings.Cut(key, "|"); ok {
-		return r, p
-	}
-	return key, ""
-}
-
-// projectRow is p's heading in :repos.
-func (m *tuiModel) projectRow(p foundProject) tableRow {
-	mark := "  "
-	if strings.EqualFold(p.Repo, m.activeProject) {
-		mark = "● "
-	}
-	what := plural(len(p.Repos), "repo")
-	name := fmt.Sprintf("▸ %s%s (%s)", mark, projectShortName(m.projects, p.Repo), what)
-	return tableRow{key: projectRowPrefix + p.Repo, state: "project",
-		cells: []string{name, vmAge(p.PushedAt), "", "project", p.Description}}
-}
-
-// repoRow is repo's row in :repos, under project ("" for none). A
-// repository gh doesn't list -- on Azure DevOps, or out of reach -- is
-// its name alone.
-func (m *tuiModel) repoRow(repo, project string) tableRow {
+// repoRow is repo's row in :repos. A repository gh doesn't list -- on
+// Azure DevOps, or out of reach -- is its name alone.
+func (m *tuiModel) repoRow(repo string) tableRow {
 	indent, key := "  ", repo
-	if project != "" {
-		indent, key = "      ", project+"|"+repo
-	}
 	r := m.repo(repo)
 	if r == nil {
 		return tableRow{key: key, cells: []string{indent + repoLabel(repo), "", "", "", ""}}
@@ -313,15 +243,6 @@ func (m *tuiModel) repoRow(repo, project string) tableRow {
 	}
 	return tableRow{key: key, state: state,
 		cells: []string{indent + r.FullName, vmAge(r.PushedAt), orDash(r.Language), repoKind(*r), r.Description}}
-}
-
-// groupOpen reports whether project's group is open in :repos: as → or
-// ← left it, else only the active project's.
-func (m *tuiModel) groupOpen(project string) bool {
-	if open, ok := m.groupsOpen[strings.ToLower(project)]; ok {
-		return open
-	}
-	return strings.EqualFold(project, m.activeProject)
 }
 
 func repoVisibility(r ghRepo) string {
@@ -425,51 +346,23 @@ func (m tuiModel) askRepoBox(repo string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// handleReposKey is :repos' own keys, the same however it was opened.
-// On a project's heading they are the project's: enter its details, n a
-// task on the Board, a the agent on all of its repositories, u makes
-// it the active project. On a repository: enter its details (or, when
-// n on the Board sent you here, picks it), n a task on it, a
-// the agent on it, u its project active, + adds it to a project. → and ← open and close a
-// group. ok is false for the keys every table has.
+// handleReposKey is :repos' own keys, the same however it was opened:
+// enter a repository's details (or, when n on the Board sent you here,
+// picks it), n a task on it, a the agent on it. ok is false for the
+// keys every table has.
 func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
 	r := m.currentRow()
 	if r == nil {
 		switch key {
-		case "enter", "a", "n", "u", "+", "y", "right", "left", "l", "h":
+		case "enter", "a", "n", "y":
 			return m, nil, true
 		}
 		return m, nil, false
 	}
-	repo, project := repoRowParts(r.key)
-	if repoInPage != nil && repo != "" && (key == "enter" || key == "a") {
+	repo := r.key
+	if repoInPage != nil && (key == "enter" || key == "a") {
 		next, cmd = repoInPage(m, repo)
 		return next, cmd, true
-	}
-	switch key {
-	case "right", "l", "left", "h":
-		if project == "" {
-			return m, nil, true
-		}
-		open := key == "right" || key == "l"
-		m.groupsOpen[strings.ToLower(project)] = open
-		if !open {
-			m.top().selected = projectRowPrefix + project
-		}
-		return m, nil, true
-	case "u":
-		if project == "" {
-			return m, m.fail("u makes a project active; %s is in none", repo), true
-		}
-		next, cmd = m.setActiveProject(project)
-		return next, cmd, true
-	}
-	if repo == "" {
-		if key == "+" {
-			return m, m.fail("+ adds a repository to a project: press it on a repository's row"), true
-		}
-		next, cmd, ok = m.handleProjectKey(key, project)
-		return next, cmd, ok
 	}
 	switch key {
 	case "enter":
@@ -481,9 +374,6 @@ func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		return m, m.describeRepoRow(repo), true
 	case "a":
 		next, cmd = m.askRepoBox(repo)
-		return next, cmd, true
-	case "+":
-		next, cmd = m.askAddToProject(repo)
 		return next, cmd, true
 	case "n":
 		next, cmd = m.askBoardTask(repo)
@@ -507,7 +397,7 @@ func (m *tuiModel) describeRepoRow(repo string) tea.Cmd {
 		m.push(page{kind: pageText, title: repo, lines: []string{"Repo:           " + repo, "",
 			"a starts the agent on a box with it cloned (`" + strings.Join(append([]string{"onctl"}, claudeRepoArgs(repo, "")...), " ") + "`),",
 			"asking which: a new box, " + repoBoxPrefix(repo) + "-<word>-<word>-<id> (--box), or the repo's own, " + boxrun.BoxName(boxrun.RepoDir(repo)) + ".",
-			"It needs no project. n adds a task on it to the Board."}})
+			"n adds a task on it to the Board."}})
 		return nil
 	}
 	m.push(page{kind: pageText, title: repo, lines: []string{"Repo:           " + repo, "", "Not in gh's list: on another forge, or out of this account's reach."}})
@@ -608,4 +498,55 @@ func claudeFailure(stderr string, err error) string {
 		}
 	}
 	return err.Error()
+}
+
+// listProjects is the forge's listing that has the Azure DevOps
+// collections' repositories (project.go's cache, which onctl project ls
+// shares): the cache at once, then looked for again in the background
+// when it is an hour old, or always with force.
+func (m *tuiModel) listProjects(force bool) tea.Cmd {
+	if m.loading["projects"] {
+		return nil
+	}
+	if c := readProjectCache(); c != nil && !m.loaded["projects"] {
+		m.gotProjects(c)
+	}
+	if !force && !m.projectsAt.IsZero() && time.Since(m.projectsAt) < repoCacheMaxAge {
+		return nil
+	}
+	m.loading["projects"] = true
+	forge := m.forge
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		msg := tuiListMsg{resource: "projects"}
+		msg.projects, msg.err = refreshProjects(ctx, false, forge)
+		return msg
+	}
+}
+
+// gotProjects keeps c's Azure DevOps repositories for :repos.
+func (m *tuiModel) gotProjects(c *projectCache) {
+	m.azureRepos, m.projectsAt = c.AzureRepos, c.FetchedAt
+	m.loaded["projects"] = true
+}
+
+// claudeChild hands the terminal to `onctl <args>` (claude on what), on
+// box, "" for what's own; see claudeRepo.
+func (m tuiModel) claudeChild(what, box string, args []string) (tea.Model, tea.Cmd) {
+	return m.claudeChildFor(0, what, box, args)
+}
+
+// claudeChildFor is claudeChild for a run of the Board's task item.
+func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea.Model, tea.Cmd) {
+	exe, err := os.Executable()
+	if err != nil {
+		return m, m.fail("finding onctl: %v", err)
+	}
+	cmd := exec.Command(exe, args...)
+	tail := &tailBuffer{max: 4096}
+	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
+	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String()}
+	})
 }

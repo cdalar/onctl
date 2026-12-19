@@ -47,7 +47,7 @@ onctl                           # the terminal UI
 
 | Word | Means | Where you meet it |
 |---|---|---|
-| **Project** | A group of repos: a `<name>-project` repo with `project.yaml`, notes for agents and its tasks | Repos in the tui, `onctl project` |
+| **Project** | A group of repos: a `<name>-project` repo with `project.yaml`, and notes for agents | `onctl project`, `onctl agent --project` |
 | **Repo** | A repository the agent works in | Repos in the tui, `onctl agent --repo` |
 | **Task** | Something to do in one repo, ending in a pull request: a line in `~/.onctl/board.json` | the Board, `onctl board` |
 | **Session** | An agent working on a box, which you can attach to | the Board (`enter` on a task), `onctl board open`, `onctl agent`, `onctl agent ls` |

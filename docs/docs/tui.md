@@ -46,21 +46,17 @@ back a page; `q` or `ctrl-c` quits.
 
 A key on a row means the same thing in every table, or nothing there:
 
-| Key | Means | Repos: a repo | Repos: a project | Board | VMs |
-|---|---|---|---|---|---|
-| `enter` | open | details | details | the task's agent: attach, or start one on a new box | shell, as `s` |
-| `n` | new | a task on it | a task on it | a task | a VM (the create form) |
-| `a` | agent | on a box (asks which) | on a box, every repository | | on the VM |
-| `s` | shell | | | | `onctl ssh` |
-| `u` | use | its project active | make it the active project | | |
-| `p` | pause / resume | | | | pause a running VM (asks), resume a paused one |
-| `o` | open PR | | | in the browser | |
-| `y` | JSON | raw | raw | raw | raw |
-| `+` | add to project | asks which project; a run adds it, modules and notes, in a pull request | | | |
-| `ctrl-r` | restart | | | | from its own disk, `fc` only: a dead VM at once, any other after asking |
-| `ctrl-d` | delete | | | take the task off the Board (asks; its box stays) | destroy (asks) |
-
-`→` and `←` open and close a project's group in Repos.
+| Key | Means | Repos | Board | VMs |
+|---|---|---|---|---|
+| `enter` | open | details | the task's agent: attach, or start one on a new box | shell, as `s` |
+| `n` | new | a task on it | a task | a VM (the create form) |
+| `a` | agent | on a box (asks which) | | on the VM |
+| `s` | shell | | | `onctl ssh` |
+| `p` | pause / resume | | | pause a running VM (asks), resume a paused one |
+| `o` | open PR | | in the browser | |
+| `y` | JSON | raw | raw | raw |
+| `ctrl-r` | restart | | | from its own disk, `fc` only: a dead VM at once, any other after asking |
+| `ctrl-d` | delete | | take the task off the Board (asks; its box stays) | destroy (asks) |
 
 `d` describes a VM (on VMs `enter` is the shell). Everywhere: `/` filters,
 `:` goes to a table, `?` is help, `R` refreshes, `esc` goes back, `q` quits.
@@ -108,14 +104,10 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
 - `:repos` lists the repositories of one forge, Settings' Repos from:
   GitHub's, those `gh`'s account can reach, or those of the Azure DevOps
   collections named in Settings. Unset, it is Azure DevOps when collections
-  are named, else GitHub. The other forge isn't asked. Your projects are the
-  repositories' groups. A project is a repository named
-  `<name>-project`, confirmed by its `project.yaml` (see
-  [Working on a project](./agent#working-on-a-project)); its row heads the
-  repositories it names, and the repositories in no project come last,
-  newest push first. `→` opens a group, `←` closes it; only the active
-  project's is open at the start. `/` looks inside closed groups too. With
-  no projects it's a flat list.
+  are named, else GitHub. The other forge isn't asked. It is one flat
+  list, newest push first; a `<name>-project` repository is a row like any
+  other (projects are on the command line: `onctl project`, `onctl agent
+  --project`).
 
   On a repository, `enter` shows its details. `a` runs
   `onctl agent --repo owner/name`: a box on this provider with the
@@ -129,15 +121,6 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   works on it the same way. Settings' Network row decides whether its box goes
   through sandbox-proxy, which keeps the Azure DevOps token on the host. `n`
   adds a task on it to the Board too.
-
-  On a project, `enter` shows its repositories and which notes are out of
-  date: code under them changed since they were checked, or there are none
-  yet. `u` makes it the active project, marked `●` and shown on the header
-  (`onctl project use` sets the same); `u` on it again makes none active.
-  `a` starts the agent on a box with all of the project's repositories
-  cloned, asking for a new box or the project's own,
-  `claude-<name>-project`. `n` adds a task to the Board, asking which of its
-  repositories first.
 
 ![The GitHub repos view](/img/tui/repos.png)
 
@@ -177,7 +160,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
   you quit it. The API key is never written. Repos from is `github` or
   `azure`, in `repos.from`. The Azure DevOps row is the
-  collections whose repositories, and projects, `:repos` lists; the login row under it says where the
+  collections whose repositories `:repos` lists; the login row under it says where the
   login comes from, and `enter` there checks it
   (see [Azure DevOps access](./agent#azure-devops-access)).
 - Start at boot, in Settings, is for the `fc` provider: no Firecracker VM

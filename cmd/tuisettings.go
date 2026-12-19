@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/box"
-	boxrun "github.com/cdalar/onctl/pkg/run"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"gopkg.in/yaml.v3"
@@ -241,12 +240,6 @@ func saveForge(forge string) error {
 	return editConfigSection("repos", "---- Where the tui's repositories come from (Settings) ----", false, func(s *yaml.Node) {
 		setMapping(s, "from", forge)
 	})
-}
-
-// onForge reports whether repo is on the tui's forge; a session on no
-// repository is on both.
-func (m *tuiModel) onForge(repo string) bool {
-	return repo == "" || boxrun.IsAzureDevOps(repo) == (m.forge == forgeAzure)
 }
 
 // forgeName is how Settings and the flash name forge.

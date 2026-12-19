@@ -229,7 +229,6 @@ func (m tuiModel) infoBlock() []string {
 		kv("Provider", orDash(cloudProvider)),
 		kv("Agent", currentAgent()),
 		kv("VMs", vms),
-		kv("Project", m.projectLabel()),
 		kv("Refreshed", status),
 		kv("Rev", Version),
 	}
