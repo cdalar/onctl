@@ -193,12 +193,3 @@ func AttachScript(s Run) string {
 [ -z "$ws" ] || herdr workspace focus "$ws" >/dev/null
 exec herdr`
 }
-
-// OpenPRScript pushes the box's branch and opens a pull request from
-// what's committed, printing its URL (the existing one's, if there is).
-func OpenPRScript(dir string) string {
-	return `cd ` + ShellQuote(dir) + ` || exit 1
-gh=` + ShellQuote(BoxGH) + `; [ -x "$gh" ] || gh=gh
-git push -u origin HEAD >&2 || exit 1
-url=$("$gh" pr view --json url -q .url 2>/dev/null) || { "$gh" pr create --fill >&2 && url=$("$gh" pr view --json url -q .url); } && echo "$url"`
-}

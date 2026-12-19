@@ -141,7 +141,7 @@ Examples:
 Available Commands:
   action       Execute a custom action from GitHub
   agent        Run a coding agent on a box, with this project on it
-  backlog      Tasks, each to end in one pull request
+  board        The tasks in ~/.onctl/board.json, and the agents working on them
   capabilities Show what each provider can do
   completion   Generate the autocompletion script for the specified shell
   cp           Copy files between a box and this machine

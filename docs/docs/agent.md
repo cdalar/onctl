@@ -90,20 +90,18 @@ The list is kept for an hour in `~/.onctl/projects.json` (`project ls
 is what the tui shows (`:repos` groups the repositories by project);
 `onctl agent` doesn't follow it.
 
-A project's backlog is a file on this machine,
-`~/.onctl/projects/<owner>/<name>-project/backlog.json`, each task for one of
-its repositories. Each project's backlog is kept apart, with its own
-numbering. Nothing of it is read from or written to GitHub or Azure DevOps:
-only the tasks' pull requests are. onctl keeps the list; it doesn't work the
-tasks on its own.
+Tasks are on the Board, one file on this machine, `~/.onctl/board.json`,
+whatever the project: a task names its repository. Nothing of it is read from
+or written to GitHub or Azure DevOps. `onctl board open <id>` (or `enter` on
+the tui's Board) attaches to the task's agent, or starts one on a new box with
+the task as its first message.
 
 ```bash
-onctl backlog                          # the active project's backlog
-onctl backlog --project shop add --repo owner/web "fix the login bug"
+onctl board                                        # the tasks
+onctl board add --repo owner/web "fix the login bug"
+onctl board open 3                                 # attach, or start and attach
+onctl board done 3
 ```
-
-Without `--project` and no active project, `onctl backlog` is this machine's
-own backlog, `~/.onctl/backlog.json`.
 
 All of the project's repositories are cloned side by side on the project's own
 box, `claude-shop-project`, on the same new branch. The same command comes back
@@ -149,8 +147,8 @@ azureDevOps:
 
 (or `ONCTL_ADO_COLLECTIONS`, comma-separated, or the Azure DevOps row of the
 tui's Settings, which writes this and checks the login). See
-[Azure DevOps access](#azure-devops-access) for the login. An Azure DevOps
-project's backlog is a file here, as a GitHub project's is. `project init`
+[Azure DevOps access](#azure-devops-access) for the login. Tasks on Azure DevOps
+repositories go on the Board as GitHub's do. `project init`
 makes GitHub repositories only.
 
 ## Logging in
@@ -232,8 +230,8 @@ until it's destroyed, where git and `curl` send it to that host only. To keep
 it off the box, use `--egress proxy` (`-p fc`), or Network `proxy` in the tui's Settings.
 
 The box has to reach the server, and both it and this machine have to trust
-the server's certificate (here, `SSL_CERT_FILE` can name it). `--issue` and
-the backlog work with GitHub only for now.
+the server's certificate (here, `SSL_CERT_FILE` can name it). `--issue` works
+with GitHub only for now.
 
 ## Detaching and coming back
 
@@ -471,9 +469,6 @@ Without `--harness`:
 A harness that holds only a `model.json` has no rules. A `--task` or `--issue`
 run with such a harness also gets `pr-only`.
 
-`onctl backlog add --harness` sets the harness for one task's runs. Without
-it they get `pr-only`.
-
 `onctl harness ls` lists your harnesses first, then the harness repository's
 that yours do not shadow. `-o json` prints them as JSON. It needs no provider
 and no login. A harness's description comes from its `harness.json`:
@@ -521,8 +516,6 @@ claude:
   model: opus
   effort: high
 ```
-
-`onctl backlog add --model` sets the model for one task's runs.
 
 ## Getting the work back
 

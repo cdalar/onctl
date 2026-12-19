@@ -427,9 +427,9 @@ func (m tuiModel) askRepoBox(repo string) (tea.Model, tea.Cmd) {
 
 // handleReposKey is :repos' own keys, the same however it was opened.
 // On a project's heading they are the project's: enter its details, n a
-// task on its backlog, a the agent on all of its repositories, u makes
+// task on the Board, a the agent on all of its repositories, u makes
 // it the active project. On a repository: enter its details (or, when
-// n on :runs or :backlog sent you here, picks it), n a task on it, a
+// n on the Board sent you here, picks it), n a task on it, a
 // the agent on it, u its project active, + adds it to a project. → and ← open and close a
 // group. ok is false for the keys every table has.
 func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {

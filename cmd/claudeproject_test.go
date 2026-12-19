@@ -68,7 +68,6 @@ repos:
 // withProject is withTaskRun with GitHub's answers for --project faked.
 func withProject(t *testing.T) (*taskStart, *fakeProject) {
 	started := withTaskRun(t)
-	withProjectsDir(t)
 	f := &fakeProject{
 		files: map[string]string{
 			"acme/web-project:project.yaml":                     webProject,

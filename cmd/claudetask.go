@@ -9,7 +9,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/cdalar/onctl/pkg/backlog"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/spf13/cobra"
@@ -77,9 +76,9 @@ func reposToUse() ([]string, error) {
 // starts: change on --pr's branch, else code.
 func unattendedRunKind() string {
 	if claudePR != 0 {
-		return string(backlog.Change)
+		return boxrun.RunChange
 	}
-	return string(backlog.Code)
+	return boxrun.RunCode
 }
 
 // runLabels are the labels of a --task, --issue or --pr run's box: the
@@ -94,7 +93,7 @@ func runLabels(kind string, repos []string, branch string, issue, pr int) map[st
 	}
 	labels := boxrun.RunLabels(kind, claudeAgent.Name, "", repos, branch)
 	if kind != boxrun.RunRepo {
-		labels[boxrun.LabelPauseWhenDone] = backlog.PauseWhenDone
+		labels[boxrun.LabelPauseWhenDone] = boxrun.PauseWhenDone
 	}
 	if issue > 0 {
 		labels[boxrun.LabelIssue] = strconv.Itoa(issue)
