@@ -127,6 +127,6 @@ require (
 	github.com/hashicorp/logutils v1.0.0
 	github.com/pkg/sftp v1.13.13
 	github.com/spf13/viper v1.21.0
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/text v0.45.0 // indirect
 )
