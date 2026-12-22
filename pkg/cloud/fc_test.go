@@ -1276,3 +1276,48 @@ func TestProviderFC_Deploy_OCIImageUnsupported(t *testing.T) {
 	assert.Zero(t, proc.startCalls)
 	assert.NoDirExists(t, p.vmDir("test-vm"))
 }
+
+// namedRootfsPreparer is a fakeRootfsPreparer that can also fetch a
+// published image, recording what it was asked for.
+type namedRootfsPreparer struct {
+	*fakeRootfsPreparer
+	names, cacheDirs []string
+}
+
+func (f *namedRootfsPreparer) ResolveNamedImage(name, cacheDir string) (string, error) {
+	f.names = append(f.names, name)
+	f.cacheDirs = append(f.cacheDirs, cacheDir)
+	return "/images/" + name + ".ext4", nil
+}
+
+// The create form and `onctl images -p fc` offer names, so a name has to
+// boot; a path, or a file in the current directory, is still the user's own
+// image and must never be looked up.
+func TestProviderFC_Deploy_NamedImage(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.WriteFile("mine.ext4", nil, 0600))
+	require.NoError(t, os.Mkdir("claude-agent", 0700)) // a directory can't be an image
+
+	for image, want := range map[string]string{
+		"ubuntu-26.04":  "/images/ubuntu-26.04.ext4",
+		"claude-agent":  "/images/claude-agent.ext4",
+		"mine.ext4":     "mine.ext4",
+		"./other.ext4":  "./other.ext4",
+		"/opt/own.ext4": "/opt/own.ext4",
+	} {
+		t.Run(image, func(t *testing.T) {
+			p, _, _, _, rootfs := newTestFCProvider(t)
+			named := &namedRootfsPreparer{fakeRootfsPreparer: rootfs}
+			p.Rootfs = named
+			vm, err := p.Deploy(Vm{Name: "test-vm", Image: image})
+			require.NoError(t, err)
+			assert.Equal(t, want, vm.BaseImage)
+			if want == image {
+				assert.Empty(t, named.names)
+				return
+			}
+			assert.Equal(t, []string{image}, named.names)
+			assert.Equal(t, []string{filepath.Join(p.Config.StateDir, "images")}, named.cacheDirs)
+		})
+	}
+}

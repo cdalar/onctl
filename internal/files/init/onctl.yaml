@@ -119,7 +119,7 @@ ovh:
 # ---- Firecracker (fc) ----
 fc:
   kernelImage: /opt/fc/images/vmlinux           # uncompressed kernel (vmlinux)
-  rootfsImage: /opt/fc/images/rootfs.ext4       # base rootfs, copied per-VM; or oci://<image> from podman
+  rootfsImage: /opt/fc/images/rootfs.ext4       # base rootfs, copied per-VM; or oci://<image> from podman, or a published image's name (onctl images -p fc)
   # kernelArgs: "console=ttyS0 reboot=k panic=1 pci=off"  # network args appended automatically
   vcpuCount: 1
   memSizeMib: 2048
@@ -127,7 +127,7 @@ fc:
   # cacheImage: /opt/fc/cache.ext4 # a persistent cache disk, attached as a second drive; made on first use; default: none (--cache-image)
   # cacheSizeMib: 8192             # size to make cacheImage at, if it doesn't exist (--cache-size)
   binPath: firecracker            # path to the firecracker binary
-  # catalogURL: https://images.example.com  # a mirror of the image catalog, for `onctl images -p fc` and `offline-bundle build` (ONCTL_FC_CATALOG_URL); default: https://images.onctl.sh
+  # catalogURL: https://images.example.com  # a mirror of the image catalog, for `onctl images -p fc`, `create --image <name>` and `offline-bundle build` (ONCTL_FC_CATALOG_URL); default: https://images.onctl.sh
   network:
     bridge: fcbr0                  # host bridge microVM TAP devices attach to
     cidr: 172.16.0.1/24            # bridge address/subnet; address is the microVM gateway

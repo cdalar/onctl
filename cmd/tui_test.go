@@ -1843,3 +1843,19 @@ func TestTUIVMsAgentSessionsHidden(t *testing.T) {
 		}
 	}
 }
+
+// fc's catalog lists the kernel next to the images; picking it would make
+// a create that can only fail.
+func TestTUICreateFormLeavesOutKernels(t *testing.T) {
+	f := newTUICreateForm("", "")
+	f.setCatalog(tuiCatalogMsg{images: []cloud.CloudImage{
+		{Name: "alpine", Type: "rootfs"}, {Name: "boxctl-kernel", Type: "kernel"}, {Name: "ubuntu-26.04", Type: "rootfs"},
+	}})
+	f.field = createFieldImage
+	for _, want := range []string{"alpine", "ubuntu-26.04", "alpine"} {
+		f.cycle(1)
+		if got := f.image.Value(); got != want {
+			t.Errorf("image = %q, want %q", got, want)
+		}
+	}
+}

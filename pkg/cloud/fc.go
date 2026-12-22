@@ -276,6 +276,28 @@ type OCIImageResolver interface {
 	ResolveOCIImage(ref, cacheDir string) (string, error)
 }
 
+// NamedImageResolver is implemented by a RootfsPreparer that can fetch a
+// published image by its name (what `onctl images -p fc` lists). Optional
+// for the same reason as BaseImageIdentifier; without it a name is taken
+// for a path.
+type NamedImageResolver interface {
+	// ResolveNamedImage returns the path of the ext4 base image called
+	// name in cacheDir, downloading it there when it is missing.
+	ResolveNamedImage(name, cacheDir string) (string, error)
+}
+
+var fcImageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// isFCImageName tells a published image's name from a path to an ext4
+// file: it has no slash, and there is no such file.
+func isFCImageName(image string) bool {
+	if !fcImageName.MatchString(image) {
+		return false
+	}
+	info, err := os.Stat(image)
+	return err != nil || info.IsDir()
+}
+
 // RootfsResizer is implemented by a RootfsPreparer that can grow a
 // prepared rootfs, for FCConfig.RootfsSizeMib. A separate, optional
 // interface for the same reason as BaseImageIdentifier -- Cloud
@@ -720,6 +742,12 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 		path, err := resolver.ResolveOCIImage(ref, filepath.Join(p.Config.StateDir, "images"))
 		if err != nil {
 			return Vm{}, fmt.Errorf("failed to build a rootfs from %s: %w", rootfsImage, err)
+		}
+		rootfsImage = path
+	} else if resolver, ok := p.Rootfs.(NamedImageResolver); ok && isFCImageName(rootfsImage) {
+		path, err := resolver.ResolveNamedImage(rootfsImage, filepath.Join(p.Config.StateDir, "images"))
+		if err != nil {
+			return Vm{}, fmt.Errorf("%s isn't a file here, and getting it as a published image failed: %w", rootfsImage, err)
 		}
 		rootfsImage = path
 	}
