@@ -260,6 +260,7 @@ type (
 	tuiListMsg struct {
 		resource string // vms, repos, projects, runs, board
 		vms      []cloud.Vm
+		agentVMs map[string]bool // of vms, those onctl agent ran on
 		images   []cloud.CloudImage
 		sizes    []cloud.CloudSize
 		repos    []ghRepo
@@ -346,14 +347,15 @@ type tuiChoice struct {
 type tuiModel struct {
 	c *box.Client
 
-	vms     []cloud.Vm // every VM, running then paused, as sortVMs orders them
-	images  []cloud.CloudImage
-	sizes   []cloud.CloudSize
-	repos   []ghRepo         // GitHub's, newest push first (tuirepos.go)
-	reposAt time.Time        // when repos came from GitHub, or the cache did
-	loaded  map[string]bool  // resources listed at least once
-	loading map[string]bool  // listings in flight
-	listErr map[string]error // why a resource's last listing failed
+	vms      []cloud.Vm      // every VM, running then paused, as sortVMs orders them
+	agentVMs map[string]bool // those onctl agent ran on (agentVMs), as of the last listing
+	images   []cloud.CloudImage
+	sizes    []cloud.CloudSize
+	repos    []ghRepo         // GitHub's, newest push first (tuirepos.go)
+	reposAt  time.Time        // when repos came from GitHub, or the cache did
+	loaded   map[string]bool  // resources listed at least once
+	loading  map[string]bool  // listings in flight
+	listErr  map[string]error // why a resource's last listing failed
 	// listAgain are the listings an action asked for while one was in
 	// flight, which may have read the list from before the action.
 	listAgain map[string]bool
@@ -527,6 +529,7 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 		case "vms":
 			running, paused, err := c.List()
 			msg.vms = append(append([]cloud.Vm{}, running.List...), paused.List...)
+			msg.agentVMs = agentVMs(msg.vms)
 			msg.err = err
 		case "images":
 			msg.images, msg.err = tuiListImages(c)
@@ -721,7 +724,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch msg.resource {
 		case "vms":
-			m.vms = msg.vms
+			m.vms, m.agentVMs = msg.vms, msg.agentVMs
 			sortVMs(m.vms)
 			m.refreshedAt = time.Now()
 			if msg.err == nil {
@@ -960,7 +963,7 @@ func (m *tuiModel) currentVM() *cloud.Vm {
 	return m.vm(name)
 }
 
-// markedVMs are the VMs space selected, in the table's order, whether or
+// markedVMs are the VMs space selected, in sortVMs' order, whether or
 // not the filter shows them.
 func (m *tuiModel) markedVMs() []*cloud.Vm {
 	var out []*cloud.Vm

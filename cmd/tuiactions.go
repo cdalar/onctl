@@ -602,6 +602,7 @@ func (m *tuiModel) pushHelp() {
 	}
 	if v == vmsView {
 		lines = append(lines, "", "VMs",
+			"  The VMs `onctl agent` ran on are under AI SESSIONS, the rest under OTHER VMS (no headings without sessions).",
 			"  Running first, newest first. enter and s run `onctl ssh <vm>`; d describes the VM;",
 			"  a runs `onctl agent --box <vm>` (a coding agent on the VM, with this directory's project);",
 			"  n runs `onctl create` in the foreground with what the form asks;",

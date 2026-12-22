@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/cloud"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -1474,6 +1475,8 @@ func init() {
 	tuiProjectPath = func() (string, error) { return filepath.Join(dir, "tui-project"), nil }
 	projectCachePath = func() (string, error) { return filepath.Join(dir, "projects.json"), nil }
 	boardPath = func() string { return filepath.Join(dir, "board.json") }
+	// Nor the VMs the developer's own onctl agent ran on.
+	agentRegistry = func() map[string]string { return nil }
 	// No agent: settings but a test's own (withAgentConfig).
 	agentConfigPath = func() (string, error) { return filepath.Join(dir, "onctl.yaml"), nil }
 	// Nor the developer's own Azure DevOps login, from the keychain or az.
@@ -1722,5 +1725,70 @@ func TestTUISelectionEnds(t *testing.T) {
 	m, _ = press(t, m, "ctrl+d")
 	if !strings.Contains(m.View(), "Destroy booting?") {
 		t.Errorf("ctrl+d with nothing selected:\n%s", m.View())
+	}
+}
+
+// The VMs onctl agent ran on are told apart from the ones made for other
+// things: by the registry, or by a box's labels where there's no registry
+// entry (a session started from another machine). The headings are never
+// a row a key could act on, nor counted as VMs.
+func TestTUIVMsAgentSessionsApart(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	prev := agentRegistry
+	t.Cleanup(func() { agentRegistry = prev })
+	// "gone" was destroyed: the registry keeps it, the list doesn't.
+	agentRegistry = func() map[string]string {
+		return map[string]string{"web": "acme/web", "old-paused": "", "gone": "acme/web"}
+	}
+	f := tuiFixture()
+	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
+	f.vms[2].Labels = map[string]string{"team": "infra"}                 // booting: labelled, not by an agent
+	m := listed(t, f, 140, 40)
+
+	if got, want := keys(m.rows()), "g:AI SESSIONS db web old-paused g:OTHER VMS booting powered-off"; got != want {
+		t.Fatalf("rows = %q, want %q", got, want)
+	}
+	if v := m.View(); !strings.Contains(v, "AI SESSIONS (3)") || !strings.Contains(v, "OTHER VMS (2)") || !strings.Contains(v, "VMs[5]") {
+		t.Errorf("view:\n%s", v)
+	}
+
+	// The cursor starts on a VM and passes over the headings.
+	var visited []string
+	for range 5 {
+		visited = append(visited, m.currentRow().key)
+		m, _ = press(t, m, "j")
+	}
+	if got := strings.Join(visited, " "); got != "db web old-paused booting powered-off" {
+		t.Errorf("j visits %q", got)
+	}
+
+	// A filter hides a group with nothing left in it, heading and all.
+	m.filter.SetValue("booting")
+	if got := keys(m.rows()); got != "g:OTHER VMS booting" {
+		t.Errorf("/booting: rows = %q", got)
+	}
+}
+
+// In a window too short for the list, going back up to a group's first VM
+// shows its heading again: without it the VM would read as the group's
+// above.
+func TestTUIVMsHeadingBackInView(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := tuiFixture()
+	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo}
+	m := listed(t, f, 140, 40)
+	short := func() string { _, lines := m.table(130, 4); return strings.Join(lines, "\n") } // 3 rows
+	for range 4 {
+		m, _ = press(t, m, "j")
+		short()
+	}
+	for range 4 {
+		m, _ = press(t, m, "k")
+		if got := short(); !strings.Contains(got, m.currentRow().key) {
+			t.Fatalf("cursor on %s, not shown:\n%s", m.currentRow().key, got)
+		}
+	}
+	if got := short(); m.currentRow().key != "db" || !strings.Contains(got, "AI SESSIONS") {
+		t.Errorf("back on %s:\n%s", m.currentRow().key, got)
 	}
 }
