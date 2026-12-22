@@ -12,14 +12,12 @@
   git worktree add -b ai/my-task ../onctl-ai-my-task
   cd ../onctl-ai-my-task
   ```
-- Existing patterns use `.claude/worktrees/`.
 
 ### Verification
-Run these commands to ensure correctness:
-- `make build` (formats and tidies)
+Build with `make`, not a bare `go build`. Before opening a PR, run:
+- `make build` (also runs `go mod tidy` and `go fmt`)
 - `make lint`
 - `make test`
-- `go generate ./...` (Required if you touch files that trigger codegen)
 
 ## Project Structure
 - `cmd/`: CLI commands (Cobra) and TUI logic.
