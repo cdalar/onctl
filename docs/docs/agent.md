@@ -244,6 +244,18 @@ working, blocked or idle. The message on detaching says how to come back:
 onctl agent --box <name>
 ```
 
+A session can also be continued when nothing runs there any more:
+
+```bash
+onctl agent --box <name> --continue
+```
+
+It resumes a paused box, and boots a dead one (`fc`, after its host rebooted)
+again from its own disk. Where the agent is still running, as after a pause on
+`fc` or `boxes`, which keep the memory, it attaches to it. Elsewhere it starts
+the agent on its last conversation, which is on the box's disk. It never makes
+a new box. Opening a task on the Board does the same.
+
 `--mux tmux` runs Claude in tmux instead (`Ctrl-b d` detaches).
 `ONCTL_MUX=tmux` makes it the default. A box keeps using the one its sessions
 were started in.
@@ -410,7 +422,7 @@ onctl agent ls -o json
 ```
 
 A session is an agent working on a box, which you can attach to.
-`onctl agent ls` lists every live one, one row each: the same list as the
+`onctl agent ls` lists every one whose box is there, one row each: the same list as the
 Board's in the tui, so the two never disagree. Working sessions come first,
 then the newest. It reads the provider `onctl agent` uses: hosted boxes
 unless you give `-p` or set `ONCTL_CLOUD`.
@@ -420,7 +432,7 @@ unless you give `-p` or set `ONCTL_CLOUD`.
 | `REPO` | the repository |
 | `BOX` | the session's box |
 | `TASK` | the Board task it works on (`#14`), or `-` for none |
-| `STATE` | what its agent is doing, as its box reports: `working`, `blocked` or `done` (both wait for you), or how an unattended run ended |
+| `STATE` | what its agent is doing, as its box reports: `working`, `blocked` or `done` (both wait for you), or how an unattended run ended; `paused` or `dead` when its box isn't running, `stopped` when only the agent isn't |
 | `AGE` | how long ago its box was made |
 
 ## Harnesses
@@ -549,6 +561,7 @@ onctl agent [flags] [-- agent-args...]
       --llm-model string   the --llm-base-url server's model to use
       --agent-bin string   the agent's Linux binary here, put on the box instead of one downloaded
       --egress string      proxy: the box reaches only the host's sandbox-proxy (-p fc)
+      --continue           carry on with the last conversation on the box; never makes a new one
   -k, --keep               use the project's own box, claude-<project>, and keep it
       --box string         box to use, kept after the run
       --dir string         project directory (default: the git repository, or directory, you're in)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -45,10 +46,31 @@ var agentConn = func(ctx context.Context, name string) *boxSSH {
 	return b
 }
 
+// forgetConn drops the connection to the box named name, or that it
+// couldn't be reached: a box seen down has neither once it's back, maybe at
+// another address.
+func forgetConn(name string) {
+	agentConns.Lock()
+	defer agentConns.Unlock()
+	if b := agentConns.m[name]; b != nil {
+		b.Close()
+	}
+	delete(agentConns.m, name)
+}
+
+// boxExists reports whether the provider has a box named name, running or
+// not. A variable for tests.
+var boxExists = func(name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	vms, err := listClaudeVMs(ctx)
+	return slices.ContainsFunc(vms, func(vm claudeVM) bool { return vm.name == name }), err
+}
+
 // pollRuns lists the runs: on boxes, what the server knows of its
 // labelled boxes (a running one that reports nothing asked over ssh);
-// elsewhere, the provider's running VMs that onctl agent started runs on,
-// asked over ssh.
+// elsewhere, the provider's VMs that onctl agent started runs on, the
+// running ones asked over ssh.
 func pollRuns() ([]boxrun.Run, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -67,6 +89,9 @@ var runsSource = func() controlplane.Runs {
 			vms, err := listClaudeVMs(ctx)
 			out := make([]boxrun.BoxInfo, 0, len(vms))
 			for _, vm := range vms {
+				if vm.state != "running" {
+					forgetConn(vm.name)
+				}
 				out = append(out, boxrun.BoxInfo{Name: vm.name, State: vm.state})
 			}
 			return out, err

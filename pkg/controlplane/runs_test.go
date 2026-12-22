@@ -111,8 +111,9 @@ func TestPolledRuns(t *testing.T) {
 	runs, err := p.List(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"web"}, connected(), "db isn't ours, old is paused")
-	if assert.Len(t, runs, 1) {
-		assert.Equal(t, "acme/web", runs[0].Repo)
-		assert.NotEmpty(t, runs[0].Err)
+	if assert.Len(t, runs, 2) {
+		assert.Equal(t, run.Run{Box: "old", Repo: "acme/old", Status: run.Paused}, runs[0], "listed, so it can be continued")
+		assert.Equal(t, "acme/web", runs[1].Repo)
+		assert.NotEmpty(t, runs[1].Err)
 	}
 }

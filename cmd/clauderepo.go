@@ -353,10 +353,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	if _, err := auditRunStart(o, ""); err != nil {
 		return err
 	}
-	if err := s.Prepare(cmd.Context()); err != nil {
-		return err
-	}
-	return s.Start(cmd.Context())
+	return prepareAndStart(cmd.Context(), s)
 }
 
 // repoAttachHint is the command that comes back to a --repo box: the

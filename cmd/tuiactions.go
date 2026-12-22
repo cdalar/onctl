@@ -614,7 +614,8 @@ func (m *tuiModel) pushHelp() {
 			"  The VMs `onctl agent` ran on are under AI SESSIONS, the rest under OTHER VMS (no headings without sessions).",
 			"  The sessions are hidden, only counted, until x shows them (x again hides them); / finds them either way.",
 			"  Running first, newest first. enter and s run `onctl ssh <vm>`; d describes the VM;",
-			"  a runs `onctl agent --box <vm>` (a coding agent on the VM, with this directory's project);",
+			"  a runs `onctl agent --box <vm>` (a coding agent on the VM, with this directory's project;",
+			"  on an AI session, with --continue: back to its conversation, the box resumed if it's paused);",
 			"  n runs `onctl create` in the foreground with what the form asks;",
 			"  p pauses a running VM, after asking (`onctl pause`: a snapshot, then the server is deleted, on Hetzner),",
 			"  and resumes a paused one (`onctl resume`); ctrl-d is `onctl destroy`, and asks first.",
@@ -828,7 +829,11 @@ func (m tuiModel) claude(name string) (tea.Model, tea.Cmd) {
 		}
 		name = boxrun.BoxName(dir)
 	}
-	return m.runChild("claude", name, claudeArgs(name))
+	args := claudeArgs(name)
+	if m.agentVMs[name] {
+		args = append(args, "--continue") // its session, not a new one
+	}
+	return m.runChild("claude", name, args)
 }
 
 // claudeArgs is the `onctl agent` command line for the box named name.

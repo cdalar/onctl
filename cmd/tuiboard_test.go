@@ -70,7 +70,9 @@ func withRuns(t *testing.T, runs ...boxrun.Run) {
 	t.Helper()
 	prev := runsSource
 	runsSource = func() controlplane.Runs { return someRuns(runs) }
-	t.Cleanup(func() { runsSource = prev })
+	prevExists := boxExists
+	boxExists = func(name string) (bool, error) { return findRun(runs, name) != nil, nil }
+	t.Cleanup(func() { runsSource, boxExists = prev, prevExists })
 }
 
 // openBoard is a model on the Board, listed: the file, and the agents'
@@ -420,4 +422,74 @@ func TestPROf(t *testing.T) {
 	assert.Equal(t, 0, prOf("https://ado.internal/DefaultCollection/proj/_git/invoice/pullrequests"))
 	assert.Equal(t, 0, prOf(""))
 	assert.Equal(t, "#12", prLabel("https://github.com/o/r/pull/12"))
+}
+
+// Opening a task never leaves its session behind for a new box while its
+// box is there, whatever state it's in: a new one would start the task over
+// and strand the conversation.
+func TestHowToOpen(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		box    string
+		run    *boxrun.Run
+		exists bool
+		want   taskOpening
+	}{
+		{"no box yet", "", nil, false, openNewBox},
+		{"box gone", "b", nil, false, openNewBox},
+		{"there, but not answering", "b", nil, true, openContinue},
+		{"paused", "b", &boxrun.Run{Status: boxrun.Paused}, true, openContinue},
+		{"dead since the host rebooted", "b", &boxrun.Run{Status: boxrun.Dead}, true, openContinue},
+		{"agent stopped", "b", &boxrun.Run{Status: boxrun.Stopped}, true, openContinue},
+		{"agent never started", "b", &boxrun.Run{Status: boxrun.NotStarted}, true, openStart},
+		{"working", "b", &boxrun.Run{Status: "working"}, true, openAttach},
+		{"done", "b", &boxrun.Run{Status: "done"}, true, openAttach},
+	} {
+		assert.Equal(t, tc.want, howToOpen(tc.box, tc.run, tc.exists), tc.name)
+	}
+}
+
+// Continuing doesn't send the task again: the agent would start it over.
+func TestContinueArgs(t *testing.T) {
+	line := strings.Join(continueArgs("o/r", "r-fix-1a2b"), " ")
+	assert.Contains(t, line, "--repo o/r")
+	assert.Contains(t, line, "--box r-fix-1a2b")
+	assert.Contains(t, line, "--continue")
+	assert.NotContains(t, line, "--prompt")
+	assert.NotContains(t, line, "--mux", "the box knows its own; another is refused while a session runs in it")
+}
+
+// A paused task says so, and enter keeps it on its box. A continue that
+// fails leaves the task on that box too, even while the box isn't listed
+// among the sessions: putting it back to todo would lose the session.
+func TestTUIBoardOpenPaused(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Working, Box: "r-t"})
+	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: boxrun.Paused})
+	m := openBoard(t)
+	assert.Equal(t, "paused: enter continues", m.rows()[0].cells[3])
+	m.top().selected = "1"
+	m, cmd := press(t, m, "enter")
+	require.NotNil(t, cmd)
+	assert.False(t, m.flashErr, m.flash)
+	assert.Equal(t, "r-t", loadTasks(t, path)[0].Box)
+
+	withRuns(t) // not answering any more
+	boxExists = func(string) (bool, error) { return true, nil }
+	next, more := m.Update(tuiClaudeDoneMsg{repo: "#1", box: "r-t", item: 1, err: errors.New("exit status 1"), stderr: "Error: no ssh"})
+	_ = deliver(t, next.(tuiModel), more)
+	assert.Equal(t, board.Working, loadTasks(t, path)[0].State)
+	assert.Equal(t, "r-t", loadTasks(t, path)[0].Box)
+}
+
+// --continue is about a box that's there: it needs to be told which, and
+// takes nothing that starts something new.
+func TestCheckContinue(t *testing.T) {
+	defer func(c bool, b, p string) { claudeContinue, claudeBox, claudePrompt = c, b, p }(claudeContinue, claudeBox, claudePrompt)
+	claudeContinue, claudeBox, claudePrompt = true, "", ""
+	assert.ErrorContains(t, checkContinue(), "--box")
+	claudeBox = "r-t"
+	assert.NoError(t, checkContinue())
+	claudePrompt = "do it again"
+	assert.ErrorContains(t, checkContinue(), "--prompt")
 }

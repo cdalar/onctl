@@ -94,7 +94,7 @@ var boardAddCmd = &cobra.Command{
 
 var boardOpenCmd = &cobra.Command{
 	Use:   "open <id>",
-	Short: "Attach to the task's agent, or start it (on its box if the agent never started there, else a new one) and attach",
+	Short: "Attach to the task's agent: continued on its box if that is paused or the agent stopped, else started on a new one",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := boardID(args[0])
@@ -110,7 +110,14 @@ var boardOpenCmd = &cobra.Command{
 			return fmt.Errorf("listing the agents' boxes: %w", err)
 		}
 		r := findRun(runs, t.Box)
-		if t.Box != "" && r != nil && r.Status != boxrun.NotStarted {
+		exists := r != nil
+		if t.Box != "" && r == nil {
+			if exists, err = boxExists(t.Box); err != nil {
+				return fmt.Errorf("listing the boxes: %w", err)
+			}
+		}
+		how := howToOpen(t.Box, r, exists)
+		if how == openAttach {
 			c, done, err := attachCommand(*r, os.Stderr)
 			if err != nil {
 				return err
@@ -121,11 +128,14 @@ var boardOpenCmd = &cobra.Command{
 			return nil
 		}
 		box := t.Box
-		if r != nil {
-			// The box is there, the agent never started on it (its
-			// setup failed): start it there.
+		agentArgs := func() []string { return sessionArgs(t.Repo, box, t.Task) }
+		switch how {
+		case openStart:
 			fmt.Printf("Starting #%d's agent on %s (LLM: %s).\n", t.ID, box, currentLLM())
-		} else {
+		case openContinue:
+			agentArgs = func() []string { return continueArgs(t.Repo, box) }
+			fmt.Printf("Continuing #%d on %s (LLM: %s).\n", t.ID, box, currentLLM())
+		default:
 			taken := map[string]bool{}
 			for _, r := range runs {
 				taken[r.Box] = true
@@ -142,7 +152,7 @@ var boardOpenCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		c := exec.Command(exe, sessionArgs(t.Repo, box, t.Task)...)
+		c := exec.Command(exe, agentArgs()...)
 		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 		runErr := c.Run()
 		if reverted, err := taskStartEnded(t.ID, box); err != nil {
@@ -296,6 +306,9 @@ func taskStartEnded(id int, box string) (reverted bool, err error) {
 	runs, err := pollRuns()
 	if err != nil || findRun(runs, box) != nil {
 		return false, nil // can't tell: leave it working, open tries it again
+	}
+	if there, err := boxExists(box); err != nil || there {
+		return false, nil // there, but not answering: its session isn't lost
 	}
 	err = board.Change(boardPath(), id, func(t *board.Task) {
 		if t.Box == box {

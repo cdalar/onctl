@@ -24,7 +24,8 @@ type Runs interface {
 type Connect func(ctx context.Context, name string) *run.SSH
 
 // Polled finds runs by asking each running box over ssh: the local side,
-// where boxes carry no labels and report nothing.
+// where boxes carry no labels and report nothing. One that is paused or
+// dead is listed as that.
 type Polled struct {
 	// Boxes is every box with its state.
 	Boxes func(ctx context.Context) ([]run.BoxInfo, error)
@@ -42,14 +43,21 @@ func (p *Polled) List(ctx context.Context) ([]run.Run, error) {
 		return nil, err
 	}
 	var names []string
+	var down []run.Run
 	repos := map[string]string{}
 	for _, b := range boxes {
-		if repo, ok := p.Ours(b.Name); ok && b.State == "running" {
+		repo, ok := p.Ours(b.Name)
+		switch {
+		case !ok:
+		case b.State == "running":
 			names = append(names, b.Name)
 			repos[b.Name] = repo
+		case b.State == run.Paused || b.State == run.Dead:
+			// Its run can be continued: listed, and left as it is.
+			down = append(down, run.Run{Box: b.Name, Repo: repo, Status: b.State})
 		}
 	}
-	runs := pollAll(ctx, p.Connect, names, func(name string) run.Run { return run.Run{Box: name, Repo: repos[name]} })
+	runs := append(pollAll(ctx, p.Connect, names, func(name string) run.Run { return run.Run{Box: name, Repo: repos[name]} }), down...)
 	sortRuns(runs)
 	return runs, nil
 }

@@ -148,7 +148,7 @@ func agentStatus(raw string) string {
 		return ""
 	}
 	if v.Status == "ended" {
-		return "stopped"
+		return Stopped
 	}
 	return v.Status
 }

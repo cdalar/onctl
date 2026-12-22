@@ -85,7 +85,7 @@ func sessions(runs []boxrun.Run, tasks []*board.Task) []session {
 	}
 	out := make([]session, 0, len(runs))
 	for _, r := range runs {
-		s := session{Repo: r.Repo, Box: r.Box, State: r.Status, Started: r.Started, PR: r.PR, Error: r.Err, working: r.Err == "" && !r.Waiting()}
+		s := session{Repo: r.Repo, Box: r.Box, State: r.Status, Started: r.Started, PR: r.PR, Error: r.Err, working: r.Err == "" && !r.Waiting() && !r.Down()}
 		switch {
 		case s.State != "":
 		case r.Err != "":

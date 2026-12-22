@@ -73,6 +73,7 @@ func (v *Boxes) Open(ctx context.Context, name string, spec run.BoxSpec, create 
 		return nil, false, err
 	}
 	if user == "root" {
+		v.syncClock(ctx, ssh)
 		return ssh, created, nil
 	}
 	// The provider's user gets root in with the same key, then it's root
@@ -95,7 +96,27 @@ func (v *Boxes) Open(ctx context.Context, name string, spec run.BoxSpec, create 
 		root.Close()
 		return nil, false, fmt.Errorf("can't ssh into %s as root after enabling it (%s allows key logins for root?); set %s.vm.username to root in onctl.yaml, or allow PermitRootLogin prohibit-password there", name, id, id)
 	}
+	v.syncClock(ctx, root)
 	return root, created, nil
+}
+
+// syncClock sets the VM's clock to this machine's where a pause keeps the
+// memory: the clock stopped with it, and a VM a day behind refuses TLS
+// certificates and dates its commits yesterday. Checked at every open, not
+// only one that resumes the VM: onctl resume does that without ssh.
+func (v *Boxes) syncClock(ctx context.Context, ssh *run.SSH) {
+	caps, err := cloud.CapabilitiesOf(v.Client.ID())
+	if err != nil || caps.Pause.Value != cloud.PauseSnapshotMemory {
+		return
+	}
+	if err := ssh.Run(ctx, clockScript(time.Now()), nil); err != nil {
+		say(v.Progress, "warning: couldn't set %s's clock: %v", ssh.Name, err)
+	}
+}
+
+// clockScript sets the clock to now when it's more than a few seconds off.
+func clockScript(now time.Time) string {
+	return fmt.Sprintf(`d=$(( %d - $(date +%%s) )); [ "${d#-}" -lt 5 ] || date -s @%d >/dev/null`, now.Unix(), now.Unix())
 }
 
 func (v *Boxes) ssh(name, user, host string, port int) (*run.SSH, error) {
@@ -120,7 +141,15 @@ func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm,
 	}
 	for _, vm := range running.List {
 		// A dead record (a local VMM process that died out of band) is
-		// replaced: Create makes a new one in its place, as onctl create does.
+		// replaced: Create makes a new one in its place, as onctl create does
+		// -- unless its disk is wanted (spec.Restart).
+		if vm.Name == name && v.Client.IsDead(vm) && spec.Restart {
+			if err := unconfined(vm, spec); err != nil {
+				return cloud.Vm{}, false, err
+			}
+			vm, err := v.restart(name)
+			return vm, false, err
+		}
 		if vm.Name == name && !v.Client.IsDead(vm) {
 			return vm, false, unconfined(vm, spec)
 		}
@@ -165,6 +194,22 @@ func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm,
 	return vm, true, nil
 }
 
+// restart boots the dead VM named name from its own disk.
+func (v *Boxes) restart(name string) (cloud.Vm, error) {
+	if !v.Client.CanRestart() {
+		return cloud.Vm{}, fmt.Errorf("%s isn't running, and %s can't start it again from its disk", name, v.Client.ID())
+	}
+	say(v.Progress, "Starting %s again from its disk...", name)
+	vm, err := v.Client.Restart(name, cloud.RestartOptions{})
+	if err != nil {
+		return cloud.Vm{}, fmt.Errorf("starting %s again: %w", name, err)
+	}
+	if vm.EgressCut {
+		say(v.Progress, "warning: %s has no network: the host's sandbox-proxy refuses it", name)
+	}
+	return vm, nil
+}
+
 // unconfined refuses a VM that's there for a run that asks for the egress
 // proxy when the VM was made without it: the run would get open egress.
 func unconfined(vm cloud.Vm, spec run.BoxSpec) error {
@@ -207,8 +252,12 @@ func (v *Boxes) List(context.Context) ([]run.BoxInfo, error) {
 		return nil, err
 	}
 	var out []run.BoxInfo
-	for _, vm := range append(running.List, paused.List...) {
+	for _, vm := range running.List {
 		out = append(out, run.BoxInfo{Name: vm.Name, State: strings.ToLower(vm.Status)})
+	}
+	for _, vm := range paused.List {
+		// Each provider has its own word for it (stopped, off, ...).
+		out = append(out, run.BoxInfo{Name: vm.Name, State: run.Paused})
 	}
 	return out, nil
 }

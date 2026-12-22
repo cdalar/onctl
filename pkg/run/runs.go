@@ -40,6 +40,10 @@ type Run struct {
 // a permission, a question) or done (finished its turn).
 func (s Run) Waiting() bool { return s.Status == "blocked" || s.Status == "done" }
 
+// Down reports whether the run's box isn't running: paused, or dead (its
+// VM went with the host's reboot). The conversation is on its disk.
+func (s Run) Down() bool { return s.Status == Paused || s.Status == Dead }
+
 // NewlyWaiting is the runs that started waiting since the last poll,
 // whose statuses were prev (nil on the first poll: nothing is new then,
 // or every waiting run would notify each time the view opens).
@@ -49,7 +53,7 @@ func NewlyWaiting(prev map[string]string, now []Run) []Run {
 	}
 	var out []Run
 	for _, s := range now {
-		if was, seen := prev[s.Box]; s.Waiting() && (!seen || was != s.Status) {
+		if was, seen := prev[s.Box]; s.Waiting() && (!seen || was != s.Status) && was != Paused { // you just resumed it: no news
 			out = append(out, s)
 		}
 	}
@@ -79,6 +83,14 @@ echo "task=$(cat ` + TasksDir + `/latest/status.json 2>/dev/null | tr -d '\n')"`
 // NotStarted is the status of a run whose agent never started: the box
 // holds the project but no multiplexer session -- nothing to attach to.
 const NotStarted = "not started"
+
+// The statuses of a run whose agent isn't running: Stopped, on a box that
+// is; Paused and Dead, the box's own state.
+const (
+	Stopped = "stopped"
+	Paused  = "paused"
+	Dead    = "dead"
+)
 
 // ParseStatus reads runStatusScript's output for the box named
 // box; ok is false when the box holds no project.

@@ -59,12 +59,18 @@ func (m *tuiModel) taskState(t *board.Task) (state, colour string) {
 		return string(t.State), "running"
 	}
 	switch r := findRun(m.runs, t.Box); {
+	case r == nil && m.vm(t.Box) != nil:
+		return "can't reach the box", "blocked"
 	case r == nil:
 		return "box gone: enter starts a new one", "dead"
 	case r.Err != "":
 		return "can't reach the box", "blocked"
 	case r.Status == boxrun.NotStarted:
 		return "agent not started: enter starts it", "dead"
+	case r.Status == boxrun.Paused:
+		return "paused: enter continues", "paused"
+	case r.Status == boxrun.Dead, r.Status == boxrun.Stopped:
+		return "stopped: enter continues", "paused"
 	case r.Waiting():
 		return "waiting for you", "blocked"
 	}
@@ -242,22 +248,46 @@ func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
 	}, m.spinIfBusy())
 }
 
-// openTask is enter on a task: attached to its agent when its box is
-// there; else, once the boxes are listed, a new box with the task as its
-// agent's first message, written into the file before it is made, and
-// attached. A start that ends with no box puts the task back to todo
-// (tuiClaudeDoneMsg).
-func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
-	if r := findRun(m.runs, t.Box); t.Box != "" && r != nil {
-		if r.Status != boxrun.NotStarted {
-			return m.attachRun(*r)
-		}
-		// The box is there, the agent never started on it (its setup
-		// failed): start it there, rather than attach to nothing.
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, sessionArgs(t.Repo, t.Box, t.Task))
+// taskOpening is what opening a task does.
+type taskOpening int
+
+const (
+	openNewBox   taskOpening = iota // a new box, with the task as the first message
+	openAttach                      // to the agent running on its box
+	openStart                       // the agent on its box, where it never started: with the task
+	openContinue                    // the conversation on its box: resumed, the agent started again if need be
+)
+
+// howToOpen is what opening a task on box does: r is the run there, nil
+// for none, and exists whether the provider has the box at all -- one that
+// can't be asked is there too, and mustn't be left for a new one.
+func howToOpen(box string, r *boxrun.Run, exists bool) taskOpening {
+	switch {
+	case box == "" || (r == nil && !exists):
+		return openNewBox
+	case r == nil || r.Down() || r.Status == boxrun.Stopped:
+		return openContinue
+	case r.Status == boxrun.NotStarted:
+		return openStart
 	}
-	if !m.loaded["runs"] {
+	return openAttach
+}
+
+// openTask is enter on a task, once the boxes are listed (howToOpen). A
+// new box is written into the file before it is made. A start that ends
+// with no box puts the task back to todo (tuiClaudeDoneMsg).
+func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
+	r := findRun(m.runs, t.Box)
+	if r == nil && !m.loaded["runs"] {
 		return m, tea.Batch(m.list("runs"), m.say("listing the agents' boxes first: enter again in a moment"))
+	}
+	switch howToOpen(t.Box, r, m.vm(t.Box) != nil) {
+	case openAttach:
+		return m.attachRun(*r)
+	case openStart:
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, sessionArgs(t.Repo, t.Box, t.Task))
+	case openContinue:
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, continueArgs(t.Repo, t.Box))
 	}
 	taken := map[string]bool{}
 	for _, vm := range m.vms {
@@ -313,6 +343,12 @@ func sessionArgs(repo, box, first string, extra ...string) []string {
 	}
 	args = append(args, "--prompt", first+boxrun.PRInstruction)
 	return append(args, tuiAgentArgs()...)
+}
+
+// continueArgs is the `onctl agent` command line that carries on with the
+// session on box, in the multiplexer the box has it in.
+func continueArgs(repo, box string) []string {
+	return append(tuiChildArgs("agent", "--repo", repo, "--box", box, "--continue"), tuiAgentArgs()...)
 }
 
 // prNumber finds the number in a pull request's URL: GitHub's .../pull/N,
