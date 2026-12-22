@@ -1638,3 +1638,89 @@ func TestTUIListWindowStaysWhileCursorFits(t *testing.T) {
 		t.Errorf("vm21, vm22 on lines %d, %d, want 1, 2: past the top the list scrolls by one", a, b)
 	}
 }
+
+// space selects VMs and ctrl-d destroys the selected ones -- all of them
+// and nothing else, the cursor's VM included -- after one question that
+// names them.
+func TestTUIDestroySelected(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := tuiFixture()
+	m := listed(t, f, 140, 40) // booting db web powered-off old-paused
+	m, _ = press(t, m, "j")
+	m, _ = press(t, m, " ") // db; the cursor goes on to web
+	m, _ = press(t, m, " ") // web; on to powered-off
+	if v := m.View(); m.currentRow().key != "powered-off" || !strings.Contains(v, "2 selected") || !strings.Contains(v, "*db") || !strings.Contains(v, "*web") {
+		t.Fatalf("after selecting two, cursor on %s:\n%s", m.currentRow().key, v)
+	}
+
+	// n sends nothing and keeps the selection.
+	m, _ = press(t, m, "ctrl+d")
+	if v := m.View(); !strings.Contains(v, "Destroy 2 VMs?") || !strings.Contains(v, "db, web") || !strings.Contains(v, "cannot be undone") {
+		t.Fatalf("ctrl+d with two selected:\n%s", v)
+	}
+	m, cmd := press(t, m, "n")
+	if hasAction(cmd) != nil || len(m.pending) != 0 || len(m.markedVMs()) != 2 {
+		t.Fatalf("n: pending=%v marked=%v", m.pending, m.marked)
+	}
+
+	m, _ = press(t, m, "ctrl+d")
+	m, cmd = press(t, m, "y")
+	if len(m.pending) != 2 || m.pending["db"] != "destroy" || m.pending["web"] != "destroy" {
+		t.Fatalf("y: pending=%v", m.pending)
+	}
+	runCmd(cmd)
+	if got := strings.Join(f.calls, ", "); got != "destroy db, destroy web" {
+		t.Errorf("provider saw %q", got)
+	}
+
+	// The one destroyed is unselected; the one that failed is still
+	// selected, to try again.
+	next, _ := m.Update(tuiActionMsg{name: "db", verb: "destroy"})
+	next, _ = next.(tuiModel).Update(tuiActionMsg{name: "web", verb: "destroy", err: errors.New("locked")})
+	m = ack(t, next.(tuiModel))
+	if m.marked["db"] || !m.marked["web"] {
+		t.Errorf("after db went and web failed: marked=%v", m.marked)
+	}
+}
+
+// A selection never outlives what the user can know about: esc drops it
+// before leaving the page, a VM that's gone is dropped from it (a new one
+// of its name isn't selected), and a describe page's ctrl-d is about that
+// page's VM.
+func TestTUISelectionEnds(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := tuiFixture()
+	m := listed(t, f, 140, 40)
+	m, _ = press(t, m, " ") // booting
+	m, _ = press(t, m, " ") // db
+
+	m, _ = press(t, m, "d") // describes web, where the cursor is now
+	m, _ = press(t, m, "ctrl+d")
+	if !strings.Contains(m.View(), "Destroy web?") {
+		t.Errorf("ctrl+d on web's page:\n%s", m.View())
+	}
+	m, _ = press(t, m, "n")
+	m, _ = press(t, m, "esc")
+
+	all := f.vms
+	f.vms = f.vms[:2] // booting is gone
+	next, _ := m.Update(m.list("vms")())
+	m = next.(tuiModel)
+	f.vms = all // and one of its name is back
+	next, _ = m.Update(m.list("vms")())
+	m = next.(tuiModel)
+	if m.marked["booting"] || !m.marked["db"] {
+		t.Errorf("after booting went: marked=%v", m.marked)
+	}
+
+	pages := len(m.pages)
+	m, _ = press(t, m, "esc")
+	if len(m.markedVMs()) != 0 || len(m.pages) != pages {
+		t.Errorf("esc: marked=%v, %d pages, want %d", m.marked, len(m.pages), pages)
+	}
+	m, _ = press(t, m, "g")
+	m, _ = press(t, m, "ctrl+d")
+	if !strings.Contains(m.View(), "Destroy booting?") {
+		t.Errorf("ctrl+d with nothing selected:\n%s", m.View())
+	}
+}

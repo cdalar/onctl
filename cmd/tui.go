@@ -391,6 +391,7 @@ type tuiModel struct {
 	dialog      *tuiDialog
 	create      *tuiCreateForm
 	pending     map[string]string // VM -> verb in flight
+	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
 	spin        bspinner.Model
 	spinning    bool
 
@@ -440,6 +441,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		command:      cmd,
 		task:         task,
 		pending:      map[string]string{},
+		marked:       map[string]bool{},
 		spin:         sp,
 	}
 	m.forge, _ = loadForge()
@@ -722,6 +724,16 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.vms = msg.vms
 			sortVMs(m.vms)
 			m.refreshedAt = time.Now()
+			if msg.err == nil {
+				// A VM that's gone is not selected any more: a later one of
+				// the same name mustn't be. (A failed listing may only
+				// lack some.)
+				for name := range m.marked {
+					if m.vm(name) == nil {
+						delete(m.marked, name)
+					}
+				}
+			}
 		case "images":
 			m.images = msg.images
 		case "sizes":
@@ -757,6 +769,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			return m, tea.Batch(m.fail("%s %s: %v", presentTense(msg.verb), msg.name, msg.err), m.refresh(), relist)
+		}
+		if msg.verb == "destroy" {
+			delete(m.marked, msg.name) // one that failed stays selected, to try again
 		}
 		result := msg.result
 		if result == "" {
@@ -945,6 +960,18 @@ func (m *tuiModel) currentVM() *cloud.Vm {
 	return m.vm(name)
 }
 
+// markedVMs are the VMs space selected, in the table's order, whether or
+// not the filter shows them.
+func (m *tuiModel) markedVMs() []*cloud.Vm {
+	var out []*cloud.Vm
+	for i := range m.vms {
+		if m.marked[m.vms[i].Name] {
+			out = append(out, &m.vms[i])
+		}
+	}
+	return out
+}
+
 // vm finds name among the VMs, nil when it isn't there.
 func (m *tuiModel) vm(name string) *cloud.Vm {
 	for i := range m.vms {
@@ -990,6 +1017,7 @@ func (m *tuiModel) openView(v *tableView) tea.Cmd {
 	m.clearFlash()
 	m.pages = []page{homePage(), {kind: pageTable, view: v}}
 	m.filter.SetValue("")
+	clear(m.marked)
 	return tea.Batch(m.list(v.resource), m.spinIfBusy())
 }
 

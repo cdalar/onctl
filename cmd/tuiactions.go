@@ -324,6 +324,8 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch {
 		case m.filter.Value() != "":
 			m.filter.SetValue("")
+		case t.view == vmsView && len(m.markedVMs()) > 0:
+			clear(m.marked)
 		case len(m.pages) > 1:
 			m.pop()
 		}
@@ -356,6 +358,17 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "n":
 			return m.openCreate("", "")
+		case " ":
+			// Select the row's VM, or not any more, and go on to the next.
+			if r := m.currentRow(); r != nil {
+				if m.marked[r.key] {
+					delete(m.marked, r.key)
+				} else {
+					m.marked[r.key] = true
+				}
+				m.move(1)
+			}
+			return m, nil
 		case "d":
 			return m.describe()
 		case "y":
@@ -594,6 +607,8 @@ func (m *tuiModel) pushHelp() {
 			"  n runs `onctl create` in the foreground with what the form asks;",
 			"  p pauses a running VM, after asking (`onctl pause`: a snapshot, then the server is deleted, on Hetzner),",
 			"  and resumes a paused one (`onctl resume`); ctrl-d is `onctl destroy`, and asks first.",
+			"  space selects a VM (* before its name), space again unselects it, esc unselects all; with VMs selected,",
+			"  ctrl-d destroys those, asking once, instead of the one under the cursor. The other keys stay the cursor's.",
 			"  ctrl-r restarts a VM from its own disk (`onctl restart`, fc only): a dead one at once, any other after asking.")
 	}
 	m.push(page{kind: pageText, title: "help", lines: lines})
@@ -667,14 +682,32 @@ func (m tuiModel) act(vm *cloud.Vm, verb string, wantRank int, fn func() (string
 	m.pending[name] = verb
 	run := func() tea.Msg {
 		result, err := fn()
-		return tuiActionMsg{name: name, verb: verb, err: err, result: result}
+		// relist: with several VMs destroyed at once, the listing in flight
+		// when the last is done may still have it.
+		return tuiActionMsg{name: name, verb: verb, err: err, result: result, relist: "vms"}
 	}
 	return m, tea.Batch(run, m.say("%s %s…", presentTense(verb), name), m.spinIfBusy())
 }
 
-// askDestroy is destroy's confirmation, then the call it makes.
+// askDestroy is destroy's confirmation, then the call it makes: for the
+// VMs selected in the table, else the page's VM.
 func (m tuiModel) askDestroy() (tea.Model, tea.Cmd) {
 	vm := m.currentVM()
+	if marked := m.markedVMs(); m.top().kind == pageTable && len(marked) > 0 {
+		vm = marked[0]
+		var idle []*cloud.Vm // those nothing is being done to already
+		for _, v := range marked {
+			if _, ok := m.pending[v.Name]; !ok {
+				idle = append(idle, v)
+			}
+		}
+		if len(idle) > 1 {
+			return m.askDestroyAll(idle)
+		}
+		if len(idle) == 1 {
+			vm = idle[0]
+		}
+	}
 	if vm == nil {
 		return m, nil
 	}
@@ -697,6 +730,46 @@ func (m tuiModel) askDestroy() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.act(vm, "destroy", -1, destroyCall(m.c, name, snapshot))
+	})
+	return m, nil
+}
+
+// destroyListed is how many VMs the question about several names, so its
+// buttons stay on a small screen.
+const destroyListed = 12
+
+// askDestroyAll asks once about several VMs, then destroys each as
+// askDestroy would.
+func (m tuiModel) askDestroyAll(vms []*cloud.Vm) (tea.Model, tea.Cmd) {
+	var names []string
+	snapshots := 0
+	for _, vm := range vms {
+		names = append(names, vm.Name)
+		if m.isSnapshot(vm) {
+			snapshots++
+		}
+	}
+	listed := strings.Join(names[:min(len(names), destroyListed)], ", ")
+	if more := len(names) - destroyListed; more > 0 {
+		listed += fmt.Sprintf(" and %d more", more)
+	}
+	body := append(wrapLines(listed, m.alertWidth()), "", "This will permanently destroy these VMs and all their data.")
+	if snapshots > 0 {
+		body = append(body, fmt.Sprintf("%d paused: only a snapshot is left, and it is deleted.", snapshots))
+	}
+	body = append(body, "This cannot be undone.")
+	m.ask(fmt.Sprintf("Destroy %d VMs?", len(names)), body, func(m tuiModel) (tea.Model, tea.Cmd) {
+		var cmds []tea.Cmd
+		for _, name := range names {
+			vm := m.vm(name)
+			if vm == nil || m.pending[name] != "" {
+				continue // gone, or being worked on, since the question
+			}
+			next, cmd := m.act(vm, "destroy", -1, destroyCall(m.c, name, m.isSnapshot(vm)))
+			m = next.(tuiModel)
+			cmds = append(cmds, cmd)
+		}
+		return m, tea.Batch(append(cmds, m.say("destroying %d VMs…", len(cmds)))...)
 	})
 	return m, nil
 }
