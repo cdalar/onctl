@@ -279,6 +279,7 @@ func TestIsPaused_AgreesWithListsSplit(t *testing.T) {
 		"static":    {"imported"},
 	}
 	inListPaused := map[string][]string{
+		"ch":      {"paused"},
 		"fc":      {"paused"},
 		"hetzner": {"paused"},
 		"ovh":     {"SHELVED"},

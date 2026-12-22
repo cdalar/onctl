@@ -23,6 +23,30 @@ type fakeCHProcess struct {
 	notOwned   map[int]bool
 	// lastCfg is the CHVMConfig passed to the most recent Start call.
 	lastCfg CHVMConfig
+	// snapshotErr and restoreErr fail Snapshot and Restore; restored is
+	// what the last Restore found in the snapshot.
+	snapshotErr, restoreErr error
+	restored                string
+}
+
+func (f *fakeCHProcess) Snapshot(_, dir string) error {
+	if f.snapshotErr != nil {
+		return f.snapshotErr
+	}
+	return os.WriteFile(filepath.Join(dir, "memory-ranges"), []byte("memory"), 0o600)
+}
+
+func (f *fakeCHProcess) Restore(_, dir, _ string) (int, error) {
+	if f.restoreErr != nil {
+		return 0, f.restoreErr
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "memory-ranges"))
+	if err != nil {
+		return 0, err
+	}
+	f.restored = string(data)
+	f.running[f.pid] = true
+	return f.pid, nil
 }
 
 func (f *fakeCHProcess) Start(_ string, cfg CHVMConfig, _ string) (int, error) {
@@ -343,15 +367,74 @@ func TestProviderCH_Destroy_NotFound(t *testing.T) {
 	assert.Error(t, p.Destroy(Vm{Name: "nope"}))
 }
 
-func TestProviderCH_PauseResumeUnsupported(t *testing.T) {
-	p, _, _, _ := newTestCHProvider(t)
-	assert.ErrorIs(t, p.Pause(Vm{Name: "test-vm"}, true), errChUnsupported)
-	_, err := p.Resume(Vm{Name: "test-vm"})
-	assert.ErrorIs(t, err, errChUnsupported)
+// A paused microVM has no process, which is what a dead one looks like: it
+// must stay paused, or the next create takes its disk and snapshot away as
+// a stale record's.
+func TestProviderCH_PauseResume(t *testing.T) {
+	p, proc, net, _ := newTestCHProvider(t)
+	created, err := p.Deploy(Vm{Name: "vm"})
+	require.NoError(t, err)
+	tap := net.taps[0]
 
+	require.NoError(t, p.Pause(Vm{Name: "vm"}, false))
+	assert.Equal(t, []int{12345}, proc.stopCalls, "it takes no CPU or memory any more")
+	assert.Equal(t, []string{tap}, net.deleted)
+	running, err := p.List()
+	require.NoError(t, err)
+	assert.Empty(t, running.List)
 	paused, err := p.ListPaused()
 	require.NoError(t, err)
-	assert.Empty(t, paused.List)
+	require.Len(t, paused.List, 1)
+	assert.Equal(t, "paused", paused.List[0].Status)
+	require.NoError(t, p.Pause(Vm{Name: "vm"}, false), "paused already")
+	again, err := p.Deploy(Vm{Name: "vm"})
+	require.NoError(t, err)
+	assert.Equal(t, "paused", again.Status)
+	assert.Equal(t, 1, proc.startCalls, "not made anew")
+	other, err := p.Deploy(Vm{Name: "other"})
+	require.NoError(t, err)
+	assert.NotEqual(t, created.IP, other.IP, "its address is kept for it")
+	require.NoError(t, p.Destroy(Vm{Name: "other"}))
+
+	vm, err := p.Resume(Vm{Name: "vm"})
+	require.NoError(t, err)
+	assert.Equal(t, "running", vm.Status)
+	assert.Equal(t, created.IP, vm.IP)
+	assert.Equal(t, "memory", proc.restored)
+	assert.Equal(t, tap, net.taps[len(net.taps)-1], "the snapshot names the tap device")
+	assert.NoDirExists(t, p.snapshotDir("vm"), "as big as its memory, and stale from now on")
+	_, err = p.Resume(Vm{Name: "vm"})
+	require.NoError(t, err, "running already")
+}
+
+// A pause or resume that fails loses nothing: the microVM runs on, or stays
+// paused with its snapshot, to try again.
+func TestProviderCH_PauseResumeFails(t *testing.T) {
+	p, proc, net, _ := newTestCHProvider(t)
+	_, err := p.Deploy(Vm{Name: "vm"})
+	require.NoError(t, err)
+	proc.snapshotErr = errors.New("disk full")
+	require.ErrorContains(t, p.Pause(Vm{Name: "vm"}, false), "disk full")
+	assert.Empty(t, proc.stopCalls)
+	assert.NoDirExists(t, p.snapshotDir("vm"))
+	vm, err := p.GetByName("vm")
+	require.NoError(t, err)
+	assert.Equal(t, "running", vm.Status)
+
+	proc.snapshotErr, proc.restoreErr = nil, errors.New("no memory")
+	require.NoError(t, p.Pause(Vm{Name: "vm"}, false))
+	_, err = p.Resume(Vm{Name: "vm"})
+	require.ErrorContains(t, err, "no memory")
+	assert.Len(t, net.deleted, 2, "the pause's, and the one made for the resume")
+	proc.restoreErr = nil
+	_, err = p.Resume(Vm{Name: "vm"})
+	require.NoError(t, err)
+
+	proc.running = map[int]bool{}
+	assert.ErrorContains(t, p.Pause(Vm{Name: "vm"}, false), "not running", "nothing to snapshot of a dead one")
+	assert.Error(t, p.Pause(Vm{Name: "nope"}, false))
+	_, err = p.Resume(Vm{Name: "nope"})
+	assert.Error(t, err)
 }
 
 func TestProviderCH_CreateSSHKey(t *testing.T) {

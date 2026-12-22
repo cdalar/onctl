@@ -269,7 +269,8 @@ To have an fc host start its VMs again whenever it boots, turn on
 
 `pause --hot` snapshots without shutting down first (faster, crash-consistent).
 On `ac`, pause and resume stop and start the container, and on `openshell`
-the sandbox; `ch` has no pause/resume yet.
+the sandbox. On `ch`, as on `fc`, a paused VM keeps its memory in a snapshot
+on the disk, and goes on where it was.
 
 ## The rest
 

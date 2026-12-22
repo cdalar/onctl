@@ -187,7 +187,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   collections whose repositories `:repos` lists; the login row under it says where the
   login comes from, and `enter` there checks it
   (see [Azure DevOps access](./agent#azure-devops-access)).
-- Pause idle sessions, in Settings, is for the `fc` provider: how long an AI
+- Pause idle sessions, in Settings, is for `fc` and `ch`: how long an AI
   session is idle before its box is paused, 10 minutes unless you change it,
   or `off` (see [Idle sessions](./agent#idle-sessions)).
 - Start at boot, in Settings, is for the `fc` provider: no Firecracker VM

@@ -68,7 +68,7 @@ A session may open a pull request. Only you merge it, and merging it finishes th
 | aws | ✅ | — | — | — |
 | azure | ✅ | — | — | — |
 | boxes | ✅ | ✅ | ✅ | — |
-| ch | — | — | — | — |
+| ch | ✅ | — | — | — |
 | fc | ✅ | ✅ | — | ✅ |
 | gcp | ✅ | — | ✅ | — |
 | hetzner | ✅ | ✅ | ✅ | — |

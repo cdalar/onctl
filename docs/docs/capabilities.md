@@ -15,7 +15,7 @@ statuses a paused VM has there.
 | aws | ✅ | — | — | — |
 | azure | ✅ | — | — | — |
 | boxes | ✅ | ✅ | ✅ | — |
-| ch | — | — | — | — |
+| ch | ✅ | — | — | — |
 | fc | ✅ | ✅ | — | ✅ |
 | gcp | ✅ | — | ✅ | — |
 | hetzner | ✅ | ✅ | ✅ | — |

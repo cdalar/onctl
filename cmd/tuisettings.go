@@ -106,7 +106,7 @@ var settingGroups = []settingGroup{
 					v, from = "after 10m", "default"
 				}
 				if !idlePauses(cloudProvider) {
-					v += " (fc only)"
+					v += " (fc and ch only)"
 				}
 				return v, from
 			},

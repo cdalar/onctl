@@ -159,8 +159,9 @@ func TestIdleWatchSetting(t *testing.T) {
 
 // Only where a pause keeps the agent running in memory, on this host's own
 // microVMs: elsewhere it would end the session's processes, or cost money.
-func TestIdlePausesOnlyFC(t *testing.T) {
+func TestIdlePausesOnlyOnThisHost(t *testing.T) {
 	assert.True(t, idlePauses("fc"))
+	assert.True(t, idlePauses("ch"))
 	for _, p := range []string{"ac", "aws", "hetzner", "boxes", ""} {
 		assert.False(t, idlePauses(p), p)
 	}

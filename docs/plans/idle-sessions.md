@@ -1,6 +1,6 @@
 # Pause idle AI sessions on fc and ch, and continue them later
 
-Status: parts 1 and 2 built, 2026-12-22; part 3 to come.
+Status: built, 2026-12-22.
 
 ## Context
 

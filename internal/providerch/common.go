@@ -129,6 +129,10 @@ func unixHTTPClient(socketPath string) *http.Client {
 	}
 }
 
+// snapshotAPITimeout bounds vm.snapshot and vm.restore, which answer once
+// the guest's whole memory has gone to or from the disk.
+const snapshotAPITimeout = 5 * time.Minute
+
 // chAPIBase is the fixed base path Cloud Hypervisor's REST API is served
 // under, regardless of the (irrelevant, since it's a Unix socket) host/port
 // in the URL.
@@ -257,6 +261,49 @@ func configureAndBoot(socketPath string, cfg cloud.CHVMConfig) error {
 	}
 	if err := chRequest(client, http.MethodPut, "/vm.boot", nil); err != nil {
 		return fmt.Errorf("vm.boot: %w", err)
+	}
+	return nil
+}
+
+// Snapshot implements cloud.CHProcess.
+func (m ProcessManager) Snapshot(socketPath, dir string) error {
+	client := unixHTTPClient(socketPath)
+	client.Timeout = snapshotAPITimeout
+	if err := chRequest(client, http.MethodPut, "/vm.pause", nil); err != nil {
+		return fmt.Errorf("vm.pause: %w", err)
+	}
+	if err := chRequest(client, http.MethodPut, "/vm.snapshot", map[string]string{"destination_url": "file://" + dir}); err != nil {
+		if resumeErr := chRequest(client, http.MethodPut, "/vm.resume", nil); resumeErr != nil {
+			return fmt.Errorf("vm.snapshot: %w; and it's still frozen: vm.resume: %w", err, resumeErr)
+		}
+		return fmt.Errorf("vm.snapshot: %w", err)
+	}
+	return nil
+}
+
+// Restore implements cloud.CHProcess.
+func (m ProcessManager) Restore(socketPath, dir, logFile string) (int, error) {
+	pid, err := m.spawn(socketPath, logFile)
+	if err != nil {
+		return 0, err
+	}
+	if err := restore(socketPath, dir); err != nil {
+		_ = m.Stop(pid)
+		return 0, err
+	}
+	return pid, nil
+}
+
+// restore loads the snapshot in dir into a freshly started VMM, which
+// leaves the microVM paused, and sets it going.
+func restore(socketPath, dir string) error {
+	client := unixHTTPClient(socketPath)
+	client.Timeout = snapshotAPITimeout
+	if err := chRequest(client, http.MethodPut, "/vm.restore", map[string]string{"source_url": "file://" + dir}); err != nil {
+		return fmt.Errorf("vm.restore: %w", err)
+	}
+	if err := chRequest(client, http.MethodPut, "/vm.resume", nil); err != nil {
+		return fmt.Errorf("vm.resume: %w", err)
 	}
 	return nil
 }

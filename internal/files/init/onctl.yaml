@@ -50,7 +50,7 @@ actions:
 #   agentBin: /opt/agent/claude     # the agent's binary, for boxes without internet (--agent-bin, ONCTL_AGENT_BIN)
 #   harness: pr-only                # the rules on the box: none, pr-only, a name or a directory (--harness)
 #   mux: tmux                       # what keeps a session running on its box: herdr (default) or tmux (--mux, ONCTL_MUX)
-#   idlePause: 10m                  # fc only: pause a session's box after it is idle this long, or off
+#   idlePause: 10m                  # fc and ch: pause a session's box after it is idle this long, or off
 
 # ---- Hetzner Cloud ----
 hetzner:

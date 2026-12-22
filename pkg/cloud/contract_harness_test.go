@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -129,26 +131,25 @@ func boxesHarness(t *testing.T) map[string]any {
 
 func chHarness(t *testing.T) map[string]any {
 	p, proc, _, _ := newTestCHProvider(t)
-	_, err := p.Deploy(Vm{Name: "vm"})
+	_, err := p.Deploy(Vm{Name: "stop"})
 	must(t, err)
+	must(t, p.Pause(Vm{Name: "stop"}, false))
+	where, statuses := listing(t, p, "stop")
 	pause := PauseKind("unknown")
-	if errors.Is(p.Pause(Vm{Name: "vm"}, false), errChUnsupported) {
-		pause = PauseUnsupported
+	if _, err := os.Stat(filepath.Join(p.snapshotDir("stop"), "memory-ranges")); err == nil && where != InNeither {
+		pause = PauseSnapshotMemory
 	}
-	paused, err := p.ListPaused()
+	_, err = p.Deploy(Vm{Name: "run"})
 	must(t, err)
-	where := Listing("unknown")
-	if pause == PauseUnsupported && len(paused.List) == 0 {
-		where = InNeither
-	}
 	// A host reboot: the VMM process is gone.
 	proc.running = map[int]bool{}
 	all, err := p.List()
 	must(t, err)
 	return map[string]any{
-		"pause":        pause,
-		"stopped-in":   where,
-		"reports-dead": len(all.List) == 1 && all.List[0].Status == "dead",
+		"pause":           pause,
+		"stopped-in":      where,
+		"paused-statuses": statuses,
+		"reports-dead":    len(all.List) == 1 && all.List[0].Status == "dead",
 	}
 }
 
