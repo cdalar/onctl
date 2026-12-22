@@ -108,7 +108,7 @@ key, installs tmux, git and Claude Code, and from there on it's the same.
 onctl -p ac agent (Apple containers, on a Mac) boots the image a box
 has, ghcr.io/boxctl-io/claude-agent, so nothing is installed. A VM is
 paused and resumed with onctl pause/resume, not on its own -- except on
-fc, where the box of a session idle for 10 minutes is paused, agent and
+fc and ch, where the box of a session idle for 10 minutes is paused, agent and
 all (idlePause in onctl.yaml's agent: section), and resumed when you come
 back to it.
 

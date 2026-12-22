@@ -321,8 +321,8 @@ integration.)
 - No VGA console — interact via SSH (once cloudbase-init + sshd are up) or
   Cloud Hypervisor's serial-port SAC (`--serial tty`; enable EMS in the
   guest first, §4).
-- No pause/resume/snapshot for `ch` at all (Windows or Linux) — `onctl
-  destroy` + `onctl create` only.
+- `onctl pause`/`resume` on `ch` is tested with Linux guests, booted from a
+  kernel and through UEFI, not with a Windows one yet.
 - Windows 11 + TPM 2.0 is documented upstream as not working on Cloud
   Hypervisor. Windows 11 generally (TPM bypassed) has not been tested here
   — only Windows Server 2025.

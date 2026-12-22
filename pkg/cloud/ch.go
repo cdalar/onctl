@@ -29,10 +29,11 @@ const (
 	chStatusRunning = "running"
 	// chStatusDead marks a microVM whose cloud-hypervisor process is no
 	// longer alive even though its persisted metadata was last written as
-	// "running" (e.g. the host rebooted, or the process crashed). There is
-	// no pause/resume support for this provider, so unlike fc there is no
-	// "paused" status to distinguish this from.
+	// "running" (e.g. the host rebooted, or the process crashed).
 	chStatusDead = "dead"
+	// chStatusPaused marks a microVM Pause stopped, with a snapshot to
+	// Resume from.
+	chStatusPaused = "paused"
 )
 
 // CHConfig holds configuration for the local Cloud Hypervisor microVM
@@ -140,6 +141,14 @@ type CHProcess interface {
 	// configures it per cfg over its API socket and boots it. It returns the
 	// PID of the running process.
 	Start(socketPath string, cfg CHVMConfig, logFile string) (pid int, err error)
+	// Snapshot pauses the microVM behind socketPath and writes its memory
+	// and device state to dir, which is there and empty. The microVM stays
+	// paused; it goes on running when the snapshot fails.
+	Snapshot(socketPath, dir string) error
+	// Restore launches a cloud-hypervisor process bound to socketPath and
+	// brings the microVM Snapshot wrote to dir back in it, running. The
+	// TAP device it had has to be there.
+	Restore(socketPath, dir, logFile string) (pid int, err error)
 	// Stop terminates the cloud-hypervisor process with the given PID.
 	Stop(pid int) error
 	// IsRunning reports whether a process with the given PID is alive.
@@ -154,7 +163,7 @@ type CHProcess interface {
 // ProviderCH manages local Cloud Hypervisor microVMs as onctl-managed VMs.
 // Unlike the other providers, there is no remote API: state is tracked on
 // disk under Config.StateDir, and Net/Process/Rootfs are local-host
-// operations. There is no pause/resume/snapshot support (see fc for that).
+// operations.
 type ProviderCH struct {
 	Config  CHConfig
 	Process CHProcess
@@ -245,14 +254,13 @@ func (p ProviderCH) isAlive(vm chVM) bool {
 // loadAndReconcile loads a microVM's on-disk metadata and, if its status
 // claims the process is running but the cloud-hypervisor process is no
 // longer alive, rewrites the persisted status to "dead". See
-// ProviderFC.loadAndReconcile for the full rationale (identical here, minus
-// the paused-status exclusion, which doesn't apply to this provider).
+// ProviderFC.loadAndReconcile for the full rationale (identical here).
 func (p ProviderCH) loadAndReconcile(path string) (chVM, error) {
 	vm, err := loadCHMetadata(path)
 	if err != nil {
 		return chVM{}, err
 	}
-	if vm.Status != chStatusDead && !p.isAlive(vm) {
+	if vm.Status == chStatusRunning && !p.isAlive(vm) {
 		vm.Status = chStatusDead
 		if err := saveCHMetadata(path, vm); err != nil {
 			log.Println("[DEBUG] failed to persist reconciled status for " + vm.Name + ": " + err.Error())
@@ -628,20 +636,118 @@ func (p ProviderCH) Destroy(server Vm) error {
 	return os.RemoveAll(p.vmDir(server.Name))
 }
 
-// Pause is not supported for the ch provider: there is no snapshot/restore
-// support (see fc for that). Use 'onctl destroy' instead.
-func (p ProviderCH) Pause(_ Vm, _ bool) error {
-	return errChUnsupported
+// snapshotDir is where Pause writes the microVM's memory and device state.
+func (p ProviderCH) snapshotDir(name string) string {
+	return filepath.Join(p.vmDir(name), "snapshot")
 }
 
-// Resume is not supported for the ch provider (see Pause).
-func (p ProviderCH) Resume(_ Vm) (Vm, error) {
-	return Vm{}, errChUnsupported
+// Pause snapshots the microVM, memory included, to its directory and stops
+// its process; its disk stays where it is. hot makes no difference: what the
+// guest hasn't written to its disk yet is in the snapshot.
+func (p ProviderCH) Pause(server Vm, _ bool) error {
+	path := p.metadataPath(server.Name)
+	vm, err := loadCHMetadata(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("no microVM found with name %q", server.Name)
+		}
+		return err
+	}
+	if vm.Status == chStatusPaused {
+		return nil
+	}
+	if !p.isAlive(vm) {
+		return fmt.Errorf("microVM %q is not running", server.Name)
+	}
+	// 0700: the guest's memory holds whatever secrets it does.
+	dir := p.snapshotDir(server.Name)
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("failed to remove an old snapshot: %w", withRootHint(server.Name, err))
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return fmt.Errorf("failed to create the snapshot directory: %w", withRootHint(server.Name, err))
+	}
+	if err := p.Process.Snapshot(vm.SocketPath, dir); err != nil {
+		_ = os.RemoveAll(dir)
+		return fmt.Errorf("failed to snapshot microVM: %w", withRootHint(server.Name, err))
+	}
+	if err := p.Process.Stop(vm.PID); err != nil {
+		return fmt.Errorf("microVM %q snapshotted but failed to stop its process: %w", server.Name, withRootHint(server.Name, err))
+	}
+	if vm.TapDevice != "" {
+		if err := p.Net.DeleteTap(vm.TapDevice); err != nil {
+			log.Println("[DEBUG] failed to delete tap device " + vm.TapDevice + " during pause: " + err.Error())
+		}
+	}
+	vm.Status = chStatusPaused
+	vm.PID = 0
+	if err := saveCHMetadata(path, vm); err != nil {
+		return fmt.Errorf("microVM %q snapshotted and stopped but failed to save metadata (its snapshot is at %s): %w", server.Name, dir, err)
+	}
+	return nil
 }
 
-var errChUnsupported = errors.New("not supported for the ch provider: pause/resume requires snapshot support, which this provider does not implement; use 'onctl destroy' and 'onctl create' instead")
+// Resume brings a paused microVM back from the snapshot Pause wrote, in a
+// new cloud-hypervisor process on a new TAP device of the same name, then
+// deletes the snapshot: the guest moves on from it, and it's as big as the
+// guest's memory.
+func (p ProviderCH) Resume(server Vm) (Vm, error) {
+	path := p.metadataPath(server.Name)
+	vm, err := loadCHMetadata(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return Vm{}, fmt.Errorf("no microVM found with name %q", server.Name)
+		}
+		return Vm{}, err
+	}
+	if vm.Status != chStatusPaused {
+		return mapCHVM(vm), nil
+	}
+	dir := p.snapshotDir(server.Name)
+	if _, err := os.Stat(dir); err != nil {
+		return Vm{}, fmt.Errorf("snapshot of %q: %w", server.Name, err)
+	}
+	bridge, cidr := p.Config.Bridge, p.Config.CIDR
+	if bridge == "" {
+		bridge = "chbr0"
+	}
+	if cidr == "" {
+		cidr = "172.17.0.1/24"
+	}
+	// The host may have rebooted since: the bridge, and Windows' DHCP
+	// server, are there again only if something made them.
+	if err := p.Net.EnsureBridge(bridge, cidr); err != nil {
+		return Vm{}, fmt.Errorf("failed to set up bridge %q: %w", bridge, err)
+	}
+	if vm.OS == chOSWindows && p.DHCP != nil {
+		if err := p.DHCP.EnsureDHCP(bridge, cidr); err != nil {
+			return Vm{}, fmt.Errorf("failed to set up DHCP on %q: %w", bridge, err)
+		}
+	}
+	if err := p.Net.CreateTap(vm.TapDevice, bridge); err != nil {
+		return Vm{}, fmt.Errorf("failed to create tap device: %w", err)
+	}
+	pid, err := p.Process.Restore(vm.SocketPath, dir, filepath.Join(p.vmDir(server.Name), "ch.log"))
+	if err != nil {
+		_ = p.Net.DeleteTap(vm.TapDevice)
+		return Vm{}, fmt.Errorf("failed to restore microVM: %w", err)
+	}
+	vm.PID = pid
+	vm.Status = chStatusRunning
+	if err := saveCHMetadata(path, vm); err != nil {
+		// Don't leave an unrecorded process running: a second Resume would
+		// start another on the same disk.
+		_ = p.Process.Stop(pid)
+		_ = p.Net.DeleteTap(vm.TapDevice)
+		return Vm{}, fmt.Errorf("microVM %q resumed but failed to save metadata: %w", server.Name, err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		log.Println("[DEBUG] failed to delete the used snapshot of " + server.Name + ": " + err.Error())
+	}
+	return mapCHVM(vm), nil
+}
 
-// List returns all managed microVMs. A microVM whose cloud-hypervisor
+// List returns all managed microVMs but the paused ones. A microVM whose cloud-hypervisor
 // process has died out-of-band (e.g. a host reboot) is included with status
 // "dead" rather than the stale "running" last written to disk.
 func (p ProviderCH) List() (VmList, error) {
@@ -652,6 +758,9 @@ func (p ProviderCH) List() (VmList, error) {
 	p.reconcileSSHReady(all)
 	var list VmList
 	for _, vm := range all {
+		if vm.Status == chStatusPaused {
+			continue
+		}
 		list.List = append(list.List, mapCHVM(vm))
 	}
 	return list, nil
@@ -678,9 +787,19 @@ func (p ProviderCH) reconcileSSHReady(all []chVM) {
 	}
 }
 
-// ListPaused always returns an empty list: this provider has no pause support.
+// ListPaused returns all paused managed microVMs.
 func (p ProviderCH) ListPaused() (VmList, error) {
-	return VmList{}, nil
+	all, err := p.listAll()
+	if err != nil {
+		return VmList{}, err
+	}
+	var list VmList
+	for _, vm := range all {
+		if vm.Status == chStatusPaused {
+			list.List = append(list.List, mapCHVM(vm))
+		}
+	}
+	return list, nil
 }
 
 // GetByName returns the named microVM, or a zero-value Vm if it doesn't exist.

@@ -4,6 +4,7 @@ package providerch
 
 import (
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -345,4 +346,36 @@ func TestDnsmasqDHCPManager_RemoveReservation_NoMatch(t *testing.T) {
 	data, err := os.ReadFile(m.hostsFile(bridge))
 	require.NoError(t, err)
 	assert.Equal(t, "02:c4:00:00:00:02,172.17.0.3\n", string(data))
+}
+
+// A snapshot is taken of a paused microVM. When it fails, the microVM is
+// set going again: left as it is, it would be frozen with nothing to
+// resume it from.
+func TestSnapshotAndRestoreCalls(t *testing.T) {
+	sock := filepath.Join(shortTempDir(t), "api.sock")
+	var calls []string
+	fail := ""
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		call := filepath.Base(r.URL.Path)
+		calls = append(calls, call+string(body))
+		if call == fail {
+			http.Error(w, "no space left", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	startUnixServer(t, sock, mux)
+
+	require.NoError(t, ProcessManager{}.Snapshot(sock, "/vms/a/snapshot"))
+	require.NoError(t, restore(sock, "/vms/a/snapshot"))
+	assert.Equal(t, []string{
+		"vm.pause", `vm.snapshot{"destination_url":"file:///vms/a/snapshot"}`,
+		`vm.restore{"source_url":"file:///vms/a/snapshot"}`, "vm.resume",
+	}, calls)
+
+	calls, fail = nil, "vm.snapshot"
+	require.ErrorContains(t, ProcessManager{}.Snapshot(sock, "/d"), "no space left")
+	assert.Equal(t, "vm.resume", calls[len(calls)-1])
 }

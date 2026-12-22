@@ -25,8 +25,8 @@ func TestCapabilitiesTable(t *testing.T) {
 		assert.True(t, found, "no row for %s", c.Provider)
 	}
 	assert.Equal(t, []string{"hetzner", "✓", "✓", "✓", "—"}, summaryRow(mustCapabilities(t, "hetzner")))
-	// ch can't pause; fc's images come from its catalog, not the provider.
-	assert.Equal(t, []string{"ch", "—", "—", "—", "—"}, summaryRow(mustCapabilities(t, "ch")))
+	// fc's images come from its catalog, not the provider.
+	assert.Equal(t, []string{"ch", "✓", "—", "—", "—"}, summaryRow(mustCapabilities(t, "ch")))
 	assert.Equal(t, []string{"fc", "✓", "✓", "—", "✓"}, summaryRow(mustCapabilities(t, "fc")))
 	// The summary leaves proof marks to the details.
 	assert.NotContains(t, out.String(), " ?")
