@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -378,4 +379,24 @@ func TestSnapshotAndRestoreCalls(t *testing.T) {
 	calls, fail = nil, "vm.snapshot"
 	require.ErrorContains(t, ProcessManager{}.Snapshot(sock, "/d"), "no space left")
 	assert.Equal(t, "vm.resume", calls[len(calls)-1])
+}
+
+// With its state under a home directory, dnsmasq (nobody) couldn't read the
+// reservations: the guest got another address than onctl create waited on.
+// It has to fail there, before a VM is made that nothing can reach.
+func TestAddReservationWhereDnsmasqCantRead(t *testing.T) {
+	assert.Empty(t, closedDir("/usr/bin"))
+	home := filepath.Join(t.TempDir(), "home")
+	m := DnsmasqDHCPManager{StateDir: filepath.Join(home, "ch")}
+	require.NoError(t, os.MkdirAll(m.dhcpDir("br0"), 0o755))
+	require.NoError(t, os.Chmod(home, 0o750))
+	assert.Equal(t, home, closedDir(m.dhcpDir("br0")))
+
+	require.NoError(t, os.WriteFile(m.hostsFile("br0"), nil, 0o644))
+	// This test stands in for the running dnsmasq.
+	require.NoError(t, os.WriteFile(m.pidFile("br0"), []byte(strconv.Itoa(os.Getpid())), 0o644))
+	err := m.AddReservation("02:c4:00:00:00:01", "172.29.9.2")
+	require.ErrorContains(t, err, home)
+	hosts, _ := os.ReadFile(m.hostsFile("br0"))
+	assert.Empty(t, string(hosts))
 }
