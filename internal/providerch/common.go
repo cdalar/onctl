@@ -901,6 +901,11 @@ func (m DnsmasqDHCPManager) isRunning(bridge string) bool {
 func (m DnsmasqDHCPManager) AddReservation(mac, ip string) error {
 	mac = strings.ToLower(mac)
 	return m.withEachBridgeHostsFile(func(bridge, hostsFile string) error {
+		// dnsmasq runs as nobody. A hosts file it can't read it only logs,
+		// and gives the guest another address than onctl says it has.
+		if dir := closedDir(filepath.Dir(hostsFile)); dir != "" && m.isRunning(bridge) {
+			return fmt.Errorf("dnsmasq can't read %s: %s isn't open to other users (chmod o+x); keep ch.stateDir somewhere that is, like /opt/ch", hostsFile, dir)
+		}
 		f, err := os.OpenFile(hostsFile, os.O_APPEND|os.O_WRONLY, 0644)
 		if err != nil {
 			return err
@@ -911,6 +916,21 @@ func (m DnsmasqDHCPManager) AddReservation(mac, ip string) error {
 		}
 		return m.reload(bridge)
 	})
+}
+
+// closedDir is the closest of dir and its parents that other users can't
+// enter, "" when they can enter all of them.
+func closedDir(dir string) string {
+	for {
+		if info, err := os.Stat(dir); err == nil && info.Mode().Perm()&0o001 == 0 {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
 }
 
 // RemoveReservation removes a "mac,..." line previously added by
