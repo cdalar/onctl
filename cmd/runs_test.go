@@ -146,7 +146,7 @@ func TestRunStatusScriptOnABox(t *testing.T) {
 	s, ok := boxrun.ParseStatus("web", string(out))
 	assert.True(t, ok)
 	assert.Equal(t, boxrun.Run{Box: "web", Repo: "acme/web", Dir: dir, Branch: "onctl/abc", Mux: "herdr",
-		Status: "blocked", PR: "https://github.com/acme/web/pull/1"}, s)
+		Status: "blocked", PR: "https://github.com/acme/web/pull/1", OthersBusy: true}, s)
 
 	assert.NoError(t, os.Remove(filepath.Join(root, "boxctl", "project")))
 	out, err = b.Output(context.Background(), boxrun.StatusScript())
@@ -188,7 +188,7 @@ func TestPollRunsOnlyTouchesItsOwnVMs(t *testing.T) {
 		assert.Equal(t, "unreachable", runs[0].Box)
 		assert.Equal(t, "acme/api", runs[0].Repo, "the repo it was started for")
 		assert.NotEmpty(t, runs[0].Err)
-		assert.Equal(t, boxrun.Run{Box: "web", Repo: "acme/web", Dir: dir, Branch: "onctl/abc", Mux: "herdr", Status: "blocked"}, runs[1])
+		assert.Equal(t, boxrun.Run{Box: "web", Repo: "acme/web", Dir: dir, Branch: "onctl/abc", Mux: "herdr", Status: "blocked", OthersBusy: true}, runs[1])
 	}
 }
 

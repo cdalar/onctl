@@ -51,7 +51,7 @@ func TestParseRunStatus(t *testing.T) {
 	// same box: that's the Claude this row starts and attaches to.
 	assert.Equal(t, Run{
 		Box: "onctl-fix-x-1a2b", Repo: "cdalar/onctl", Dir: "/root/onctl", Branch: "onctl/a1b2c3",
-		Mux: "herdr", Status: "blocked", PR: "https://github.com/cdalar/onctl/pull/7",
+		Mux: "herdr", Status: "blocked", PR: "https://github.com/cdalar/onctl/pull/7", OthersBusy: true,
 	}, s)
 
 	// Claude exited: its workspace is gone, and the row must not keep
@@ -79,4 +79,32 @@ func TestParseRunStatusNotStarted(t *testing.T) {
 	s, ok := ParseStatus("b", "dir=/root/x")
 	assert.True(t, ok)
 	assert.Equal(t, "not started", s.Status)
+}
+
+// What decides whether a box may be paused, beside the main agent's own
+// status: a pause freezes every session on it, and whoever is typing there.
+func TestParseStatusWhoElseIsThere(t *testing.T) {
+	ws := func(label, status string) string {
+		return `{"label":"` + label + `","agent_status":"` + status + `"}`
+	}
+	for _, tc := range []struct {
+		name, mux, extra string
+		workspaces       []string
+		attached, busy   bool
+	}{
+		{"the main one alone", "herdr", "tty=0", []string{ws("claude", "working")}, false, false},
+		{"another working", "herdr", "tty=0", []string{ws("claude", "done"), ws("claude-x", "working")}, false, true},
+		{"another asking", "herdr", "tty=0", []string{ws("claude", "done"), ws("claude-x", "blocked")}, false, true},
+		{"another herdr knows nothing of", "herdr", "tty=0", []string{ws("claude", "done"), ws("claude-x", "unknown")}, false, true},
+		{"another done", "herdr", "tty=0", []string{ws("claude", "idle"), ws("claude-x", "done")}, false, false},
+		{"the main one gone, another working", "herdr", "tty=0", []string{ws("claude-x", "working")}, false, true},
+		{"a terminal open", "herdr", "tty=1", []string{ws("claude", "done")}, true, false},
+		{"tmux, one session", "tmux", "tty=0\nsessions=1", nil, false, false},
+		{"tmux, two", "tmux", "tty=0\nsessions=2", nil, false, true},
+	} {
+		s, ok := ParseStatus("b", "dir=/root/x\nmux="+tc.mux+"\n"+tc.extra+"\nherdr="+`{"result":{"workspaces":[`+strings.Join(tc.workspaces, ",")+`]}}`)
+		assert.True(t, ok, tc.name)
+		assert.Equal(t, tc.attached, s.Attached, tc.name)
+		assert.Equal(t, tc.busy, s.OthersBusy, tc.name)
+	}
 }

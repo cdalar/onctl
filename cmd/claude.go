@@ -107,7 +107,10 @@ and image; unset, its onctl.yaml defaults), reaches it over ssh with your
 key, installs tmux, git and Claude Code, and from there on it's the same.
 onctl -p ac agent (Apple containers, on a Mac) boots the image a box
 has, ghcr.io/boxctl-io/claude-agent, so nothing is installed. A VM is
-paused and resumed with onctl pause/resume, not on its own.
+paused and resumed with onctl pause/resume, not on its own -- except on
+fc, where the box of a session idle for 10 minutes is paused, agent and
+all (idlePause in onctl.yaml's agent: section), and resumed when you come
+back to it.
 
 Without --image, a project with a go.mod at its top (with --repo, the
 repository's on GitHub) gets claude-agent-go instead of claude-agent, on
@@ -435,6 +438,12 @@ func openSession(ctx context.Context, o boxrun.Options) (*boxrun.Session, error)
 	if _, known := boxrun.ReadRegistry()[s.Name]; s.Created || len(o.Repos) > 0 || !known {
 		rememberRun(s.Name, repos)
 	}
+	if s.Created && !onBoxes() {
+		if err := boxrun.RememberMade(s.Name, cloudProvider); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: %s won't be paused when it's idle: %v\n", s.Name, err)
+		}
+	}
+	startIdleWatch()
 	return s, nil
 }
 
