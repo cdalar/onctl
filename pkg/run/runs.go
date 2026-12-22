@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -34,6 +35,11 @@ type Run struct {
 	Box, Repo, Dir, Branch, Mux, Status, PR, Err string
 	// Started is when its box was made; zero when the provider doesn't say.
 	Started time.Time
+	// Attached: a terminal is open on the box. OthersBusy: another session
+	// there is at work, or can't be told not to be. Said is when the agent
+	// last changed what it says it is doing, as the box wrote it.
+	Attached, OthersBusy bool
+	Said                 string
 }
 
 // Waiting reports whether Claude needs you: herdr's blocked (asking for
@@ -77,6 +83,8 @@ echo "branch=$(git -C "$d" branch --show-current 2>/dev/null)"
 echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
 echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"
 echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
+echo "sessions=$(tmux ls 2>/dev/null | wc -l)"
+echo "tty=$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep -c '^sshd.*[@]pts/[0-9]')"
 echo "task=$(cat ` + TasksDir + `/latest/status.json 2>/dev/null | tr -d '\n')"`
 }
 
@@ -104,6 +112,11 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 	if kv["dir"] == "" {
 		return s, false
 	}
+	defer func() {
+		s.Attached = kv["tty"] != "" && kv["tty"] != "0"
+		s.OthersBusy = othersBusy(s.Mux, kv["herdr"], kv["sessions"])
+		s.Said = agentSaid(kv["agent"])
+	}()
 	s = Run{Box: box, Dir: kv["dir"], Branch: kv["branch"], Mux: kv["mux"], PR: kv["pr"], Repo: originRepo(kv["origin"])}
 	switch s.Mux {
 	case "herdr":
@@ -134,6 +147,54 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		}
 	}
 	return s, true
+}
+
+// othersBusy reports whether a session on the box beside the main one may
+// be at work: anything but herdr saying it's done or idle. The agents there
+// share one status file, so with several herdr's word counts for the main
+// one too; tmux has none to give.
+func othersBusy(mux, herdr, tmuxSessions string) bool {
+	if mux == "tmux" {
+		n, err := strconv.Atoi(tmuxSessions)
+		return err == nil && n > 1
+	}
+	all := Herdr{}.ParseList(herdr)
+	if _, main := all[MainSession]; main && len(all) == 1 {
+		return false
+	}
+	for _, status := range all {
+		if status != "done" && status != "idle" {
+			return true
+		}
+	}
+	return false
+}
+
+// The registry of the boxes made for an agent, beside RegistryPath's: box
+// name -> its provider. A VM of the user's own that an agent was run on is
+// in RegistryPath's only, and isn't onctl's to pause.
+func madePath() (string, error) {
+	p, err := RegistryPath()
+	return filepath.Join(filepath.Dir(p), "agent-boxes.json"), err
+}
+
+// MadeForAgent is the boxes onctl agent made from here, with the provider
+// each is on.
+func MadeForAgent() map[string]string {
+	p, err := madePath()
+	if err != nil {
+		return map[string]string{}
+	}
+	return readNames(p)
+}
+
+// RememberMade records that onctl agent made box on provider.
+func RememberMade(box, provider string) error {
+	p, err := madePath()
+	if err != nil {
+		return err
+	}
+	return addName(p, box, provider)
 }
 
 // IsPRURL reports whether url, which a box wrote, is a pull request's and
@@ -173,13 +234,19 @@ var RegistryPath = func() (string, error) {
 }
 
 func ReadRegistry() map[string]string {
-	reg := map[string]string{}
-	if p, err := RegistryPath(); err == nil {
-		if data, err := os.ReadFile(p); err == nil {
-			_ = json.Unmarshal(data, &reg)
-		}
+	p, err := RegistryPath()
+	if err != nil {
+		return map[string]string{}
 	}
-	return reg
+	return readNames(p)
+}
+
+func readNames(path string) map[string]string {
+	names := map[string]string{}
+	if data, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(data, &names)
+	}
+	return names
 }
 
 func AddToRegistry(box, repo string) error {
@@ -187,9 +254,13 @@ func AddToRegistry(box, repo string) error {
 	if err != nil {
 		return err
 	}
-	reg := ReadRegistry()
-	reg[box] = repo
-	data, err := json.Marshal(reg)
+	return addName(p, box, repo)
+}
+
+func addName(p, name, value string) error {
+	names := readNames(p)
+	names[name] = value
+	data, err := json.Marshal(names)
 	if err != nil {
 		return err
 	}

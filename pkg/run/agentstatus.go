@@ -138,6 +138,16 @@ func AgentStatusSetupScript() string {
 	}, "\n") + "\n"
 }
 
+// agentSaid is when AgentStatusFile's content raw was written, "" for
+// none.
+func agentSaid(raw string) string {
+	var v struct {
+		Updated string `json:"updated"`
+	}
+	_ = json.Unmarshal([]byte(raw), &v)
+	return v.Updated
+}
+
 // agentStatus is the status in AgentStatusFile's content raw, "" for none:
 // a session that ended is stopped, as herdr says of one.
 func agentStatus(raw string) string {

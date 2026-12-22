@@ -38,7 +38,8 @@ On a cloud VM, `--size` and `--image` are the provider's type and image (unset,
 the `onctl.yaml` defaults), and onctl installs tmux, git and Claude Code on
 first use. The `ac` provider boots `ghcr.io/boxctl-io/claude-agent`, which has
 them baked in, so nothing is installed. A hosted box is paused after 24 hours
-unused (`--idle-ttl`); a VM is paused and resumed with `onctl pause`/`resume`.
+unused (`--idle-ttl`); a VM is paused and resumed with `onctl pause`/`resume`, and on `fc` also
+when its session is idle ([Idle sessions](#idle-sessions)).
 
 ## What goes to the box
 
@@ -255,6 +256,31 @@ again from its own disk. Where the agent is still running, as after a pause on
 `fc` or `boxes`, which keep the memory, it attaches to it. Elsewhere it starts
 the agent on its last conversation, which is on the box's disk. It never makes
 a new box. Opening a task on the Board does the same.
+
+### Idle sessions
+
+On `fc`, the box of a session that has been idle for 10 minutes is paused, so
+it stops using CPU and memory. Nothing is lost: the agent is kept in the
+snapshot, and opening the session or its Board task again resumes it where it
+was. A paused box is never deleted by itself; its memory takes disk space
+until you delete it.
+
+Idle means the agent is done, or isn't running, and no terminal is open on the
+box. A box stays running while its agent works or waits for your answer, while
+another session on it is busy, or when onctl can't tell. Only boxes
+`onctl agent` made are paused, from this version on: never a VM of your own
+that you ran an agent on. A server left running on the box is paused with it.
+
+onctl starts a background process for this, `onctl agent idle-watch`, when a
+session or the tui opens. It checks every minute, writes what it paused to
+`~/.onctl/idle-watch-fc.log`, and ends when there is nothing left to watch.
+
+Change the time in Settings (**Pause idle sessions**), or in `onctl.yaml`:
+
+```yaml
+agent:
+  idlePause: 30m # at least 1m, or off
+```
 
 `--mux tmux` runs Claude in tmux instead (`Ctrl-b d` detaches).
 `ONCTL_MUX=tmux` makes it the default. A box keeps using the one its sessions
@@ -611,6 +637,7 @@ agent:
   agentBin: /opt/agent/opencode   # --agent-bin, ONCTL_AGENT_BIN
   harness: pr-only                # --harness
   mux: tmux                       # --mux, ONCTL_MUX: herdr (the default) or tmux
+  idlePause: 30m                  # pause idle sessions' boxes (fc): 10m by default, or off
 ```
 
 The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.

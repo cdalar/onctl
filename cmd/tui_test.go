@@ -1477,6 +1477,8 @@ func init() {
 	boardPath = func() string { return filepath.Join(dir, "board.json") }
 	// Nor the VMs the developer's own onctl agent ran on.
 	agentRegistry = func() map[string]string { return nil }
+	// It would run this test binary again.
+	startIdleWatch = func() {}
 	// No agent: settings but a test's own (withAgentConfig).
 	agentConfigPath = func() (string, error) { return filepath.Join(dir, "onctl.yaml"), nil }
 	// Nor the developer's own Azure DevOps login, from the keychain or az.

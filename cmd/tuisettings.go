@@ -99,6 +99,24 @@ var settingGroups = []settingGroup{
 			}},
 		agentRow("egress", "Network", "direct",
 			chooseSetting("egress", "How does a box reach the internet?", "direct", egressProxy+" (fc: only through the host's sandbox-proxy)")),
+		{key: idlePauseKey, label: "Pause idle sessions",
+			value: func(*tuiModel) (string, string) {
+				v, from := strings.TrimSpace(agentFileSettings()[idlePauseKey]), "onctl.yaml"
+				if v == "" {
+					v, from = "after 10m", "default"
+				}
+				if !idlePauses(cloudProvider) {
+					v += " (fc only)"
+				}
+				return v, from
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				next, cmd := m.askText(taskForSetting, idlePauseKey, "Pause the box of an AI session after it is idle for how long? 10m, 2h, ..., or off (empty: 10m). It is resumed when you open it.")
+				nm := next.(tuiModel)
+				nm.task.SetValue(agentFileSettings()[idlePauseKey])
+				nm.task.CursorEnd()
+				return nm, cmd
+			}},
 		bootRow,
 	}},
 	{"Agent", []settingRow{
@@ -376,6 +394,9 @@ func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
 		return m.saveAzureSetting(value)
 	}
 	value = strings.TrimSpace(value)
+	if key == idlePauseKey {
+		return m.saveIdlePause(value)
+	}
 	if strings.HasPrefix(value, egressProxy+" ") {
 		value = egressProxy
 	}
@@ -396,6 +417,23 @@ func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
 		return m, m.say("saved %s in onctl.yaml, but %s in your shell still wins", shown, s.env)
 	}
 	return m, m.say("%s: %s", key, shown)
+}
+
+// saveIdlePause writes the idle limit; the watch reads it at its next
+// check, and is started when it was off.
+func (m tuiModel) saveIdlePause(value string) (tea.Model, tea.Cmd) {
+	limit, err := parseIdlePause(value)
+	if err != nil {
+		return m, m.fail("%v", err)
+	}
+	if err := saveAgentSetting(idlePauseKey, value); err != nil {
+		return m, m.fail("saving the setting: %v", err)
+	}
+	if limit == 0 {
+		return m, m.say("idle sessions keep running")
+	}
+	startIdleWatch()
+	return m, m.say("idle sessions are paused after %s", limit)
 }
 
 // providerSource is where the tui's provider came from, in the order
