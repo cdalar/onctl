@@ -71,6 +71,17 @@ Settings can have an `fc` host restart its dead VMs whenever it boots.
 
 ![Filtering the VMs view](/img/tui/filter.png)
 
+## AI sessions and other VMs
+
+`:vms` lists the VMs `onctl agent` ran on under **AI SESSIONS**, and the rest,
+like those you made with `onctl create`, under **OTHER VMS**. A VM of your own
+moves to AI SESSIONS once you run an agent on it (`a`). With no AI sessions
+the list has no headings.
+
+On `boxes` the box's labels say which it is. On other providers it's the
+record `onctl agent` keeps on the machine it ran on (`~/.onctl/agents.json`),
+so a session started from another machine shows under OTHER VMS.
+
 ## Working on a VM
 
 With the cursor on a VM:

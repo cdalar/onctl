@@ -346,7 +346,13 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
 	}
-	title += k9s.count.Render(fmt.Sprintf("[%d]", len(rows)))
+	count := 0
+	for _, r := range rows {
+		if !r.heading {
+			count++
+		}
+	}
+	title += k9s.count.Render(fmt.Sprintf("[%d]", count))
 	if t.view == vmsView {
 		if n := len(m.markedVMs()); n > 0 {
 			title += k9s.count.Render(fmt.Sprintf(" %d selected", n))
@@ -368,6 +374,9 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 		widths[i] = lipgloss.Width(col)
 	}
 	for _, r := range rows {
+		if r.heading {
+			continue // a line of its own, not cells in the columns
+		}
 		for i, c := range r.cells {
 			if i < len(widths) {
 				widths[i] = max(widths[i], lipgloss.Width(c))
@@ -393,11 +402,17 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 		}
 	case t.cursor >= top+visible:
 		top = t.cursor - visible + 1
+	case t.cursor == top && top > 0 && rows[top-1].heading && visible > 1:
+		top--
 	}
 	t.offset = top
 	end := min(top+visible, len(rows))
 	for r := top; r < end; r++ {
 		row := rows[r]
+		if row.heading {
+			lines = append(lines, " "+k9s.dialogTitle.Render(row.cells[0]))
+			continue
+		}
 		var cells []string
 		for i := range t.view.columns {
 			c := ""

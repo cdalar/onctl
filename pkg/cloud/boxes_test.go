@@ -213,3 +213,12 @@ func TestBoxesListOrderAndAddresses(t *testing.T) {
 		t.Fatalf("a box's IP is private to its host: got IP %q, private %q", vm.IP, vm.PrivateIP)
 	}
 }
+
+// The VMs view tells an agent's box from any other by its labels, so the
+// listing has to keep them.
+func TestMapBoxesVMKeepsLabels(t *testing.T) {
+	labels := map[string]string{"boxctl.run": "repo"}
+	if got := mapBoxesVM(boxesapi.VM{Name: "b", Labels: labels}).Labels["boxctl.run"]; got != "repo" {
+		t.Errorf("run label = %q, want repo", got)
+	}
+}
