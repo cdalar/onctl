@@ -84,7 +84,7 @@ Harnesses can't be fetched from Azure DevOps by name. No code is needed for now:
 Each is one pull request or a few, and leaves onctl working.
 
 1. **Keep a way back.** Tag the last full release and branch `v0.1` from it, for security fixes only. Before anything is removed, hosts and Macs on the edge build move to that release, since edge follows `main`.
-2. **Protect existing users.** `onctl update` on v0.1 must not jump to v0.2: it would leave cloud VMs running without a tool that sees them. v0.2 names the v0.1 release when it meets a provider it no longer has.
+2. **Protect existing users.** Installed copies update to whatever GitHub marks as the latest release, and would leave cloud VMs running without a tool that sees them. So v0.2 isn't marked as latest: v0.1 keeps that mark, and the bundle's workflow, which takes the latest release today, names its version instead. v0.2 also names the v0.1 release when it meets a provider it no longer has.
 3. **Fix 1 to 3.** The new default provider has to come before hosted boxes go.
 4. **Remove,** one pull request each: the browser version and the plugin, the general VM tools, the cloud providers, `ch`, then hosted boxes. Hosted boxes are last because `onctl agent` is tied to them most.
 5. **Fix 4 to 7,** and build the new bundle.
