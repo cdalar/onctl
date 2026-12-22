@@ -219,6 +219,9 @@ func (m tuiModel) infoBlock() []string {
 		busy = append(busy, presentTense(verb)+" "+name)
 	}
 	sort.Strings(busy) // a map's order would shuffle them every spinner frame
+	if len(busy) > 2 { // the names would push the hotkeys off the header
+		busy = append(busy[:1], fmt.Sprintf("+%d more", len(busy)-1))
+	}
 	status := refreshed
 	if len(busy) > 0 {
 		status = m.spin.View() + " " + strings.Join(busy, ", ")
@@ -344,6 +347,11 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 		title += k9s.title.Render("</" + f + ">")
 	}
 	title += k9s.count.Render(fmt.Sprintf("[%d]", len(rows)))
+	if t.view == vmsView {
+		if n := len(m.markedVMs()); n > 0 {
+			title += k9s.count.Render(fmt.Sprintf(" %d selected", n))
+		}
+	}
 	if len(rows) == 0 {
 		msg, resource := t.view.empty, t.view.resource
 		if err := m.listErr[resource]; err != nil {
@@ -398,7 +406,11 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			}
 			cells = append(cells, padRight(c, widths[i]))
 		}
-		plain := " " + strings.Join(cells, "  ")
+		lead := " "
+		if t.view == vmsView && m.marked[row.key] {
+			lead = "*"
+		}
+		plain := lead + strings.Join(cells, "  ")
 		if r == t.cursor {
 			lines = append(lines, k9s.selected.Render(padRight(fit(plain, w), w)))
 			continue
@@ -410,7 +422,10 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 				cells[i] = st.Render(cells[i])
 			}
 		}
-		lines = append(lines, " "+strings.Join(cells, "  "))
+		if lead == "*" {
+			lead, cells[0] = k9s.count.Render(lead), k9s.count.Render(cells[0])
+		}
+		lines = append(lines, lead+strings.Join(cells, "  "))
 	}
 	return title, lines
 }

@@ -62,6 +62,7 @@ var rowKeys = map[string]string{
 	"y":      "json",
 	"ctrl-r": "restart",
 	"ctrl-d": "delete",
+	"space":  "select",   // VMs only: ctrl-d then takes all the selected
 	"d":      "describe", // VMs only: enter is the shell there
 	"+":      "add to project",
 	"←↑↓→":   "move", // Settings: across its boxes, as on Home
@@ -93,7 +94,7 @@ var vmsView = &tableView{
 	empty:    "No VMs yet. Press n to create one.",
 	hotkeys: []hotkey{
 		{"enter", "shell"}, {"n", "new"}, {"a", "agent"}, {"s", "shell"}, {"p", "pause/resume"},
-		{"d", "describe"}, {"y", "json"}, {"ctrl-r", "restart"}, {"ctrl-d", "delete"},
+		{"d", "describe"}, {"y", "json"}, {"ctrl-r", "restart"}, {"space", "select"}, {"ctrl-d", "delete"},
 	},
 	// m.vms is in sortVMs' order: running first, newest first.
 	rows: func(m *tuiModel) []tableRow {

@@ -57,7 +57,8 @@ A key on a row means the same thing in every table, or nothing there:
 | `o` | open PR | | in the browser | |
 | `y` | JSON | raw | raw | raw |
 | `ctrl-r` | restart | | | from its own disk, `fc` only: a dead VM at once, any other after asking |
-| `ctrl-d` | delete | | take the task off the Board (asks; its box stays) | destroy (asks) |
+| `ctrl-d` | delete | | take the task off the Board (asks; its box stays) | destroy (asks): the selected ones, else the cursor's |
+| `space` | select | | | for `ctrl-d`; again unselects, `esc` unselects all |
 
 `d` describes a VM (on VMs `enter` is the shell). Everywhere: `/` filters,
 `:` goes to a table, `?` is help, `R` refreshes, `esc` goes back, `q` quits.
@@ -83,6 +84,12 @@ With the cursor on a VM:
 | `p` | pause it (`onctl pause`), after asking; on a paused VM, resume it (`onctl resume`) |
 | `ctrl-r` | restart it from its own disk (`onctl restart`, `fc` only): a dead VM at once, any other after asking |
 | `ctrl-d` | destroy it (`onctl destroy`), after asking |
+| `space` | select it and move to the next row; `space` again unselects it |
+
+With VMs selected (a `*` before the name, and the count in the title), `ctrl-d`
+destroys all of them, asking once with their names; one that fails stays
+selected. `esc` unselects them all. A selected VM the filter hides is still
+selected. The other keys act on the VM under the cursor only.
 
 ![Describing a VM](/img/tui/describe.png)
 
