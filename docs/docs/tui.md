@@ -78,6 +78,9 @@ like those you made with `onctl create`, under **OTHER VMS**. A VM of your own
 moves to AI SESSIONS once you run an agent on it (`a`). With no AI sessions
 the list has no headings.
 
+The sessions are hidden at first: their heading says how many there are, and
+`x` shows them, or hides them again. `/` finds them either way.
+
 On `boxes` the box's labels say which it is. On other providers it's the
 record `onctl agent` keeps on the machine it ran on (`~/.onctl/agents.json`),
 so a session started from another machine shows under OTHER VMS.
@@ -95,6 +98,7 @@ With the cursor on a VM:
 | `p` | pause it (`onctl pause`), after asking; on a paused VM, resume it (`onctl resume`) |
 | `ctrl-r` | restart it from its own disk (`onctl restart`, `fc` only): a dead VM at once, any other after asking |
 | `ctrl-d` | destroy it (`onctl destroy`), after asking |
+| `x` | show or hide the AI sessions |
 | `space` | select it and move to the next row; `space` again unselects it |
 
 With VMs selected (a `*` before the name, and the count in the title), `ctrl-d`
