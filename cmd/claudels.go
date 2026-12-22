@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	"github.com/cdalar/onctl/pkg/backlog"
+	"github.com/cdalar/onctl/pkg/board"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
@@ -73,14 +73,14 @@ func (s session) cells() []string {
 	return []string{repo, s.Box, task, s.State, age}
 }
 
-// sessions are agent ls' rows: runs, each with the task whose run is on
-// its box (from items); working first (not waiting for you, no error),
-// then the newest.
-func sessions(runs []boxrun.Run, items []*backlog.Item) []session {
-	tasks := map[string]*backlog.Item{}
-	for _, it := range items {
-		if r := it.Current(); r != nil {
-			tasks[r.Box] = it
+// sessions are agent ls' rows: runs, each with the Board's task on its
+// box (from tasks); working first (not waiting for you, no error), then
+// the newest.
+func sessions(runs []boxrun.Run, tasks []*board.Task) []session {
+	byBox := map[string]*board.Task{}
+	for _, t := range tasks {
+		if t.Box != "" && t.State == board.Working {
+			byBox[t.Box] = t
 		}
 	}
 	out := make([]session, 0, len(runs))
@@ -93,13 +93,10 @@ func sessions(runs []boxrun.Run, items []*backlog.Item) []session {
 		default:
 			s.State = "?"
 		}
-		if it := tasks[r.Box]; it != nil {
-			s.Task = it.ID
+		if t := byBox[r.Box]; t != nil {
+			s.Task = t.ID
 			if s.Repo == "" {
-				s.Repo = it.Repo
-			}
-			if s.Started.IsZero() {
-				s.Started = it.Current().Started
+				s.Repo = t.Repo
 			}
 		}
 		out = append(out, s)
@@ -122,19 +119,19 @@ func agentList(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := backlogCtx(cmd.Context())
+	ctx, cancel := context.WithTimeout(cmd.Context(), time.Minute)
 	defer cancel()
 	runs, err := runsSource().List(ctx)
 	if err != nil {
 		return err
 	}
-	var items []*backlog.Item
-	if q, err := backlogLocal().Load(ctx); err != nil {
+	var tasks []*board.Task
+	if f, err := loadBoard(); err != nil {
 		fmt.Fprintf(os.Stderr, "Reading the Board's tasks: %v (TASK shows -)\n", err)
 	} else {
-		items = q.Items
+		tasks = f.Tasks
 	}
-	rows := sessions(runs, items)
+	rows := sessions(runs, tasks)
 	if asJSON {
 		return printJSON(rows)
 	}

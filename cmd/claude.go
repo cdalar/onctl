@@ -348,11 +348,10 @@ func claudeOptions(cmd *cobra.Command, env, apiKey string, args []string) boxrun
 		Handoff: claudeHandoff, Prompt: claudePrompt, Args: args, Detach: claudeDetach,
 		Force: claudeForce, Uploads: boxrun.TerminalUploads(os.Stderr),
 		Command: providerHint("onctl agent"), Destroy: providerHint("onctl destroy"),
-		Progress: os.Stderr, Terminal: terminal,
+		AttachArgs: attachArgs(cmd),
+		Progress:   os.Stderr, Terminal: terminal,
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		o.GitHubLog = filepath.Join(home, ".onctl", "claude", "github.log")
-	}
+	o.GitHubLog = githubLogPath()
 	if claudeAuth == claudeAuthAuto {
 		o.LoginHint = "Log Claude in on the box with /login -- or run onctl agent login once, and every box's Claude is logged in."
 	}

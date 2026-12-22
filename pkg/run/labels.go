@@ -32,6 +32,17 @@ const (
 	RunRepo    = "repo"    // repositories cloned from GitHub
 )
 
+// Run kinds of an unattended run (--task, --issue, --pr).
+const (
+	RunCode   = "code"   // a new branch, ending in a pull request
+	RunChange = "change" // on a pull request's branch: the changes asked for
+)
+
+// PauseWhenDone is how long a finished unattended run's box may go unused
+// before the boxes server pauses it, so a box someone is looking into
+// isn't paused under them (LabelPauseWhenDone).
+const PauseWhenDone = "10m"
+
 // maxLabel is the longest value the server keeps for a label.
 const maxLabel = 255
 

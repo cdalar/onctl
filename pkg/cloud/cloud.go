@@ -86,6 +86,9 @@ type Vm struct {
 	Provider string
 	// Cost is the cost of the vm
 	Cost CostStruct
+	// Labels are the VM's key/value tags, from boxes only: what tells a
+	// box onctl agent made (run.LabelRun) from any other.
+	Labels map[string]string `json:"-" yaml:"-"`
 	// KernelImage, DiskMiB and OS are per-VM choices a local VMM takes at
 	// Deploy instead of its configured default: fc boots KernelImage and
 	// grows the rootfs to DiskMiB; ch boots a Windows guest when OS is

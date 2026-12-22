@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/cloud"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
 // The tui's resource views, k9s-style: each is a table over one of the
@@ -22,7 +23,7 @@ type tableRow struct {
 	key     string
 	cells   []string
 	state   string
-	heading bool // a group's title (the Board's NEEDS YOU, ...): the cursor passes over it
+	heading bool // a group's title (Settings' AGENT, VMs' AI SESSIONS, ...): the cursor passes over it
 }
 
 // hotkey is one entry of the header's legend and the help page.
@@ -58,16 +59,15 @@ var rowKeys = map[string]string{
 	"s":      "shell",
 	"u":      "use",
 	"p":      "pause/resume",
-	"m":      "merge",
-	"r":      "redo",
-	"P":      "push+PR",
 	"o":      "open PR",
 	"y":      "json",
 	"ctrl-r": "restart",
 	"ctrl-d": "delete",
+	"space":  "select",   // VMs only: ctrl-d then takes all the selected
 	"d":      "describe", // VMs only: enter is the shell there
 	"+":      "add to project",
-	"L":      "start log", // Board: what a session printed starting (l is right, as in vi)
+	"x":      "AI sessions", // VMs only: shows or hides them
+	"←↑↓→":   "move",        // Settings: across its boxes, as on Home
 }
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is
@@ -96,25 +96,72 @@ var vmsView = &tableView{
 	empty:    "No VMs yet. Press n to create one.",
 	hotkeys: []hotkey{
 		{"enter", "shell"}, {"n", "new"}, {"a", "agent"}, {"s", "shell"}, {"p", "pause/resume"},
-		{"d", "describe"}, {"y", "json"}, {"ctrl-r", "restart"}, {"ctrl-d", "delete"},
+		{"d", "describe"}, {"y", "json"}, {"ctrl-r", "restart"}, {"space", "select"}, {"ctrl-d", "delete"},
+		{"x", "AI sessions"},
 	},
-	// m.vms is in sortVMs' order: running first, newest first.
+	// A group's heading stays over its rows that match the / filter.
+	ownFilter: true,
+	// The VMs onctl agent ran on, then the others, each under a heading;
+	// no headings when there are no sessions to tell apart. The sessions'
+	// is only their count until x shows them, or a filter looks for one:
+	// they're running all the same, so never hidden without a word. m.vms
+	// is in sortVMs' order: running first, newest first.
 	rows: func(m *tuiModel) []tableRow {
-		var rows []tableRow
+		var agents, others []tableRow
 		for i := range m.vms {
 			vm := &m.vms[i]
 			state := vm.Status
 			if v, ok := m.pending[vm.Name]; ok {
 				state = presentTense(v)
 			}
-			rows = append(rows, tableRow{
+			row := tableRow{
 				key:   vm.Name,
 				state: vm.Status,
 				cells: []string{vm.Name, state, orDash(vm.IP), orDash(vm.Type), orDash(vm.Image), orDash(vm.Location), vmAge(vm.CreatedAt), costPerHour(*vm)},
-			})
+			}
+			if m.agentVMs[vm.Name] {
+				agents = append(agents, row)
+			} else {
+				others = append(others, row)
+			}
+		}
+		filter := m.filter.Value()
+		if len(agents) == 0 {
+			return filterRows(others, filter)
+		}
+		var rows []tableRow
+		if !m.showAgents && strings.TrimSpace(filter) == "" {
+			rows = append(rows, tableRow{key: "g:AI SESSIONS", heading: true, cells: []string{fmt.Sprintf("AI SESSIONS (%d) hidden, x shows them", len(agents))}})
+			agents = nil
+		}
+		for _, g := range []struct {
+			title string
+			rows  []tableRow
+		}{{"AI SESSIONS", agents}, {"OTHER VMS", others}} {
+			if shown := filterRows(g.rows, filter); len(shown) > 0 {
+				rows = append(rows, tableRow{key: "g:" + g.title, heading: true, cells: []string{fmt.Sprintf("%s (%d)", g.title, len(shown))}})
+				rows = append(rows, shown...)
+			}
 		}
 		return rows
 	},
+}
+
+// agentRegistry is the VMs onctl agent ran on from this machine. A
+// variable for tests.
+var agentRegistry = boxrun.ReadRegistry
+
+// agentVMs are the names of the vms onctl agent ran on: those whose
+// labels say so (boxes), or that this machine's registry has.
+func agentVMs(vms []cloud.Vm) map[string]bool {
+	reg := agentRegistry()
+	out := map[string]bool{}
+	for _, vm := range vms {
+		if _, ok := reg[vm.Name]; ok || vm.Labels[boxrun.LabelRun] != "" {
+			out[vm.Name] = true
+		}
+	}
+	return out
 }
 
 // providersView is the provider pick: `:provider` with no name (k9s's

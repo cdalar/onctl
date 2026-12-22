@@ -68,9 +68,7 @@ func TestTUISettingsAzureDevOps(t *testing.T) {
 	}
 	m := listed(t, tuiFixture(), 160, 40)
 	_ = m.openView(settingsView)
-	for m.currentRow().key != azureSetting {
-		m, _ = press(t, m, "j")
-	}
+	m.top().selected = azureSetting
 	m, _ = press(t, m, "enter")
 	m = typeIn(t, m, "https://ado.internal/c/p/_git/r")
 	m, _ = press(t, m, "enter")

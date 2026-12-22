@@ -18,6 +18,9 @@ func TestSessionAttachHint(t *testing.T) {
 	assert.Equal(t, "onctl -p ac agent --box b1", s.attachHint())
 	s.o.AttachHint = "onctl agent --repo o/r"
 	assert.Equal(t, "onctl agent --repo o/r", s.attachHint())
+	// Without its flags, coming back to OpenCode's box starts Claude Code.
+	s.o.AttachArgs = []string{"--agent", "opencode", "--llm-base-url", "http://llm:8080"}
+	assert.Equal(t, "onctl agent --repo o/r --agent opencode --llm-base-url http://llm:8080", s.attachHint())
 }
 
 // A box the project never reached, or a project that isn't a repository,

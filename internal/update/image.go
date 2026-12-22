@@ -16,8 +16,12 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
-// versionLabel is the release an image holds (scripts/release-image.sh).
-const versionLabel = "org.opencontainers.image.version"
+// versionLabel is the release an image holds, and revisionLabel the
+// commit it was built from (scripts/release-image.sh).
+const (
+	versionLabel  = "org.opencontainers.image.version"
+	revisionLabel = "org.opencontainers.image.revision"
+)
 
 // latestFromImage is the release repo's :latest holds.
 func latestFromImage(ctx context.Context, client *http.Client, repo string) (string, error) {
@@ -32,6 +36,21 @@ func latestFromImage(ctx context.Context, client *http.Client, repo string) (str
 		return "", fmt.Errorf("%s:latest has no release in its %s label (%q)", repo, versionLabel, version)
 	}
 	return version, nil
+}
+
+// edgeFromImage is the commit repo's :edge was built from, "" when the
+// image doesn't say: those pushed before the revision label was added.
+func edgeFromImage(ctx context.Context, client *http.Client, repo string) (string, error) {
+	ctx, cancel := withClientTimeout(ctx, client)
+	defer cancel()
+	_, cfg, err := pullImage(ctx, repo, EdgeTag)
+	if err != nil {
+		return "", err
+	}
+	if rev := cfg.Config.Labels[revisionLabel]; reCommit.MatchString(rev) {
+		return rev, nil
+	}
+	return "", nil
 }
 
 // binaryFromImage is the onctl binary in repo:tag for this platform.

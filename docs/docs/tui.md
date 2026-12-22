@@ -19,12 +19,13 @@ onctl --help             # the commands
 `onctl` opens on Home: a tile per view -- `:repos`, `:board` and `:vms`
 -- each with a live count. `enter` on a tile opens the
 view; `esc` from a view comes back to Home, and `esc` on Home stays there;
-`q` quits. The agent sessions aren't polled until the Board is
+`q` quits. The agents' boxes aren't polled until the Board is
 opened, so a session of the tui that only looks at VMs never connects to a box.
 
 Settings isn't a tile: `,` opens it from anywhere (`:settings` too), over the
 page you're on, and `esc` comes back to that page. The header shows the
-provider and the agent, so you see what's set without opening it.
+provider, the agent and its LLM (Anthropic, or the LLM server Settings name,
+which Claude Code uses too), so you see what's set without opening it.
 
 ![onctl tui: the VMs view](/img/tui/vms.png)
 
@@ -46,25 +47,18 @@ back a page; `q` or `ctrl-c` quits.
 
 A key on a row means the same thing in every table, or nothing there:
 
-| Key | Means | Repos: a repo | Repos: a project | Board | VMs |
-|---|---|---|---|---|---|
-| `enter` | open | details | details | attach to a session; a task's details | shell, as `s` |
-| `n` | new | a task on it | a task on it | a task | a VM (the create form) |
-| `a` | agent | on a box (asks which) | on a box, every repository | pick up a queued task: its session starts without you, `enter` attaches | on the VM |
-| `s` | shell | | | | `onctl ssh` |
-| `u` | use | its project active | make it the active project | | |
-| `p` | pause / resume | | | | pause a running VM (asks), resume a paused one |
-| `m` | merge | | | a READY pull request (asks) | |
-| `r` | redo | | | a session on the pull request's branch, asked what to change | |
-| `P` | push + PR | | | push a session's branch, `gh pr create` | |
-| `o` | open PR | | | in the browser | |
-| `L` | start log | | | what a session printed while starting, as it comes | |
-| `y` | JSON | raw | raw | raw | raw |
-| `+` | add to project | asks which project; a run adds it, modules and notes, in a pull request | | | |
-| `ctrl-r` | restart | | | | from its own disk, `fc` only: a dead VM at once, any other after asking |
-| `ctrl-d` | delete | | | a session's box, or close the task (asks) | destroy (asks) |
-
-`→` and `←` open and close a project's group in Repos.
+| Key | Means | Repos | Board | VMs |
+|---|---|---|---|---|
+| `enter` | open | details | the task's agent: attach, or start one on a new box | shell, as `s` |
+| `n` | new | a task on it | a task | a VM (the create form) |
+| `a` | agent | on a box (asks which) | | on the VM |
+| `s` | shell | | | `onctl ssh` |
+| `p` | pause / resume | | | pause a running VM (asks), resume a paused one |
+| `o` | open PR | | in the browser | |
+| `y` | JSON | raw | raw | raw |
+| `ctrl-r` | restart | | | from its own disk, `fc` only: a dead VM at once, any other after asking |
+| `ctrl-d` | delete | | take the task off the Board (asks; its box stays) | destroy (asks): the selected ones, else the cursor's |
+| `space` | select | | | for `ctrl-d`; again unselects, `esc` unselects all |
 
 `d` describes a VM (on VMs `enter` is the shell). Everywhere: `/` filters,
 `:` goes to a table, `?` is help, `R` refreshes, `esc` goes back, `q` quits.
@@ -76,6 +70,20 @@ Settings can have an `fc` host restart its dead VMs whenever it boots.
 `:vms web` opens a table already filtered.
 
 ![Filtering the VMs view](/img/tui/filter.png)
+
+## AI sessions and other VMs
+
+`:vms` lists the VMs `onctl agent` ran on under **AI SESSIONS**, and the rest,
+like those you made with `onctl create`, under **OTHER VMS**. A VM of your own
+moves to AI SESSIONS once you run an agent on it (`a`). With no AI sessions
+the list has no headings.
+
+The sessions are hidden at first: their heading says how many there are, and
+`x` shows them, or hides them again. `/` finds them either way.
+
+On `boxes` the box's labels say which it is. On other providers it's the
+record `onctl agent` keeps on the machine it ran on (`~/.onctl/agents.json`),
+so a session started from another machine shows under OTHER VMS.
 
 ## Working on a VM
 
@@ -90,6 +98,13 @@ With the cursor on a VM:
 | `p` | pause it (`onctl pause`), after asking; on a paused VM, resume it (`onctl resume`) |
 | `ctrl-r` | restart it from its own disk (`onctl restart`, `fc` only): a dead VM at once, any other after asking |
 | `ctrl-d` | destroy it (`onctl destroy`), after asking |
+| `x` | show or hide the AI sessions |
+| `space` | select it and move to the next row; `space` again unselects it |
+
+With VMs selected (a `*` before the name, and the count in the title), `ctrl-d`
+destroys all of them, asking once with their names; one that fails stays
+selected. `esc` unselects them all. A selected VM the filter hides is still
+selected. The other keys act on the VM under the cursor only.
 
 ![Describing a VM](/img/tui/describe.png)
 
@@ -109,16 +124,13 @@ switches without it. `:help` and `:q` are the rest.
 The provider's images and sizes, the ones `--image` and `--type` take, are
 `onctl images` and `onctl sizes`; the create form (`n`) offers them too.
 
-- `:repos` lists the GitHub repositories `gh`'s account can reach, with
-  your projects as their groups. A project is a repository named
-  `<name>-project`, confirmed by its `project.yaml` (see
-  [Working on a project](./agent#working-on-a-project)); its row heads the
-  repositories it names, and the repositories in no project come last,
-  newest push first. `→` opens a group, `←` closes it; only the active
-  project's is open at the start. `/` looks inside closed groups too. Once
-  the Board has been listed, a project's row also says what of it is on the
-  Board: `onctl (1 repo; 1 need you, 2 working)`. With no projects it's a
-  flat list.
+- `:repos` lists the repositories of one forge, Settings' Repos from:
+  GitHub's, those `gh`'s account can reach, or those of the Azure DevOps
+  collections named in Settings. Unset, it is Azure DevOps when collections
+  are named, else GitHub. The other forge isn't asked. It is one flat
+  list, newest push first; a `<name>-project` repository is a row like any
+  other (projects are on the command line: `onctl project`, `onctl agent
+  --project`).
 
   On a repository, `enter` shows its details. `a` runs
   `onctl agent --repo owner/name`: a box on this provider with the
@@ -126,53 +138,38 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   new one (`<name>-<word>-<word>-<id>`), so two pieces of work on a
   repository never share a box, kept when the agent exits for `:vms` to
   pause or destroy; or `r`, the repository's own box, `claude-<name>`, which
-  later `a`s come back to. `n` queues a task on it.
+  later `a`s come back to. `n` adds a task on it to the Board.
 
-  On a project, `enter` shows its repositories and which notes are out of
-  date: code under them changed since they were checked, or there are none
-  yet. `u` makes it the active project, marked `●` and shown on the header
-  (`onctl project use` sets the same), and the Board's tasks the project's
-  backlog; `u` on it again makes none active. `a` starts the agent on a box
-  with all of the project's repositories cloned, asking for a new box or
-  the project's own, `claude-<name>-project`. `n` queues a task on the
-  project's backlog, active or not, asking which of its repositories first.
+  A repository on Azure DevOps needs no project, and no GitHub login: `a`
+  works on it the same way. Settings' Network row decides whether its box goes
+  through sandbox-proxy, which keeps the Azure DevOps token on the host. `n`
+  adds a task on it to the Board too.
 
 ![The GitHub repos view](/img/tui/repos.png)
 
-- `:board` is the tasks (`onctl backlog`'s open items) and the agent
-  sessions working on them, grouped by what they need:
+- `:board` is the tasks in `~/.onctl/board.json`, one row each, in the
+  file's order, and nothing else (`onctl board` is the same file on the
+  command line). A task is a repository and what to do there; STATE is the
+  file's: `todo` (no box yet), `working` (a box is on it) or `done`. On a
+  working task the Board also says what its box says: `waiting for you`,
+  or `box gone`.
 
-  | Group | What's in it |
-  |---|---|
-  | NEEDS YOU | a session waiting for an answer, a pull request whose CI failed or that conflicts, a task's note |
-  | READY | a pull request whose CI passed, with no session at work on it |
-  | WORKING | sessions running, yours with no task (`●`) too; pull requests whose CI is running |
-  | QUEUED | tasks no session has picked up |
+  `enter` takes you to the task's agent. When its box is there, it
+  attaches; otherwise it starts a new box with the task as the agent's
+  first message, writes the box into the file, and attaches. Detach
+  (`ctrl-b q` in herdr) and the agent keeps working; `enter` again comes
+  back. A start that ends with no box puts the task back to `todo`, with
+  why. `n` adds a task, on the repository you pick in `:repos` (`enter`),
+  GitHub or Azure DevOps. `o` opens the pull request the agent opened:
+  its box reports it, and the Board writes it into the task, so it stays
+  when the box goes. `ctrl-d` takes a task off the Board (asking first);
+  its box stays, for `:vms`. Nothing starts on its own, and nothing is
+  asked of GitHub.
 
-  onctl only reads here: the tasks, the sessions on their boxes, and each
-  pull request's checks on GitHub. Nothing starts on its own. `n` queues a
-  task on one of the active project's repositories (asking which), or with
-  no active project on the one you pick in `:repos` (`enter`). A long
-  description gets a short title, which is all the Board and the task's
-  issue title show: the LLM server in Settings writes it, else
-  `claude -p` on this machine, else it is the description's first
-  sentence. The agent gets the title and the whole description. `a` on a
-  queued task picks it up: a session on a new box with the task as its
-  first message, started without you. You stay on the Board, and `enter`
-  on its row attaches, to watch the agent or talk to it (`ctrl-b q` comes
-  back). It keeps this terminal's GitHub token (`ONCTL_GITHUB_TOKEN`, else
-  `gh`'s) on its box to push and open its pull request; with neither, `P`
-  does it from here. While it starts, its row is under WORKING with how far
-  it has got (`starting: cloning …`), and `L` shows the whole start log as it
-  comes. If that session fails to start, its run is
-  recorded as failed with why, and the task goes back to QUEUED. `enter` attaches to a session, or shows a
-  task. `m` squash-merges a READY pull request at the commit CI passed on
-  (asking first). `r` asks what to change and starts a session on the pull
-  request's branch. `ctrl-d` deletes a session's box, or closes a task
-  (asking first). The sessions are polled on every refresh once the Board
-  has been opened, and a desktop notification goes out when an agent
-  starts waiting for you; the tasks and pull requests are listed when it
-  opens, after an action, on `R`, and every minute while it shows.
+  The boxes are polled on every refresh once the Board has been opened, and
+  a desktop notification goes out when an agent starts waiting for you.
+  The first time, with no `board.json` yet, the open tasks of the older
+  backlog files (`~/.onctl/backlog.json` and each project's) are copied in.
 - Settings (`,`, or `:settings`) shows where boxes are made and what runs on them: the
   provider, the agent (Claude Code or OpenCode), your own LLM server and
   model, whether the API key (`ONCTL_LLM_API_KEY`) is set, the network
@@ -184,8 +181,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   row and writes it to that file, its comments kept. On the Provider row it
   opens the provider pick. On the File row it opens that file in your editor
   (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
-  you quit it. The API key is never written. The Azure DevOps row is the
-  collections to look for projects in; the login row under it says where the
+  you quit it. The API key is never written. Repos from is `github` or
+  `azure`, in `repos.from`. The Azure DevOps row is the
+  collections whose repositories `:repos` lists; the login row under it says where the
   login comes from, and `enter` there checks it
   (see [Azure DevOps access](./agent#azure-devops-access)).
 - Start at boot, in Settings, is for the `fc` provider: no Firecracker VM

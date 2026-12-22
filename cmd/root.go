@@ -65,9 +65,10 @@ var (
 			if cmd.Parent().Name() == offlineBundleName {
 				return nil
 			}
-			// The backlog is a file or a forge's issues: it needs no provider.
-			if isBacklogCommand(cmd) {
-				return resolveBacklogProject(cmd.Context())
+			// The Board is a file here: only open, which starts or attaches
+			// to an agent, needs a provider -- onctl agent's.
+			if isBoardCommand(cmd) && cmd.Name() != "open" {
+				return nil
 			}
 			// onctl project lists GitHub's repositories and keeps a file here.
 			if cmd == projectCmd || cmd.Parent() == projectCmd {
@@ -78,7 +79,7 @@ var (
 			if cmd == harnessCmd || cmd.Parent() == harnessCmd {
 				return nil
 			}
-			if isClaudeCommand(cmd) {
+			if isClaudeCommand(cmd) || isBoardCommand(cmd) {
 				providerFlag = claudeProvider(providerFlag, os.Getenv("ONCTL_CLOUD"))
 			} else {
 				useSavedProvider()
@@ -143,6 +144,7 @@ func InterruptHandled() bool { return interruptHandled.Load() }
 func Execute() error {
 	log.Println("[DEBUG] Args: " + strings.Join(os.Args, ","))
 	notice := startUpdateNotice(os.Args[1:])
+	cleanOnctlDir(os.Stderr)
 	err := rootCmd.Execute()
 	notice(os.Stderr)
 	return err
@@ -273,15 +275,13 @@ func isClaudeCommand(cmd *cobra.Command) bool {
 	return false
 }
 
-// isBacklogCommand reports whether cmd is onctl backlog or one of its
-// subcommands.
-func isBacklogCommand(cmd *cobra.Command) bool {
-	for c := cmd; c != nil; c = c.Parent() {
-		if c == backlogCmd {
-			return true
-		}
+// isBoardCommand reports whether cmd is onctl board or one of its
+// subcommands; by name, as board open refers back to rootCmd.
+func isBoardCommand(cmd *cobra.Command) bool {
+	if p := cmd.Parent(); p != nil && p.Name() == "board" {
+		cmd = p
 	}
-	return false
+	return cmd.Name() == "board" && cmd.Parent() != nil && !cmd.Parent().HasParent()
 }
 
 // useSavedProvider makes the provider last picked in the tui the one a

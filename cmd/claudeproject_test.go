@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/cdalar/onctl/pkg/forge"
-	"github.com/cdalar/onctl/pkg/project"
 	"io/fs"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/cdalar/onctl/pkg/forge"
+	"github.com/cdalar/onctl/pkg/project"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/stretchr/testify/assert"
@@ -262,7 +263,7 @@ func TestProjectSession(t *testing.T) {
 	assert.Contains(t, p, "/root/workspace/web-project is a clone of acme/web-project")
 	assert.Contains(t, p, "acme/web, module auth: 1 file(s) changed since old")
 	assert.Contains(t, p, "For acme/api that commit is head2.")
-	assert.Contains(t, p, "gh api repos/acme/web-project/issues")
+	assert.NotContains(t, p, "gh api", "its tasks are kept on this machine: an issue would never be read")
 }
 
 // --repo narrows a project's session, and the way back says so: without

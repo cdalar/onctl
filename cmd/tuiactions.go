@@ -324,6 +324,8 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch {
 		case m.filter.Value() != "":
 			m.filter.SetValue("")
+		case t.view == vmsView && len(m.markedVMs()) > 0:
+			clear(m.marked)
 		case len(m.pages) > 1:
 			m.pop()
 		}
@@ -356,6 +358,26 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "n":
 			return m.openCreate("", "")
+		case " ":
+			// Select the row's VM, or not any more, and go on to the next.
+			if r := m.currentRow(); r != nil {
+				if m.marked[r.key] {
+					delete(m.marked, r.key)
+				} else {
+					m.marked[r.key] = true
+				}
+				m.move(1)
+			}
+			return m, nil
+		case "x":
+			m.showAgents = !m.showAgents
+			if !m.showAgents {
+				// ctrl-d mustn't be about VMs just put out of sight.
+				for name := range m.agentVMs {
+					delete(m.marked, name)
+				}
+			}
+			return m, nil
 		case "d":
 			return m.describe()
 		case "y":
@@ -555,13 +577,9 @@ func (m *tuiModel) pushHelp() {
 	}
 	if v == reposView {
 		lines = append(lines, "", "Repos",
-			"  The repositories gh's account can reach (gh api user/repos), with your projects as their groups:",
-			"  a project's row heads its repositories (→ opens it, ← closes it; the active project's is open),",
-			"  and the repositories in no project come last, newest push first. / looks inside closed groups too.",
-			"  On a project's row: enter its details and which notes are out of date, n a task on its backlog",
-			"  (asking which repository), a the agent on a box with all of them cloned (`onctl agent --project`),",
-			"  u makes it the active project (● and Project: on the header; :backlog is its backlog).",
-			"  On a repository: enter its details, n a task on it, u its project active, and",
+			"  The repositories of Settings' Repos from: gh's account's (gh api user/repos), or the Azure DevOps",
+			"  collections' in Settings, one flat list, newest push first.",
+			"  On a repository: enter its details, n a task on it on the Board, and",
 			"  a, an agent on a box: `onctl agent --repo owner/name` on this provider, a box with the repo",
 			"  cloned on a new onctl/... branch and you attached to the agent in herdr. It asks which box: n, a new one",
 			"  (<name>-<word>-<word>-<id>, so two pieces of work never share a box; kept when the agent exits, for :vms",
@@ -570,19 +588,15 @@ func (m *tuiModel) pushHelp() {
 	}
 	if v == boardView {
 		lines = append(lines, "", "Board",
-			"  The tasks (the active project's backlog, `onctl backlog`) and the agent sessions working on them, grouped:",
-			"  NEEDS YOU (a session waiting for an answer, a pull request whose CI failed or that conflicts),",
-			"  READY (CI passed and no session at work), WORKING (sessions running, yours too), QUEUED (no session yet).",
-			"  onctl only reads here: the tasks, the sessions on their boxes (polled over ssh, herdr's status), and each",
-			"  pull request's checks on GitHub. Nothing starts on its own.",
-			"  n queues a task (which repo: the active project's, or one picked in :repos). a on a task with no session (queued,",
-			"  or its box gone) starts one on a new box with the task as its first message, without you: you stay here,",
-			"  and enter on its row attaches, to watch or talk to it (herdr: ctrl-b q comes back).",
-			"  enter attaches to a session, or shows a task; m squash-merges a READY pull request at the commit CI",
-			"  passed on (asking first); r asks what to change and starts a session on the pull request's branch;",
-			"  P pushes a session's branch and runs gh pr create --fill; o opens the pull request; ctrl-d deletes a",
-			"  session's box, or closes a task (asking first). Once the Board has been opened the sessions are polled",
-			"  on every refresh, and a desktop notification goes out when an agent starts waiting for you.")
+			"  The tasks in ~/.onctl/board.json (`onctl board`), one row each, and nothing else. STATE is the file's:",
+			"  todo (no box yet), working (a box is on it), done; on a working task, what its box says too:",
+			"  waiting for you, or box gone. Nothing starts on its own.",
+			"  enter takes you to the task's agent: attached to its box when that's there, else a new box with",
+			"  the task as the agent's first message, written into the file, and attached (herdr: ctrl-b q",
+			"  detaches; the agent keeps working). n adds a task (picking the repo in :repos); o opens the pull",
+			"  request the agent opened, which its box reports and the Board writes into the task; ctrl-d takes",
+			"  a task off the Board (asking first; its box stays, for :vms). Once the Board has been opened the",
+			"  boxes are polled on every refresh, and a desktop notification goes out when an agent starts waiting.")
 	}
 	if v == settingsView {
 		lines = append(lines, "", "Settings",
@@ -591,16 +605,21 @@ func (m *tuiModel) pushHelp() {
 			"  ONCTL_EGRESS, ONCTL_AGENT_BIN), which beats the agent: section of the onctl.yaml on the File row.",
 			"  enter changes a row: the Provider opens the provider pick (as :provider), the rest are written",
 			"  to onctl.yaml, its comments kept. The API key is ONCTL_LLM_API_KEY's only: never written to a file.",
-			"  Azure DevOps is the collections to look for projects in. Its login is this terminal's: ONCTL_ADO_PAT,",
+			"  Repos from is whose repositories :repos shows: GitHub's or Azure DevOps'.",
+			"  Azure DevOps is the collections whose repositories :repos lists. Its login is this terminal's: ONCTL_ADO_PAT,",
 			"  else the one git has stored for the server, else az login's; enter on that row checks it.")
 	}
 	if v == vmsView {
 		lines = append(lines, "", "VMs",
+			"  The VMs `onctl agent` ran on are under AI SESSIONS, the rest under OTHER VMS (no headings without sessions).",
+			"  The sessions are hidden, only counted, until x shows them (x again hides them); / finds them either way.",
 			"  Running first, newest first. enter and s run `onctl ssh <vm>`; d describes the VM;",
 			"  a runs `onctl agent --box <vm>` (a coding agent on the VM, with this directory's project);",
 			"  n runs `onctl create` in the foreground with what the form asks;",
 			"  p pauses a running VM, after asking (`onctl pause`: a snapshot, then the server is deleted, on Hetzner),",
 			"  and resumes a paused one (`onctl resume`); ctrl-d is `onctl destroy`, and asks first.",
+			"  space selects a VM (* before its name), space again unselects it, esc unselects all; with VMs selected,",
+			"  ctrl-d destroys those, asking once, instead of the one under the cursor. The other keys stay the cursor's.",
 			"  ctrl-r restarts a VM from its own disk (`onctl restart`, fc only): a dead one at once, any other after asking.")
 	}
 	m.push(page{kind: pageText, title: "help", lines: lines})
@@ -674,14 +693,32 @@ func (m tuiModel) act(vm *cloud.Vm, verb string, wantRank int, fn func() (string
 	m.pending[name] = verb
 	run := func() tea.Msg {
 		result, err := fn()
-		return tuiActionMsg{name: name, verb: verb, err: err, result: result}
+		// relist: with several VMs destroyed at once, the listing in flight
+		// when the last is done may still have it.
+		return tuiActionMsg{name: name, verb: verb, err: err, result: result, relist: "vms"}
 	}
 	return m, tea.Batch(run, m.say("%s %s…", presentTense(verb), name), m.spinIfBusy())
 }
 
-// askDestroy is destroy's confirmation, then the call it makes.
+// askDestroy is destroy's confirmation, then the call it makes: for the
+// VMs selected in the table, else the page's VM.
 func (m tuiModel) askDestroy() (tea.Model, tea.Cmd) {
 	vm := m.currentVM()
+	if marked := m.markedVMs(); m.top().kind == pageTable && len(marked) > 0 {
+		vm = marked[0]
+		var idle []*cloud.Vm // those nothing is being done to already
+		for _, v := range marked {
+			if _, ok := m.pending[v.Name]; !ok {
+				idle = append(idle, v)
+			}
+		}
+		if len(idle) > 1 {
+			return m.askDestroyAll(idle)
+		}
+		if len(idle) == 1 {
+			vm = idle[0]
+		}
+	}
 	if vm == nil {
 		return m, nil
 	}
@@ -704,6 +741,46 @@ func (m tuiModel) askDestroy() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.act(vm, "destroy", -1, destroyCall(m.c, name, snapshot))
+	})
+	return m, nil
+}
+
+// destroyListed is how many VMs the question about several names, so its
+// buttons stay on a small screen.
+const destroyListed = 12
+
+// askDestroyAll asks once about several VMs, then destroys each as
+// askDestroy would.
+func (m tuiModel) askDestroyAll(vms []*cloud.Vm) (tea.Model, tea.Cmd) {
+	var names []string
+	snapshots := 0
+	for _, vm := range vms {
+		names = append(names, vm.Name)
+		if m.isSnapshot(vm) {
+			snapshots++
+		}
+	}
+	listed := strings.Join(names[:min(len(names), destroyListed)], ", ")
+	if more := len(names) - destroyListed; more > 0 {
+		listed += fmt.Sprintf(" and %d more", more)
+	}
+	body := append(wrapLines(listed, m.alertWidth()), "", "This will permanently destroy these VMs and all their data.")
+	if snapshots > 0 {
+		body = append(body, fmt.Sprintf("%d paused: only a snapshot is left, and it is deleted.", snapshots))
+	}
+	body = append(body, "This cannot be undone.")
+	m.ask(fmt.Sprintf("Destroy %d VMs?", len(names)), body, func(m tuiModel) (tea.Model, tea.Cmd) {
+		var cmds []tea.Cmd
+		for _, name := range names {
+			vm := m.vm(name)
+			if vm == nil || m.pending[name] != "" {
+				continue // gone, or being worked on, since the question
+			}
+			next, cmd := m.act(vm, "destroy", -1, destroyCall(m.c, name, m.isSnapshot(vm)))
+			m = next.(tuiModel)
+			cmds = append(cmds, cmd)
+		}
+		return m, tea.Batch(append(cmds, m.say("destroying %d VMs…", len(cmds)))...)
 	})
 	return m, nil
 }

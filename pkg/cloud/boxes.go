@@ -76,6 +76,7 @@ func mapBoxesVM(b boxesapi.VM) Vm {
 		SSHPort:   22,
 		CreatedAt: b.CreatedAt,
 		Provider:  "boxes",
+		Labels:    b.Labels,
 	}
 }
 

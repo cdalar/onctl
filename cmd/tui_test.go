@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/cloud"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -899,7 +901,7 @@ func TestTUIRepos(t *testing.T) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
 	view := m.View()
-	for _, want := range []string{"Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<a>", "agent", "<n>", "new", "<u>", "use"} {
+	for _, want := range []string{"Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<a>", "agent", "<n>", "new"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}
@@ -930,13 +932,6 @@ func TestTUIRepos(t *testing.T) {
 		t.Errorf("json page: title=%q\n%s", m.top().title, m.View())
 	}
 	m, _ = press(t, m, "esc")
-	// u makes a project active; this repository is in none.
-	m, _ = press(t, m, "u")
-	if m.dialog == nil || !m.flashErr || !strings.Contains(m.flash, "in none") {
-		t.Errorf("u on a repo in no project: flash=%q", m.flash)
-	}
-	m = ack(t, m)
-	m.flash = ""
 	// a asks which box -- a new one, or the repo's own, claude-onctl,
 	// not made yet here -- and esc cancels; n or r hands the terminal to
 	// onctl agent --repo. The VM keys do nothing here (there's no VM
@@ -1468,10 +1463,10 @@ func TestTUISavedProviderBeatsOnctlCloud(t *testing.T) {
 	}
 }
 
-// The tests' tuis keep their active project, and the projects found, in a
-// directory of their own, not in ~/.onctl: a developer's saved project
-// would otherwise change :backlog in every test, and u on :repos would
-// overwrite it.
+// The tests' tuis keep their active project, the projects found and the
+// Board in a directory of their own, not in ~/.onctl: u on :repos would
+// overwrite a developer's saved project, and opening the Board would copy
+// their old backlog into a board.json of theirs.
 func init() {
 	dir, err := os.MkdirTemp("", "onctl-tui-repo-")
 	if err != nil {
@@ -1479,7 +1474,9 @@ func init() {
 	}
 	tuiProjectPath = func() (string, error) { return filepath.Join(dir, "tui-project"), nil }
 	projectCachePath = func() (string, error) { return filepath.Join(dir, "projects.json"), nil }
-	projectsDir = func() (string, error) { return filepath.Join(dir, "projects"), nil }
+	boardPath = func() string { return filepath.Join(dir, "board.json") }
+	// Nor the VMs the developer's own onctl agent ran on.
+	agentRegistry = func() map[string]string { return nil }
 	// No agent: settings but a test's own (withAgentConfig).
 	agentConfigPath = func() (string, error) { return filepath.Join(dir, "onctl.yaml"), nil }
 	// Nor the developer's own Azure DevOps login, from the keychain or az.
@@ -1588,5 +1585,259 @@ func TestTUIFlashStays(t *testing.T) {
 	m.push(page{kind: pageHome, title: "home"})
 	if m.flash != "" {
 		t.Errorf("flash %q after switching screen", m.flash)
+	}
+}
+
+// rowLine is the index among the table's lines of the one showing name,
+// -1 when it is off screen.
+func rowLine(lines []string, name string) int {
+	for i, l := range lines {
+		if strings.Contains(l, " "+name+" ") {
+			return i
+		}
+	}
+	return -1
+}
+
+// Going back up from the end of a long list moves the highlight, not the
+// list: a window that followed the cursor kept the highlight pinned to the
+// bottom line while the rows slid under it.
+func TestTUIListWindowStaysWhileCursorFits(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := &tuiFakeProvider{}
+	now := time.Now()
+	for i := range 30 {
+		f.vms = append(f.vms, cloud.Vm{ID: fmt.Sprint(i), Name: fmt.Sprintf("vm%02d", i), Status: "running",
+			Provider: "hetzner", CreatedAt: now.Add(-time.Duration(i) * time.Hour)})
+	}
+	m := listed(t, f, 120, 20)
+	const inner = 8 // header row and 7 rows
+	m, _ = press(t, m, "G")
+	_, lines := m.table(120, inner)
+	last := len(lines) - 1
+	if got := rowLine(lines, "vm29"); got != last {
+		t.Fatalf("after G, vm29 is on line %d, want the bottom line %d", got, last)
+	}
+
+	m, _ = press(t, m, "k")
+	_, lines = m.table(120, inner)
+	if got := rowLine(lines, "vm29"); got != last {
+		t.Errorf("after k, vm29 moved to line %d: the list must not move while the cursor is on screen", got)
+	}
+	if got := m.currentRow().key; got != "vm28" {
+		t.Errorf("cursor on %q, want vm28", got)
+	}
+
+	for range inner - 2 {
+		m, _ = press(t, m, "k")
+	}
+	_, lines = m.table(120, inner)
+	if got := rowLine(lines, "vm22"); got != 1 {
+		t.Errorf("vm22 on line %d, want 1: the window stays until the cursor reaches its top", got)
+	}
+	m, _ = press(t, m, "k")
+	_, lines = m.table(120, inner)
+	if a, b := rowLine(lines, "vm21"), rowLine(lines, "vm22"); a != 1 || b != 2 {
+		t.Errorf("vm21, vm22 on lines %d, %d, want 1, 2: past the top the list scrolls by one", a, b)
+	}
+}
+
+// space selects VMs and ctrl-d destroys the selected ones -- all of them
+// and nothing else, the cursor's VM included -- after one question that
+// names them.
+func TestTUIDestroySelected(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := tuiFixture()
+	m := listed(t, f, 140, 40) // booting db web powered-off old-paused
+	m, _ = press(t, m, "j")
+	m, _ = press(t, m, " ") // db; the cursor goes on to web
+	m, _ = press(t, m, " ") // web; on to powered-off
+	if v := m.View(); m.currentRow().key != "powered-off" || !strings.Contains(v, "2 selected") || !strings.Contains(v, "*db") || !strings.Contains(v, "*web") {
+		t.Fatalf("after selecting two, cursor on %s:\n%s", m.currentRow().key, v)
+	}
+
+	// n sends nothing and keeps the selection.
+	m, _ = press(t, m, "ctrl+d")
+	if v := m.View(); !strings.Contains(v, "Destroy 2 VMs?") || !strings.Contains(v, "db, web") || !strings.Contains(v, "cannot be undone") {
+		t.Fatalf("ctrl+d with two selected:\n%s", v)
+	}
+	m, cmd := press(t, m, "n")
+	if hasAction(cmd) != nil || len(m.pending) != 0 || len(m.markedVMs()) != 2 {
+		t.Fatalf("n: pending=%v marked=%v", m.pending, m.marked)
+	}
+
+	m, _ = press(t, m, "ctrl+d")
+	m, cmd = press(t, m, "y")
+	if len(m.pending) != 2 || m.pending["db"] != "destroy" || m.pending["web"] != "destroy" {
+		t.Fatalf("y: pending=%v", m.pending)
+	}
+	runCmd(cmd)
+	if got := strings.Join(f.calls, ", "); got != "destroy db, destroy web" {
+		t.Errorf("provider saw %q", got)
+	}
+
+	// The one destroyed is unselected; the one that failed is still
+	// selected, to try again.
+	next, _ := m.Update(tuiActionMsg{name: "db", verb: "destroy"})
+	next, _ = next.(tuiModel).Update(tuiActionMsg{name: "web", verb: "destroy", err: errors.New("locked")})
+	m = ack(t, next.(tuiModel))
+	if m.marked["db"] || !m.marked["web"] {
+		t.Errorf("after db went and web failed: marked=%v", m.marked)
+	}
+}
+
+// A selection never outlives what the user can know about: esc drops it
+// before leaving the page, a VM that's gone is dropped from it (a new one
+// of its name isn't selected), and a describe page's ctrl-d is about that
+// page's VM.
+func TestTUISelectionEnds(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := tuiFixture()
+	m := listed(t, f, 140, 40)
+	m, _ = press(t, m, " ") // booting
+	m, _ = press(t, m, " ") // db
+
+	m, _ = press(t, m, "d") // describes web, where the cursor is now
+	m, _ = press(t, m, "ctrl+d")
+	if !strings.Contains(m.View(), "Destroy web?") {
+		t.Errorf("ctrl+d on web's page:\n%s", m.View())
+	}
+	m, _ = press(t, m, "n")
+	m, _ = press(t, m, "esc")
+
+	all := f.vms
+	f.vms = f.vms[:2] // booting is gone
+	next, _ := m.Update(m.list("vms")())
+	m = next.(tuiModel)
+	f.vms = all // and one of its name is back
+	next, _ = m.Update(m.list("vms")())
+	m = next.(tuiModel)
+	if m.marked["booting"] || !m.marked["db"] {
+		t.Errorf("after booting went: marked=%v", m.marked)
+	}
+
+	pages := len(m.pages)
+	m, _ = press(t, m, "esc")
+	if len(m.markedVMs()) != 0 || len(m.pages) != pages {
+		t.Errorf("esc: marked=%v, %d pages, want %d", m.marked, len(m.pages), pages)
+	}
+	m, _ = press(t, m, "g")
+	m, _ = press(t, m, "ctrl+d")
+	if !strings.Contains(m.View(), "Destroy booting?") {
+		t.Errorf("ctrl+d with nothing selected:\n%s", m.View())
+	}
+}
+
+// The VMs onctl agent ran on are told apart from the ones made for other
+// things: by the registry, or by a box's labels where there's no registry
+// entry (a session started from another machine). The headings are never
+// a row a key could act on, nor counted as VMs.
+func TestTUIVMsAgentSessionsApart(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	prev := agentRegistry
+	t.Cleanup(func() { agentRegistry = prev })
+	// "gone" was destroyed: the registry keeps it, the list doesn't.
+	agentRegistry = func() map[string]string {
+		return map[string]string{"web": "acme/web", "old-paused": "", "gone": "acme/web"}
+	}
+	f := tuiFixture()
+	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
+	f.vms[2].Labels = map[string]string{"team": "infra"}                 // booting: labelled, not by an agent
+	m := listed(t, f, 140, 40)
+	m, _ = press(t, m, "x") // shows the sessions
+
+	if got, want := keys(m.rows()), "g:AI SESSIONS db web old-paused g:OTHER VMS booting powered-off"; got != want {
+		t.Fatalf("rows = %q, want %q", got, want)
+	}
+	if v := m.View(); !strings.Contains(v, "AI SESSIONS (3)") || !strings.Contains(v, "OTHER VMS (2)") || !strings.Contains(v, "VMs[5]") {
+		t.Errorf("view:\n%s", v)
+	}
+
+	// The cursor starts on a VM and passes over the headings.
+	var visited []string
+	for range 5 {
+		visited = append(visited, m.currentRow().key)
+		m, _ = press(t, m, "j")
+	}
+	if got := strings.Join(visited, " "); got != "db web old-paused booting powered-off" {
+		t.Errorf("j visits %q", got)
+	}
+
+	// A filter hides a group with nothing left in it, heading and all.
+	m.filter.SetValue("booting")
+	if got := keys(m.rows()); got != "g:OTHER VMS booting" {
+		t.Errorf("/booting: rows = %q", got)
+	}
+}
+
+// In a window too short for the list, going back up to a group's first VM
+// shows its heading again: without it the VM would read as the group's
+// above.
+func TestTUIVMsHeadingBackInView(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := tuiFixture()
+	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo}
+	m := listed(t, f, 140, 40)
+	m, _ = press(t, m, "x")                                                                  // shows the sessions
+	short := func() string { _, lines := m.table(130, 4); return strings.Join(lines, "\n") } // 3 rows
+	for range 4 {
+		m, _ = press(t, m, "j")
+		short()
+	}
+	for range 4 {
+		m, _ = press(t, m, "k")
+		if got := short(); !strings.Contains(got, m.currentRow().key) {
+			t.Fatalf("cursor on %s, not shown:\n%s", m.currentRow().key, got)
+		}
+	}
+	if got := short(); m.currentRow().key != "db" || !strings.Contains(got, "AI SESSIONS") {
+		t.Errorf("back on %s:\n%s", m.currentRow().key, got)
+	}
+}
+
+// The AI sessions are out of the way until asked for, but never without
+// saying they're there: their VMs run, and may cost, all the same. A VM
+// out of sight can't be under the cursor or in the selection.
+func TestTUIVMsAgentSessionsHidden(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := tuiFixture()
+	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
+	m := listed(t, f, 140, 40)
+	hidden := "g:AI SESSIONS g:OTHER VMS booting web powered-off old-paused"
+	if got := keys(m.rows()); got != hidden {
+		t.Fatalf("rows = %q, want %q", got, hidden)
+	}
+	if v := m.View(); !strings.Contains(v, "AI SESSIONS (1) hidden, x shows them") || m.currentRow().key != "booting" {
+		t.Errorf("cursor on %s:\n%s", m.currentRow().key, v)
+	}
+
+	// The filter looks through them too.
+	m.filter.SetValue("db")
+	if got := keys(m.rows()); got != "g:AI SESSIONS db" {
+		t.Errorf("/db: rows = %q", got)
+	}
+	m.filter.SetValue("")
+
+	// Hiding them unselects them, and only them.
+	m, _ = press(t, m, "x")
+	m, _ = press(t, m, "g")
+	m, _ = press(t, m, " ") // db
+	m, _ = press(t, m, " ") // booting
+	if !m.marked["db"] || !m.marked["booting"] {
+		t.Fatalf("marked=%v", m.marked)
+	}
+	m, _ = press(t, m, "x")
+	if got := keys(m.rows()); got != hidden || m.marked["db"] || !m.marked["booting"] {
+		t.Errorf("hidden again: rows=%q marked=%v", got, m.marked)
+	}
+
+	// With nothing but sessions there's no VM for a key to act on.
+	f.vms, f.paused = f.vms[1:2], nil
+	m = listed(t, f, 140, 40)
+	for _, k := range []string{"enter", " ", "d", "ctrl+d", "p"} {
+		m, _ = press(t, m, k)
+		if len(m.marked) != 0 || len(m.pages) != len(listed(t, f, 140, 40).pages) || m.dialog != nil {
+			t.Errorf("%q acted with every VM hidden: marked=%v dialog=%v", k, m.marked, m.dialog)
+		}
 	}
 }

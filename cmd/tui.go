@@ -15,9 +15,8 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/cdalar/onctl/internal/tools"
-	"github.com/cdalar/onctl/pkg/backlog"
+	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/cloud"
-	"github.com/cdalar/onctl/pkg/forge"
 	bspinner "github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -259,17 +258,15 @@ const tuiRefreshEvery = 15 * time.Second
 // Messages from the commands the model runs.
 type (
 	tuiListMsg struct {
-		resource string // vms, repos, projects, runs, backlog, prs
+		resource string // vms, repos, projects, runs, board
 		vms      []cloud.Vm
+		agentVMs map[string]bool // of vms, those onctl agent ran on
 		images   []cloud.CloudImage
 		sizes    []cloud.CloudSize
 		repos    []ghRepo
 		projects *projectCache
-		project  string // backlog: the project it is the backlog of ("" this machine's)
 		runs     []boxrun.Run
-		backlog  []*backlog.Item
-		prs      map[string]*forge.PR // the Board's pull requests, by prKey
-		byBranch map[string]int       // prs: those found from their branch, by branchKey
+		tasks    []*board.Task
 		err      error
 	}
 	tuiActionMsg struct {
@@ -287,7 +284,7 @@ type (
 	tuiClaudeDoneMsg struct { // `onctl agent --repo` from :repos ended
 		repo   string
 		box    string // the box it ran on; "" for the repo's own
-		item   int    // the Board's task the session is a run of; 0 for none
+		item   int    // the Board's task the session was started for; 0 for none
 		err    error
 		stderr string
 		said   string // what to say when it went well, instead of that it ended (the page's local LLM session)
@@ -315,6 +312,7 @@ type page struct {
 	view     *tableView // pageTable
 	cursor   int
 	selected string // the row key under the cursor, to find it again after a refresh
+	offset   int    // the first row shown (Home: of tiles); it moves only when the cursor leaves the window
 
 	title  string   // pageText: the crumb
 	vm     string   // pageText: the VM it describes, "" when not about one
@@ -349,14 +347,15 @@ type tuiChoice struct {
 type tuiModel struct {
 	c *box.Client
 
-	vms     []cloud.Vm // every VM, running then paused, as sortVMs orders them
-	images  []cloud.CloudImage
-	sizes   []cloud.CloudSize
-	repos   []ghRepo         // GitHub's, newest push first (tuirepos.go)
-	reposAt time.Time        // when repos came from GitHub, or the cache did
-	loaded  map[string]bool  // resources listed at least once
-	loading map[string]bool  // listings in flight
-	listErr map[string]error // why a resource's last listing failed
+	vms      []cloud.Vm      // every VM, running then paused, as sortVMs orders them
+	agentVMs map[string]bool // those onctl agent ran on (agentVMs), as of the last listing
+	images   []cloud.CloudImage
+	sizes    []cloud.CloudSize
+	repos    []ghRepo         // GitHub's, newest push first (tuirepos.go)
+	reposAt  time.Time        // when repos came from GitHub, or the cache did
+	loaded   map[string]bool  // resources listed at least once
+	loading  map[string]bool  // listings in flight
+	listErr  map[string]error // why a resource's last listing failed
 	// listAgain are the listings an action asked for while one was in
 	// flight, which may have read the list from before the action.
 	listAgain map[string]bool
@@ -371,36 +370,16 @@ type tuiModel struct {
 	task        textinput.Model
 	taskRepo    string
 	taskFor     taskKind // what the task prompt is for
-	taskProject string   // n on a project in :repos: the project it is for
 	taskAsk     string   // the task prompt's question, shown in its dialog
 
-	// groupsOpen is which of :repos' project groups → opened (true) or ←
-	// closed, by lower-case project repository; the rest are open only
-	// for the active project. pickRepo, when set, is what enter on a
-	// repository in :repos does next: n on the Board sent you there.
-	groupsOpen map[string]bool
+	// pickRepo, when set, is what enter on a repository in :repos does
+	// next: n on the Board sent you there.
 	pickRepo   func(m tuiModel, repo string) (tea.Model, tea.Cmd)
-	// activeProject is the active project's repository (tui-project,
-	// tuiprojects.go).
-	activeProject       string
-	projects            []foundProject
-	projectsUnconfirmed map[string]string
-	projectsAt          time.Time
-	projectNotes        map[string][]string // a project's details: which notes are out of date, by repository
-	taskItem            int                 // the backlog item a change request is for
+	azureRepos []string // the Azure DevOps collections' repositories, by URL
+	forge      string   // forgeGitHub or forgeAzure: whose repositories Repos and the Board show
+	projectsAt time.Time
 
-	backlog      []*backlog.Item // the backlog's open items: the Board's tasks (tuibacklog.go)
-	backlogAt    time.Time       // when they were listed
-	backlogPaced bool            // the listing under way is the tick's own
-	bl           *backlog.Local
-	prs          map[string]*forge.PR // the Board's pull requests, by prKey (tuiboard.go)
-	branchPRs    map[string]int       // pull request numbers found from a branch, by branchKey
-	prsAt        time.Time            // when they were looked up
-	redoItem     int                  // the task r on the Board is for, 0 for none
-	// startLogs is what each session the Board started printed while
-	// starting, by box (L shows it); startsGoing the boxes still starting.
-	startLogs   map[string]*tailBuffer
-	startsGoing map[string]bool
+	tasks []*board.Task // the Board's: board.json's (tuiboard.go)
 
 	pages      []page // the navigation stack; the last is shown
 	filter     textinput.Model
@@ -414,6 +393,8 @@ type tuiModel struct {
 	dialog      *tuiDialog
 	create      *tuiCreateForm
 	pending     map[string]string // VM -> verb in flight
+	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
+	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
 	spin        bspinner.Model
 	spinning    bool
 
@@ -452,23 +433,23 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	sp := bspinner.New(bspinner.WithSpinner(bspinner.Spinner{Frames: tuiSpinnerFrames, FPS: 80 * time.Millisecond}))
 	sp.Style = k9s.logo
 	m := tuiModel{
-		c:             newBoxClient(p),
-		loaded:        map[string]bool{},
-		loading:       map[string]bool{},
-		listAgain:     map[string]bool{},
-		listErr:       map[string]error{},
-		listErrShown:  map[string]string{},
-		pages:         []page{homePage(), {kind: pageTable, view: vmsView}},
-		groupsOpen:    map[string]bool{},
-		activeProject: loadActiveProject(),
-		filter:        f,
-		command:       cmd,
-		task:          task,
-		pending:       map[string]string{},
-		spin:          sp,
+		c:            newBoxClient(p),
+		loaded:       map[string]bool{},
+		loading:      map[string]bool{},
+		listAgain:    map[string]bool{},
+		listErr:      map[string]error{},
+		listErrShown: map[string]string{},
+		pages:        []page{homePage(), {kind: pageTable, view: vmsView}},
+		filter:       f,
+		command:      cmd,
+		task:         task,
+		pending:      map[string]string{},
+		marked:       map[string]bool{},
+		spin:         sp,
 	}
-	// The projects found last, for the header and :repos' groups before
-	// they are looked for again.
+	m.forge, _ = loadForge()
+	// The Azure DevOps repositories found last, for :repos before they
+	// are looked for again.
 	if c := readProjectCache(); c != nil {
 		m.gotProjects(c)
 	}
@@ -525,7 +506,7 @@ func (m *tuiModel) listAfterAction(resource string) tea.Cmd {
 func (m *tuiModel) list(resource string) tea.Cmd {
 	if resource == "repos" {
 		if cmd := m.listRepos(false); cmd != nil {
-			return cmd // the projects follow the listing
+			return cmd // the Azure DevOps listing follows
 		}
 		return m.listProjects(false)
 	}
@@ -535,22 +516,21 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 	if resource == "board" {
 		return m.listBoard()
 	}
+	if resource == "tasks" {
+		return m.listTasks()
+	}
 	if resource == "" || m.loading[resource] {
 		return nil
 	}
 	m.loading[resource] = true
 	c := m.c
-	var l *backlog.Local
-	if resource == "backlog" {
-		l = m.backlogLocal()
-	}
-	project := m.activeProject
 	return func() tea.Msg {
-		msg := tuiListMsg{resource: resource, project: project}
+		msg := tuiListMsg{resource: resource}
 		switch resource {
 		case "vms":
 			running, paused, err := c.List()
 			msg.vms = append(append([]cloud.Vm{}, running.List...), paused.List...)
+			msg.agentVMs = agentVMs(msg.vms)
 			msg.err = err
 		case "images":
 			msg.images, msg.err = tuiListImages(c)
@@ -558,8 +538,6 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 			msg.sizes, msg.err = tuiListSizes(c)
 		case "runs":
 			msg.runs, msg.err = pollRuns()
-		case "backlog":
-			msg.backlog, msg.err = listBacklog(l)
 		}
 		return msg
 	}
@@ -593,18 +571,17 @@ func (m *tuiModel) refresh() tea.Cmd {
 	if m.picking {
 		return nil
 	}
-	var backlogCmd tea.Cmd
-	if t := m.top(); t.kind == pageTable && t.view == boardView && time.Since(m.backlogAt) >= backlogRefreshEvery {
-		backlogCmd = m.list("backlog") // the pull requests follow
-		m.backlogPaced = backlogCmd != nil
+	var boardCmd tea.Cmd
+	if t := m.top(); t.kind == pageTable && t.view == boardView {
+		boardCmd = m.listTasks() // a file: cheap to read on every tick
 	}
 	if m.loaded["runs"] {
 		// Once the Board has been opened its sessions are polled in
 		// every view, so an agent waiting for you is noticed wherever
 		// you are.
-		return tea.Batch(m.list("vms"), m.list("runs"), backlogCmd, m.spinIfBusy())
+		return tea.Batch(m.list("vms"), m.list("runs"), boardCmd, m.spinIfBusy())
 	}
-	return tea.Batch(m.list("vms"), backlogCmd, m.spinIfBusy())
+	return tea.Batch(m.list("vms"), boardCmd, m.spinIfBusy())
 }
 
 // refreshAll is R: the VMs and the top page's catalog too.
@@ -627,7 +604,7 @@ func (m tuiModel) tick() tea.Cmd {
 // busy reports whether something is in flight, i.e. the spinner should
 // turn.
 func (m tuiModel) busy() bool {
-	return len(m.loading) > 0 || len(m.pending) > 0 || len(m.startsGoing) > 0
+	return len(m.loading) > 0 || len(m.pending) > 0
 }
 
 // spinIfBusy starts the spinner when work begins and it isn't turning.
@@ -696,11 +673,6 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.spinning = false
 			return m, nil
 		}
-		if p := m.top(); p.kind == pageText && p.refresh != nil && len(m.startsGoing) > 0 {
-			if lines := p.refresh(&m); lines != nil {
-				p.lines = lines // a start's log, as it comes
-			}
-		}
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
 		return m, cmd
@@ -718,9 +690,6 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			delete(m.listAgain, msg.resource)
 			return m, m.list(msg.resource)
 		}
-		if msg.resource == "backlog" && msg.project != m.activeProject {
-			return m, nil // listed before the project changed: not this backlog
-		}
 		// Listed, even when it failed: the table then says why it is
 		// empty (the flash goes away) instead of "Loading…" for ever.
 		m.loaded[msg.resource] = true
@@ -735,7 +704,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// that comes while a question or a form is open waits for the
 			// next refresh rather than replacing it.
 			text := fmt.Sprintf("listing %s: %v", msg.resource, msg.err)
-			if m.dialog == nil && m.create == nil && m.listErrShown[msg.resource] != text {
+			// With Azure DevOps collections, no GitHub is how some hosts are,
+			// and the projects' listing has those: flashed, not a popup.
+			azure := msg.resource == "repos" && len(azureCollections()) > 0
+			if azure {
+				cmd = tea.Batch(m.setFlash(text, true), m.listProjects(true))
+			} else if m.dialog == nil && m.create == nil && m.listErrShown[msg.resource] != text {
 				m.listErrShown[msg.resource] = text
 				cmd = m.fail("%s", text)
 			} else {
@@ -751,9 +725,19 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch msg.resource {
 		case "vms":
-			m.vms = msg.vms
+			m.vms, m.agentVMs = msg.vms, msg.agentVMs
 			sortVMs(m.vms)
 			m.refreshedAt = time.Now()
+			if msg.err == nil {
+				// A VM that's gone is not selected any more: a later one of
+				// the same name mustn't be. (A failed listing may only
+				// lack some.)
+				for name := range m.marked {
+					if m.vm(name) == nil {
+						delete(m.marked, name)
+					}
+				}
+			}
 		case "images":
 			m.images = msg.images
 		case "sizes":
@@ -766,18 +750,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotProjects(msg.projects)
 		case "runs":
 			m.gotRuns(msg.runs)
-		case "backlog":
-			m.backlog, m.backlogAt = msg.backlog, time.Now()
-			paced := m.backlogPaced
-			m.backlogPaced = false
-			// The tasks' pull requests, looked up when the tasks are.
-			// On the Board's own paced refreshes, no more often than
-			// prRefreshEvery.
-			if m.prsAt.IsZero() || time.Since(m.prsAt) >= prRefreshEvery || !paced {
-				cmd = tea.Batch(cmd, m.listPRs())
-			}
-		case "prs":
-			m.prs, m.prsAt, m.branchPRs = msg.prs, time.Now(), msg.byBranch
+			cmd = tea.Batch(cmd, m.recordPRs())
+		case "board":
+			m.tasks = msg.tasks
 			cmd = tea.Batch(cmd, m.recordPRs())
 		}
 		// A describe/json page follows its VM.
@@ -798,6 +773,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			return m, tea.Batch(m.fail("%s %s: %v", presentTense(msg.verb), msg.name, msg.err), m.refresh(), relist)
+		}
+		if msg.verb == "destroy" {
+			delete(m.marked, msg.name) // one that failed stays selected, to try again
 		}
 		result := msg.result
 		if result == "" {
@@ -853,12 +831,16 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.refresh()
 
 	case tuiClaudeDoneMsg:
-		delete(m.startsGoing, msg.box)
+		if msg.item != 0 {
+			// A task's start: back to todo when its box never got made.
+			why := ""
+			if msg.err != nil {
+				why = claudeFailure(msg.stderr, msg.err)
+			}
+			return m, tea.Batch(m.refresh(), taskStartDone(msg.item, msg.box, why))
+		}
 		if msg.err != nil {
 			why := claudeFailure(msg.stderr, msg.err)
-			if end := m.endFailedRun(msg.item, msg.box, why); end != nil {
-				return m, tea.Batch(m.refresh(), end) // it says why
-			}
 			return m, tea.Batch(m.fail("claude on %s: %s", msg.repo, why), m.refresh())
 		}
 		if msg.said != "" {
@@ -868,20 +850,6 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.say("claude on %s ended (%s is kept)", msg.repo, msg.box), m.refresh())
 		}
 		return m, tea.Batch(m.say("claude on %s ended", msg.repo), m.refresh())
-
-	case tuiProjectNotesMsg:
-		if m.projectNotes == nil {
-			m.projectNotes = map[string][]string{}
-		}
-		m.projectNotes[msg.repo] = msg.lines
-		for i := range m.pages {
-			if p := &m.pages[i]; p.kind == pageText && p.refresh != nil {
-				if lines := p.refresh(&m); lines != nil {
-					p.lines = lines
-				}
-			}
-		}
-		return m, nil
 
 	case tuiCatalogMsg:
 		if m.create != nil {
@@ -964,11 +932,11 @@ func rowAt(rows []tableRow, i, dir int) int {
 	return i
 }
 
-// currentRow is the row under the cursor, nil with none.
+// currentRow is the row under the cursor, nil with none (or only headings).
 func (m *tuiModel) currentRow() *tableRow {
 	rows := m.rows()
 	t := m.top()
-	if t.cursor < 0 || t.cursor >= len(rows) {
+	if t.cursor < 0 || t.cursor >= len(rows) || rows[t.cursor].heading {
 		return nil
 	}
 	return &rows[t.cursor]
@@ -988,12 +956,24 @@ func (m *tuiModel) currentVM() *cloud.Vm {
 		}
 	case t.view == boardView:
 		if r := m.currentRow(); r != nil {
-			if e := m.boardEntry(r.key); e != nil && e.s != nil {
-				name = e.s.Box
+			if t := m.boardTask(r.key); t != nil {
+				name = t.Box
 			}
 		}
 	}
 	return m.vm(name)
+}
+
+// markedVMs are the VMs space selected, in sortVMs' order, whether or
+// not the filter shows them.
+func (m *tuiModel) markedVMs() []*cloud.Vm {
+	var out []*cloud.Vm
+	for i := range m.vms {
+		if m.marked[m.vms[i].Name] {
+			out = append(out, &m.vms[i])
+		}
+	}
+	return out
 }
 
 // vm finds name among the VMs, nil when it isn't there.
@@ -1041,6 +1021,7 @@ func (m *tuiModel) openView(v *tableView) tea.Cmd {
 	m.clearFlash()
 	m.pages = []page{homePage(), {kind: pageTable, view: v}}
 	m.filter.SetValue("")
+	clear(m.marked)
 	return tea.Batch(m.list(v.resource), m.spinIfBusy())
 }
 

@@ -126,6 +126,9 @@ type Options struct {
 	// set, is the command that comes back to this run, in place of
 	// Command's --box form (--repo has its own).
 	Command, Destroy, AttachHint string
+	// AttachArgs are the flags the hint needs besides, to come back to
+	// this run's agent and not to the default one.
+	AttachArgs []string
 	// LoginHint is said when a new session starts with no Env: how to log
 	// the agent in.
 	LoginHint string
@@ -556,14 +559,14 @@ func (s *Session) clone(ctx context.Context, url string) error {
 
 // attachHint is the command that comes back to this run.
 func (s *Session) attachHint() string {
-	if s.o.AttachHint != "" {
-		return s.o.AttachHint
+	hint := s.o.AttachHint
+	if hint == "" {
+		hint = s.o.Command + " --box " + s.Name
+		if s.Workspace.Name != "" {
+			hint += " --workspace " + s.Workspace.Name
+		}
 	}
-	hint := s.o.Command + " --box " + s.Name
-	if s.Workspace.Name != "" {
-		hint += " --workspace " + s.Workspace.Name
-	}
-	return hint
+	return strings.Join(append([]string{hint}, s.o.AttachArgs...), " ")
 }
 
 // repoTrust is the clones the agent is trusted in beside its own
@@ -747,24 +750,36 @@ func (s *Session) forwardGitHub(ctx context.Context, socket string) (extra []str
 	if s.o.GitHub != GitHubForward {
 		return nil, func() {}
 	}
-	srv, err := StartTokenServer(s.Name, s.o.GitHubLog)
+	return ForwardGitHub(ctx, s.Box, s.Name, socket, s.o.GitHubLog, s.o.Progress)
+}
+
+// ForwardGitHub is forwardGitHub for any ssh connection to the box name
+// reached by b: also the Board's and the tui's attach, which don't go
+// through a Session. logPath is where the token server logs what it
+// gave out ("" for nowhere), progress where done says it (nil for
+// nowhere).
+func ForwardGitHub(ctx context.Context, b *SSH, name, socket, logPath string, progress io.Writer) (extra []string, done func()) {
+	srv, err := StartTokenServer(name, logPath)
 	if err != nil {
-		say(s.o.Progress, "warning: not forwarding GitHub credentials: %v", err)
+		say(progress, "warning: not forwarding GitHub credentials: %v", err)
 		return nil, func() {}
 	}
 	// A socket a dropped connection left behind would stop sshd binding
 	// the new one on an image without StreamLocalBindUnlink.
-	_ = s.Box.Run(ctx, "rm -f "+ShellQuote(socket), nil)
+	_ = b.Run(ctx, "rm -f "+ShellQuote(socket), nil)
 	return []string{"-R", socket + ":" + srv.Socket}, func() {
 		// Without the socket the box's helpers say "attach to forward",
 		// rather than failing to reach a stale one.
-		_ = s.Box.Run(context.Background(), "rm -f "+ShellQuote(socket), nil)
-		if given, refused := srv.Close(); given+refused > 0 && s.o.Progress != nil {
-			_, _ = fmt.Fprintf(s.o.Progress, "%s used your GitHub token %d time(s)", s.Name, given)
+		_ = b.Run(context.Background(), "rm -f "+ShellQuote(socket), nil)
+		if given, refused := srv.Close(); given+refused > 0 && progress != nil {
+			_, _ = fmt.Fprintf(progress, "%s used your GitHub token %d time(s)", name, given)
 			if refused > 0 {
-				_, _ = fmt.Fprintf(s.o.Progress, ", %d refused", refused)
+				_, _ = fmt.Fprintf(progress, ", %d refused", refused)
 			}
-			_, _ = fmt.Fprintf(s.o.Progress, " (%s).\n", s.o.GitHubLog)
+			if logPath != "" {
+				_, _ = fmt.Fprintf(progress, " (%s)", logPath)
+			}
+			_, _ = fmt.Fprintln(progress, ".")
 		}
 	}
 }

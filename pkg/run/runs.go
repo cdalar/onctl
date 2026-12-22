@@ -76,6 +76,10 @@ echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
 echo "task=$(cat ` + TasksDir + `/latest/status.json 2>/dev/null | tr -d '\n')"`
 }
 
+// NotStarted is the status of a run whose agent never started: the box
+// holds the project but no multiplexer session -- nothing to attach to.
+const NotStarted = "not started"
+
 // ParseStatus reads runStatusScript's output for the box named
 // box; ok is false when the box holds no project.
 func ParseStatus(box, out string) (s Run, ok bool) {
@@ -96,7 +100,7 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 			s.Status = "stopped"
 		}
 	case "":
-		s.Status = "not started"
+		s.Status = NotStarted
 	default:
 		s.Status = s.Mux // tmux tells nothing of what Claude is doing
 	}
@@ -192,13 +196,4 @@ func AttachScript(s Run) string {
 	return `ws=$(herdr workspace list 2>/dev/null | grep -o ` + ShellQuote(`"label":"`+MainSession+`"[^}]*"workspace_id":"[^"]*"`) + ` | sed 's/.*"workspace_id":"//; s/"$//')
 [ -z "$ws" ] || herdr workspace focus "$ws" >/dev/null
 exec herdr`
-}
-
-// OpenPRScript pushes the box's branch and opens a pull request from
-// what's committed, printing its URL (the existing one's, if there is).
-func OpenPRScript(dir string) string {
-	return `cd ` + ShellQuote(dir) + ` || exit 1
-gh=` + ShellQuote(BoxGH) + `; [ -x "$gh" ] || gh=gh
-git push -u origin HEAD >&2 || exit 1
-url=$("$gh" pr view --json url -q .url 2>/dev/null) || { "$gh" pr create --fill >&2 && url=$("$gh" pr view --json url -q .url); } && echo "$url"`
 }

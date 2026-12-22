@@ -109,9 +109,7 @@ func TestSettingsNeverWriteTheAPIKey(t *testing.T) {
 	before, _ := os.ReadFile(path)
 	m := listed(t, tuiFixture(), 140, 40)
 	_ = m.openView(settingsView)
-	for m.currentRow().key != "apiKey" {
-		m, _ = press(t, m, "j")
-	}
+	m.top().selected = "apiKey"
 	assert.Regexp(t, `API key\s+set\s`, m.View())
 	assert.NotContains(t, m.View(), "sk-secret")
 	m, _ = press(t, m, "enter")
@@ -131,11 +129,12 @@ func TestTUISettings(t *testing.T) {
 	m = typeIn(t, m, "settings")
 	m, _ = press(t, m, "enter")
 	require.Equal(t, settingsView, m.top().view)
-	assert.Equal(t, "provider name llmBaseURL llmModel apiKey egress agentBin mux harness azureDevOps azureLogin boot file", keys(m.rows()))
+	assert.Equal(t, "g:Boxes provider egress boot g:Agent name mux harness agentBin g:LLM llmBaseURL llmModel apiKey g:Repos reposFrom azureDevOps azureLogin g:Config file", keys(m.rows()))
+	assert.Equal(t, "provider", m.currentRow().key, "the cursor starts past the first heading")
 	assert.Contains(t, m.View(), path, "the file it writes is shown")
 
 	// Agent: a pick of two, written to onctl.yaml.
-	m, _ = press(t, m, "j")
+	m.top().selected = "name"
 	m, _ = press(t, m, "enter")
 	require.NotNil(t, m.dialog)
 	m, _ = press(t, m, "2")
@@ -143,7 +142,7 @@ func TestTUISettings(t *testing.T) {
 	assert.Regexp(t, `Agent\s+opencode\s+onctl.yaml`, m.View())
 
 	// LLM server: typed, checked, written; empty is the default again.
-	m, _ = press(t, m, "j")
+	m.top().selected = "llmBaseURL"
 	m, _ = press(t, m, "enter")
 	require.True(t, m.tasking)
 	m = typeIn(t, m, "not a url")
@@ -165,11 +164,52 @@ func TestTUISettings(t *testing.T) {
 
 	// The shell's variable wins over the file, and the row says so.
 	t.Setenv(envTUIAgent, agentClaude)
-	m, _ = press(t, m, "k")
+	m.top().selected = "name"
 	m, _ = press(t, m, "enter")
 	m, _ = press(t, m, "2")
 	assert.Contains(t, m.flash, "ONCTL_AGENT in your shell still wins")
 	assert.Regexp(t, `Agent\s+claude-code\s+ONCTL_AGENT`, m.View())
+}
+
+// Settings are boxes in a grid, as Home's tiles: at 200 columns two
+// across (Boxes | Agent, LLM | Repos, Config). up and down move within a
+// box and on to the one above or below it, left and right to the box
+// beside; the / filter keeps only the boxes with rows that match.
+func TestTUISettingsBoxes(t *testing.T) {
+	withAgentConfig(t)
+	m := listed(t, tuiFixture(), 200, 40)
+	_ = m.openView(settingsView)
+	assert.Equal(t, "provider", m.currentRow().key)
+	assert.Contains(t, m.View(), "╭─ Boxes ")
+
+	for _, step := range []struct{ key, want, why string }{
+		{"l", "name", "right: the Agent box, beside Boxes"},
+		{"j", "mux", "down within the box"},
+		{"h", "egress", "left: Boxes, on the same line"},
+		{"j", "boot", ""},
+		{"j", "llmBaseURL", "down past a box's end: the box below (LLM), not the one beside"},
+		{"k", "boot", "and back up into the end of the box above"},
+		{"tab", "name", "tab: the next box"},
+		{"shift+tab", "provider", ""},
+	} {
+		m, _ = press(t, m, step.key)
+		assert.Equal(t, step.want, m.currentRow().key, "%s: %s", step.key, step.why)
+	}
+
+	// One box across when narrow: down runs through every box in turn.
+	m = listed(t, tuiFixture(), 100, 40)
+	_ = m.openView(settingsView)
+	m.top().selected = "boot"
+	m, _ = press(t, m, "j")
+	assert.Equal(t, "name", m.currentRow().key, "one column: the box below Boxes is Agent")
+	m, _ = press(t, m, "l")
+	assert.Equal(t, "name", m.currentRow().key, "no box beside")
+
+	m, _ = press(t, m, "/")
+	m = typeIn(t, m, "multiplexer")
+	m, _ = press(t, m, "enter")
+	assert.Equal(t, "g:Agent mux", keys(m.rows()))
+	assert.NotContains(t, m.View(), "╭─ Boxes ")
 }
 
 // The provider pick greys what this host can't run, with why, and says
@@ -240,4 +280,20 @@ func TestTUISettingsProviderEsc(t *testing.T) {
 	m, _ = press(t, m, "esc")
 	assert.Equal(t, settingsView, m.top().view)
 	assert.Equal(t, "provider", m.currentRow().key, "on the row it left from")
+}
+
+// The header says which model the agent talks to: with an LLM server set,
+// Claude Code uses it in place of Anthropic's API, which nothing else on
+// the screen shows -- a task once went to a local LLM unnoticed.
+func TestCurrentLLM(t *testing.T) {
+	withAgentConfig(t)
+	assert.Equal(t, "Anthropic", currentLLM())
+	t.Setenv(envTUILLM, "http://10.0.0.5:8080")
+	assert.Equal(t, "http://10.0.0.5:8080", currentLLM())
+	t.Setenv(envTUILLMName, "gemma")
+	assert.Equal(t, "gemma at http://10.0.0.5:8080", currentLLM())
+
+	m := listed(t, tuiFixture(), 160, 40)
+	assert.Contains(t, m.View(), "LLM:")
+	assert.Contains(t, m.View(), "gemma at http://10.0.0.5:8080")
 }

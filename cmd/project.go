@@ -85,6 +85,10 @@ type projectCache struct {
 	FetchedAt   time.Time         `json:"fetched_at"`
 	Projects    []foundProject    `json:"projects"`
 	Unconfirmed map[string]string `json:"unconfirmed,omitempty"`
+	// AzureRepos is every repository of the Azure DevOps collections, in a
+	// project or not, as --repo takes it: :repos lists them, as gh lists
+	// GitHub's.
+	AzureRepos []string `json:"azure_repos,omitempty"`
 	// Failed is where projects couldn't be looked for, with why: GitHub,
 	// or an Azure DevOps collection, when another one worked.
 	Failed []string `json:"failed,omitempty"`
@@ -153,34 +157,67 @@ func loadProjects(ctx context.Context, force bool) (*projectCache, error) {
 	if c := readProjectCache(); c != nil && !force && time.Since(c.FetchedAt) < repoCacheMaxAge {
 		return c, nil
 	}
-	return refreshProjects(ctx, force)
+	return refreshProjects(ctx, force, "")
 }
 
 // refreshProjects looks for the projects again, past the projects cache:
 // in the repositories cached (gh's listing again when it is an hour old,
-// or always with forceRepos), and in the Azure DevOps collections.
-func refreshProjects(ctx context.Context, forceRepos bool) (*projectCache, error) {
-	c, err := findGitHubProjects(ctx, forceRepos)
+// or always with forceRepos), and in the Azure DevOps collections. only
+// asks one of them, forgeGitHub or forgeAzure (the tui's Repos from); the
+// other's, found before, stay in the cache: not being asked isn't being
+// gone.
+func refreshProjects(ctx context.Context, forceRepos bool, only string) (*projectCache, error) {
 	collections := azureCollections()
-	if err != nil {
-		if len(collections) == 0 {
+	if only == forgeGitHub {
+		collections = nil
+	}
+	var c *projectCache
+	var err error
+	if only != forgeAzure {
+		if c, err = findGitHubProjects(ctx, forceRepos); err != nil && len(collections) == 0 {
 			return nil, err
 		}
+	}
+	old := readProjectCache()
+	if c == nil {
 		// Azure DevOps' projects are worth listing all the same.
-		c = &projectCache{FetchedAt: time.Now(), Unconfirmed: map[string]string{}, Failed: []string{"GitHub: " + err.Error()}}
+		c = &projectCache{FetchedAt: time.Now(), Unconfirmed: map[string]string{}}
+		if err != nil {
+			c.Failed = []string{"GitHub: " + err.Error()}
+		}
+		if old != nil {
+			for _, p := range old.Projects {
+				if !boxrun.IsAzureDevOps(p.Repo) {
+					c.Projects = append(c.Projects, p)
+				}
+			}
+		}
+	}
+	if only == forgeGitHub && old != nil {
+		for _, p := range old.Projects {
+			if boxrun.IsAzureDevOps(p.Repo) {
+				c.Projects = append(c.Projects, p)
+			}
+		}
+		c.AzureRepos = old.AzureRepos
 	}
 	for _, col := range collections {
-		ps, unconfirmed, err := findAzureProjects(ctx, col)
+		ps, unconfirmed, repos, err := findAzureProjects(ctx, col)
 		if err != nil {
 			c.Failed = append(c.Failed, col+": "+err.Error())
 			continue
 		}
 		c.Projects = append(c.Projects, ps...)
+		c.AzureRepos = append(c.AzureRepos, repos...)
 		for r, why := range unconfirmed {
 			c.Unconfirmed[r] = why
 		}
 	}
-	if len(c.Failed) > len(collections) {
+	asked := len(collections)
+	if only != forgeAzure {
+		asked++
+	}
+	if asked > 0 && len(c.Failed) == asked {
 		// Every place failed: nothing to cache.
 		return nil, errors.New(strings.Join(c.Failed, "; "))
 	}
@@ -235,11 +272,12 @@ var listAzureRepos = func(ctx context.Context, collection string) ([]forge.Azure
 }
 
 // findAzureProjects is collection's projects, and the repositories named
-// like one that aren't, with why: as findProjects, by URL.
-func findAzureProjects(ctx context.Context, collection string) ([]foundProject, map[string]string, error) {
+// like one that aren't, with why: as findProjects, by URL. all is every
+// repository there, by name.
+func findAzureProjects(ctx context.Context, collection string) (found []foundProject, unconfirmed map[string]string, all []string, err error) {
 	repos, err := listAzureRepos(ctx, collection)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var candidates []ghRepo
 	for _, r := range repos {
@@ -248,10 +286,11 @@ func findAzureProjects(ctx context.Context, collection string) ([]foundProject, 
 			continue
 		}
 		candidates = append(candidates, ghRepo{FullName: id, HTMLURL: r.WebURL, Private: true})
+		all = append(all, id)
 	}
-	var found []foundProject
+	sort.Strings(all)
 	var src projectSource // one for the collection: finding the login can take a second
-	unconfirmed := map[string]string{}
+	unconfirmed = map[string]string{}
 	for _, r := range candidates {
 		short := strings.TrimSuffix(strings.ToLower(path.Base(r.FullName)), projectSuffix)
 		if short == strings.ToLower(path.Base(r.FullName)) || short == "" {
@@ -259,7 +298,7 @@ func findAzureProjects(ctx context.Context, collection string) ([]foundProject, 
 		}
 		if src == nil {
 			if src, err = projectSourceFor(ctx, r.FullName, ""); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 		p, why := confirmProject(ctx, src, r, short)
@@ -269,7 +308,7 @@ func findAzureProjects(ctx context.Context, collection string) ([]foundProject, 
 		}
 		found = append(found, *p)
 	}
-	return found, unconfirmed, nil
+	return found, unconfirmed, all, nil
 }
 
 // findProjects reads the project.yaml of each repository named like a
@@ -487,7 +526,7 @@ var projectCmd = &cobra.Command{
 	Use:   "project",
 	Short: "List projects and pick the active one",
 	Long: `A project is a private repository named <name>-project, with a project.yaml
-listing its code repositories, notes for agents, and its backlog as issues.
+listing its code repositories and notes for agents.
 The ones your GitHub account (gh) can reach are found by that name and
 confirmed by their project.yaml. Work on one with onctl agent --project <name>.`,
 }
@@ -542,9 +581,9 @@ func printProjects(out io.Writer, c *projectCache, active string) {
 
 var projectUseCmd = &cobra.Command{
 	Use:   "use [name]",
-	Short: "Make a project the active one (:backlog and the tui follow it), or show which is",
+	Short: "Make a project the active one (the tui follows it), or show which is",
 	Long: `Makes a project the active one, as u on :repos does: the tui's
-header shows it, :repos opens its group, :backlog is its backlog. Without
+header shows it and :repos opens its group. Without
 a name it says which is active;
 --none makes none active. onctl agent doesn't follow it: name the project
 with --project.`,
@@ -590,10 +629,9 @@ with --project.`,
 func init() {
 	projectLsCmd.Flags().BoolVar(&projectLsRefresh, "refresh", false, "ask GitHub again instead of using the list found in the last hour")
 	projectUseCmd.Flags().BoolVar(&projectUseNone, "none", false, "make no project active")
-	projectMigrateCmd.Flags().BoolVar(&projectMigrateYes, "yes", false, "rename the repository without asking")
 	projectInitCmd.Flags().StringSliceVarP(&projectInitRepos, "repo", "R", nil, "a repository of the project (owner/name); repeat or comma-separate")
 	projectInitCmd.Flags().StringVar(&projectInitOwner, "owner", "", "the account or organization the project repository is created under (default: the first --repo's owner)")
-	projectCmd.AddCommand(projectLsCmd, projectUseCmd, projectMigrateCmd, projectInitCmd)
+	projectCmd.AddCommand(projectLsCmd, projectUseCmd, projectInitCmd)
 	rootCmd.AddCommand(projectCmd)
 }
 
@@ -718,7 +756,7 @@ func initProject(ctx context.Context, name, owner string, repos []string, out io
 	}
 	if _, _, err := src.Head(ctx, repo); err != nil {
 		_, _ = fmt.Fprintf(out, "Creating %s, private, with a README...\n", repo)
-		if err := createProjectRepo(ctx, owner, short+projectSuffix, "Project "+short+": notes for agents and the backlog (onctl)"); err != nil {
+		if err := createProjectRepo(ctx, owner, short+projectSuffix, "Project "+short+": notes for agents (onctl)"); err != nil {
 			return "", fmt.Errorf("creating %s: %w (if it exists, push a first commit to it: a README will do)", repo, err)
 		}
 		// Its README commit, which the notes pull request starts from,

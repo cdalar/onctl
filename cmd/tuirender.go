@@ -219,6 +219,9 @@ func (m tuiModel) infoBlock() []string {
 		busy = append(busy, presentTense(verb)+" "+name)
 	}
 	sort.Strings(busy) // a map's order would shuffle them every spinner frame
+	if len(busy) > 2 { // the names would push the hotkeys off the header
+		busy = append(busy[:1], fmt.Sprintf("+%d more", len(busy)-1))
+	}
 	status := refreshed
 	if len(busy) > 0 {
 		status = m.spin.View() + " " + strings.Join(busy, ", ")
@@ -228,8 +231,8 @@ func (m tuiModel) infoBlock() []string {
 	return []string{
 		kv("Provider", orDash(cloudProvider)),
 		kv("Agent", currentAgent()),
+		kv("LLM", currentLLM()),
 		kv("VMs", vms),
-		kv("Project", m.projectLabel()),
 		kv("Refreshed", status),
 		kv("Rev", Version),
 	}
@@ -306,6 +309,8 @@ func (m tuiModel) boxView() string {
 		title, lines = m.textPage(w, inner)
 	case m.top().kind == pageHome:
 		title, lines = m.homeView(w, inner)
+	case m.top().view == settingsView:
+		title, lines = m.settingsBoxes(w, inner)
 	default:
 		title, lines = m.table(w, inner)
 	}
@@ -341,12 +346,20 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
 	}
-	title += k9s.count.Render(fmt.Sprintf("[%d]", len(rows)))
+	count := 0
+	for _, r := range rows {
+		if !r.heading {
+			count++
+		}
+	}
+	title += k9s.count.Render(fmt.Sprintf("[%d]", count))
+	if t.view == vmsView {
+		if n := len(m.markedVMs()); n > 0 {
+			title += k9s.count.Render(fmt.Sprintf(" %d selected", n))
+		}
+	}
 	if len(rows) == 0 {
 		msg, resource := t.view.empty, t.view.resource
-		if resource == "board" {
-			resource = "backlog" // its tasks: the sessions are polled on their own
-		}
 		if err := m.listErr[resource]; err != nil {
 			msg = fmt.Sprintf("Listing %s failed: %v. R retries.", resource, err)
 		} else if !m.loaded[resource] {
@@ -361,6 +374,9 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 		widths[i] = lipgloss.Width(col)
 	}
 	for _, r := range rows {
+		if r.heading {
+			continue // a line of its own, not cells in the columns
+		}
 		for i, c := range r.cells {
 			if i < len(widths) {
 				widths[i] = max(widths[i], lipgloss.Width(c))
@@ -373,14 +389,30 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	}
 	lines := []string{" " + strings.Join(header, "  ")}
 
-	// The window of rows that keeps the cursor on screen.
-	top := 0
-	if t.cursor >= inner-1 {
-		top = t.cursor - (inner - 1) + 1
+	// The window of rows stays where it was until the cursor leaves it, so
+	// going back up from the end moves the cursor, not the list. Stored on
+	// the page, as rows() stores the cursor: pages is shared with the model.
+	visible := inner - 1
+	top := min(max(t.offset, 0), max(len(rows)-visible, 0))
+	switch {
+	case t.cursor < top:
+		top = t.cursor
+		for top > 0 && rows[top-1].heading {
+			top-- // the group's title above it, too
+		}
+	case t.cursor >= top+visible:
+		top = t.cursor - visible + 1
+	case t.cursor == top && top > 0 && rows[top-1].heading && visible > 1:
+		top--
 	}
-	end := min(top+inner-1, len(rows))
+	t.offset = top
+	end := min(top+visible, len(rows))
 	for r := top; r < end; r++ {
 		row := rows[r]
+		if row.heading {
+			lines = append(lines, " "+k9s.dialogTitle.Render(row.cells[0]))
+			continue
+		}
 		var cells []string
 		for i := range t.view.columns {
 			c := ""
@@ -389,7 +421,11 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			}
 			cells = append(cells, padRight(c, widths[i]))
 		}
-		plain := " " + strings.Join(cells, "  ")
+		lead := " "
+		if t.view == vmsView && m.marked[row.key] {
+			lead = "*"
+		}
+		plain := lead + strings.Join(cells, "  ")
 		if r == t.cursor {
 			lines = append(lines, k9s.selected.Render(padRight(fit(plain, w), w)))
 			continue
@@ -401,7 +437,10 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 				cells[i] = st.Render(cells[i])
 			}
 		}
-		lines = append(lines, " "+strings.Join(cells, "  "))
+		if lead == "*" {
+			lead, cells[0] = k9s.count.Render(lead), k9s.count.Render(cells[0])
+		}
+		lines = append(lines, lead+strings.Join(cells, "  "))
 	}
 	return title, lines
 }

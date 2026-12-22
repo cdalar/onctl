@@ -181,8 +181,9 @@ missing pieces are separate:
 - **listing and sessions** (built): list repositories, read a file, a
   head and a diff in `pkg/forge`; `project.yaml` names repositories by URL
   (`project.RepoID`); the tui starts a session with `--egress proxy`;
-- **backlog:** `forge.Tasks` on work items, which aren't per repository.
-  A plan of its own.
+- **backlog:** kept in a file on this machine, not in work items
+  ([local-board.md](local-board.md)). A project's tasks are kept that
+  way by default on GitHub too.
 
 A project is on one forge: its project repository and code together.
 

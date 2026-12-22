@@ -10,6 +10,8 @@ import (
 
 	"github.com/cdalar/onctl/pkg/box"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"gopkg.in/yaml.v3"
 )
 
 // `:settings`: where onctl makes boxes and what runs on them -- the
@@ -17,7 +19,7 @@ import (
 // server and model, the API key, the network, the agent binary, the
 // rules. Each row says where its value comes from; enter changes it, in
 // onctl.yaml's agent: section (the provider as :provider does). Azure
-// DevOps' collections go in azureDevOps:. The API key is only ever the
+// DevOps' collections go in azureDevOps:, Repos from in repos:. The API key is only ever the
 // environment's, and Azure DevOps' login this terminal's (azuredevops.go).
 
 // settingRow is one of Settings' rows.
@@ -46,7 +48,7 @@ func agentRow(key, label, def string, change func(m tuiModel) (tea.Model, tea.Cm
 func askSetting(key, ask string) func(m tuiModel) (tea.Model, tea.Cmd) {
 	return func(m tuiModel) (tea.Model, tea.Cmd) {
 		v, _ := findAgentSetting(key).value(agentFileSettings())
-		next, cmd := m.askText(taskForSetting, key, 0, ask+" (empty: the default)")
+		next, cmd := m.askText(taskForSetting, key, ask+" (empty: the default)")
 		nm := next.(tuiModel)
 		nm.task.SetValue(v)
 		nm.task.CursorEnd()
@@ -74,101 +76,197 @@ func chooseSetting(key, title string, values ...string) func(m tuiModel) (tea.Mo
 	}
 }
 
-var settingRows = []settingRow{
-	{key: "provider", label: "Provider",
-		value: func(*tuiModel) (string, string) {
-			if cloudProvider == "" {
-				return "- (enter picks one)", ""
-			}
-			return cloudProvider, providerSource()
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			// Over Settings, so esc comes back to them, not Home.
-			m.push(page{kind: pageTable, view: providersView})
-			return m, nil
-		}},
-	agentRow("name", "Agent", agentClaude,
-		chooseSetting("name", "Which coding agent runs on a box?", agentClaude, agentOpenCode)),
-	agentRow("llmBaseURL", "LLM server", "- (Anthropic, on Claude's login)",
-		askSetting("llmBaseURL", "Your LLM server, http://host:port (Claude Code and OpenCode use it in place of Anthropic's API)")),
-	agentRow("llmModel", "LLM model", "- (the server's only one)",
-		askSetting("llmModel", "Which of the LLM server's models?")),
-	{key: "apiKey", label: "API key",
-		value: func(*tuiModel) (string, string) {
-			if os.Getenv(envLLMAPIKey) != "" {
-				return "set", envLLMAPIKey
-			}
-			return "- (none: export " + envLLMAPIKey + " if the server wants one)", "default"
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			return m, m.say("the API key is %s in your shell: it is never written to onctl.yaml", envLLMAPIKey)
-		}},
-	agentRow("egress", "Network", "direct",
-		chooseSetting("egress", "How does a box reach the internet?", "direct", egressProxy+" (fc: only through the host's sandbox-proxy)")),
-	agentRow("agentBin", "Agent binary", "- (installed on the box)",
-		askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
-	agentRow("mux", "Multiplexer", "herdr",
-		chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
-	agentRow("harness", "Rules", "default (~/.onctl/harness/default, else pr-only for a task)",
-		askSetting("harness", "The rules on the box: none, pr-only, a harness name or a directory")),
-	{key: azureSetting, label: "Azure DevOps",
-		value: func(*tuiModel) (string, string) {
-			var from []string
-			if strings.TrimSpace(os.Getenv(envAzureCollections)) != "" {
-				from = append(from, envAzureCollections)
-			}
-			if len(azureFileCollections()) > 0 {
-				from = append(from, "onctl.yaml")
-			}
-			if len(from) == 0 {
-				return "- (the collections to look for projects in)", "default"
-			}
-			return strings.Join(azureCollections(), ", "), strings.Join(from, " + ")
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			next, cmd := m.askText(taskForSetting, azureSetting, 0, "Your Azure DevOps collections, https://dev.azure.com/org or https://server/collection, comma-separated (empty: none)")
-			nm := next.(tuiModel)
-			nm.task.SetValue(strings.Join(azureFileCollections(), ", "))
-			nm.task.CursorEnd()
-			return nm, cmd
-		}},
-	{key: "azureLogin", label: "Azure DevOps login",
-		value: func(*tuiModel) (string, string) {
-			for _, v := range azurePATVars {
-				if strings.TrimSpace(os.Getenv(v)) != "" {
-					return "set (enter checks it)", v
-				}
-			}
-			return "this terminal's, git's or az's (enter checks it)", "default"
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			cs := azureCollections()
-			if len(cs) == 0 {
-				return m, m.fail("name a collection on the Azure DevOps row first")
-			}
-			return m, tea.Batch(m.say("signing in to %s...", strings.Join(cs, ", ")), checkAzureLogin(cs))
-		}},
-	bootRow,
-	{key: "file", label: "File",
-		value: func(*tuiModel) (string, string) {
-			path, err := agentConfigPath()
-			if err != nil {
-				return "- (none: onctl init makes one)", ""
-			}
-			return path, ""
-		},
-		change: func(m tuiModel) (tea.Model, tea.Cmd) {
-			path, err := agentConfigPath()
-			if err != nil {
-				return m, m.fail("no onctl.yaml to edit: %v (onctl init makes one)", err)
-			}
-			return m, editFile(path)
-		}},
+// settingGroup is a heading of Settings and the rows under it.
+type settingGroup struct {
+	title string
+	rows  []settingRow
 }
+
+// settingGroups are Settings' rows, grouped by what they're about.
+var settingGroups = []settingGroup{
+	{"Boxes", []settingRow{
+		{key: "provider", label: "Provider",
+			value: func(*tuiModel) (string, string) {
+				if cloudProvider == "" {
+					return "- (enter picks one)", ""
+				}
+				return cloudProvider, providerSource()
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				// Over Settings, so esc comes back to them, not Home.
+				m.push(page{kind: pageTable, view: providersView})
+				return m, nil
+			}},
+		agentRow("egress", "Network", "direct",
+			chooseSetting("egress", "How does a box reach the internet?", "direct", egressProxy+" (fc: only through the host's sandbox-proxy)")),
+		bootRow,
+	}},
+	{"Agent", []settingRow{
+		agentRow("name", "Agent", agentClaude,
+			chooseSetting("name", "Which coding agent runs on a box?", agentClaude, agentOpenCode)),
+		agentRow("mux", "Multiplexer", "herdr",
+			chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
+		agentRow("harness", "Rules", "default (~/.onctl/harness/default, else pr-only for a task)",
+			askSetting("harness", "The rules on the box: none, pr-only, a harness name or a directory")),
+		agentRow("agentBin", "Agent binary", "- (installed on the box)",
+			askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
+	}},
+	{"LLM", []settingRow{
+		agentRow("llmBaseURL", "LLM server", "- (Anthropic, on Claude's login)",
+			askSetting("llmBaseURL", "Your LLM server, http://host:port (Claude Code and OpenCode use it in place of Anthropic's API)")),
+		agentRow("llmModel", "LLM model", "- (the server's only one)",
+			askSetting("llmModel", "Which of the LLM server's models?")),
+		{key: "apiKey", label: "API key",
+			value: func(*tuiModel) (string, string) {
+				if os.Getenv(envLLMAPIKey) != "" {
+					return "set", envLLMAPIKey
+				}
+				return "- (none: export " + envLLMAPIKey + " if the server wants one)", "default"
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				return m, m.say("the API key is %s in your shell: it is never written to onctl.yaml", envLLMAPIKey)
+			}},
+	}},
+	{"Repos", []settingRow{
+		{key: forgeSetting, label: "Repos from",
+			value: func(m *tuiModel) (string, string) {
+				_, from := loadForge()
+				return forgeName(m.forge), from
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) { return m.chooseForge() }},
+		{key: azureSetting, label: "Azure DevOps",
+			value: func(*tuiModel) (string, string) {
+				var from []string
+				if strings.TrimSpace(os.Getenv(envAzureCollections)) != "" {
+					from = append(from, envAzureCollections)
+				}
+				if len(azureFileCollections()) > 0 {
+					from = append(from, "onctl.yaml")
+				}
+				if len(from) == 0 {
+					return "- (the collections whose repositories to list)", "default"
+				}
+				return strings.Join(azureCollections(), ", "), strings.Join(from, " + ")
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				next, cmd := m.askText(taskForSetting, azureSetting, "Your Azure DevOps collections, https://dev.azure.com/org or https://server/collection, comma-separated (empty: none)")
+				nm := next.(tuiModel)
+				nm.task.SetValue(strings.Join(azureFileCollections(), ", "))
+				nm.task.CursorEnd()
+				return nm, cmd
+			}},
+		{key: "azureLogin", label: "Azure DevOps login",
+			value: func(*tuiModel) (string, string) {
+				for _, v := range azurePATVars {
+					if strings.TrimSpace(os.Getenv(v)) != "" {
+						return "set (enter checks it)", v
+					}
+				}
+				return "this terminal's, git's or az's (enter checks it)", "default"
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				cs := azureCollections()
+				if len(cs) == 0 {
+					return m, m.fail("name a collection on the Azure DevOps row first")
+				}
+				return m, tea.Batch(m.say("signing in to %s...", strings.Join(cs, ", ")), checkAzureLogin(cs))
+			}},
+	}},
+	{"Config", []settingRow{
+		{key: "file", label: "File",
+			value: func(*tuiModel) (string, string) {
+				path, err := agentConfigPath()
+				if err != nil {
+					return "- (none: onctl init makes one)", ""
+				}
+				return path, ""
+			},
+			change: func(m tuiModel) (tea.Model, tea.Cmd) {
+				path, err := agentConfigPath()
+				if err != nil {
+					return m, m.fail("no onctl.yaml to edit: %v (onctl init makes one)", err)
+				}
+				return m, editFile(path)
+			}},
+	}},
+}
+
+// settingRows are every group's rows, in order.
+var settingRows = func() []settingRow {
+	var rows []settingRow
+	for _, g := range settingGroups {
+		rows = append(rows, g.rows...)
+	}
+	return rows
+}()
 
 // azureSetting is the row of Azure DevOps' collections, in onctl.yaml's
 // azureDevOps: section rather than agent:.
 const azureSetting = "azureDevOps"
+
+// The forge the tui works on, Settings' "Repos from" row: Repos and the
+// Board show its repositories only, and the other isn't asked -- an
+// on-prem host has no GitHub. repos.from in onctl.yaml; without it Azure
+// DevOps when collections are set, else GitHub.
+const (
+	forgeSetting = "reposFrom"
+	forgeGitHub  = "github"
+	forgeAzure   = "azure"
+)
+
+// loadForge is the forge, and where that came from.
+func loadForge() (forge, from string) {
+	path, err := agentConfigPath()
+	if err == nil {
+		if b, err := os.ReadFile(path); err == nil {
+			var f struct {
+				Repos struct {
+					From string `yaml:"from"`
+				} `yaml:"repos"`
+			}
+			if yaml.Unmarshal(b, &f) == nil && (f.Repos.From == forgeGitHub || f.Repos.From == forgeAzure) {
+				return f.Repos.From, "onctl.yaml"
+			}
+		}
+	}
+	if len(azureCollections()) > 0 {
+		return forgeAzure, "default (collections set)"
+	}
+	return forgeGitHub, "default"
+}
+
+// saveForge writes the forge into onctl.yaml's repos: section.
+func saveForge(forge string) error {
+	return editConfigSection("repos", "---- Where the tui's repositories come from (Settings) ----", false, func(s *yaml.Node) {
+		setMapping(s, "from", forge)
+	})
+}
+
+// forgeName is how Settings and the flash name forge.
+func forgeName(forge string) string {
+	if forge == forgeAzure {
+		return "Azure DevOps"
+	}
+	return "GitHub"
+}
+
+// chooseForge is enter on Repos from.
+func (m tuiModel) chooseForge() (tea.Model, tea.Cmd) {
+	pick := func(forge string) func(m tuiModel) (tea.Model, tea.Cmd) {
+		return func(m tuiModel) (tea.Model, tea.Cmd) {
+			if err := saveForge(forge); err != nil {
+				return m, m.fail("saving the setting: %v", err)
+			}
+			m.forge = forge
+			return m, tea.Batch(m.say("Repos and the Board show %s's repositories", forgeName(forge)), m.listRepos(true))
+		}
+	}
+	m.choose("Repos from", []string{"Whose repositories do Repos and the Board show?", "",
+		"1  GitHub (gh's login)", "2  Azure DevOps (the collections on the Azure DevOps row)"},
+		tuiChoice{key: "1", label: "GitHub", do: pick(forgeGitHub)},
+		tuiChoice{key: "2", label: "Azure DevOps", do: pick(forgeAzure)})
+	return m, nil
+}
 
 // checkAzureLogin says whether this terminal's login works on cs.
 func checkAzureLogin(cs []string) tea.Cmd {
@@ -230,19 +328,34 @@ var settingsView = &tableView{
 	columns:  []string{"SETTING", "VALUE", "FROM"},
 	stateCol: -1,
 	empty:    "No settings.",
-	hotkeys:  []hotkey{{"enter", "change"}},
+	hotkeys:  []hotkey{{"enter", "change"}, {"←↑↓→", "move"}},
+	// A group's heading stays over its rows that match the / filter.
+	ownFilter: true,
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
-		for _, r := range settingRows {
-			v, from := r.value(m)
-			rows = append(rows, tableRow{key: r.key, cells: []string{r.label, v, from}})
+		for _, g := range settingGroups {
+			var group []tableRow
+			for _, r := range g.rows {
+				v, from := r.value(m)
+				group = append(group, tableRow{key: r.key, cells: []string{r.label, v, from}})
+			}
+			if group = filterRows(group, m.filter.Value()); len(group) > 0 {
+				rows = append(rows, tableRow{key: "g:" + g.title, heading: true, cells: []string{g.title, "", ""}})
+				rows = append(rows, group...)
+			}
 		}
 		return rows
 	},
 }
 
-// handleSettingsKey is :settings' enter; ok is false for the other keys.
+// handleSettingsKey is :settings' enter and arrows; ok is false for the
+// other keys.
 func (m tuiModel) handleSettingsKey(key string) (tea.Model, tea.Cmd, bool) {
+	switch key {
+	case "up", "k", "down", "j", "left", "h", "right", "l", "tab", "shift+tab":
+		m.moveSetting(key)
+		return m, nil, true
+	}
 	r := m.currentRow()
 	if key != "enter" || r == nil {
 		return m, nil, false
@@ -322,6 +435,21 @@ func currentAgent() string {
 	return agent
 }
 
+// currentLLM is the model the agent talks to, as Settings' LLM rows
+// say: Anthropic's, or the LLM server's -- which Claude Code uses too, in
+// place of Anthropic's API, so it is said wherever a session starts.
+func currentLLM() string {
+	file := agentFileSettings()
+	base, _ := findAgentSetting("llmBaseURL").value(file)
+	if base == "" {
+		return "Anthropic"
+	}
+	if model, _ := findAgentSetting("llmModel").value(file); model != "" {
+		return model + " at " + base
+	}
+	return base
+}
+
 // openSettings is , (and :settings): Settings over the page you're on,
 // not a view of its own -- esc comes back to that page.
 func (m *tuiModel) openSettings() tea.Cmd {
@@ -331,4 +459,187 @@ func (m *tuiModel) openSettings() tea.Cmd {
 	m.push(page{kind: pageTable, view: settingsView})
 	m.filter.SetValue("")
 	return m.list(settingsView.resource)
+}
+
+// Settings are drawn as Home's tiles are: a box per group, laid out in
+// columns as the width allows, the arrows moving across them.
+const (
+	settingsBoxMin = 80 // a box's narrowest, borders included: room for a value and where it is from
+	settingsBoxGap = 2
+)
+
+// settingsGroup is a group as shown: its title and its rows (filtered).
+type settingsGroup struct {
+	title string
+	rows  []tableRow
+}
+
+// settingsLayout is the groups shown, from rows (headings and their rows),
+// and where the cursor is among them: group gi, row ri.
+func settingsLayout(rows []tableRow, cursor int) (groups []settingsGroup, gi, ri int) {
+	for i, r := range rows {
+		if r.heading {
+			groups = append(groups, settingsGroup{title: r.cells[0]})
+			continue
+		}
+		if len(groups) == 0 {
+			groups = append(groups, settingsGroup{})
+		}
+		g := &groups[len(groups)-1]
+		if i == cursor {
+			gi, ri = len(groups)-1, len(g.rows)
+		}
+		g.rows = append(g.rows, r)
+	}
+	return groups, gi, ri
+}
+
+// settingsCols is how many boxes fit across w.
+func settingsCols(w int) int {
+	return max(1, (w-2+settingsBoxGap)/(settingsBoxMin+settingsBoxGap))
+}
+
+// moveSetting moves the cursor: up and down within a box and on to the
+// one above or below, left and right to the box beside, tab to the next.
+func (m *tuiModel) moveSetting(key string) {
+	rows := m.rows()
+	t := m.top()
+	groups, gi, ri := settingsLayout(rows, t.cursor)
+	if len(groups) == 0 {
+		return
+	}
+	cols := settingsCols(max(m.width-2, 1))
+	to := func(g, r int) {
+		if g < 0 || g >= len(groups) || len(groups[g].rows) == 0 {
+			return
+		}
+		t.selected = groups[g].rows[min(max(r, 0), len(groups[g].rows)-1)].key
+		m.rows() // puts the cursor on it
+	}
+	switch key {
+	case "down", "j":
+		if ri+1 < len(groups[gi].rows) {
+			to(gi, ri+1)
+		} else {
+			to(gi+cols, 0)
+		}
+	case "up", "k":
+		if ri > 0 {
+			to(gi, ri-1)
+		} else if gi-cols >= 0 {
+			to(gi-cols, len(groups[gi-cols].rows)-1)
+		}
+	case "right", "l":
+		if gi%cols < cols-1 {
+			to(gi+1, ri)
+		}
+	case "left", "h":
+		if gi%cols > 0 {
+			to(gi-1, ri)
+		}
+	case "tab":
+		to((gi+1)%len(groups), 0)
+	case "shift+tab":
+		to((gi+len(groups)-1)%len(groups), 0)
+	}
+}
+
+// settingsBoxes renders Settings: the groups' boxes, row by row of the
+// grid, scrolled as a table is (the window stays until the cursor leaves
+// it).
+func (m tuiModel) settingsBoxes(w, inner int) (string, []string) {
+	t := m.top()
+	rows := m.rows()
+	title := k9s.title.Render(t.view.title)
+	if f := m.filter.Value(); f != "" {
+		title += k9s.title.Render("</" + f + ">")
+	}
+	groups, gi, ri := settingsLayout(rows, t.cursor)
+	if len(groups) == 0 {
+		return title, []string{"", " " + k9s.dim.Render("No rows match the filter.")}
+	}
+	cols := settingsCols(w)
+	labelW := 0
+	for _, g := range groups {
+		for _, r := range g.rows {
+			labelW = max(labelW, lipgloss.Width(r.cells[0]))
+		}
+	}
+	lines := []string{""}
+	selLine := 0
+	for start := 0; start < len(groups); start += cols {
+		end := min(start+cols, len(groups))
+		// The boxes of a line share its width: the last line's fewer
+		// boxes get more of it, File's long path with them.
+		n := end - start
+		boxW := (w - 2 - settingsBoxGap*(n-1)) / n
+		height := 0
+		for _, g := range groups[start:end] {
+			height = max(height, len(g.rows))
+		}
+		var boxes [][]string
+		for i := start; i < end; i++ {
+			sel := -1
+			if i == gi {
+				sel = ri
+				selLine = len(lines) + 1 + ri
+			}
+			boxes = append(boxes, settingsBox(groups[i], boxW, labelW, height, sel))
+		}
+		for l := 0; l < height+2; l++ {
+			var parts []string
+			for _, b := range boxes {
+				parts = append(parts, b[l])
+			}
+			lines = append(lines, " "+strings.Join(parts, strings.Repeat(" ", settingsBoxGap)))
+		}
+	}
+	top := min(max(t.offset, 0), max(len(lines)-inner, 0))
+	switch {
+	case selLine < top+1:
+		top = max(selLine-1, 0) // with the box's top border
+	case selLine >= top+inner:
+		top = selLine - inner + 2 // and its bottom one
+	}
+	top = min(top, max(len(lines)-inner, 0))
+	t.offset = top
+	return title, lines[top:]
+}
+
+// settingsBox is one group's box, w wide, height rows high inside; the
+// row sel is highlighted, -1 for none.
+func settingsBox(g settingsGroup, w, labelW, height, sel int) []string {
+	inner := w - 2
+	border := k9s.border
+	name := k9s.header.Render(" " + g.title + " ")
+	if sel >= 0 {
+		border = selectedBorder
+		name = k9s.selected.Render(" " + g.title + " ")
+	}
+	out := []string{border.Render("╭─") + name + border.Render(strings.Repeat("─", max(inner-1-lipgloss.Width(name), 0))+"╮")}
+	for i := 0; i < height; i++ {
+		line := ""
+		if i < len(g.rows) {
+			c := g.rows[i].cells
+			label, value, from := c[0], c[1], c[2]
+			valueW := inner - 1 - labelW - 2
+			if from != "" {
+				valueW -= lipgloss.Width(from) + 2
+			}
+			plain := " " + padRight(label, labelW) + "  " + padRight(fit(value, max(valueW, 1)), max(valueW, 1))
+			if i == sel {
+				if from != "" {
+					plain += "  " + from
+				}
+				line = k9s.selected.Render(padRight(fit(plain, inner), inner))
+			} else {
+				line = plain
+				if from != "" {
+					line += "  " + k9s.dim.Render(from)
+				}
+			}
+		}
+		out = append(out, border.Render("│")+padRight(fit(line, inner), inner)+border.Render("│"))
+	}
+	return append(out, border.Render("╰"+strings.Repeat("─", inner)+"╯"))
 }

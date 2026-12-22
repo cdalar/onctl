@@ -122,7 +122,8 @@ jobs:
 
   # The same build on Docker Hub, as release-image.yml does for releases:
   # cdalar/onctl:edge, and :vX.Y.Z-edge for the release it leads up to.
-  # Both are moved on every push; :latest is left to releases.
+  # Both are moved on every push; :latest is left to releases. Each push
+  # also gets its own :edge-<commit>, which stays.
   image:
     needs: build
     runs-on: ubuntu-latest
@@ -153,4 +154,6 @@ jobs:
           version=$("$RUNNER_TEMP/onctl" version | sed -nE 's/^Version: (v[0-9.]+-edge)-[0-9a-f]+$/\1/p')
           [ -n "$version" ] || { echo "::error::no edge version in the build"; exit 1; }
           docker buildx create --use
-          scripts/release-image.sh "$version" docker.io/cdalar/onctl edge
+          # :edge-<commit> never moves, so a mirror that caches :edge can
+          # still be asked for this exact build (onctl update --edge=<commit>).
+          scripts/release-image.sh "$version" docker.io/cdalar/onctl edge "edge-${GITHUB_SHA::7}"
