@@ -369,6 +369,15 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.move(1)
 			}
 			return m, nil
+		case "x":
+			m.showAgents = !m.showAgents
+			if !m.showAgents {
+				// ctrl-d mustn't be about VMs just put out of sight.
+				for name := range m.agentVMs {
+					delete(m.marked, name)
+				}
+			}
+			return m, nil
 		case "d":
 			return m.describe()
 		case "y":
@@ -603,6 +612,7 @@ func (m *tuiModel) pushHelp() {
 	if v == vmsView {
 		lines = append(lines, "", "VMs",
 			"  The VMs `onctl agent` ran on are under AI SESSIONS, the rest under OTHER VMS (no headings without sessions).",
+			"  The sessions are hidden, only counted, until x shows them (x again hides them); / finds them either way.",
 			"  Running first, newest first. enter and s run `onctl ssh <vm>`; d describes the VM;",
 			"  a runs `onctl agent --box <vm>` (a coding agent on the VM, with this directory's project);",
 			"  n runs `onctl create` in the foreground with what the form asks;",

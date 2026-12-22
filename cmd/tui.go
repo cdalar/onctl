@@ -394,6 +394,7 @@ type tuiModel struct {
 	create      *tuiCreateForm
 	pending     map[string]string // VM -> verb in flight
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
+	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
 	spin        bspinner.Model
 	spinning    bool
 
@@ -931,11 +932,11 @@ func rowAt(rows []tableRow, i, dir int) int {
 	return i
 }
 
-// currentRow is the row under the cursor, nil with none.
+// currentRow is the row under the cursor, nil with none (or only headings).
 func (m *tuiModel) currentRow() *tableRow {
 	rows := m.rows()
 	t := m.top()
-	if t.cursor < 0 || t.cursor >= len(rows) {
+	if t.cursor < 0 || t.cursor >= len(rows) || rows[t.cursor].heading {
 		return nil
 	}
 	return &rows[t.cursor]
