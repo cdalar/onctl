@@ -1,7 +1,6 @@
 package offlinebundle
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cdalar/onctl/internal/providerfc"
 	"github.com/cdalar/onctl/pkg/harness"
 	"github.com/klauspost/compress/zstd"
 )
@@ -203,7 +203,7 @@ func (i Installer) unpack(path string, r io.Reader, mode os.FileMode) error {
 		return err
 	}
 	defer zr.Close()
-	return i.replace(path, mode, func(f *os.File) error { return copySparse(f, zr) })
+	return i.replace(path, mode, func(f *os.File) error { return providerfc.CopySparse(f, zr) })
 }
 
 func (i Installer) replace(path string, mode os.FileMode, fill func(*os.File) error) error {
@@ -229,28 +229,6 @@ func (i Installer) replace(path string, mode os.FileMode, fill func(*os.File) er
 	}
 	i.say("Installed %s", path)
 	return nil
-}
-
-// copySparse copies r to the empty file f, leaving holes for zeros: an
-// image is mostly empty space, gigabytes of it.
-func copySparse(f *os.File, r io.Reader) error {
-	buf, zeros := make([]byte, 64<<10), make([]byte, 64<<10)
-	var size int64
-	for {
-		n, err := io.ReadFull(r, buf)
-		if n > 0 && !bytes.Equal(buf[:n], zeros[:n]) {
-			if _, err := f.WriteAt(buf[:n], size); err != nil {
-				return err
-			}
-		}
-		size += int64(n)
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return f.Truncate(size)
-		}
-		if err != nil {
-			return err
-		}
-	}
 }
 
 // link points the default image's name at the one installed. A file that

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -70,10 +71,12 @@ func (m tuiModel) openCreate(image, typ string) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(list, m.create.name.Focus())
 }
 
-// setCatalog fills the choices in.
+// setCatalog fills the choices in; fc's catalog also lists the kernel,
+// which isn't an image to boot.
 func (f *tuiCreateForm) setCatalog(msg tuiCatalogMsg) {
 	f.loaded = true
-	f.images, f.sizes = msg.images, msg.sizes
+	f.sizes = msg.sizes
+	f.images = slices.DeleteFunc(msg.images, func(i cloud.CloudImage) bool { return i.Type == "kernel" })
 }
 
 func (f *tuiCreateForm) update(msg tea.Msg) tea.Cmd {

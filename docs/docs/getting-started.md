@@ -166,8 +166,20 @@ drive.
 
 `onctl images -p fc` lists the root filesystems and the kernel published at
 [images.onctl.sh](https://github.com/boxctl-io/boxctl-images), with the URL
-of each. Download one of each (`curl -fsSL <url> | zstd -d -o <file>`) and
-pass the files to `--rootfs-image` and `--kernel-image`.
+of each. A root filesystem goes by its name:
+
+```bash
+onctl -p fc create -n dev1 --image ubuntu-26.04
+```
+
+The first VM of an image downloads it to `<fc.stateDir>/images/<name>.ext4`,
+and later VMs start from that file, also without internet access. It stays at
+the version it was downloaded at; delete it to get the one published now. A
+path to an ext4 file of your own works too.
+
+The kernel isn't downloaded for you: get it once
+(`curl -fsSL <url> | zstd -d -o <file>`) and pass the file to `--kernel-image`,
+or put it at `fc.kernelImage`.
 
 `fc` can also boot a container image already in the host's podman image store,
 which works without internet access:
