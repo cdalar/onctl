@@ -1,7 +1,11 @@
 package vm
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
 
@@ -164,4 +168,53 @@ func withHostOS(t *testing.T, name string) {
 	prev := hostOS
 	hostOS = name
 	t.Cleanup(func() { hostOS = prev })
+}
+
+type restartableProvider struct{ *fakeVMProvider }
+
+func (f restartableProvider) Restart(v cloud.Vm, _ cloud.RestartOptions) (cloud.Vm, error) {
+	f.calls = append(f.calls, "restart "+v.Name)
+	return cloud.Vm{Name: v.Name, IP: "10.0.0.9"}, nil
+}
+
+// Continuing a session on a dead VM boots it from its own disk, where the
+// conversation is. Where the provider can't, it fails: making a new one in
+// its place, as a new run does, would delete that disk.
+func TestBoxesRestartKeepsADeadVMsDisk(t *testing.T) {
+	withHostOS(t, "linux")
+	dead := cloud.Vm{Name: "claude-onctl", Status: "dead", Provider: "fc"}
+	_, fake := vmBoxes("fc", dead)
+	v := &Boxes{Client: box.Wrap("fc", restartableProvider{fake}), PublicKey: "/dev/null"}
+	vm, created, err := v.ensure("claude-onctl", run.BoxSpec{Restart: true}, false)
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, "10.0.0.9", vm.IP)
+	assert.Equal(t, []string{"restart claude-onctl"}, fake.calls)
+
+	v, fake = vmBoxes("ch", cloud.Vm{Name: "claude-onctl", Status: "dead", Provider: "ch"})
+	_, _, err = v.ensure("claude-onctl", run.BoxSpec{Restart: true}, true)
+	assert.ErrorContains(t, err, "can't start it again")
+	assert.Empty(t, fake.calls)
+}
+
+// A VM resumed from its memory has the clock it was paused with. It's set
+// when it's off, and left alone when it isn't: a step back, however small,
+// upsets what runs there.
+func TestClockScript(t *testing.T) {
+	bin, set := t.TempDir(), filepath.Join(t.TempDir(), "set")
+	fake := "#!/bin/sh\n[ \"$1\" = +%s ] && { echo $BOX_NOW; exit; }\necho \"$*\" >" + set + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "date"), []byte(fake), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	for _, tc := range []struct{ box, want string }{
+		{"1000000", "-s @1086400\n"}, // paused for a day
+		{"1086398", ""},
+		{"1086402", ""},
+		{"1090000", "-s @1086400\n"},
+	} {
+		_ = os.Remove(set)
+		t.Setenv("BOX_NOW", tc.box)
+		require.NoError(t, exec.Command("sh", "-c", clockScript(time.Unix(1086400, 0))).Run())
+		got, _ := os.ReadFile(set)
+		assert.Equal(t, tc.want, string(got), tc.box)
+	}
 }

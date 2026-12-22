@@ -92,7 +92,7 @@ With the cursor on a VM:
 | | |
 |---|---|
 | `enter` or `s` | open a terminal on it (`onctl ssh`) |
-| `a` | run a coding agent on it (`onctl agent --box <vm>`, see [A coding agent on a box](./agent)) |
+| `a` | run a coding agent on it (`onctl agent --box <vm>`, see [A coding agent on a box](./agent)); on an AI session, continue it, resuming its box if it is paused |
 | `d` | describe it; `y` for its JSON |
 | `n` | create a VM: a form asks name, image and type, then runs `onctl create` |
 | `p` | pause it (`onctl pause`), after asking; on a paused VM, resume it (`onctl resume`) |
@@ -152,10 +152,11 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   command line). A task is a repository and what to do there; STATE is the
   file's: `todo` (no box yet), `working` (a box is on it) or `done`. On a
   working task the Board also says what its box says: `waiting for you`,
-  or `box gone`.
+  `paused`, `stopped` or `box gone`.
 
   `enter` takes you to the task's agent. When its box is there, it
-  attaches; otherwise it starts a new box with the task as the agent's
+  attaches; a paused box is resumed first, and an agent that has stopped is
+  started again on the same conversation. Only when the box is gone it starts a new one with the task as the agent's
   first message, writes the box into the file, and attaches. Detach
   (`ctrl-b q` in herdr) and the agent keeps working; `enter` again comes
   back. A start that ends with no box puts the task back to `todo`, with

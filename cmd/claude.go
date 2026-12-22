@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -63,6 +64,7 @@ var (
 	claudeSize      string
 	claudeImage     string
 	claudePrompt    string
+	claudeContinue  bool
 	claudeDetach    bool
 	claudeGitHub    string
 	claudeIdle      time.Duration
@@ -123,6 +125,7 @@ its sessions were started in.
   onctl agent --keep                    # create or reattach to claude-<project>
   onctl agent --prompt "fix the flaky auth test"
   onctl agent --detach --prompt "..."   # start it, don't attach
+  onctl agent --box <name> --continue   # carry on with a session, its box paused or not
   onctl agent -- --model opus           # arguments for claude itself
   onctl agent --mux tmux                # in tmux instead of herdr
   onctl -p hetzner agent                # the same, on your own Hetzner VM
@@ -209,6 +212,7 @@ func init() {
 	claudeCmd.PersistentFlags().StringVar(&claudeBox, "box", "", "box to use, kept after the run (default: claude-<project directory name> with --keep and for ls/fetch/push; otherwise a new box of the run's own)")
 	claudeCmd.Flags().BoolVarP(&claudeKeep, "keep", "k", false, "use the project's own box, claude-<project>, and keep it -- instead of a new box deleted when Claude exits (--box, --detach and --workspace keep it too)")
 	claudeCmd.PersistentFlags().StringVar(&claudeDir, "dir", "", "project directory (default: the git repository, or directory, you're in)")
+	claudeCmd.Flags().BoolVar(&claudeContinue, "continue", false, "carry on with the last conversation on the box (--box, --keep or --repo names it): the box is resumed if it's paused, never made anew, and the agent started again if it isn't running")
 	claudeCmd.Flags().StringVar(&claudeHandoff, "handoff", "", "continue this local Claude Code session (its ID) on the box")
 	claudeCmd.PersistentFlags().StringVarP(&claudeWorkspace, "workspace", "w", "", "work in a workspace of its own, in parallel: a worktree (<dir>@<name>, branch <name>) and Claude on the box")
 	claudeCmd.PersistentFlags().BoolVar(&claudeOwnBox, "own-box", false, "with --workspace: give the workspace a box of its own (claude-<project>-<name>) instead of a worktree")
@@ -241,6 +245,9 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	case githubForward, githubStore, githubOff:
 	default:
 		return fmt.Errorf("--github must be %s, %s or %s", githubForward, githubStore, githubOff)
+	}
+	if err := checkContinue(); err != nil {
+		return err
 	}
 	if !onBoxes() {
 		// The box image's credential helper and gh wrapper do the
@@ -328,10 +335,36 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	if _, err := auditRunStart(o, ""); err != nil {
 		return err
 	}
-	if err := s.Prepare(ctx); err != nil {
-		return err
+	return prepareAndStart(ctx, s)
+}
+
+// prepareAndStart readies s's box and starts its agent; with --continue,
+// one that is still running there is attached to at once.
+func prepareAndStart(ctx context.Context, s *boxrun.Session) error {
+	if !claudeContinue || !s.Reattach(ctx) {
+		if err := s.Prepare(ctx); err != nil {
+			return err
+		}
 	}
 	return s.Start(ctx)
+}
+
+// checkContinue refuses --continue without a box to continue on, and with
+// the flags that start something new.
+func checkContinue() error {
+	if !claudeContinue {
+		return nil
+	}
+	if claudeBox == "" && !claudeKeep && len(claudeRepos) == 0 && claudeProject == "" {
+		return errors.New("--continue needs the session's box: --box <name> (onctl agent ls lists them)")
+	}
+	for flag, set := range map[string]bool{"--prompt": claudePrompt != "", "--handoff": claudeHandoff != "", "--task": claudeTask != "",
+		"--issue": claudeIssue != 0, "--pr": claudePR != 0, "--bootstrap": claudeBootstrap} {
+		if set {
+			return fmt.Errorf("--continue carries on with what is on the box, so it can't be combined with %s", flag)
+		}
+	}
+	return nil
 }
 
 // claudeOptions is the run the flags describe, less its project and box
@@ -356,6 +389,12 @@ func claudeOptions(cmd *cobra.Command, env, apiKey string, args []string) boxrun
 		o.LoginHint = "Log Claude in on the box with /login -- or run onctl agent login once, and every box's Claude is logged in."
 	}
 	useAgent(&o)
+	if claudeContinue {
+		o.Create, o.Spec.Restart = false, true
+		if o.Agent.Continue != "" {
+			o.Args = append([]string{o.Agent.Continue}, o.Args...)
+		}
+	}
 	return o
 }
 
@@ -391,7 +430,11 @@ func openSession(ctx context.Context, o boxrun.Options) (*boxrun.Session, error)
 			repos = []string{r}
 		}
 	}
-	rememberRun(s.Name, repos)
+	// On a box named with --box, repos may be this directory's, not its own:
+	// what it was started for stands.
+	if _, known := boxrun.ReadRegistry()[s.Name]; s.Created || len(o.Repos) > 0 || !known {
+		rememberRun(s.Name, repos)
+	}
 	return s, nil
 }
 

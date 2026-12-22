@@ -37,6 +37,10 @@ type BoxSpec struct {
 	// paused on their own, so they have none.
 	IdleTTL    time.Duration
 	SetIdleTTL bool
+	// Restart boots a dead VM again from its own disk, where the provider
+	// can, instead of making a new one in its place: for a run that
+	// continues what is on that disk.
+	Restart bool
 	// Labels go on a boxes box when it's created (RunLabels): how the
 	// server, and Runs, tell what runs there. VMs have none.
 	Labels map[string]string

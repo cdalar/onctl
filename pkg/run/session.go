@@ -608,6 +608,21 @@ func (s *Session) Running(ctx context.Context) bool {
 	return s.Box.Run(ctx, s.Mux.Running(s.Workspace), nil) == nil
 }
 
+// Reattach reports whether the workspace's agent is running on the box
+// already, and if so readies the session for Start to attach to it: there
+// is nothing to Prepare, and doing it would reset what the agent said it
+// is doing.
+func (s *Session) Reattach(ctx context.Context) bool {
+	ws := s.Workspace
+	s.Workspace = NewWorkspace(s.Dir, s.o.Workspace)
+	if s.NeedsCopy || !s.Running(ctx) {
+		s.Workspace = ws
+		return false
+	}
+	s.resolveGitHub(ctx)
+	return true
+}
+
 // Start starts the agent in the workspace -- or comes back to the one
 // running there -- and attaches to it, returning when you detach or it
 // exits; with Detach it returns once it's started. A handoff resumes its

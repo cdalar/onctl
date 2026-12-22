@@ -157,7 +157,7 @@ func TestRunStatusScriptOnABox(t *testing.T) {
 
 // Off the boxes provider only the VMs started from the view are
 // connected to -- connecting gives root ssh on a VM -- and only running
-// ones; one that can't be reached is still listed, with why, instead of
+// ones; a paused one is listed as that; one that can't be reached is still listed, with why, instead of
 // vanishing; the rows come sorted by box.
 func TestPollRunsOnlyTouchesItsOwnVMs(t *testing.T) {
 	root, _, connected := fakeRunBox(t)
@@ -182,7 +182,9 @@ func TestPollRunsOnlyTouchesItsOwnVMs(t *testing.T) {
 	runs, err := pollRuns()
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"unreachable", "web"}, connected(), "db isn't ours, old is paused")
-	if assert.Len(t, runs, 2) {
+	if assert.Len(t, runs, 3) {
+		assert.Equal(t, boxrun.Run{Box: "old", Repo: "acme/old", Status: boxrun.Paused}, runs[0], "there to continue")
+		runs = runs[1:]
 		assert.Equal(t, "unreachable", runs[0].Box)
 		assert.Equal(t, "acme/api", runs[0].Repo, "the repo it was started for")
 		assert.NotEmpty(t, runs[0].Err)
@@ -297,8 +299,8 @@ func TestAgentLsListsSessions(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	require.Len(t, lines, 4, out)
 	assert.Equal(t, []string{"REPO", "BOX", "TASK", "STATE", "AGE"}, strings.Fields(lines[0]))
-	assert.Equal(t, []string{"o/app", "app", "-", "paused", "10m"}, strings.Fields(lines[1]), "not waiting for you, so it is listed with the working ones")
-	assert.Equal(t, []string{"o/x", "x-new", "-", "working", "30m"}, strings.Fields(lines[2]))
+	assert.Equal(t, []string{"o/x", "x-new", "-", "working", "30m"}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{"o/app", "app", "-", "paused", "10m"}, strings.Fields(lines[2]), "nothing is going on there, so after the working ones")
 	assert.Equal(t, []string{"o/r", "r-fix", "#14", "done"}, strings.Fields(lines[3])[:4], "the task on its box; done waits for you, so it comes last")
 	assert.Regexp(t, `(120m|2h)$`, lines[3], "age is how long ago its box was made")
 }
