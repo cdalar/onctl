@@ -3,31 +3,29 @@ import Heading from '@theme/Heading';
 import TerminalWindow from '@site/src/components/TerminalWindow';
 import styles from './styles.module.css';
 
-// `onctl tui`, shown rather than described: the screenshot is the real
-// view (cmd/tuirender.go) rendered against sample Hetzner data at
-// 110x18, so the hotkeys, columns and colours are what the command
-// actually draws.
+// The Board, shown rather than described: the screenshot is the real view
+// (cmd/tuiboard.go) rendered against sample tasks, so the columns, states
+// and colours are what the command draws.
 export default function Tui(): ReactNode {
   return (
     <section className={styles.section}>
       <div className="container">
         <div className={styles.text}>
-          <Heading as="h2" id="tui">Or watch them all at once</Heading>
+          <Heading as="h2" id="board">See which ones need you</Heading>
           <p>
-            <code>onctl tui</code> is the VM list as a live, k9s-style view. <code>s</code> opens
-            a shell on the VM under the cursor, <code>c</code> creates one, <code>p</code> and{' '}
-            <code>r</code> pause and resume, <code>ctrl-d</code> destroys (after asking),{' '}
-            <code>:images</code> and <code>:sizes</code> show what the provider offers, and{' '}
-            <code>?</code> lists every key.
+            Bare <code>onctl</code> opens a terminal UI with your repos, your VMs and a Board of
+            tasks. <code>n</code> adds a task, <code>enter</code> starts an agent on it or takes
+            you back to the one at work, and <code>o</code> opens its pull request.{' '}
+            <a href="/play/">Try it in your browser</a>.
           </p>
         </div>
         <div className={styles.screenshot}>
-          <TerminalWindow title="onctl tui">
+          <TerminalWindow title="onctl">
             <img
-              src="/img/tui.png"
-              alt="onctl tui: a header with the provider, VM counts and hotkeys, and a table of VMs with their state, public IP, type, image, location, age and hourly cost"
-              width={2076}
-              height={828}
+              src="/img/board.png"
+              alt="onctl's Board: a table of tasks with their repository, state (working, waiting for you, paused, todo), box and pull request"
+              width={2064}
+              height={416}
               loading="lazy"
             />
           </TerminalWindow>

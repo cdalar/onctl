@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import Link from '@docusaurus/Link';
 import Heading from '@theme/Heading';
 import TerminalWindow from '@site/src/components/TerminalWindow';
 import styles from './styles.module.css';
@@ -9,10 +10,11 @@ export default function Lifecycle(): ReactNode {
       <div className="container">
         <div className={styles.grid}>
           <div className={styles.text}>
-            <Heading as="h2" id="lifecycle">The whole lifecycle</Heading>
+            <Heading as="h2" id="vms">It's a VM tool too</Heading>
             <p>
-              Create, connect, check on it, tear it down -- four verbs, regardless of
-              which of the six backends is on the other end.
+              The same command makes plain VMs: Firecracker and Cloud Hypervisor on Linux,
+              Apple containers on a Mac, and AWS, Azure, GCP, Hetzner and OVH.{' '}
+              <Link to="/docs/getting-started">What each one needs</Link>
             </p>
           </div>
           <div className={styles.terminal}>

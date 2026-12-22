@@ -3,7 +3,8 @@ import Link from '@docusaurus/Link';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import TerminalWindow from '@site/src/components/TerminalWindow';
-import ConfigPanel from '@site/src/components/ConfigPanel';
+import Run from '@site/src/components/Run';
+import OnPrem from '@site/src/components/OnPrem';
 import Lifecycle from '@site/src/components/Lifecycle';
 import Tui from '@site/src/components/Tui';
 
@@ -15,16 +16,14 @@ function HomepageHeader() {
       <div className="container">
         <div className={styles.heroText}>
           <Heading as="h1" className={styles.heroTitle}>
-            Six ways to boot a VM.
-            <br />
-            One command.
+            Coding agents on your own hardware.
           </Heading>
           <p className={styles.heroSubtitle}>
-            AWS, Azure, GCP, Hetzner, or a Firecracker microVM on your own machine --
-            same CLI, same config file.
+            onctl gives each agent its own VM, on your Linux host or your Mac, and
+            gives you back a pull request.
           </p>
           <div className={styles.ctaRow}>
-            <Link className={styles.ctaPrimary} to="/docs/getting-started">
+            <Link className={styles.ctaPrimary} to="/docs/agent">
               Get started
             </Link>
             <Link className={styles.ctaSecondary} to="https://github.com/cdalar/onctl">
@@ -50,14 +49,14 @@ function HomepageHeader() {
             showCursor
             lines={[
               { type: 'prompt', text: 'curl -fsSL https://onctl.sh/get.sh | bash' },
-              { type: 'output', text: '# or, latest main (edge build):', dim: true },
-              { type: 'prompt', text: 'curl -fsSL https://onctl.sh/get-edge.sh | bash' },
-              { type: 'prompt', text: 'onctl create -n my-box -p aws' },
-              { type: 'output', text: 'Using: aws', dim: true },
-              { type: 'output', text: 'Server IP: 3.68.140.22', dim: true },
-              { type: 'output', text: 'Vm started.', dim: true },
-              { type: 'prompt', text: 'onctl ssh my-box' },
-              { type: 'output', text: 'root@my-box:~#', dim: true },
+              { type: 'output', text: '# on a Mac; -p fc on a Linux host', dim: true },
+              { type: 'prompt', text: 'onctl -p ac agent --repo acme/web --box login --task "Fix the login redirect"' },
+              { type: 'output', text: 'Cloning acme/web on login...', dim: true },
+              { type: 'output', text: 'Box:    login', dim: true },
+              { type: 'output', text: 'Status: onctl -p ac agent status login [--wait]', dim: true },
+              { type: 'prompt', text: 'onctl -p ac agent status login' },
+              { type: 'output', text: 'Status:  done', dim: true },
+              { type: 'output', text: 'PR:      https://github.com/acme/web/pull/7', dim: true },
             ]}
           />
         </div>
@@ -73,12 +72,13 @@ export default function Home(): ReactNode {
     // title === siteConfig.title, so passing "onctl" here would render
     // the tab title as "onctl | onctl". Omitting it falls back to
     // siteConfig.title alone, which is exactly what the homepage wants.
-    <Layout description="A single CLI to manage VMs across AWS, Azure, GCP, Hetzner, and local Firecracker/Cloud Hypervisor microVMs.">
+    <Layout description="Run coding agents on your own hardware, each in its own VM: Claude Code or OpenCode, on a Linux host or a Mac, with your own LLM and Git server if you want.">
       <HomepageHeader />
       <main>
-        <ConfigPanel />
-        <Lifecycle />
+        <Run />
+        <OnPrem />
         <Tui />
+        <Lifecycle />
       </main>
     </Layout>
   );
