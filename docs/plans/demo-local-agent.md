@@ -33,7 +33,11 @@ pick another of the same size: one flag, one test, one line of docs.
 4. In the tui: `:provider ac`, and check the header says Claude Code.
 5. Clear the Board of old tasks (`ctrl-d`), so the demo's task is the only row.
 6. Note the version: `onctl version`.
-7. **Rehearse once, start to end.** Keep that pull request open and its box:
+7. On `fc`, do all of this as root (`sudo -i`, then `onctl`), and the demo
+   too. A Firecracker box needs root for its network devices and for
+   `/opt/fc`. Root has its own `~/.onctl`, so its own Board, Claude login
+   and `gh` login: steps 2, 3 and 5 are root's.
+8. **Rehearse once, start to end.** Keep that pull request open and its box:
    they are the fallback. Close the pull request after the demo.
 
 ## The demo
@@ -127,6 +131,7 @@ Then `:vms`, `ctrl-d` on the box. **Say:** the box is gone, the work is in
 | What you see | What to do |
 | :-- | :-- |
 | The task goes back to `todo` | The Board row says why. Usually the container system isn't started: `container system start`, then `enter` again. |
+| `mkdir /opt/fc: permission denied` | On `fc`, onctl was started as a normal user. Start it as root. The task you added is on your own Board, not root's: add it again. |
 | `Hostname ... already exists on the network` | An old box left its name behind. Kill `container-network-vmnet`, start the container system, `enter` again. |
 | The agent asks a question | The Board says `waiting for you`. `enter`, answer it. This is worth showing, not hiding. |
 | The push fails with no login | You were detached. `enter` to attach, and tell it to push again. |
@@ -146,6 +151,8 @@ today, and the demo should say so rather than hide them.
 - **`done` is command line only**, and the box is destroyed by hand in `:vms`.
 - **Detached, the agent can't push**, unless the box was made with
   `--github store`, which the Board doesn't offer.
+- **On `fc`, onctl has to run as root**, and says so only as a failed
+  `mkdir`, after the task was written. Found on 2026-12-23, on the first try.
 - **A box on `ac` is never paused when idle**; that is `fc` and `ch` only.
 
 Fixing any of these is a separate plan. The first two are the ones an
