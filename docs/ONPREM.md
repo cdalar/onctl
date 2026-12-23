@@ -4,7 +4,7 @@
 
 **Goal:** coding agents on your own KVM host, with your own Git server and LLM, and no internet.
 
-**Status:** agent runs work end to end. A host without internet is set up from one file, runs are recorded in an audit log, and boxes come back with their network after a reboot. The demo is rehearsed ([DEMO.md](DEMO.md)). What is left is the demo on the pilot's own LLM, and the web page.
+**Status:** agent runs work end to end. A host without internet is set up from one file, runs are recorded in an audit log, and boxes come back with their network after a reboot. The demo is rehearsed ([DEMO.md](DEMO.md)). What is left is the demo on the pilot's own servers, and the web page.
 
 ## How a run works
 
@@ -40,7 +40,7 @@ flowchart LR
 | Audit log of runs | |
 | Boxes come back after a host reboot, under the proxy too | |
 
-**Not tried yet:** vLLM, the pilot's LLM server (tests used llama-server, and Gemma 4 31B from OpenRouter), and a RHEL host.
+**Not tried yet:** a RHEL host, and vLLM on an NVIDIA GPU (tests used vLLM on an AMD one, llama-server, and Gemma 4 31B from OpenRouter).
 
 ## Install without internet
 
@@ -63,6 +63,7 @@ sudo ./onctl offline-bundle install onctl-offline-x86_64.tar
 
 - **The host needs** x86_64, KVM, systemd, and the packages `iproute2 e2fsprogs nftables openssh-client git` from your own mirror.
 - **Git server or LLM with a certificate from your own CA?** Set `upstream_ca` in `/etc/sandbox-proxy/config.yaml` and restart `sandbox-proxy`.
+- **LLM on vLLM?** Start it with `--enable-auto-tool-choice` and the model's `--tool-call-parser` (for Gemma 4 `gemma4`, with `--reasoning-parser gemma4`), or the agent can't use its tools. Give it at least 32K of context (`--max-model-len 32768`).
 - **To upgrade,** install a newer bundle. Your configuration is kept.
 - **Only onctl itself, from a mirror of Docker Hub (Artifactory)?** Set `ONCTL_UPDATE_IMAGE=<mirror>/cdalar/onctl` and run `onctl update`. First install, logins and more: [Install from a registry](docs/install-from-registry.md).
 - **Templates or images from your own server?** Set `ONCTL_TEMPLATES_URL` (a URL, or a directory with a copy of [onctl-templates](https://github.com/cdalar/onctl-templates)) and `ONCTL_FC_CATALOG_URL` (a mirror of the image catalog). Both have an onctl.yaml setting, `templates.url` and `fc.catalogURL`.
