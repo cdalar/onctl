@@ -201,7 +201,7 @@ Tested end to end on 2026-12-12 against a local Azure DevOps Server 20.0 (onctl-
 
 **Wave 2: agent and LLM, done**
 
-Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) and the local Azure DevOps Server. `onctl -p fc claude --egress proxy --agent opencode --llm-base-url http://<host>:8080 --repo <azure devops url> --task "..."` ended in a pull request, and so did the same run with Claude Code. vLLM itself has not been tried.
+Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) and the local Azure DevOps Server. `onctl -p fc claude --egress proxy --agent opencode --llm-base-url http://<host>:8080 --repo <azure devops url> --task "..."` ended in a pull request, and so did the same run with Claude Code. vLLM was tried on 2026-12-23 (see wave 4).
 
 - **Agents:** `--agent claude-code|opencode`. OpenCode is pinned to 2.5.1 and needs `--llm-base-url`.
 - **LLM:** `--llm-base-url` takes the server's URL as the box reaches it. `--llm-model` is needed only when the server has several models. The context window comes from vLLM's `max_model_len` or llama-server's `/props`, and is 32768 when neither says.
@@ -227,7 +227,7 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 - **Audit log: done** (`audit.file`, `ONCTL_AUDIT_FILE`). A JSON-lines file on the host, recording who, repo/branch, box, commands and PR. Tested end to end on 2026-12-17: an OpenCode `--task` on a real fc host, under the proxy, on the local LLM and Azure DevOps Server. Format and limits: [agent.md](docs/agent.md#audit-log).
 - **Host reboots: done.** A box under `--egress proxy` gets its sandbox file back when it starts again: onctl keeps the box's rules in its directory, and its credentials there encrypted with `systemd-creds`. Tested on 2026-12-17: an Ubuntu 24.04 host without internet, set up from the published bundle, was rebooted, and its box reached the repository and the LLM again, and still nothing else. The agent's run doesn't survive the reboot.
 
-**Wave 4: demo, script and rehearsal done.** [DEMO.md](DEMO.md), with the example repository in [`demo-repo/`](demo-repo). Left: the same on vLLM with the pilot's model.
+**Wave 4: demo, script and rehearsal done.** [DEMO.md](DEMO.md), with the example repository in [`demo-repo/`](demo-repo). Done on vLLM with Gemma 4 31B on 2026-12-23. Left: a rehearsal on the pilot's own servers.
 
 **Wave 5: onctl.sh page.** As in the handoff.
 

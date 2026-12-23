@@ -93,6 +93,7 @@ onctl -p fc destroy demo
 | What you see | What to do |
 | :-- | :-- |
 | `the LLM didn't answer` | The box is deleted and nothing is left over. Check the LLM from the host with `curl $LLM/v1/models`, then run step 2 again. |
+| The status is `failed` at once, and the log says `requires --enable-auto-tool-choice` | vLLM was started without its tool flags. Restart it as in [ONPREM.md](ONPREM.md#install-without-internet). |
 | Nothing new in the log for 2 minutes, or the same command again and again | Leave it running, and start a second one: step 2 with `--box demo2`. |
 | The status is `failed` | Show why with `onctl -p fc agent logs demo`, then start a second one. |
 | The second one fails too | Show the rehearsal's pull request and box, with steps 5 and 6. |
@@ -114,4 +115,6 @@ onctl -p fc destroy demo
 
 **With Gemma 4 31B:** 3 of 3 runs ended in a correct fix and a pull request, about 25 seconds after the agent started, and their tests pass as the README runs them. The model came from OpenRouter, a hosted service, so this says how well the model does the task, not how fast your own server will be. onctl was that day's `main` (7e12e15), on a host with internet; the proxy and Azure DevOps Server were the same as above.
 
-**Not rehearsed:** vLLM, Gemma 4 31B on your own hardware, and a RHEL host. If the pilot has them, rehearse there first.
+**With Gemma 4 31B on vLLM** (2026-12-23, vLLM 0.35.0): 3 of 3 runs ended in a correct fix and a pull request, with tests that pass as the README runs them. One run took 3.2 minutes from the command to the pull request, two at once about 3.5. The model was Google's 4-bit version (`gemma-4-31B-it-qat-w4a16-ct`, 23 GB) with 32K of context, on an AMD Strix Halo machine that writes about 9 tokens a second, so expect a server GPU to be faster. The proxy was sandbox-proxy v0.1.2, and `invoice` was a repository of its own. onctl was v0.1.45, on a host with internet.
+
+**Not rehearsed:** vLLM on an NVIDIA GPU, and a RHEL host. If the pilot has them, rehearse there first.
