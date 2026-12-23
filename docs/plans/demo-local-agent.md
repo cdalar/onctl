@@ -37,7 +37,18 @@ pick another of the same size: one flag, one test, one line of docs.
    too. A Firecracker box needs root for its network devices and for
    `/opt/fc`. Root has its own `~/.onctl`, so its own Board, Claude login
    and `gh` login: steps 2, 3 and 5 are root's.
-8. **Rehearse once, start to end.** Keep that pull request open and its box:
+8. On `fc`, put the kernel and a root filesystem where onctl looks for them
+   (`onctl images -p fc` has the URLs). `claude-agent-go` has Claude Code and
+   Go in it:
+
+   ```bash
+   mkdir -p /opt/fc/images && cd /opt/fc/images
+   url() { onctl images -p fc | awk -v n="$1" '$1 == n { print $NF }'; }
+   curl -fsSL "$(url boxctl-kernel)" | zstd -d -o vmlinux
+   curl -fsSL "$(url claude-agent-go)" | zstd -d -o rootfs.ext4
+   ```
+
+9. **Rehearse once, start to end.** Keep that pull request open and its box:
    they are the fallback. Close the pull request after the demo.
 
 ## The demo
@@ -132,6 +143,7 @@ Then `:vms`, `ctrl-d` on the box. **Say:** the box is gone, the work is in
 | :-- | :-- |
 | The task goes back to `todo` | The Board row says why. Usually the container system isn't started: `container system start`, then `enter` again. |
 | `mkdir /opt/fc: permission denied` | On `fc`, onctl was started as a normal user. Start it as root. The task you added is on your own Board, not root's: add it again. |
+| `open /opt/fc/images/rootfs.ext4: no such file` | The `fc` host has no images yet: the day before's step 8. |
 | `Hostname ... already exists on the network` | An old box left its name behind. Kill `container-network-vmnet`, start the container system, `enter` again. |
 | The agent asks a question | The Board says `waiting for you`. `enter`, answer it. This is worth showing, not hiding. |
 | The push fails with no login | You were detached. `enter` to attach, and tell it to push again. |
@@ -153,6 +165,9 @@ today, and the demo should say so rather than hide them.
   `--github store`, which the Board doesn't offer.
 - **On `fc`, onctl has to run as root**, and says so only as a failed
   `mkdir`, after the task was written. Found on 2026-12-23, on the first try.
+- **A new `fc` host has no images, and nothing gets them for you.** A
+  task's box uses `fc.rootfsImage`, a file that isn't there, though the
+  image it needs is published. Found on 2026-12-23, on the second try.
 - **A box on `ac` is never paused when idle**; that is `fc` and `ch` only.
 
 Fixing any of these is a separate plan. The first two are the ones an
