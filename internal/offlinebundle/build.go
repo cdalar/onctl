@@ -33,8 +33,8 @@ const (
 
 // sandbox-proxy is pinned too: onctl writes policies in its format.
 const (
-	sandboxProxyVersion = "v0.1.1"
-	sandboxProxySHA256  = "a43d7d1bc8c386fc73190d3949de29db079fb94931b01e4ade02dd751b8febe9"
+	sandboxProxyVersion = "v0.1.2"
+	sandboxProxySHA256  = "6c693a4b984dabb523b00132d2e456808d02992057a27d6cd26e992c6e5b066a"
 )
 
 const kernelImage = "boxctl-kernel"
