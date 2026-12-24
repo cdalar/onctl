@@ -68,7 +68,7 @@ func downloadImage(ctx context.Context, name string, img CatalogImage, dst strin
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s", res.Status)
 	}
-	zr, err := zstd.NewReader(&downloadProgress{r: res.Body, out: os.Stderr, name: name, total: res.ContentLength, bar: progressBar(os.Stderr)})
+	zr, err := zstd.NewReader(&downloadProgress{r: res.Body, out: os.Stderr, name: name, total: res.ContentLength, bar: progressBar(os.Stderr, os.Stdout, os.Getenv)})
 	if err != nil {
 		return err
 	}
@@ -114,9 +114,23 @@ const (
 	barMinColumns = 70
 )
 
-// progressBar reports whether f is a terminal the bar's line fits on
-// without wrapping, which redrawing it in place depends on.
-func progressBar(f *os.File) bool {
+// StderrForwardedEnv is set, to anything, for a child whose stderr is a
+// pipe that its parent copies to the terminal as it comes: the tui's
+// children, whose stderr it also keeps to say why one failed.
+const StderrForwardedEnv = "ONCTL_STDERR_FORWARDED"
+
+// progressBar reports whether what is written to stderr lands on a
+// terminal the bar's line fits on without wrapping, which redrawing it in
+// place depends on. Under the tui stderr is a pipe to that terminal, whose
+// width stdout knows.
+func progressBar(stderr, stdout *os.File, getenv func(string) string) bool {
+	f := stderr
+	if !term.IsTerminal(int(f.Fd())) {
+		if getenv(StderrForwardedEnv) == "" {
+			return false
+		}
+		f = stdout
+	}
 	if !term.IsTerminal(int(f.Fd())) {
 		return false
 	}

@@ -12,11 +12,13 @@ import (
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
+	"github.com/cdalar/onctl/internal/providerfc"
 	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/pflag"
+	"golang.org/x/term"
 )
 
 // The tui's keys and the actions behind them: the `:` command prompt,
@@ -915,9 +917,21 @@ func (m tuiModel) runChild(verb, name string, args []string) (tea.Model, tea.Cmd
 	c := exec.Command(exe, args...)
 	var stderr bytes.Buffer
 	c.Stderr = io.MultiWriter(os.Stderr, &stderr)
+	c.Env = childEnv(os.Environ(), term.IsTerminal(int(os.Stderr.Fd())))
 	return m, tea.ExecProcess(c, func(err error) tea.Msg {
 		return tuiChildDoneMsg{verb: verb, name: name, err: err, stderr: stderr.String()}
 	})
+}
+
+// childEnv is a child's environment: the tui's, and when the tui's stderr
+// is a terminal, word that the child's stderr gets there too, though it is
+// a pipe. Without it the child takes its output for a log's, and an
+// image's download is a column of lines, not a progress bar.
+func childEnv(env []string, stderrIsTerminal bool) []string {
+	if !stderrIsTerminal {
+		return env
+	}
+	return append(env[:len(env):len(env)], providerfc.StderrForwardedEnv+"=1")
 }
 
 // childInProcess, when set, does what runChild would start a child
