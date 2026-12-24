@@ -31,6 +31,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cdalar/onctl/internal/ui"
 )
 
 // Where releases are looked up and downloaded from; tests point them at a
@@ -229,7 +231,7 @@ func Install(ctx context.Context, client *http.Client, tag, exe string) error {
 		return replace(exe, bin)
 	}
 	archive := archiveName()
-	sums, err := download(ctx, client, DownloadURL+"/"+tag+"/checksums.txt", 1<<20)
+	sums, err := download(ctx, client, DownloadURL+"/"+tag+"/checksums.txt", 1<<20, "")
 	if err != nil {
 		return fmt.Errorf("checksums.txt: %w", err)
 	}
@@ -242,7 +244,7 @@ func Install(ctx context.Context, client *http.Client, tag, exe string) error {
 	if want == "" {
 		return fmt.Errorf("%s has no %s for this OS and architecture", tag, archive)
 	}
-	data, err := download(ctx, client, DownloadURL+"/"+tag+"/"+archive, maxArchive)
+	data, err := download(ctx, client, DownloadURL+"/"+tag+"/"+archive, maxArchive, "onctl "+tag)
 	if err != nil {
 		return fmt.Errorf("%s: %w", archive, err)
 	}
@@ -256,7 +258,9 @@ func Install(ctx context.Context, client *http.Client, tag, exe string) error {
 	return replace(exe, bin)
 }
 
-func download(ctx context.Context, client *http.Client, url string, limit int64) ([]byte, error) {
+// download is url's body, at most limit bytes of it. With a name, a person
+// at a terminal sees a progress bar called that.
+func download(ctx context.Context, client *http.Client, url string, limit int64, name string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -269,7 +273,7 @@ func download(ctx context.Context, client *http.Client, url string, limit int64)
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("download answered %s", resp.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	data, err := io.ReadAll(io.LimitReader(progress(resp.Body, name, resp.ContentLength), limit+1))
 	if err != nil {
 		return nil, err
 	}
@@ -277,6 +281,16 @@ func download(ctx context.Context, client *http.Client, url string, limit int64)
 		return nil, errors.New("download is larger than expected")
 	}
 	return data, nil
+}
+
+// progress is r with a progress bar called name, for a person at a
+// terminal. A script or a log gets nothing: onctl update says what it is
+// doing in a line before and a line after.
+func progress(r io.Reader, name string, total int64) io.Reader {
+	if name == "" || !ui.ProgressBar() {
+		return r
+	}
+	return ui.NewDownload(r, name, total)
 }
 
 var errNoBinary = fmt.Errorf("no %s in the archive", binName())

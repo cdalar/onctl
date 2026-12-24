@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/cdalar/onctl/internal/providerfc"
+	"github.com/cdalar/onctl/internal/ui"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -42,8 +42,8 @@ func TestRunChildInProcess(t *testing.T) {
 func TestChildEnv(t *testing.T) {
 	env := []string{"HOME=/root"}
 	got := childEnv(env, true)
-	if len(got) != 2 || got[1] != providerfc.StderrForwardedEnv+"=1" {
-		t.Errorf("childEnv on a terminal = %v, want %s set", got, providerfc.StderrForwardedEnv)
+	if len(got) != 2 || got[1] != ui.StderrForwardedEnv+"=1" {
+		t.Errorf("childEnv on a terminal = %v, want %s set", got, ui.StderrForwardedEnv)
 	}
 	if len(env) != 1 {
 		t.Errorf("childEnv changed the tui's own environment: %v", env)

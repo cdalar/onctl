@@ -112,7 +112,8 @@ func readLayer(layer v1.Layer) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = rc.Close() }()
-	data, err := io.ReadAll(io.LimitReader(rc, maxArchive+1))
+	size, _ := layer.Size() // unknown is no bar
+	data, err := io.ReadAll(io.LimitReader(progress(rc, "onctl", size), maxArchive+1))
 	if err != nil {
 		return nil, err
 	}
