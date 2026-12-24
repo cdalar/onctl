@@ -1,10 +1,15 @@
 package run
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewlyWaiting(t *testing.T) {
@@ -107,4 +112,53 @@ func TestParseStatusWhoElseIsThere(t *testing.T) {
 		assert.Equal(t, tc.attached, s.Attached, tc.name)
 		assert.Equal(t, tc.busy, s.OthersBusy, tc.name)
 	}
+}
+
+// The Board shows a task under its session's title, so the box has to say
+// the one the session has now: the newest session's, its latest title, and
+// the name you gave it with /rename before the one Claude made up.
+func TestSessionTitle(t *testing.T) {
+	home := t.TempDir()
+	title := func() string {
+		t.Helper()
+		cmd := exec.Command("sh", "-c", sessionTitleScript)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+		return sessionTitle(string(out))
+	}
+	assert.Equal(t, "", title(), "a box whose agent never ran")
+
+	dir := filepath.Join(home, ".claude", "projects", "-root-onctl")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	write := func(name string, age time.Duration, lines ...string) {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
+		when := time.Now().Add(-age)
+		require.NoError(t, os.Chtimes(p, when, when))
+	}
+	write("old.jsonl", time.Hour, `{"type":"ai-title","aiTitle":"An earlier session","sessionId":"1"}`)
+	write("new.jsonl", 0, `{"type":"user","message":{"content":"{\"type\":\"ai-title\"} is only text here"}}`)
+	assert.Equal(t, "", title(), "the newest session has no title yet")
+
+	write("new.jsonl", 0,
+		`{"type":"ai-title","aiTitle":"Fix the flaky test","sessionId":"2"}`,
+		`{"type":"user","message":{"content":"and the docs"}}`,
+		`{"type":"ai-title","aiTitle":"Fix the flaky test\nand its docs","sessionId":"2"}`)
+	assert.Equal(t, "Fix the flaky test and its docs", title(), "the latest, on one line")
+
+	write("new.jsonl", 0,
+		`{"type":"custom-title","customTitle":"flaky","sessionId":"2"}`,
+		`{"type":"ai-title","aiTitle":"Fix the flaky test","sessionId":"2"}`)
+	assert.Equal(t, "flaky", title(), "the name you gave it")
+
+	// What a box writes is cut to a line's length before it reaches the file.
+	assert.Len(t, []rune(sessionTitle(`{"aiTitle":"`+strings.Repeat("é", 500)+`"}`)), maxTitle)
+	assert.Equal(t, "", sessionTitle("not json"))
+
+	// And it is in what the box says of its run.
+	s, ok := ParseStatus("b", "dir=/root/x\nmux=tmux\ntitle="+`{"type":"ai-title","aiTitle":"Fix the flaky test"}`)
+	assert.True(t, ok)
+	assert.Equal(t, "Fix the flaky test", s.Title)
 }

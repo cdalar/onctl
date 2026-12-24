@@ -19,7 +19,7 @@ import (
 // you: the agents' boxes are polled on every tick once the Board has been
 // opened, in whichever view is showing, so a desktop notification still
 // goes out when one starts waiting. The poll also writes a pull request
-// the agent opened into its task. The file itself is read when the Board
+// the agent opened into its task, and its session's title (recordReported). The file itself is read when the Board
 // opens, after an action, on R, and on every tick while it shows.
 
 // boardTaskWidth is the most of a task's first line the Board shows.
@@ -133,19 +133,31 @@ func (m *tuiModel) listTasks() tea.Cmd {
 	}
 }
 
-// recordPRs writes into each working task the pull request its box says
-// its agent opened, when the task has none yet: the box may go, the file
-// stays.
-func (m *tuiModel) recordPRs() tea.Cmd {
+// recordReported writes into each task what its box says of its agent's
+// work: the pull request it opened, when the task has none yet, and the
+// session's title, whenever it changed. The box may go, the file stays.
+func (m *tuiModel) recordReported() tea.Cmd {
 	type found struct {
-		id      int
-		box, pr string
+		id             int
+		box, pr, title string
 	}
 	var todo []found
 	for _, t := range m.tasks {
-		if r := findRun(m.runs, t.Box); t.Box != "" && t.PR == "" && r != nil && r.PR != "" {
-			todo = append(todo, found{t.ID, t.Box, r.PR})
+		r := findRun(m.runs, t.Box)
+		if t.Box == "" || r == nil {
+			continue
+		}
+		f := found{id: t.ID, box: t.Box}
+		if t.PR == "" && r.PR != "" {
+			f.pr = r.PR
 			t.PR = r.PR // the Board's copy too, so the next poll doesn't write it again
+		}
+		if r.Title != "" && r.Title != t.Session {
+			f.title = r.Title
+			t.Session = r.Title
+		}
+		if f.pr != "" || f.title != "" {
+			todo = append(todo, f)
 		}
 	}
 	if len(todo) == 0 {
@@ -154,11 +166,17 @@ func (m *tuiModel) recordPRs() tea.Cmd {
 	return func() tea.Msg {
 		for _, f := range todo {
 			if err := board.Change(boardPath(), f.id, func(t *board.Task) {
-				if t.Box == f.box && t.PR == "" {
+				if t.Box != f.box {
+					return
+				}
+				if f.pr != "" && t.PR == "" {
 					t.PR = f.pr
 				}
+				if f.title != "" {
+					t.Session = f.title
+				}
 			}); err != nil {
-				return tuiFlashMsg{text: fmt.Sprintf("writing #%d's pull request on the Board: %v", f.id, err), isErr: true}
+				return tuiFlashMsg{text: fmt.Sprintf("writing what #%d's box says on the Board: %v", f.id, err), isErr: true}
 			}
 		}
 		return nil

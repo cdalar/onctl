@@ -163,7 +163,10 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   why. `n` adds a task, on the repository you pick in `:repos` (`enter`),
   GitHub or Azure DevOps. `o` opens the pull request the agent opened:
   its box reports it, and the Board writes it into the task, so it stays
-  when the box goes. `ctrl-d` takes a task off the Board (asking first);
+  when the box goes. TASK is the task's first line until the agent's
+  session has a title of its own (Claude Code gives it one, and changes it
+  as the conversation moves on; `/rename` sets it); the Board then shows
+  that, and writes it into the task as `title`. `ctrl-d` takes a task off the Board (asking first);
   its box stays, for `:vms`. Nothing starts on its own, and nothing is
   asked of GitHub.
 
