@@ -163,11 +163,10 @@ today, and the demo should say so rather than hide them.
 - **`done` is command line only**, and the box is destroyed by hand in `:vms`.
 - **Detached, the agent can't push**, unless the box was made with
   `--github store`, which the Board doesn't offer.
-- **On `fc`, onctl has to run as root**, and says so only as a failed
-  `mkdir`, after the task was written. Found on 2026-12-23, on the first try.
-- **A new `fc` host has no images, and nothing gets them for you.** A
-  task's box uses `fc.rootfsImage`, a file that isn't there, though the
-  image it needs is published. Found on 2026-12-23, on the second try.
+- **A new `fc` host isn't ready, and a task's start said so one failure at
+  a time**: not root, then no root filesystem (2026-12-23, the first two
+  tries). Since 2026-12-24 Home lists what the host lacks when the tui
+  opens. It still gets none of it for you.
 - **A box on `ac` is never paused when idle**; that is `fc` and `ch` only.
 
 Fixing any of these is a separate plan. The first two are the ones an

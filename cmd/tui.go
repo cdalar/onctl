@@ -402,6 +402,9 @@ type tuiModel struct {
 	// went, since it runs between two runs of the tui.
 	startFlash    string
 	startFlashErr bool
+	// hostProblems is what this host lacks to make a box on the
+	// provider, said on Home (tuihome.go).
+	hostProblems []string
 	// switchTo is the provider `:provider` asked for; set, the tui
 	// quits and tuiCmd starts it again on that provider.
 	switchTo string
@@ -445,6 +448,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		marked:       map[string]bool{},
 		spin:         sp,
 	}
+	m.hostProblems = hostProblems()
 	m.forge, _ = loadForge()
 	// The Azure DevOps repositories found last, for the repo pick before they
 	// are looked for again.
@@ -568,6 +572,7 @@ func (m *tuiModel) refresh() tea.Cmd {
 	if m.picking {
 		return nil
 	}
+	m.hostProblems = hostProblems() // a few stats: the notice goes once they're fixed
 	var boardCmd tea.Cmd
 	if t := m.top(); t.kind == pageTable && t.view == boardView {
 		boardCmd = m.listTasks() // a file: cheap to read on every tick
