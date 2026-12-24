@@ -3,9 +3,15 @@ sidebar_position: 1
 ---
 # Onctl
 
-`onctl` is a tool to manage virtual machines in multi-cloud. 
+`onctl` runs coding agents on your own hardware, each in its own VM. It gives
+Claude Code or OpenCode a fresh VM with your repository on it, on a Linux host,
+a Mac or in the cloud, and gives you back a pull request. It manages plain VMs
+too.
 
-Check 🌍 https://onctl.sh for detailed documentation
+- [A coding agent on a box](./agent): sessions, unattended tasks, coming back to them
+- [On your own hardware, without internet](./on-prem): your own Git server and LLM
+- [Terminal UI](./tui): the Board of tasks, and your VMs
+- [Getting started](./getting-started): plain VMs, and what each provider needs
 
 [![build](https://github.com/cdalar/onctl/actions/workflows/build.yml/badge.svg)](https://github.com/cdalar/onctl/actions/workflows/build.yml)
 [![Lint](https://github.com/cdalar/onctl/actions/workflows/lint.yml/badge.svg)](https://github.com/cdalar/onctl/actions/workflows/lint.yml)
@@ -17,11 +23,11 @@ Check 🌍 https://onctl.sh for detailed documentation
 
 ## What onctl brings 
 
+- 🤖 `onctl agent`: run a coding agent (Claude Code, or OpenCode) on a box instead of your laptop, with your project on it, and get the work back as git branches. See [A coding agent on a box](./agent).
 - 🌍 Simple intuitive CLI to run VMs in seconds.
 - ⛅️ One CLI for aws, azure, gcp, hetzner and ovh, plus local microVMs with Firecracker (`fc`), Cloud Hypervisor (`ch`) and, on a Mac, Apple containers (`ac`) -- no cloud account needed for those three.
 - 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run. `onctl login` once, then `onctl create -p boxes`. See [Hosted boxes](./boxes).
 - 🛡️ Policy-enforced sandboxes with the `openshell` provider: `onctl create -p openshell` makes a sandbox on an [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateway registered with the `openshell` CLI, with outbound connections denied by default. The `openshell` template sets up a gateway on any VM.
-- 🤖 `onctl agent`: run a coding agent (Claude Code, or OpenCode) on a box instead of your laptop, with your project on it, and get the work back as git branches. See [A coding agent on a box](./agent).
 - 🖥️ `onctl`: your VMs and agents in a k9s-style terminal UI -- shell, Claude, create, pause, resume, destroy, GitHub repos. See [Terminal UI](./tui).
 - 🚀 Sets your public key and gives you SSH access with `onctl ssh <vm-name>`; `onctl port-forward` brings the VM's ports here.
 - ⏸️ `onctl pause` snapshots a VM and deletes the server so it costs nothing, keeping its IP; `onctl resume` brings it back.

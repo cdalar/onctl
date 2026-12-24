@@ -1,8 +1,10 @@
 # Onctl
 
-`onctl` runs virtual machines on many clouds, and coding agents on them.
+**Run coding agents on your own hardware, each in its own VM.**
 
-Documentation: 🌍 https://onctl.sh
+onctl gives Claude Code or OpenCode a fresh VM with your repository on it, on your Linux host or your Mac, and gives you back a pull request. Point it at your own LLM and Git server, and nothing has to leave your network.
+
+🌍 [onctl.sh](https://onctl.sh) · 📖 [Docs](https://onctl.sh/docs/agent) · ▶️ [Try the terminal UI in your browser](https://onctl.sh/play/)
 
 [![build](https://github.com/cdalar/onctl/actions/workflows/build.yml/badge.svg)](https://github.com/cdalar/onctl/actions/workflows/build.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/cdalar/onctl/badge)](https://scorecard.dev/viewer/?uri=github.com/cdalar/onctl)
@@ -14,14 +16,58 @@ Documentation: 🌍 https://onctl.sh
 ![GitHub release (latest SemVer)](https://img.shields.io/github/v/release/cdalar/onctl?sort=semver)
 <!-- [![Known Vulnerabilities](https://snyk.io/test/github/cdalar/onctl/main/badge.svg)](https://snyk.io/test/github/cdalar/onctl/main) -->
 
-## What onctl does
+![The Board: tasks, the agents working on them, and their pull requests](docs/static/img/board.png)
 
-- 🌍 **VMs in seconds on many clouds**: aws, azure, gcp, hetzner, ovh. `onctl up`, `onctl ssh`, `onctl ls`, `onctl destroy`, with your SSH key set up for you.
-- 📦 **Hosted boxes**: microVMs from [boxctl.io](https://boxctl.io), with no cloud account to set up. Run `onctl login` once, then `onctl create -p boxes`. See [Hosted boxes](https://onctl.sh/docs/boxes).
-- 🤖 **Coding agents on a box**: `onctl agent` runs Claude Code or OpenCode on a fresh box with your repository on it, and gives you back the work as git or a pull request. See [Agent](https://onctl.sh/docs/agent).
-- 🖥️ **A terminal UI**: run bare `onctl` to get your repos, a Board of tasks with the agents working on them, and your VMs, k9s-style. See [TUI](https://onctl.sh/docs/tui). To try it in a browser with nothing installed, go to [onctl.sh/play](https://onctl.sh/play/).
-- 🔥 **Local sandboxes**: Firecracker (`fc`) and Cloud Hypervisor (`ch`) microVMs on Linux, Apple container (`ac`) on a Mac, and [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateways (`openshell`).
-- ✨ **Set up VMs your way**: cloud-init files, ready-made scripts from [onctl-templates](https://github.com/cdalar/onctl-templates) (`onctl up -n k3s -a k3s/k3s-server.sh`), or scripts of your own. `onctl import` adds servers onctl didn't create.
+## Why
+
+An agent that works on its own needs a shell, your code and credentials. On your laptop it gets everything else too. In a VM of its own:
+
+- 🔒 **It can't touch your machine.** Its shell and its file tools are in the VM, with a kernel of its own.
+- 🏃 **Many can work at once.** Each task gets a box and a branch, and they don't get in each other's way.
+- 💤 **Idle ones make room.** On `fc` and `ch`, a session idle for 10 minutes is paused with its memory, and resumes in about 2 seconds where it was.
+- 🏢 **It can stay in your network.** With `--egress proxy` (`fc`), a box reaches only its repository and your LLM, through a proxy on the host. The Git token never enters the box.
+
+## Quick start
+
+### On a Mac
+
+Needs macOS 26 and [Apple container](https://github.com/apple/container).
+
+```bash
+curl -fsSL https://onctl.sh/get.sh | bash
+container system start
+cd my-project
+onctl -p ac agent              # a session you're attached to
+```
+
+When you exit, the work is in your repository as `box/*` branches, and the box is gone.
+
+### On a Linux host, also without internet
+
+Needs x86_64 and KVM. One bundle installs onctl, Firecracker, the VM images and the proxy: see [On your own hardware](https://onctl.sh/docs/on-prem). Then, as root:
+
+```bash
+onctl -p fc agent --egress proxy --agent opencode \
+  --llm-base-url http://<llm-host>:8080 \
+  --repo https://<host>/<collection>/<project>/_git/<repo> \
+  --task "Refuse discounts over 100 percent, and add tests for it"
+```
+
+It works unattended until there's a pull request.
+
+### Without a host
+
+`onctl login`, then `onctl agent`, uses hosted microVMs from [boxctl.io](https://boxctl.io). It works on a VM in your own cloud account too: `onctl -p hetzner agent`.
+
+## Many agents at once
+
+Run bare `onctl` for the terminal UI, k9s-style: your repos, the Board and your VMs. A task on the Board is one line of text. `enter` starts an agent on it, or takes you back to the one at work, and the Board shows which ones wait for you. The same from the shell:
+
+```bash
+onctl board add --repo owner/web "Fix the login redirect"
+onctl board open 1
+onctl agent ls
+```
 
 ## Install
 
@@ -30,18 +76,6 @@ curl -fsSL https://onctl.sh/get.sh | bash
 ```
 
 This installs `onctl` to `~/.local/bin` with tab completion and the short name `on`; it needs no sudo. To update later, run `onctl update`. On Windows, run the same command in Git Bash, or download a zip from the [releases page](https://github.com/cdalar/onctl/releases). The [install docs](https://onctl.sh/docs/) cover the edge build and the installer's options.
-
-## Quick start
-
-```bash
-onctl init                      # creates .onctl/ with onctl.yaml; set what your provider needs
-export ONCTL_CLOUD=hetzner      # or -p <provider> on any command; credentials as the provider's CLI uses them
-onctl up -n test                # create a VM
-onctl ssh test                  # and log in
-onctl                           # the terminal UI
-```
-
-[Getting started](https://onctl.sh/docs/getting-started) lists each provider and what it needs.
 
 ## Concepts
 
@@ -56,6 +90,23 @@ onctl                           # the terminal UI
 
 
 A session may open a pull request. Only you merge it, and merging it finishes the task.
+
+## It's a VM tool too
+
+The same command makes plain VMs, for whatever you need them for:
+
+```bash
+onctl init                      # writes onctl.yaml; set what your provider needs
+onctl -p hetzner up -n test     # create
+onctl -p hetzner ssh test       # log in
+onctl -p hetzner destroy test
+```
+
+- **Your own machine:** Firecracker (`fc`) and Cloud Hypervisor (`ch`) on Linux, Apple container (`ac`) on a Mac, and [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateways (`openshell`).
+- **Clouds:** `aws`, `azure`, `gcp`, `hetzner`, `ovh`, and hosted `boxes`. `onctl import` adds servers onctl didn't create.
+- **Set up your way:** cloud-init files, scripts from [onctl-templates](https://github.com/cdalar/onctl-templates) (`onctl up -n k3s -a k3s/k3s-server.sh`), or your own.
+
+[Getting started](https://onctl.sh/docs/getting-started) lists each provider and what it needs.
 
 ## Provider capabilities
 
