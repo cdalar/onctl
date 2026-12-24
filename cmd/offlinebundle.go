@@ -132,7 +132,7 @@ configuration and images of your own are kept.`,
 		if keys, _ := filepath.Glob(filepath.Join(home, ".ssh", "id_*.pub")); len(keys) == 0 {
 			_, _ = fmt.Fprintf(out, "%s has no ssh key, which onctl reaches boxes with. Make one: ssh-keygen -t ed25519\n", home)
 		}
-		_, _ = fmt.Fprintf(out, "Installed onctl %s. Try it, as root: onctl -p fc create -n test\n", strings.TrimSpace(m.Onctl))
+		_, _ = fmt.Fprintf(out, "Installed onctl %s. Try it, as root: /usr/local/bin/onctl -p fc create -n test\n", strings.TrimSpace(m.Onctl))
 		return nil
 	},
 }

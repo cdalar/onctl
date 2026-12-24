@@ -29,15 +29,15 @@ const (
 )
 
 // hostTools are the programs the fc provider and onctl agent run, and the
-// Debian package each comes in.
-var hostTools = []struct{ bin, pkg string }{
-	{"ip", "iproute2"},
-	{"mkfs.ext4", "e2fsprogs"},
-	{"debugfs", "e2fsprogs"},
-	{"resize2fs", "e2fsprogs"},
-	{"nft", "nftables"},
-	{"ssh", "openssh-client"},
-	{"git", "git"},
+// Debian and the RHEL package each comes in.
+var hostTools = []struct{ bin, deb, rpm string }{
+	{"ip", "iproute2", "iproute"},
+	{"mkfs.ext4", "e2fsprogs", "e2fsprogs"},
+	{"debugfs", "e2fsprogs", "e2fsprogs"},
+	{"resize2fs", "e2fsprogs", "e2fsprogs"},
+	{"nft", "nftables", "nftables"},
+	{"ssh", "openssh-client", "openssh-clients"},
+	{"git", "git", "git"},
 }
 
 // proxyConfigYAML listens where onctl expects the proxy: the bridge's
@@ -162,26 +162,58 @@ func (i Installer) Install(ctx context.Context, path, machine string) (Manifest,
 		return m, err
 	}
 	if withProxy {
+		if err := i.openFirewall(ctx); err != nil {
+			return m, err
+		}
 		return m, i.startProxy(ctx)
 	}
 	return m, nil
 }
 
+// openFirewall lets boxes reach the egress proxy through firewalld, which
+// RHEL runs by default and which refuses them otherwise. The bridge gets a
+// zone of its own with only the proxy's port open, so that boxes don't get
+// what the host's default zone allows, such as ssh.
+func (i Installer) openFirewall(ctx context.Context) error {
+	if _, err := i.LookPath("firewall-cmd"); err != nil {
+		return nil
+	}
+	if err := i.Run(ctx, "firewall-cmd", "--state"); err != nil {
+		return nil // installed, but not running
+	}
+	if err := i.Run(ctx, "firewall-cmd", "--permanent", "--get-zone-of-interface=fcbr0"); err == nil {
+		i.say("Kept fcbr0's firewalld zone, which has to allow 3128/tcp")
+		return nil
+	}
+	for _, args := range [][]string{
+		{"--permanent", "--new-zone=onctl"},
+		{"--permanent", "--zone=onctl", "--add-port=3128/tcp"},
+		{"--permanent", "--zone=onctl", "--add-interface=fcbr0"},
+		{"--reload"},
+	} {
+		if err := i.Run(ctx, "firewall-cmd", args...); err != nil {
+			return err
+		}
+	}
+	i.say("Opened firewalld for boxes to the egress proxy only (zone onctl: fcbr0, 3128/tcp)")
+	return nil
+}
+
 func (i Installer) checkTools() error {
-	var missing, pkgs []string
+	var missing, debs, rpms []string
 	for _, t := range hostTools {
 		if _, err := i.LookPath(t.bin); err == nil {
 			continue
 		}
 		missing = append(missing, t.bin)
-		if len(pkgs) == 0 || pkgs[len(pkgs)-1] != t.pkg {
-			pkgs = append(pkgs, t.pkg)
+		if len(debs) == 0 || debs[len(debs)-1] != t.deb {
+			debs, rpms = append(debs, t.deb), append(rpms, t.rpm)
 		}
 	}
 	if len(missing) == 0 {
 		return nil
 	}
-	return fmt.Errorf("this host has no %s. Install the packages from your own mirror or the installation media first (Debian/Ubuntu: apt-get install %s)", strings.Join(missing, ", "), strings.Join(pkgs, " "))
+	return fmt.Errorf("this host has no %s. Install the packages from your own mirror or the installation media first (Debian/Ubuntu: apt-get install %s; RHEL: dnf install %s)", strings.Join(missing, ", "), strings.Join(debs, " "), strings.Join(rpms, " "))
 }
 
 // put writes r to path, replacing it whole: a program that is running keeps

@@ -169,6 +169,60 @@ func TestBuildThenInstall(t *testing.T) {
 	assert.Contains(t, *ran, "systemctl enable sandbox-proxy", "the proxy has to come back after a reboot")
 }
 
+// RHEL's firewalld refuses the boxes' connections to the proxy, so without
+// this no agent run works there. Only the proxy's port may be opened, and a
+// firewall the operator set up for the bridge isn't ours to change.
+func TestInstallOpensFirewalldForTheProxyOnly(t *testing.T) {
+	const getZone = "firewall-cmd --permanent --get-zone-of-interface=fcbr0"
+	o := buildOptions(t, nil)
+	_, err := Build(context.Background(), o)
+	require.NoError(t, err)
+	opened := []string{
+		"firewall-cmd --permanent --new-zone=onctl",
+		"firewall-cmd --permanent --zone=onctl --add-port=3128/tcp",
+		"firewall-cmd --permanent --zone=onctl --add-interface=fcbr0",
+		"firewall-cmd --reload",
+	}
+	for name, c := range map[string]struct {
+		absent bool
+		fails  string
+		want   []string
+	}{
+		"running":           {fails: getZone, want: opened},
+		"not installed":     {absent: true},
+		"not running":       {fails: "firewall-cmd --state"},
+		"bridge has a zone": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			i, ran := host(t)
+			if c.absent {
+				i.LookPath = func(b string) (string, error) {
+					if b == "firewall-cmd" {
+						return "", errors.New("no")
+					}
+					return b, nil
+				}
+			}
+			run := i.Run
+			i.Run = func(ctx context.Context, name string, args ...string) error {
+				if name+" "+strings.Join(args, " ") == c.fails {
+					return errors.New("no")
+				}
+				return run(ctx, name, args...)
+			}
+			_, err := i.Install(context.Background(), o.Out, "x86_64")
+			require.NoError(t, err)
+			var changes []string
+			for _, r := range *ran {
+				if strings.HasPrefix(r, "firewall-cmd") && r != "firewall-cmd --state" && r != getZone {
+					changes = append(changes, r)
+				}
+			}
+			assert.Equal(t, c.want, changes)
+		})
+	}
+}
+
 // The instructions take onctl out with tar and run it, on a host that may
 // have no zstd; the rest is compressed, because the bundle is big.
 func TestOnlyOnctlIsNotCompressed(t *testing.T) {
@@ -240,7 +294,7 @@ func TestInstallChangesNothingWhenItCannotFinish(t *testing.T) {
 				}
 				return b, nil
 			}
-		}, "apt-get install nftables"},
+		}, "apt-get install nftables; RHEL: dnf install nftables"},
 		"no systemd": {good, "x86_64", func(i *Installer) { _ = os.RemoveAll(i.Root + "/run") }, "systemd"},
 	} {
 		t.Run(name, func(t *testing.T) {

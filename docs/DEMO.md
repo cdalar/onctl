@@ -117,4 +117,4 @@ onctl -p fc destroy demo
 
 **With Gemma 4 31B on vLLM** (2026-12-23, vLLM 0.35.0): 3 of 3 runs ended in a correct fix and a pull request, with tests that pass as the README runs them. One run took 3.2 minutes from the command to the pull request, two at once about 3.5. The model was Google's 4-bit version (`gemma-4-31B-it-qat-w4a16-ct`, 23 GB) with 32K of context, on an AMD Strix Halo machine that writes about 9 tokens a second, so expect a server GPU to be faster. The proxy was sandbox-proxy v0.1.2, and `invoice` was a repository of its own. onctl was v0.1.45, on a host with internet.
 
-**Not rehearsed:** vLLM on an NVIDIA GPU, and a RHEL host. If the pilot has them, rehearse there first.
+**Not rehearsed:** vLLM on an NVIDIA GPU, and RHEL itself (AlmaLinux 9 works, see [ONPREM.md](ONPREM.md)). If the pilot has them, rehearse there first.
