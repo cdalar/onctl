@@ -15,29 +15,48 @@ var (
 	kvmDevice = "/dev/kvm"
 )
 
+// HostCheck is one thing a host needs to make a box.
+type HostCheck struct {
+	Name string
+	// Problem says what is missing and what to do about it; empty when
+	// the host has it.
+	Problem string
+}
+
 // HostProblems is what this host lacks to make a box with cfg, a line
 // each that says what to do about it; none when it is ready. Creating a
 // box finds the same things, but one at a time, and only after a task has
 // been written and its start has failed. Nothing is asked of the network.
 func HostProblems(cfg cloud.FCConfig) []string {
 	var problems []string
+	for _, c := range HostChecks(cfg) {
+		if c.Problem != "" {
+			problems = append(problems, c.Problem)
+		}
+	}
+	return problems
+}
+
+// HostChecks is HostProblems with what the host does have too.
+func HostChecks(cfg cloud.FCConfig) []HostCheck {
+	checks := []HostCheck{{Name: "root"}, {Name: "firecracker"}, {Name: "KVM"}, {Name: "kernel"}, {Name: "root filesystem"}}
 	if geteuid() != 0 {
-		problems = append(problems, "onctl isn't running as root, which a box's network devices need: quit, then sudo -i and onctl. Root has its own ~/.onctl: its own Board and logins.")
+		checks[0].Problem = "onctl isn't running as root, which a box's network devices need: quit, then sudo -i and onctl. Root has its own ~/.onctl: its own Board and logins."
 	}
 	bin := NewProcessManager(cfg.BinPath).(ProcessManager).BinPath
 	if _, err := exec.LookPath(bin); err != nil {
-		problems = append(problems, fmt.Sprintf("no firecracker binary (%s): get it from github.com/firecracker-microvm/firecracker/releases, or name yours in fc.binPath.", bin))
+		checks[1].Problem = fmt.Sprintf("no firecracker binary (%s): get it from github.com/firecracker-microvm/firecracker/releases, or name yours in fc.binPath.", bin)
 	}
 	if _, err := os.Stat(kvmDevice); err != nil {
-		problems = append(problems, "no "+kvmDevice+": KVM is off on this machine, or it is a VM without nested virtualization.")
+		checks[2].Problem = "no " + kvmDevice + ": KVM is off on this machine, or it is a VM without nested virtualization."
 	}
 	if !isFile(cfg.KernelImage) {
-		problems = append(problems, fmt.Sprintf("no kernel at %[1]s: `onctl images -p fc` has boxctl-kernel's URL; curl -fsSL <url> | zstd -d -o %[1]s", cfg.KernelImage))
+		checks[3].Problem = fmt.Sprintf("no kernel at %[1]s: `onctl images -p fc` has boxctl-kernel's URL; curl -fsSL <url> | zstd -d -o %[1]s", cfg.KernelImage)
 	}
 	// A container image is built, and a published image downloaded, when
 	// the first box needs it.
 	if image := cfg.RootfsImage; !strings.HasPrefix(image, cloud.OCIImagePrefix) && !cloud.IsFCImageName(image) && !isFile(image) {
-		problems = append(problems, fmt.Sprintf("no root filesystem at %s: set fc.rootfsImage in onctl.yaml to a published image's name (`onctl images -p fc`), like claude-agent-go, and the first box downloads it.", image))
+		checks[4].Problem = fmt.Sprintf("no root filesystem at %s: set fc.rootfsImage in onctl.yaml to a published image's name (`onctl images -p fc`), like claude-agent-go, and the first box downloads it.", image)
 	}
-	return problems
+	return checks
 }

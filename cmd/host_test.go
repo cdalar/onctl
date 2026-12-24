@@ -1,0 +1,69 @@
+//go:build !js
+
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"testing"
+
+	"github.com/cdalar/onctl/internal/offlinebundle"
+	"github.com/cdalar/onctl/internal/providerfc"
+	"github.com/spf13/viper"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The host being checked may have no provider or onctl.yaml yet: that is
+// one of the things the check reports, so it must get to run.
+func TestHostCheckNeedsNoProvider(t *testing.T) {
+	t.Setenv("ONCTL_CLOUD", "")
+	t.Setenv("HOME", t.TempDir())
+	require.NoError(t, rootCmd.PersistentPreRunE(hostCheckCmd, nil))
+}
+
+// A new host is told everything it lacks in one go, onctl's own files
+// included, and where the kernel is looked for though no onctl.yaml says.
+func TestHostChecksOnAnEmptyHost(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(home)
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	old := hostInstaller
+	t.Cleanup(func() { hostInstaller = old })
+	hostInstaller = func() offlinebundle.Installer {
+		return offlinebundle.Installer{
+			Root: home, Progress: io.Discard,
+			LookPath: func(string) (string, error) { return "", errors.New("no") },
+			Run:      func(context.Context, string, ...string) error { return errors.New("no") },
+		}
+	}
+
+	problems := map[string]string{}
+	for _, c := range hostChecks(context.Background(), home, "arm64") {
+		problems[c.Name] = c.Problem
+	}
+	assert.Contains(t, problems["x86_64"], "arm64")
+	assert.Contains(t, problems["onctl.yaml"], "onctl init")
+	assert.Contains(t, problems["ssh key"], "ssh-keygen")
+	assert.Contains(t, problems["kernel"], "/opt/fc/images/vmlinux")
+	assert.Contains(t, problems["packages"], "nftables")
+	assert.Contains(t, problems["egress proxy"], "sandbox-proxy")
+	assert.Empty(t, problems["firewall"], "no firewalld, nothing to open")
+}
+
+// A script (or the installer's last step) has to be able to tell a ready
+// host from one that isn't, and a person which thing to fix.
+func TestReportHostChecks(t *testing.T) {
+	var out bytes.Buffer
+	err := reportHostChecks(&out, []providerfc.HostCheck{{Name: "root"}, {Name: "KVM", Problem: "no /dev/kvm"}})
+	require.ErrorContains(t, err, "1 of 2")
+	assert.Equal(t, "ok       root\nmissing  KVM: no /dev/kvm\n", out.String())
+
+	out.Reset()
+	require.NoError(t, reportHostChecks(&out, []providerfc.HostCheck{{Name: "root"}}))
+	assert.Contains(t, out.String(), "ready")
+}

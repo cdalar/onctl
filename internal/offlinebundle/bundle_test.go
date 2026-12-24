@@ -360,3 +360,38 @@ func TestInstallRefusesPathsInNames(t *testing.T) {
 	_, err = i.Install(context.Background(), path, "x86_64")
 	require.ErrorContains(t, err, "bad file name")
 }
+
+// A host that was installed has to pass its own check, and one whose proxy
+// stopped, or whose firewalld was turned on later, has to be told that:
+// agent runs fail there with nothing that points at the cause.
+func TestChecksAfterInstall(t *testing.T) {
+	o := buildOptions(t, nil)
+	_, err := Build(context.Background(), o)
+	require.NoError(t, err)
+	i, _ := host(t)
+	_, err = i.Install(context.Background(), o.Out, "x86_64")
+	require.NoError(t, err)
+
+	problems := func(fails string) map[string]string {
+		c := i
+		c.Run = func(_ context.Context, name string, args ...string) error {
+			if name+" "+strings.Join(args, " ") == fails {
+				return errors.New("no")
+			}
+			return nil
+		}
+		got := map[string]string{}
+		for _, check := range c.Checks(context.Background()) {
+			got[check.Name] = check.Problem
+		}
+		return got
+	}
+	assert.Equal(t, map[string]string{"packages": "", "egress proxy": "", "firewall": ""}, problems(""))
+	assert.Contains(t, problems("systemctl is-active --quiet sandbox-proxy")["egress proxy"], "isn't running")
+	assert.Contains(t, problems("firewall-cmd --permanent --get-zone-of-interface=fcbr0")["firewall"], "fcbr0")
+
+	require.NoError(t, os.Remove(i.Root+proxyCA))
+	assert.Contains(t, problems("")["egress proxy"], "ca.crt")
+	require.NoError(t, os.Remove(i.Root+"/usr/local/bin/sandbox-proxy"))
+	assert.Contains(t, problems("")["egress proxy"], "/usr/local/bin/sandbox-proxy")
+}

@@ -65,6 +65,11 @@ var (
 			if cmd.Parent().Name() == offlineBundleName {
 				return nil
 			}
+			// onctl host checks a host that may have no provider or
+			// onctl.yaml yet, and says so itself.
+			if cmd.Parent().Name() == hostCmdName {
+				return nil
+			}
 			// The Board is a file here: only open, which starts or attaches
 			// to an agent, needs a provider -- onctl agent's.
 			if isBoardCommand(cmd) && cmd.Name() != "open" {
