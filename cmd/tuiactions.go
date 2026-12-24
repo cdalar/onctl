@@ -12,8 +12,8 @@ import (
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
-	"github.com/cdalar/onctl/internal/providerfc"
 	"github.com/cdalar/onctl/internal/tools"
+	"github.com/cdalar/onctl/internal/ui"
 	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 	tea "github.com/charmbracelet/bubbletea"
@@ -931,7 +931,7 @@ func childEnv(env []string, stderrIsTerminal bool) []string {
 	if !stderrIsTerminal {
 		return env
 	}
-	return append(env[:len(env):len(env)], providerfc.StderrForwardedEnv+"=1")
+	return append(env[:len(env):len(env)], ui.StderrForwardedEnv+"=1")
 }
 
 // childInProcess, when set, does what runChild would start a child
