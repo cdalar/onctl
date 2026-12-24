@@ -361,7 +361,8 @@ func (t *tailBuffer) String() string {
 
 // claudeFailure is why `onctl agent` failed, from its stderr: the
 // "Error: ..." line cobra wrote (the last one; usage and main's log
-// line follow it), else the last line there is, else err itself.
+// line follow it), else the last line there is -- main's log line, less
+// its timestamp -- else err itself.
 func claudeFailure(stderr string, err error) string {
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -371,7 +372,7 @@ func claudeFailure(stderr string, err error) string {
 	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		if l := strings.TrimSpace(lines[i]); l != "" {
-			return l
+			return withoutLogTime(l)
 		}
 	}
 	return err.Error()
@@ -425,4 +426,16 @@ func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea
 	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
 		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String()}
 	})
+}
+
+// withoutLogTime is line less the date and time the log package starts
+// it with (main logs the command's error), when it does.
+func withoutLogTime(line string) string {
+	const stamp = "2006/01/02 15:04:05 "
+	if len(line) > len(stamp) {
+		if _, err := time.Parse(stamp, line[:len(stamp)]); err == nil {
+			return line[len(stamp):]
+		}
+	}
+	return line
 }

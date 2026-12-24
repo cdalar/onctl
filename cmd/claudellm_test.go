@@ -136,7 +136,8 @@ func TestLLMOnTheRepositorysHost(t *testing.T) {
 }
 
 // runLLMSetup runs llmSetupScript as a box would, against a server that
-// answers models with models, and returns its output and home directory.
+// answers models with models, and returns its stdout -- all a box's run
+// keeps of it, so a failure's why must be there -- and home directory.
 func runLLMSetup(t *testing.T, a *boxrun.Agent, model, key, models string, files map[string]string) (string, string, error) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +163,12 @@ func runLLMSetup(t *testing.T, a *boxrun.Agent, model, key, models string, files
 	c := exec.Command("bash", "-c", llmSetupScript(llmServer{Base: srv.URL, Model: model}, a))
 	c.Env = append(os.Environ(), "HOME="+home, "http_proxy=", "HTTP_PROXY=")
 	c.Stdin = strings.NewReader(key)
-	out, err := c.CombinedOutput()
+	var stderr strings.Builder
+	c.Stderr = &stderr
+	out, err := c.Output()
+	if stderr.Len() > 0 {
+		t.Logf("stderr: %s", stderr.String())
+	}
 	return string(out), home, err
 }
 
