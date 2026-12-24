@@ -52,7 +52,7 @@ func expandHome(path string) string {
 const defaultFCStateDir = "/opt/fc"
 
 // defaultEgressCACert is sandbox-proxy's CA certificate when
-// fc.egressProxy.caCert isn't configured: where `onctl offline-bundle
+// fc.egressProxy.caCert isn't configured: where `onctl host
 // install` has the proxy keep it.
 const defaultEgressCACert = "/etc/sandbox-proxy/ca.crt"
 
@@ -283,7 +283,7 @@ type ProcessManager struct {
 	BinPath string
 }
 
-// installedFirecracker is where onctl offline-bundle install puts it, which
+// installedFirecracker is where onctl host install puts it, which
 // isn't on the PATH sudo gives on RHEL. A variable for tests.
 var installedFirecracker = "/usr/local/bin/firecracker"
 

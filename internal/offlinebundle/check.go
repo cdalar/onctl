@@ -18,7 +18,7 @@ func (i Installer) Checks(ctx context.Context) []providerfc.HostCheck {
 	}
 	checks[1].Problem = i.proxyProblem(ctx)
 	if i.firewalldRunning(ctx) && i.Run(ctx, "firewall-cmd", "--permanent", "--get-zone-of-interface=fcbr0") != nil {
-		checks[2].Problem = "firewalld is running and the boxes' bridge (fcbr0) has no zone, so boxes can't reach the egress proxy: install the bundle again, which opens 3128/tcp to them only."
+		checks[2].Problem = "firewalld is running and the boxes' bridge (fcbr0) has no zone, so boxes can't reach the egress proxy: run `sudo onctl host install` again, which opens 3128/tcp to them only."
 	}
 	return checks
 }
@@ -26,7 +26,7 @@ func (i Installer) Checks(ctx context.Context) []providerfc.HostCheck {
 // proxyProblem is the first thing in the egress proxy's way, in the order
 // an install puts them there.
 func (i Installer) proxyProblem(ctx context.Context) string {
-	const fix = ": it is in the bundle (onctl offline-bundle install), and agents' boxes (--egress proxy) have no other way out."
+	const fix = ": `sudo onctl host install` gets it, and agents' boxes (--egress proxy) have no other way out."
 	for _, path := range []string{binDir + "/" + proxyName, proxyConfig, proxyUnit} {
 		if _, err := os.Stat(i.Root + path); err != nil {
 			return "no " + path + fix

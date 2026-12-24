@@ -27,7 +27,7 @@ Most of this already works: the [demo](../DEMO.md) ended in a correct fix and a 
 | Provider `fc` | Firecracker, with pause when idle and start after a reboot |
 | Box commands | `create`, `ls`, `ssh`, `exec`, `cp`, `pause`, `resume`, `restart`, `destroy`, `images` |
 | Egress proxy, audit log | what a box may reach, and who ran what |
-| `onctl offline-bundle` | install and upgrade |
+| `onctl host` | `install` (also upgrades, from a bundle or the internet), `check`, `bundle` |
 | Provider `ac` | to try it on a Mac. Not sold, not supported. |
 | GitHub | to try it. Only Azure DevOps Server is supported. |
 

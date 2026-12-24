@@ -42,7 +42,7 @@ var hostTools = []struct{ bin, deb, rpm string }{
 
 // proxyConfigYAML listens where onctl expects the proxy: the bridge's
 // address and port 3128.
-const proxyConfigYAML = `# Written by onctl offline-bundle install, which doesn't overwrite it.
+const proxyConfigYAML = `# Written by onctl host install, which doesn't overwrite it.
 listen: 172.16.0.1:3128
 audit_log: /var/log/sandbox-proxy/audit.jsonl
 ca: # created when the proxy first starts; boxes trust ca.crt
@@ -56,7 +56,7 @@ sandboxes_dir: /run/sandbox-proxy/sandboxes.d # onctl writes one file per box
 // proxyUnitFile makes the bridge, as onctl would for the first box, since
 // the proxy can't listen on its address before it exists. /run/sandbox-proxy
 // is kept over a restart: running boxes' policies are in it.
-const proxyUnitFile = `# Written by onctl offline-bundle install.
+const proxyUnitFile = `# Written by onctl host install.
 [Unit]
 Description=Egress proxy for onctl's boxes
 After=network.target
@@ -310,4 +310,105 @@ func (i Installer) startProxy(ctx context.Context) error {
 		}
 	}
 	return fmt.Errorf("the egress proxy didn't start: see journalctl -u %s", proxyName)
+}
+
+// InstallMissing sets the host up as Install does, but downloads from src
+// what the host lacks, and leaves alone what it has: Firecracker, the
+// egress proxy, the kernel, and image as the default box image.
+func (i Installer) InstallMissing(ctx context.Context, src Sources, image string) error {
+	if err := i.checkTools(); err != nil {
+		return err
+	}
+	if _, err := os.Stat(i.Root + "/run/systemd/system"); err != nil {
+		return errors.New("this host doesn't run systemd, which keeps the egress proxy running")
+	}
+	images := i.Root + imagesDir
+	if err := os.MkdirAll(images, 0o755); err != nil {
+		return err
+	}
+	// Beside the images, which are large: /tmp may be memory.
+	work, err := os.MkdirTemp(images, ".download-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(work) }()
+
+	binaries := []struct{ name, version, url, sum, member string }{
+		{"firecracker", firecrackerVersion, src.Firecracker, src.FirecrackerSHA256, "release-" + firecrackerVersion + "-" + Arch + "/firecracker-" + firecrackerVersion + "-" + Arch},
+		{proxyName, sandboxProxyVersion, src.SandboxProxy, src.SandboxProxySHA256, proxyName},
+	}
+	for _, b := range binaries {
+		path := filepath.Join(i.Root+binDir, b.name)
+		if _, err := os.Stat(path); err == nil {
+			continue
+		}
+		// A Firecracker of the operator's own, elsewhere, is theirs to keep.
+		if _, err := i.LookPath(b.name); err == nil {
+			continue
+		}
+		i.say("Downloading %s %s...", b.name, b.version)
+		tgz, bin := filepath.Join(work, b.name+".tgz"), filepath.Join(work, b.name)
+		if err := download(ctx, b.url, tgz, b.sum); err != nil {
+			return err
+		}
+		if err := extract(tgz, b.member, bin); err != nil {
+			return err
+		}
+		if err := i.putFile(path, bin); err != nil {
+			return err
+		}
+	}
+
+	catalog := providerfc.CatalogLister{BaseURL: src.Catalog}
+	for _, f := range []struct{ link, name, kind, ext string }{
+		{"vmlinux", kernelImage, "kernel", ".vmlinux"},
+		{"rootfs.ext4", image, "rootfs", ".ext4"},
+	} {
+		// Stat follows the link: one that points nowhere is missing too.
+		if _, err := os.Stat(filepath.Join(images, f.link)); err == nil {
+			continue
+		}
+		img, err := catalog.Image(ctx, f.name)
+		if err != nil {
+			return err
+		}
+		if img.Kind != f.kind {
+			return fmt.Errorf("%s is a %s, not a %s", f.name, img.Kind, f.kind)
+		}
+		i.say("Downloading %s...", f.name)
+		zst := filepath.Join(work, f.name+packed)
+		if err := download(ctx, img.URL, zst, ""); err != nil {
+			return err
+		}
+		// The catalog's checksum is of the unpacked image.
+		if err := checkUnpacked(zst, img.SHA256); err != nil {
+			return fmt.Errorf("%s: %w", img.URL, err)
+		}
+		in, err := os.Open(zst)
+		if err != nil {
+			return err
+		}
+		err = i.unpack(filepath.Join(images, f.name+f.ext), in, 0o644)
+		_ = in.Close()
+		if err != nil {
+			return err
+		}
+		if err := i.link(f.name+f.ext, f.link); err != nil {
+			return err
+		}
+	}
+	if err := i.openFirewall(ctx); err != nil {
+		return err
+	}
+	return i.startProxy(ctx)
+}
+
+// putFile installs the program at src as path.
+func (i Installer) putFile(path, src string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	return i.put(path, in, 0o755)
 }

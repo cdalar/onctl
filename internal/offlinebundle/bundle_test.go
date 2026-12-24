@@ -395,3 +395,43 @@ func TestChecksAfterInstall(t *testing.T) {
 	require.NoError(t, os.Remove(i.Root+"/usr/local/bin/sandbox-proxy"))
 	assert.Contains(t, problems("")["egress proxy"], "/usr/local/bin/sandbox-proxy")
 }
+
+// A host with internet access needs no bundle: what it lacks is downloaded
+// and checked, and it then passes the same check as a host set up from
+// one. What it has already is the operator's and isn't downloaded over:
+// a second run, or a host with its own kernel, must not lose anything.
+func TestInstallMissing(t *testing.T) {
+	src := testSources(t, nil)
+	i, ran := host(t)
+	i.LookPath = func(b string) (string, error) {
+		if b == "firecracker" || b == proxyName {
+			return "", errors.New("no")
+		}
+		return "/bin/x", nil
+	}
+	require.NoError(t, os.MkdirAll(i.Root+imagesDir, 0o755))
+	require.NoError(t, os.WriteFile(i.Root+imagesDir+"/vmlinux", []byte("my kernel"), 0o644))
+
+	require.NoError(t, i.InstallMissing(context.Background(), src, "claude-agent"))
+	assert.Equal(t, "fc", read(t, i.Root+"/usr/local/bin/firecracker"))
+	assert.Equal(t, "released proxy", read(t, i.Root+"/usr/local/bin/sandbox-proxy"))
+	assert.Equal(t, "my kernel", read(t, i.Root+"/opt/fc/images/vmlinux"))
+	assert.Equal(t, string(image), read(t, i.Root+"/opt/fc/images/rootfs.ext4"))
+	assert.Contains(t, *ran, "systemctl enable sandbox-proxy")
+	left, err := filepath.Glob(i.Root + imagesDir + "/.download-*")
+	require.NoError(t, err)
+	assert.Empty(t, left, "the downloads are gone")
+	for _, c := range i.Checks(context.Background()) {
+		assert.Empty(t, c.Problem, c.Name)
+	}
+
+	// Again, with nothing to download from.
+	require.NoError(t, i.InstallMissing(context.Background(), Sources{Catalog: "http://127.0.0.1:1"}, "claude-agent"))
+
+	// A download that isn't what was published installs nothing.
+	bad, _ := host(t)
+	bad.LookPath = i.LookPath
+	src.FirecrackerSHA256 = strings.Repeat("0", 64)
+	require.Error(t, bad.InstallMissing(context.Background(), src, "claude-agent"))
+	assert.NoFileExists(t, bad.Root+"/usr/local/bin/firecracker")
+}

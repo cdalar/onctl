@@ -97,7 +97,7 @@ Parts of them are built. This document starts from what exists.
   - Firecracker and Cloud Hypervisor (plus `CLOUDHV.fd`) from GitHub
   - a kernel and rootfs from AWS S3 (Firecracker CI)
   - onctl via `get.sh`
-  - An air-gapped RHEL 9 variant exists (`firecracker-host-setup-rhel9-airgapped.sh`, with a `BUNDLE_DIR` and an internal dnf repository). For Debian/Ubuntu there is `onctl offline-bundle` (see wave 3).
+  - An air-gapped RHEL 9 variant exists (`firecracker-host-setup-rhel9-airgapped.sh`, with a `BUNDLE_DIR` and an internal dnf repository). For Debian/Ubuntu there is `onctl host bundle` and `onctl host install` (see wave 3).
 - **The control plane's on-prem kit** downloads, on the host:
   - packages from apt
   - Firecracker from GitHub
@@ -216,7 +216,7 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 **Wave 3: air gap and egress**
 
 - **Egress:** `--egress proxy` already reaches the LLM and the forge of a run (waves 1 and 2). A box's DNS servers: `fc.network.nameservers` in onctl.yaml, written into its `/etc/resolv.conf`. Under `--egress proxy` a box needs none (the proxy resolves names, and DNS from the box is dropped); a box without it, on the site's network, does.
-- **Offline bundle: done** (`onctl offline-bundle build` and `install`, x86_64 only, as the image catalog is). One tarball holds onctl, Firecracker 1.18.0, the egress proxy, the kernel, the images (`claude-agent` unless `--image` says otherwise), OpenCode and the harness repository.
+- **Offline bundle: done** (`onctl host bundle` and `onctl host install`, x86_64 only, as the image catalog is). One tarball holds onctl, Firecracker 1.18.0, the egress proxy, the kernel, the images (`claude-agent` unless `--image` says otherwise), OpenCode and the harness repository.
   - Tested end to end on 2026-12-13: a Debian 13 host without a network was set up from the bundle in 4 seconds and booted a box. Given only the lab's LLM and Azure DevOps Server, it then took an OpenCode `--task` to a pull request.
   - **Published** at `https://images.onctl.sh/offline/latest/onctl-offline-x86_64.tar`. boxctl-images' `offline-bundle.yml` makes it again when an image or the kernel changes, and first installs it on a fresh Ubuntu machine and boots a box from it.
   - RHEL has not been tried.

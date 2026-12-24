@@ -60,13 +60,8 @@ var (
 			if cmd.Parent().Name() == "completion" {
 				return nil
 			}
-			// onctl offline-bundle makes or installs a file; installing is
-			// what sets the provider up.
-			if cmd.Parent().Name() == offlineBundleName {
-				return nil
-			}
-			// onctl host checks a host that may have no provider or
-			// onctl.yaml yet, and says so itself.
+			// onctl host sets up and checks a host that may have no
+			// provider or onctl.yaml yet.
 			if cmd.Parent().Name() == hostCmdName {
 				return nil
 			}
