@@ -297,6 +297,33 @@ func TestTUIBoardRecordsPR(t *testing.T) {
 	assert.Equal(t, "#9", m.rows()[0].cells[5])
 }
 
+// A task's row is headed by what its agent's session is about, once the
+// box says so, and again when that changes: the task you typed is where
+// the work started, not what it became. The task itself stays as typed:
+// it is the first message of a new box.
+func TestTUIBoardRecordsTitle(t *testing.T) {
+	path := seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "look at the tests", State: board.Working, Box: "r-t"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "other", State: board.Working, Box: "r-o"})
+	m := openBoard(t)
+	assert.Equal(t, "look at the tests", m.rows()[0].cells[1])
+
+	for _, title := range []string{"Fix the flaky test", "Fix the flaky test and its docs"} {
+		next, more := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "r-t", Title: title}, {Box: "r-o"}}})
+		m = deliver(t, next.(tuiModel), more)
+		assert.Equal(t, title, m.rows()[0].cells[1])
+		tasks := loadTasks(t, path)
+		assert.Equal(t, title, tasks[0].Title())
+		assert.Equal(t, "look at the tests", tasks[0].Task)
+		assert.Equal(t, "other", tasks[1].Title(), "a session with no title yet keeps the task's first line")
+	}
+
+	// A poll that finds no title (the box paused) keeps the last one.
+	next, more := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "r-t", Status: boxrun.Paused}}})
+	m = deliver(t, next.(tuiModel), more)
+	assert.Equal(t, "Fix the flaky test and its docs", loadTasks(t, path)[0].Title())
+}
+
 // ctrl-d takes a task off the Board, asked first; its box stays.
 func TestTUIBoardDelete(t *testing.T) {
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo},

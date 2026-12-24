@@ -29,12 +29,17 @@ type Task struct {
 	Task    string    `json:"task"`
 	State   State     `json:"state"`
 	Box     string    `json:"box,omitempty"`
-	PR      string    `json:"pr,omitempty"` // the pull request's URL, once the agent opened one
+	PR      string    `json:"pr,omitempty"`    // the pull request's URL, once the agent opened one
+	Session string    `json:"title,omitempty"` // what the agent's session is about, as the agent titles it
 	Created time.Time `json:"created"`
 }
 
-// Title is the task's first line.
+// Title is the session's title once the agent gave one: what the work
+// became. Until then, the task's first line.
 func (t Task) Title() string {
+	if t.Session != "" {
+		return t.Session
+	}
 	first, _, _ := strings.Cut(strings.TrimSpace(t.Task), "\n")
 	return strings.TrimSpace(first)
 }

@@ -33,6 +33,9 @@ const PRInstruction = "\n\nWhen the task is done: commit your work on the curren
 // it. (Not `run`: the package's tests have a run helper.)
 type Run struct {
 	Box, Repo, Dir, Branch, Mux, Status, PR, Err string
+	// Title is what the agent's session is about, in the agent's own
+	// words; "" when it has none yet.
+	Title string
 	// Started is when its box was made; zero when the provider doesn't say.
 	Started time.Time
 	// Attached: a terminal is open on the box. OthersBusy: another session
@@ -83,9 +86,42 @@ echo "branch=$(git -C "$d" branch --show-current 2>/dev/null)"
 echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
 echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"
 echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
+echo "title=$(` + sessionTitleScript + `)"
 echo "sessions=$(tmux ls 2>/dev/null | wc -l)"
 echo "tty=$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep -c '^sshd.*[@]pts/[0-9]')"
 echo "task=$(cat ` + TasksDir + `/latest/status.json 2>/dev/null | tr -d '\n')"`
+}
+
+// sessionTitleScript prints the title line of the box's newest Claude
+// session: Claude Code writes one into the session's transcript, again as
+// the conversation moves on ("ai-title"), and the name /rename gives it
+// ("custom-title"), which counts for more.
+const sessionTitleScript = `f=$(ls -t "$HOME"/.claude/projects/*/*.jsonl 2>/dev/null | head -1); [ -n "$f" ] || exit 0
+t=$(grep '^{"type":"custom-title"' "$f" | tail -1); [ -n "$t" ] || t=$(grep '^{"type":"ai-title"' "$f" | tail -1)
+printf %s "$t"`
+
+// maxTitle is the most of a session's title that is kept.
+const maxTitle = 120
+
+// sessionTitle is the title in sessionTitleScript's line raw, on one
+// line, "" for none.
+func sessionTitle(raw string) string {
+	var v struct {
+		AI     string `json:"aiTitle"`
+		Custom string `json:"customTitle"`
+	}
+	if json.Unmarshal([]byte(raw), &v) != nil {
+		return ""
+	}
+	title := v.Custom
+	if title == "" {
+		title = v.AI
+	}
+	title = strings.Join(strings.Fields(title), " ")
+	if r := []rune(title); len(r) > maxTitle {
+		title = string(r[:maxTitle])
+	}
+	return title
 }
 
 // NotStarted is the status of a run whose agent never started: the box
@@ -116,6 +152,7 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		s.Attached = kv["tty"] != "" && kv["tty"] != "0"
 		s.OthersBusy = othersBusy(s.Mux, kv["herdr"], kv["sessions"])
 		s.Said = agentSaid(kv["agent"])
+		s.Title = sessionTitle(kv["title"])
 	}()
 	s = Run{Box: box, Dir: kv["dir"], Branch: kv["branch"], Mux: kv["mux"], PR: kv["pr"], Repo: originRepo(kv["origin"])}
 	switch s.Mux {
