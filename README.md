@@ -19,7 +19,7 @@ Documentation: 🌍 https://onctl.sh
 - 🌍 **VMs in seconds on many clouds**: aws, azure, gcp, hetzner, ovh. `onctl up`, `onctl ssh`, `onctl ls`, `onctl destroy`, with your SSH key set up for you.
 - 📦 **Hosted boxes**: microVMs from [boxctl.io](https://boxctl.io), with no cloud account to set up. Run `onctl login` once, then `onctl create -p boxes`. See [Hosted boxes](https://onctl.sh/docs/boxes).
 - 🤖 **Coding agents on a box**: `onctl agent` runs Claude Code or OpenCode on a fresh box with your repository on it, and gives you back the work as git or a pull request. See [Agent](https://onctl.sh/docs/agent).
-- 🖥️ **A terminal UI**: run bare `onctl` to get your repos, a Board of tasks with the agents working on them, and your VMs, k9s-style. See [TUI](https://onctl.sh/docs/tui). To try it in a browser with nothing installed, go to [onctl.sh/play](https://onctl.sh/play/).
+- 🖥️ **A terminal UI**: run bare `onctl` to get a Board of tasks on your repos with the agents working on them, and your VMs, k9s-style. See [TUI](https://onctl.sh/docs/tui). To try it in a browser with nothing installed, go to [onctl.sh/play](https://onctl.sh/play/).
 - 🔥 **Local sandboxes**: Firecracker (`fc`) and Cloud Hypervisor (`ch`) microVMs on Linux, Apple container (`ac`) on a Mac, and [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateways (`openshell`).
 - ✨ **Set up VMs your way**: cloud-init files, ready-made scripts from [onctl-templates](https://github.com/cdalar/onctl-templates) (`onctl up -n k3s -a k3s/k3s-server.sh`), or scripts of your own. `onctl import` adds servers onctl didn't create.
 
@@ -48,7 +48,7 @@ onctl                           # the terminal UI
 | Word | Means | Where you meet it |
 |---|---|---|
 | **Project** | A group of repos: a `<name>-project` repo with `project.yaml`, and notes for agents | `onctl project`, `onctl agent --project` |
-| **Repo** | A repository the agent works in | Repos in the tui, `onctl agent --repo` |
+| **Repo** | A repository the agent works in | `n` on the Board in the tui, `onctl agent --repo` |
 | **Task** | Something to do in one repo, ending in a pull request: a line in `~/.onctl/board.json` | the Board, `onctl board` |
 | **Session** | An agent working on a box, which you can attach to | the Board (`enter` on a task), `onctl board open`, `onctl agent`, `onctl agent ls` |
 | **Agent** | The program doing the work, Claude Code or OpenCode, and the model it talks to | Settings in the tui, `onctl agent --agent` |

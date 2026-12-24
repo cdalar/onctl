@@ -88,8 +88,7 @@ onctl project use shop       # make shop the active project; no name: show it, -
 The list is kept for an hour in `~/.onctl/projects.json` (`project ls
 --refresh` asks GitHub again). A repository named like a project that has no
 `project.yaml` yet is listed below the projects, with why. The active project
-is what the tui shows (`:repos` groups the repositories by project);
-`onctl agent` doesn't follow it.
+is what the tui shows; `onctl agent` doesn't follow it.
 
 Tasks are on the Board, one file on this machine, `~/.onctl/board.json`,
 whatever the project: a task names its repository. Nothing of it is read from
@@ -129,8 +128,7 @@ onctl agent --project owner/shop-project --repo owner/web,owner/api --bootstrap
 To add a repository to a project, run the same command on it: with a
 `project.yaml` there, Claude reads the new repository's code and opens a
 pull request that adds its entry, with its modules, and its notes, leaving
-the rest of `project.yaml` as it is. In the tui, that is `+` on the
-repository's row in Repos, which asks which project.
+the rest of `project.yaml` as it is.
 
 ```bash
 onctl agent --project owner/shop-project --repo owner/admin --bootstrap
@@ -656,9 +654,8 @@ The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.
 | `onctl agent evidence <box> [dir]` | fetch a run's `/root/evidence/` from its box |
 
 :::tip From the TUI
-In the terminal UI (bare `onctl`), `a` runs the agent on the VM under the cursor, and `:repos`
-lists your GitHub repositories so `a` starts it on a box with one
-cloned (`onctl agent --repo`), asking for a new box or the repository's own.
-Your projects are its groups: on a project's row `u` makes it active, and
-`a` starts the agent on all its repositories (`onctl agent --project`).
+In the terminal UI (bare `onctl`), `a` runs the agent on the VM under the cursor, and `n` on
+the Board (`:board`) adds a task on a repository you pick from a list: `enter` on the task
+starts the agent on a new box with the repository cloned (`onctl agent --repo`). Leave the
+task empty for a session with nothing asked of the agent yet.
 :::

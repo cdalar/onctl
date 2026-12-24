@@ -21,7 +21,7 @@ package cmd
 // the providers are demo (an in-memory one, browserdemo_js.go), hetzner
 // and boxes; the config is the built-in onctl.yaml; create runs in this
 // process, on demo and boxes; ssh on a demo VM boots Linux in the page,
-// and on a box is the service's terminal (browserShell); :repos lists
+// and on a box is the service's terminal (browserShell); n on the Board lists
 // GitHub's answer, and enter there is a local LLM session on a new box
 // (browserrepos_js.go); ssh on a Hetzner server, claude, the backlog and
 // creating a Hetzner server say they need onctl installed.

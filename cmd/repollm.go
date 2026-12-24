@@ -12,7 +12,7 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
-// A local LLM session, what enter on :repos starts in the browser build
+// A local LLM session, what picking a repo (n on the Board) starts in the browser build
 // (browserrepos_js.go): a new box on boxes -- which run on aimax, next
 // to its llama-server -- with the repository cloned on a new branch and
 // Claude Code set up to talk to that llama-server instead of Anthropic's

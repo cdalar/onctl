@@ -146,19 +146,24 @@ func TestTUIBoardWaiting(t *testing.T) {
 	assert.True(t, m.loading["runs"], "polled on every tick, whichever view shows")
 }
 
-// n picks the repo on :repos, asks for the task and comes back to the
-// Board with it added, todo. An Azure DevOps repository takes tasks too.
+// n asks which repo -- a list to pick from, narrowed by typing, enter
+// picking at once -- then for the task, and comes back to the Board with
+// it added, todo. An Azure DevOps repository takes tasks too.
 func TestTUIBoardNew(t *testing.T) {
 	path := useBoard(t)
 	m := openBoard(t)
 	assert.Contains(t, m.View(), "Press n to add a task")
-	m.repos = []ghRepo{{FullName: "o/r"}}
+	m.repos = []ghRepo{{FullName: "o/other"}, {FullName: "o/r"}}
 	m.loaded["repos"] = true
+	m.reposAt = time.Now()
 
 	m, _ = press(t, m, "n")
 	require.Equal(t, reposView, m.top().view)
+	require.True(t, m.filtering, "typing filters without a / first")
+	m = typeIn(t, m, "o/r")
+	assert.Equal(t, "o/r", keys(m.rows()))
 	m, _ = press(t, m, "enter")
-	require.True(t, m.tasking)
+	require.True(t, m.tasking, "enter picks at once: not one to end the filter and one to pick")
 	assert.Equal(t, taskForBoard, m.taskFor)
 	m = typeIn(t, m, "add a README")
 	assert.Contains(t, m.View(), "New task on o/r")
@@ -166,6 +171,8 @@ func TestTUIBoardNew(t *testing.T) {
 	m = deliver(t, m, cmd)
 
 	assert.Equal(t, boardView, m.top().view, "back on the Board")
+	assert.Len(t, m.pages, 2, "the pick is gone: esc goes Home, not back to it")
+	assert.Empty(t, m.filter.Value(), "the pick's filter doesn't filter the Board")
 	assert.Contains(t, m.flash, "added #1 on o/r")
 	tasks := loadTasks(t, path)
 	require.Len(t, tasks, 1)
@@ -179,6 +186,45 @@ func TestTUIBoardNew(t *testing.T) {
 	m = deliver(t, m, cmd)
 	assert.False(t, m.flashErr, m.flash)
 	assert.Len(t, loadTasks(t, path), 2)
+
+	// esc on the pick is back on the Board, nothing added.
+	m, _ = press(t, m, "n")
+	m, _ = press(t, m, "esc")
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, boardView, m.top().view)
+	assert.Len(t, loadTasks(t, path), 2)
+}
+
+// A task left empty is a session on the repo with nothing asked of the
+// agent: what a on a repo was, now a row of the Board like any other, so
+// no agent works where the Board doesn't show it. It starts on a new box
+// with no first message.
+func TestTUIBoardNewWithNoTask(t *testing.T) {
+	path := useBoard(t)
+	withCloudProvider(t, "hetzner")
+	withAgentConfig(t)
+	m := openBoard(t)
+	m.repos = []ghRepo{{FullName: "o/r"}}
+	m.loaded["repos"] = true
+	m.reposAt = time.Now()
+
+	m, _ = press(t, m, "n")
+	m, _ = press(t, m, "enter")
+	require.True(t, m.tasking)
+	assert.Contains(t, m.View(), "empty: a session with no task")
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+
+	tasks := loadTasks(t, path)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, board.Task{ID: 1, Repo: "o/r", State: board.Todo, Created: tasks[0].Created}, *tasks[0])
+	assert.Equal(t, noTask, m.rows()[0].cells[1])
+
+	line := strings.Join(sessionArgs("o/r", "r-calm-otter-1a2b", ""), " ")
+	assert.Contains(t, line, "agent --repo o/r")
+	assert.Contains(t, line, "--box r-calm-otter-1a2b")
+	assert.NotContains(t, line, "--prompt", "nothing to ask the agent: it waits for you")
+	assert.Contains(t, strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix it"), " "), "--prompt fix it")
 }
 
 // enter on a task with no box: a new box named for the task, written

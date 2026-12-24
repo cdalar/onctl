@@ -174,7 +174,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	return m, m.fail("unknown command %q (try :repos, :board, :vms, :settings, :provider, :help, :q)", words[0])
+	return m, m.fail("unknown command %q (try :board, :vms, :settings, :provider, :help, :q)", words[0])
 }
 
 // --- the / filter ---------------------------------------------------------
@@ -189,6 +189,9 @@ func (m tuiModel) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyEnter:
 		m.filter.Blur()
 		m.filtering = false
+		if m.top().view == reposView { // the repo pick: enter picks at once
+			return m.handleTableKey(msg)
+		}
 		return m, nil
 	}
 	var cmd tea.Cmd
@@ -558,7 +561,7 @@ func (m *tuiModel) pushHelp() {
 	}
 	lines := []string{"General", ""}
 	general := [][2]string{
-		{":<view> [text]", "switch view: repos, board, vms, settings (`:vms web` filters too)"},
+		{":<view> [text]", "switch view: board, vms, settings (`:vms web` filters too)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
 		{":help", "this page"}, {":q", "quit (ctrl-c too)"},
 		{", (comma)", "Settings, over the page you're on; esc comes back to it (:settings too)"},
@@ -577,13 +580,9 @@ func (m *tuiModel) pushHelp() {
 	}
 	if v == reposView {
 		lines = append(lines, "", "Repos",
-			"  The repositories of Settings' Repos from: gh's account's (gh api user/repos), or the Azure DevOps",
-			"  collections' in Settings, one flat list, newest push first.",
-			"  On a repository: enter its details, n a task on it on the Board, and",
-			"  a, an agent on a box: `onctl agent --repo owner/name` on this provider, a box with the repo",
-			"  cloned on a new onctl/... branch and you attached to the agent in herdr. It asks which box: n, a new one",
-			"  (<name>-<word>-<word>-<id>, so two pieces of work never share a box; kept when the agent exits, for :vms",
-			"  to pause or destroy), or r, the repo's own box, claude-<name>, which later a's come back to.",
+			"  n on the Board brought you here, to pick the repository the task is on: type to filter, enter",
+			"  picks, esc goes back. The repositories are those of Settings' Repos from: gh's account's (gh api",
+			"  user/repos), or the Azure DevOps collections' in Settings, one flat list, newest push first.",
 			"  The lists are cached (~/.onctl/repos.json, projects.json) and asked of GitHub again when an hour old, or with R.")
 	}
 	if v == boardView {
@@ -593,7 +592,8 @@ func (m *tuiModel) pushHelp() {
 			"  waiting for you, or box gone. Nothing starts on its own.",
 			"  enter takes you to the task's agent: attached to its box when that's there, else a new box with",
 			"  the task as the agent's first message, written into the file, and attached (herdr: ctrl-b q",
-			"  detaches; the agent keeps working). n adds a task (picking the repo in :repos); o opens the pull",
+			"  detaches; the agent keeps working). n adds a task: pick its repo from the list, then type it, or",
+			"  leave it empty for a session with nothing asked of the agent yet. o opens the pull",
 			"  request the agent opened, which its box reports and the Board writes into the task; ctrl-d takes",
 			"  a task off the Board (asking first; its box stays, for :vms). Once the Board has been opened the",
 			"  boxes are polled on every refresh, and a desktop notification goes out when an agent starts waiting.")
@@ -605,8 +605,8 @@ func (m *tuiModel) pushHelp() {
 			"  ONCTL_EGRESS, ONCTL_AGENT_BIN), which beats the agent: section of the onctl.yaml on the File row.",
 			"  enter changes a row: the Provider opens the provider pick (as :provider), the rest are written",
 			"  to onctl.yaml, its comments kept. The API key is ONCTL_LLM_API_KEY's only: never written to a file.",
-			"  Repos from is whose repositories :repos shows: GitHub's or Azure DevOps'.",
-			"  Azure DevOps is the collections whose repositories :repos lists. Its login is this terminal's: ONCTL_ADO_PAT,",
+			"  Repos from is whose repositories the Board's n lists: GitHub's or Azure DevOps'.",
+			"  Azure DevOps is the collections whose repositories it lists. Its login is this terminal's: ONCTL_ADO_PAT,",
 			"  else the one git has stored for the server, else az login's; enter on that row checks it.")
 	}
 	if v == vmsView {

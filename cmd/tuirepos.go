@@ -19,20 +19,15 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// `:repos`: the GitHub repositories you have access to -- the ones you
-// own, collaborate on or reach through an organization, as `gh api
-// user/repos` lists them for the account gh is logged in as here --
-// newest push first. Enter on one runs `onctl agent --repo owner/name`
-// on the tui's provider as a child process, the way `s` runs `onctl
-// ssh`: a box with the repository cloned on a new branch and Claude
-// attached (clauderepo.go). Which box is asked first: a new one --
-// named <name>-<word>-<word>-<id> like a generated box (boxname.go)
-// and passed as --box, so that two pieces of work on a repository
-// never share a box; kept when Claude exits, for :vms to pause or
-// destroy -- or the repository's own, claude-<name>, the one `onctl
-// claude --repo` alone comes back to. The list is cached in ~/.onctl/repos.json,
+// The repo pick: n on the Board asks which repository the task is on,
+// in a list of the ones you have access to -- on GitHub the ones you own,
+// collaborate on or reach through an organization, as `gh api user/repos`
+// lists them for the account gh is logged in as here, newest push first.
+// It opens with the filter ready, so typing narrows it and enter picks.
+// It is not a view of its own: there is no `:repos` and no tile on Home,
+// as with the provider pick. The list is cached in ~/.onctl/repos.json,
 // since it hardly changes and a page of 100 repositories takes gh a few
-// seconds: opening the view shows the cache at once, asks GitHub again
+// seconds: opening the pick shows the cache at once, asks GitHub again
 // in the background only when the cache is older than repoCacheMaxAge,
 // and R always asks. It is never listed on the periodic tick.
 
@@ -196,8 +191,9 @@ func ghAPI(ctx context.Context, path string) ([]byte, error) {
 	return out, nil
 }
 
-// :repos is the forge's repositories (Settings' Repos from): GitHub's,
-// newest push first, or the Azure DevOps collections'. One flat list.
+// reposView is the repo pick: the forge's repositories (Settings' Repos
+// from), GitHub's, newest push first, or the Azure DevOps collections'.
+// One flat list.
 var reposView = &tableView{
 	name:      "repos",
 	title:     "Repos",
@@ -206,7 +202,7 @@ var reposView = &tableView{
 	stateCol:  3,
 	ownFilter: true,
 	empty:     "No repositories: gh lists the ones its account can reach (gh auth login); for Azure DevOps', set Repos from and the collections in Settings (,).",
-	hotkeys:   []hotkey{{"enter", "details"}, {"n", "new"}, {"a", "agent"}, {"y", "json"}},
+	hotkeys:   []hotkey{{"enter", "pick"}},
 	rows: func(m *tuiModel) []tableRow {
 		var rows []tableRow
 		for _, r := range m.forgeRepos() {
@@ -229,7 +225,7 @@ func (m *tuiModel) forgeRepos() []string {
 	return out
 }
 
-// repoRow is repo's row in :repos. A repository gh doesn't list -- on
+// repoRow is repo's row in the repo pick. A repository gh doesn't list -- on
 // Azure DevOps, or out of reach -- is its name alone.
 func (m *tuiModel) repoRow(repo string) tableRow {
 	indent, key := "  ", repo
@@ -266,37 +262,6 @@ func repoKind(r ghRepo) string {
 	return strings.Join(parts, " ")
 }
 
-// describeRepo is a repository's details page in :repos.
-func describeRepo(r ghRepo) []string {
-	kv := func(k, v string) string { return fmt.Sprintf("%-16s%s", k+":", v) }
-	push := "no"
-	if r.Permissions.Push {
-		push = "yes"
-	}
-	lines := []string{
-		kv("Repo", r.FullName),
-		kv("URL", orDash(r.HTMLURL)),
-		kv("Description", orDash(r.Description)),
-		kv("Visibility", repoKind(r)),
-		kv("Default Branch", orDash(r.DefaultBranch)),
-		kv("Language", orDash(r.Language)),
-		kv("Push Access", push),
-	}
-	if !r.PushedAt.IsZero() {
-		lines = append(lines, kv("Pushed", stamp(r.PushedAt)+" ("+vmAge(r.PushedAt)+" ago)"))
-	}
-	lines = append(lines, "",
-		"a starts the agent on a box with it cloned (`"+strings.Join(append([]string{"onctl"}, claudeRepoArgs(r.FullName, "")...), " ")+"`),",
-		"asking which: a new box, "+repoBoxPrefix(r.FullName)+"-<word>-<word>-<id> (--box), or the repo's own, "+boxrun.BoxName(boxrun.RepoDir(r.FullName))+".")
-	if r.Private {
-		lines = append(lines, "A private repository needs a token on the box: `onctl agent --repo "+r.FullName+" --github store`.")
-	}
-	if !r.Permissions.Push {
-		lines = append(lines, "Without push access Claude can't push its branch or open a pull request there.")
-	}
-	return lines
-}
-
 // repo finds name among the repositories listed, nil when it isn't there.
 func (m *tuiModel) repo(name string) *ghRepo {
 	for i := range m.repos {
@@ -307,109 +272,31 @@ func (m *tuiModel) repo(name string) *ghRepo {
 	return nil
 }
 
-// claudeRepoArgs is the command line a runs for repo, less the
-// binary: `onctl agent --repo` on the tui's provider, with --box when
-// box names one (else the repo's own box, claude-<name>).
-func claudeRepoArgs(repo, box string) []string {
-	args := []string{"agent", "--repo", repo}
-	if box != "" {
-		args = append(args, "--box", box)
-	}
-	return tuiChildArgs(args...)
-}
-
-// askRepoBox is a on a repository: which box Claude works on it
-// in -- a new one, or the repository's own -- then claudeRepo on it.
-func (m tuiModel) askRepoBox(repo string) (tea.Model, tea.Cmd) {
-	own := boxrun.BoxName(boxrun.RepoDir(repo))
-	ownState := "not made yet: it is created"
-	if vm := m.vm(own); vm != nil {
-		ownState = vm.Status + ", with what was done on it"
-	}
-	m.choose("Claude on "+repo, []string{
-		"Which box should Claude work on it in?",
-		"",
-		"n  a new box, " + repoBoxPrefix(repo) + "-<word>-<word>-<id>: nothing of earlier work on it",
-		"r  the repo's own box, " + own + " (" + ownState + ")",
-	},
-		tuiChoice{key: "n", label: "new box", do: func(m tuiModel) (tea.Model, tea.Cmd) {
-			box, err := m.repoBoxName(repo)
-			if err != nil {
-				return m, m.fail("naming a box for %s: %v", repo, err)
-			}
-			return m.claudeRepo(repo, box)
-		}},
-		tuiChoice{key: "r", label: "repo's box", do: func(m tuiModel) (tea.Model, tea.Cmd) {
-			return m.claudeRepo(repo, "")
-		}},
-	)
-	return m, nil
-}
-
-// handleReposKey is :repos' own keys, the same however it was opened:
-// enter a repository's details (or, when n on the Board sent you here,
-// picks it), n a task on it, a the agent on it. ok is false for the
-// keys every table has.
+// handleReposKey is the repo pick's own key: enter asks for the task on
+// the repository under the cursor. ok is false for the keys every table
+// has.
 func (m tuiModel) handleReposKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
-	r := m.currentRow()
-	if r == nil {
-		switch key {
-		case "enter", "a", "n", "y":
-			return m, nil, true
-		}
+	if key != "enter" {
 		return m, nil, false
 	}
-	repo := r.key
-	if repoInPage != nil && (key == "enter" || key == "a") {
-		next, cmd = repoInPage(m, repo)
-		return next, cmd, true
-	}
-	switch key {
-	case "enter":
-		if pick := m.pickRepo; pick != nil {
-			m.pickRepo = nil
-			next, cmd = pick(m, repo)
-			return next, cmd, true
-		}
-		return m, m.describeRepoRow(repo), true
-	case "a":
-		next, cmd = m.askRepoBox(repo)
-		return next, cmd, true
-	case "n":
-		next, cmd = m.askBoardTask(repo)
-		return next, cmd, true
-	case "y":
-		if gr := m.repo(repo); gr != nil {
-			m.push(page{kind: pageText, title: gr.FullName + ".json", lines: jsonLines(*gr)})
-		}
+	r := m.currentRow()
+	if r == nil {
 		return m, nil, true
 	}
-	return m, nil, false
+	if repoInPage != nil {
+		next, cmd = repoInPage(m, r.key)
+		return next, cmd, true
+	}
+	next, cmd = m.askBoardTask(r.key)
+	return next, cmd, true
 }
 
-// describeRepoRow pushes repo's details page, when gh listed it.
-func (m *tuiModel) describeRepoRow(repo string) tea.Cmd {
-	if gr := m.repo(repo); gr != nil {
-		m.push(page{kind: pageText, title: gr.FullName, lines: describeRepo(*gr)})
-		return nil
-	}
-	if boxrun.IsAzureDevOps(repo) {
-		m.push(page{kind: pageText, title: repo, lines: []string{"Repo:           " + repo, "",
-			"a starts the agent on a box with it cloned (`" + strings.Join(append([]string{"onctl"}, claudeRepoArgs(repo, "")...), " ") + "`),",
-			"asking which: a new box, " + repoBoxPrefix(repo) + "-<word>-<word>-<id> (--box), or the repo's own, " + boxrun.BoxName(boxrun.RepoDir(repo)) + ".",
-			"n adds a task on it to the Board."}})
-		return nil
-	}
-	m.push(page{kind: pageText, title: repo, lines: []string{"Repo:           " + repo, "", "Not in gh's list: on another forge, or out of this account's reach."}})
-	return nil
-}
-
-// repoInPage, when set, is enter and a on a repository in :repos
-// instead: the browser build (browserrepos_js.go), which can't run
-// `onctl agent`, starts a local LLM session there.
+// repoInPage, when set, is what picking a repository does instead: the
+// browser build (browserrepos_js.go), which can't run `onctl agent`,
+// starts a local LLM session there.
 var repoInPage func(m tuiModel, repo string) (tea.Model, tea.Cmd)
 
-// repoLabel is how Repos and the Board name repo: owner/name on GitHub,
+// repoLabel is how the Board and the repo pick name repo: owner/name on GitHub,
 // project/name on Azure DevOps -- its URL, the server and collection
 // included, is the row's key and in the commands, not on the screen.
 func repoLabel(repo string) string {
@@ -447,16 +334,6 @@ func (m *tuiModel) repoBoxName(repo string) (string, error) {
 		return "", err
 	}
 	return n.box(), nil
-}
-
-// claudeRepo hands the terminal to `onctl agent --repo <repo>`, on
-// the box named box or, with "", the repo's own (a child process, as
-// ssh is: its output -- the progress lines, then Claude itself over
-// ssh -- goes to the terminal the alternate screen gives back). The
-// end of its stderr is kept too, to say why it failed, since the tui's
-// redraw hides what it printed.
-func (m tuiModel) claudeRepo(repo, box string) (tea.Model, tea.Cmd) {
-	return m.claudeChild(repo, box, claudeRepoArgs(repo, box))
 }
 
 // tailBuffer keeps the last max bytes written to it.
@@ -525,19 +402,18 @@ func (m *tuiModel) listProjects(force bool) tea.Cmd {
 	}
 }
 
-// gotProjects keeps c's Azure DevOps repositories for :repos.
+// gotProjects keeps c's Azure DevOps repositories for the repo pick.
 func (m *tuiModel) gotProjects(c *projectCache) {
 	m.azureRepos, m.projectsAt = c.AzureRepos, c.FetchedAt
 	m.loaded["projects"] = true
 }
 
-// claudeChild hands the terminal to `onctl <args>` (claude on what), on
-// box, "" for what's own; see claudeRepo.
-func (m tuiModel) claudeChild(what, box string, args []string) (tea.Model, tea.Cmd) {
-	return m.claudeChildFor(0, what, box, args)
-}
-
-// claudeChildFor is claudeChild for a run of the Board's task item.
+// claudeChildFor hands the terminal to `onctl <args>`, the agent of the
+// Board's task item (what names it), on box: a child process, as ssh is.
+// Its output -- the progress lines, then the agent itself over ssh -- goes
+// to the terminal the alternate screen gives back. The end of its stderr
+// is kept too, to say why it failed, since the tui's redraw hides what it
+// printed.
 func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea.Model, tea.Cmd) {
 	exe, err := os.Executable()
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -702,18 +703,18 @@ func TestTUICommandComplete(t *testing.T) {
 
 	// Typing after a completion starts afresh from what's typed.
 	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "R")
+	m = typeIn(t, m, "S")
 	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "repos " {
-		t.Errorf(":R<tab> = %q, want %q", got, "repos ")
+	if got := m.command.Value(); got != "settings " {
+		t.Errorf(":S<tab> = %q, want %q", got, "settings ")
 	}
-	for range 5 {
+	for range 8 {
 		m, _ = press(t, m, "backspace")
 	}
 	m = typeIn(t, m, "e")
 	m, _ = press(t, m, "tab")
-	if got := m.command.Value(); got != "repos " {
-		t.Errorf(":re<tab> = %q, want %q", got, "repos ")
+	if got := m.command.Value(); got != "settings " {
+		t.Errorf(":se<tab> = %q, want %q", got, "settings ")
 	}
 	m, _ = press(t, m, "esc")
 
@@ -856,10 +857,10 @@ func TestTUICreateForm(t *testing.T) {
 	}
 }
 
-// :repos is gh's listing, not the provider's: the rows come from the
-// cache when there is one and from GitHub otherwise (or when stale, or
-// on R), never on the tick; a hands the terminal to `onctl agent
-// --repo` on the tui's provider, and enter's details say so.
+// The repo pick is gh's listing, not the provider's: the rows come from
+// the cache when there is one and from GitHub otherwise (or when stale,
+// or on R), never on the tick. It is the Board's n and nothing else: no
+// `:repos`, no keys of its own but enter.
 func TestTUIRepos(t *testing.T) {
 	withCloudProvider(t, "hetzner")
 	cache := filepath.Join(t.TempDir(), "repos.json")
@@ -879,10 +880,13 @@ func TestTUIRepos(t *testing.T) {
 
 	f := tuiFixture()
 	m := listed(t, f, 140, 40)
-	// :repos with no cache asks GitHub.
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "repos")
-	m, cmd := press(t, m, "enter")
+	// It is no view to switch to.
+	if findView("repos") != nil || slices.Contains(tuiCommands(), "repos") {
+		t.Error(":repos is still a view")
+	}
+	// n on the Board, with no cache, asks GitHub.
+	_ = m.openView(boardView)
+	m, cmd := press(t, m, "n")
 	if m.top().view != reposView || cmd == nil || !m.loading["repos"] {
 		t.Fatalf("view=%v loading=%v cmd=%v", m.top().view, m.loading, cmd != nil)
 	}
@@ -901,9 +905,14 @@ func TestTUIRepos(t *testing.T) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
 	view := m.View()
-	for _, want := range []string{"Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<a>", "agent", "<n>", "new"} {
+	for _, want := range []string{"Repos[3]", "<repos>", "private fork", "archived public", "TypeScript", "the CLI", "<enter>", "pick"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
+		}
+	}
+	for _, gone := range []string{"<a>", "<y>", "<n>"} {
+		if strings.Contains(view, gone) {
+			t.Errorf("view still has %q:\n%s", gone, view)
 		}
 	}
 	// The tick refreshes the VMs only; GitHub isn't asked again.
@@ -912,77 +921,25 @@ func TestTUIRepos(t *testing.T) {
 	if m.loading["repos"] || fetched != 1 {
 		t.Errorf("the tick asked GitHub: loading=%v fetches=%d", m.loading, fetched)
 	}
-	m.filter.SetValue("acme")
+	// It opens with the filter ready: typing narrows the list.
+	if !m.filtering {
+		t.Fatal("the pick didn't open with its filter ready")
+	}
+	m = typeIn(t, m, "acme")
 	if got, want := keys(m.rows()), "acme/web acme/old"; got != want {
 		t.Errorf("filtered = %q, want %q", got, want)
 	}
-	m.filter.SetValue("")
-	m, _ = press(t, m, "g")
-
-	// enter shows the row's details; the page names the command a runs,
-	// on this provider.
-	m, _ = press(t, m, "enter")
-	if m.top().kind != pageText || !strings.Contains(m.View(), "onctl agent --repo cdalar/onctl --provider hetzner") || !strings.Contains(m.View(), "claude-onctl") {
-		t.Errorf("describe page:\n%s", m.View())
-	}
+	// esc clears the filter and stays on the pick.
 	m, _ = press(t, m, "esc")
-	// y is GitHub's record of it.
-	m, _ = press(t, m, "y")
-	if m.top().kind != pageText || m.top().title != "cdalar/onctl.json" || !strings.Contains(m.View(), `"full_name": "cdalar/onctl"`) {
-		t.Errorf("json page: title=%q\n%s", m.top().title, m.View())
+	if m.filtering || m.top().view != reposView || len(m.rows()) != 3 {
+		t.Fatalf("esc: filtering=%v view=%s rows=%d", m.filtering, m.top().view.name, len(m.rows()))
 	}
-	m, _ = press(t, m, "esc")
-	// a asks which box -- a new one, or the repo's own, claude-onctl,
-	// not made yet here -- and esc cancels; n or r hands the terminal to
-	// onctl agent --repo. The VM keys do nothing here (there's no VM
-	// under the cursor).
-	m, cmd = press(t, m, "a")
-	if cmd != nil || m.dialog == nil || len(m.dialog.choices) != 2 {
-		t.Fatalf("a: cmd=%v dialog=%v", cmd != nil, m.dialog)
-	}
-	for _, want := range []string{"Claude on cdalar/onctl", "<n> new box", "<r> repo's box", "<esc> cancel", "claude-onctl (not made yet", "onctl-<word>-<word>-<id>"} {
-		if !strings.Contains(m.View(), want) {
-			t.Errorf("dialog lacks %q:\n%s", want, m.View())
-		}
-	}
-	m, cmd = press(t, m, "esc")
-	if cmd != nil || m.dialog != nil || m.flash != "" {
-		t.Errorf("esc: cmd=%v dialog=%v flash=%q", cmd != nil, m.dialog != nil, m.flash)
-	}
-	for _, k := range []string{"n", "r"} {
-		m, _ = press(t, m, "a")
+	// The keys it had -- a an agent on the repo, y its json, n a task --
+	// and the VMs' do nothing here: enter is the one way on.
+	for _, k := range []string{"a", "y", "n", "p", "s", "ctrl+d", "ctrl+r", "r", "b", "d", "0", "c"} {
 		m, cmd = press(t, m, k)
-		if cmd == nil || m.dialog != nil || m.flash != "" {
-			t.Errorf("a, %s: cmd=%v dialog=%v flash=%q", k, cmd != nil, m.dialog != nil, m.flash)
-		}
-	}
-	// The highlight starts on cancel, so enter alone cancels; left onto a
-	// choice and enter picks it, as its key would.
-	m, _ = press(t, m, "a")
-	m, cmd = press(t, m, "enter")
-	if cmd != nil || m.dialog != nil {
-		t.Errorf("a, enter: cmd=%v dialog=%v", cmd != nil, m.dialog != nil)
-	}
-	m, _ = press(t, m, "a")
-	m, _ = press(t, m, "left")
-	m, _ = press(t, m, "left")
-	m, cmd = press(t, m, "enter")
-	if cmd == nil || m.dialog != nil {
-		t.Errorf("a, left, left, enter: cmd=%v dialog=%v", cmd != nil, m.dialog != nil)
-	}
-	// With the repo's box there, the dialog says so.
-	m.vms = []cloud.Vm{{Name: "claude-onctl", Status: "running"}}
-	m, _ = press(t, m, "a")
-	if !strings.Contains(m.View(), "claude-onctl (running, with what was done on it)") {
-		t.Errorf("dialog with the box there:\n%s", m.View())
-	}
-	m, _ = press(t, m, "esc")
-	m.vms = nil
-	// The VMs' keys, and the ones that went, do nothing here.
-	for _, k := range []string{"p", "s", "ctrl+d", "ctrl+r", "r", "b", "d", "0", "c"} {
-		m, cmd = press(t, m, k)
-		if cmd != nil || m.dialog != nil {
-			t.Errorf("%s in :repos: cmd=%v dialog=%v", k, cmd != nil, m.dialog != nil)
+		if cmd != nil || m.dialog != nil || m.tasking || m.top().view != reposView {
+			t.Errorf("%s in the repo pick: cmd=%v dialog=%v tasking=%v", k, cmd != nil, m.dialog != nil, m.tasking)
 		}
 	}
 	if len(f.calls) != 0 {
@@ -1074,10 +1031,9 @@ func TestTUIClaudeDone(t *testing.T) {
 	}
 }
 
-// enter in :repos names a new box each time -- the repository's name,
-// two words and an id, never one of the VMs listed -- so that two
-// pieces of work on a repository never share a box (--repo alone would
-// come back to claude-<name>).
+// A box for a repository is named anew each time -- the repository's
+// name, two words and an id, never one of the VMs listed -- so that two
+// pieces of work on a repository never share a box.
 func TestTUIRepoBoxName(t *testing.T) {
 	withCloudProvider(t, "hetzner")
 	m := newTUI(nil)
@@ -1095,13 +1051,6 @@ func TestTUIRepoBoxName(t *testing.T) {
 			t.Errorf("box name %q twice", name)
 		}
 		seen[name] = true
-	}
-	if got := claudeRepoArgs("cdalar/onctl", "onctl-quiet-otter-1a2b"); strings.Join(got, " ") != "agent --repo cdalar/onctl --box onctl-quiet-otter-1a2b --provider hetzner" {
-		t.Errorf("args = %q", got)
-	}
-	// "" is the repo's own box: --repo alone comes back to claude-<name>.
-	if got := claudeRepoArgs("cdalar/onctl", ""); strings.Join(got, " ") != "agent --repo cdalar/onctl --provider hetzner" {
-		t.Errorf("args = %q", got)
 	}
 }
 
@@ -1324,12 +1273,12 @@ func TestTUIErrorPopup(t *testing.T) {
 // A create that failed leaves you where you were, to try again.
 func TestTUICreateGoesToVMs(t *testing.T) {
 	m := listed(t, tuiFixture(), 140, 40)
-	_ = m.openView(reposView)
+	_ = m.openView(boardView)
 
 	next, _ := m.Update(tuiChildDoneMsg{verb: "create", name: "db", err: errors.New("exit status 1")})
 	m = ack(t, next.(tuiModel))
-	if m.top().view != reposView {
-		t.Fatalf("a failed create left :repos for %s", m.top().view.name)
+	if m.top().view != boardView {
+		t.Fatalf("a failed create left :board for %s", m.top().view.name)
 	}
 
 	next, _ = m.Update(tuiChildDoneMsg{verb: "create", name: "db"})
