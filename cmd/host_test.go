@@ -69,10 +69,21 @@ func TestHostChecksOnAnEmptyHost(t *testing.T) {
 func TestReportHostChecks(t *testing.T) {
 	var out bytes.Buffer
 	err := reportHostChecks(&out, []providerfc.HostCheck{{Name: "root"}, {Name: "KVM", Problem: "no /dev/kvm"}})
-	require.ErrorContains(t, err, "1 of 2")
-	assert.Equal(t, "ok       root\nmissing  KVM: no /dev/kvm\n", out.String())
+	require.Error(t, err)
+	// Not a terminal: the marks, and no colour codes for a pipe to choke on.
+	assert.Contains(t, out.String(), "  ✔ root\n  ✘ KVM\n      no /dev/kvm\n")
+	assert.Contains(t, out.String(), "1 of 2 ready")
+	assert.NotContains(t, out.String(), "\033")
 
 	out.Reset()
 	require.NoError(t, reportHostChecks(&out, []providerfc.HostCheck{{Name: "root"}}))
 	assert.Contains(t, out.String(), "ready")
+}
+
+// A fix is often a command: wrapped in the middle of a flag ("sudo -" and
+// "i" on the next line) it can't be read, let alone copied.
+func TestWrapWords(t *testing.T) {
+	assert.Equal(t, []string{"quit, then sudo", "-i and onctl"}, wrapWords("quit, then sudo -i and onctl", 16))
+	assert.Equal(t, []string{"short"}, wrapWords("short", 80))
+	assert.Equal(t, []string{"averyveryverylongword", "x"}, wrapWords("averyveryverylongword x", 5))
 }
