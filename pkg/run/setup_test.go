@@ -50,7 +50,9 @@ func TestSetupScriptPutsTheAgentOnAShellsPath(t *testing.T) {
 // herdr's first-run screen would cover every attach until someone
 // dismissed it: setup turns it off at the top of config.toml, keeps
 // what's there, and leaves a config that already says either way alone.
-func TestHerdrSetupTurnsOffOnboarding(t *testing.T) {
+// And it binds detach to the one key the hints promise (DetachKeys), as
+// a [keys] table at the end -- once, however many runs set the box up.
+func TestHerdrSetupTurnsOffOnboardingAndBindsDetach(t *testing.T) {
 	home := t.TempDir()
 	hc := filepath.Join(home, ".config", "herdr", "config.toml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(hc), 0o755))
@@ -61,10 +63,33 @@ func TestHerdrSetupTurnsOffOnboarding(t *testing.T) {
 	}
 	got, err := os.ReadFile(hc)
 	require.NoError(t, err)
-	assert.Equal(t, "# no first-run screen on a box\nonboarding = false\ntheme = \"dark\"\n", string(got))
+	assert.Equal(t, "# no first-run screen on a box\nonboarding = false\ntheme = \"dark\"\n"+
+		"\n# leave the box with one key, no prefix\n[keys]\ndetach = \"ctrl+q\"\n", string(got))
+	assert.Equal(t, "Ctrl-q", Herdr{}.DetachKeys(), "the hints name the key the box binds")
 
 	require.NoError(t, os.WriteFile(hc, []byte("onboarding = true\n"), 0o644))
 	runScript(t, Herdr{}.Setup(), path, home)
 	got, _ = os.ReadFile(hc)
-	assert.Equal(t, "onboarding = true\n", string(got), "someone chose to have it")
+	assert.Equal(t, "onboarding = true\n\n# leave the box with one key, no prefix\n[keys]\ndetach = \"ctrl+q\"\n", string(got), "someone chose to have it")
+}
+
+// A config with keys of its own keeps them: a second [keys] table would
+// be a TOML parse error, and herdr would drop the whole file for its
+// defaults -- the first-run screen included. Any form of the table counts,
+// since [keys.indexed] or [[keys.command]] alone also define it.
+func TestHerdrSetupLeavesOwnKeysAlone(t *testing.T) {
+	path := stubs(t, "herdr")
+	for _, own := range []string{
+		"onboarding = false\n[keys]\nprefix = \"ctrl+a\"\n",
+		"onboarding = false\n[keys.indexed]\ntabs = \"ctrl\"\n",
+		"onboarding = false\n[[keys.command]]\nkey = \"prefix+t\"\ncommand = \"ls\"\n",
+	} {
+		home := t.TempDir()
+		hc := filepath.Join(home, ".config", "herdr", "config.toml")
+		require.NoError(t, os.MkdirAll(filepath.Dir(hc), 0o755))
+		require.NoError(t, os.WriteFile(hc, []byte(own), 0o644))
+		runScript(t, Herdr{}.Setup(), path, home)
+		got, _ := os.ReadFile(hc)
+		assert.Equal(t, own, string(got))
+	}
 }

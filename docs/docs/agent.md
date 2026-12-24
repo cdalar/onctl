@@ -235,7 +235,7 @@ with GitHub only for now.
 ## Detaching and coming back
 
 Claude runs in [herdr](https://herdr.dev), so it keeps going when you detach
-(`Ctrl-b q`) or the connection drops. herdr is a terminal workspace manager
+(`Ctrl-q`, one key, no prefix) or the connection drops. herdr is a terminal workspace manager
 for coding agents: it shows every run on the box in one window, each marked
 working, blocked or idle. The message on detaching says how to come back:
 
