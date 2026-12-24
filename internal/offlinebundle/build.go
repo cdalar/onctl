@@ -37,7 +37,7 @@ const (
 	sandboxProxySHA256  = "6c693a4b984dabb523b00132d2e456808d02992057a27d6cd26e992c6e5b066a"
 )
 
-const kernelImage = "boxctl-kernel"
+const kernelImage = "onctl-kernel"
 
 // Sources are where a bundle's parts are downloaded from.
 type Sources struct {

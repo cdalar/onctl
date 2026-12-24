@@ -51,7 +51,7 @@ func HostChecks(cfg cloud.FCConfig) []HostCheck {
 		checks[2].Problem = "no " + kvmDevice + ": KVM is off on this machine, or it is a VM without nested virtualization."
 	}
 	if !isFile(cfg.KernelImage) {
-		checks[3].Problem = fmt.Sprintf("no kernel at %[1]s: `onctl images -p fc` has boxctl-kernel's URL; curl -fsSL <url> | zstd -d -o %[1]s", cfg.KernelImage)
+		checks[3].Problem = fmt.Sprintf("no kernel at %[1]s: `onctl images -p fc` has onctl-kernel's URL; curl -fsSL <url> | zstd -d -o %[1]s", cfg.KernelImage)
 	}
 	// A container image is built, and a published image downloaded, when
 	// the first box needs it.
