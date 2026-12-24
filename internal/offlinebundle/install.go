@@ -175,11 +175,8 @@ func (i Installer) Install(ctx context.Context, path, machine string) (Manifest,
 // zone of its own with only the proxy's port open, so that boxes don't get
 // what the host's default zone allows, such as ssh.
 func (i Installer) openFirewall(ctx context.Context) error {
-	if _, err := i.LookPath("firewall-cmd"); err != nil {
+	if !i.firewalldRunning(ctx) {
 		return nil
-	}
-	if err := i.Run(ctx, "firewall-cmd", "--state"); err != nil {
-		return nil // installed, but not running
 	}
 	if err := i.Run(ctx, "firewall-cmd", "--permanent", "--get-zone-of-interface=fcbr0"); err == nil {
 		i.say("Kept fcbr0's firewalld zone, which has to allow 3128/tcp")

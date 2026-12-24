@@ -63,6 +63,7 @@ tar -xf onctl-offline-x86_64.tar onctl
 sudo ./onctl offline-bundle install onctl-offline-x86_64.tar
 ```
 
+- **Is the host ready?** `sudo /usr/local/bin/onctl host check` goes through everything boxes and agents need (KVM, Firecracker, the kernel and image, the packages, the egress proxy and its firewall rule) and says what is missing and what to do. It changes nothing.
 - **The host needs** x86_64, KVM, systemd, and the packages `iproute2 e2fsprogs nftables openssh-client git` from your own mirror (RHEL: `iproute e2fsprogs nftables openssh-clients git`).
 - **RHEL?** `sudo` doesn't look in `/usr/local/bin` there: use `sudo /usr/local/bin/onctl`, or a root login shell (`su -`). If firewalld is running, the install gives the boxes' bridge its own zone, `onctl`, with only the egress proxy's port (3128) open. If you turn firewalld on later, run the install again.
 - **Git server or LLM with a certificate from your own CA?** Set `upstream_ca` in `/etc/sandbox-proxy/config.yaml` and restart `sandbox-proxy`.
