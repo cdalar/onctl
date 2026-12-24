@@ -45,7 +45,7 @@ func HostChecks(cfg cloud.FCConfig) []HostCheck {
 	}
 	bin := NewProcessManager(cfg.BinPath).(ProcessManager).BinPath
 	if _, err := exec.LookPath(bin); err != nil {
-		checks[1].Problem = fmt.Sprintf("no firecracker binary (%s): get it from github.com/firecracker-microvm/firecracker/releases, or name yours in fc.binPath.", bin)
+		checks[1].Problem = fmt.Sprintf("no firecracker binary (%s): `sudo onctl host install` gets it, or name yours in fc.binPath.", bin)
 	}
 	if _, err := os.Stat(kvmDevice); err != nil {
 		checks[2].Problem = "no " + kvmDevice + ": KVM is off on this machine, or it is a VM without nested virtualization."
