@@ -59,7 +59,7 @@
   </label>
   <label class="field wide">
     <span>GitHub token</span>
-    <input id="ONCTL_GITHUB_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="lists your repositories on :repos; repo scope to clone private ones (github.com/settings/tokens)">
+    <input id="ONCTL_GITHUB_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="lists your repositories for n on :board; repo scope to clone private ones (github.com/settings/tokens)">
   </label>
   <label class="check"><input id="remember" type="checkbox"> Remember on this device (localStorage)</label>
 </section>
@@ -81,7 +81,7 @@
     On <b>demo</b>, every VM runs inside your web browser: <kbd>Enter</kbd> (or <kbd>s</kbd>) on one opens its shell, a real
     Alpine Linux booted in this tab, emulated in WebAssembly; <kbd>d</kbd> describes it. It is no server anywhere, and it is gone when you close the tab.
     On <b>boxes</b>, after <b>Connect boxctl.io</b>, creating a box makes a real one, and <kbd>s</kbd> opens
-    its shell through boxctl.io. On <b>boxes</b>, <kbd>:repos</kbd> lists your GitHub repositories (with a GitHub
+    its shell through boxctl.io. On <b>boxes</b>, <kbd>n</kbd> on <kbd>:board</kbd> lists your GitHub repositories (with a GitHub
     token under Tokens), and <kbd>Enter</kbd> on one starts a local LLM session: a box with it cloned and
     Claude Code running on aimax's own model. A shell on a Hetzner server, Claude Code (<kbd>a</kbd>), the backlog and
     creating Hetzner servers need onctl on your computer:

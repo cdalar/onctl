@@ -11,7 +11,7 @@ import (
 )
 
 // The tui's resource views, k9s-style: each is a table over one of the
-// listings the CLI has (`:vms`) or gh has (`:repos`,
+// listings the CLI has (`:vms`) or gh has (the Board's repo pick,
 // tuirepos.go), with its own columns and hotkeys. A view's rows are computed from the
 // model's data every render, in the view's own fixed order, so a refresh
 // or a filter never has to patch a table.
@@ -38,7 +38,7 @@ type tableView struct {
 	hotkeys  []hotkey // the view's own, before the common ones
 	stateCol int      // the column coloured by row.state, -1 for none
 	empty    string   // what to say with no rows at all
-	// ownFilter: rows applies the / filter itself (:repos keeps a
+	// ownFilter: rows applies the / filter itself (:vms keeps a
 	// group's heading over the repositories that match).
 	ownFilter bool
 }
@@ -71,8 +71,9 @@ var rowKeys = map[string]string{
 }
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is
-// the provider pick, which `:provider` opens.
-var tuiViews = []*tableView{reposView, boardView, vmsView, settingsView}
+// the provider pick, which `:provider` opens; nor is reposView, the repo
+// pick, which n on the Board opens.
+var tuiViews = []*tableView{boardView, vmsView, settingsView}
 
 // findView is the view `:name` means, nil for none.
 func findView(name string) *tableView {

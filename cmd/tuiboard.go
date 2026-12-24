@@ -13,7 +13,9 @@ import (
 // `:board`: the tasks in board.json (board.go), one row each, in the
 // file's order, and nothing else. enter takes you to a task's agent:
 // attached to its box when that's there, else a new box started with the
-// task as its first message, attached.
+// task as its first message, attached. n adds one: the repository is
+// picked from a list (tuirepos.go), then the task typed -- or left empty,
+// for a session on the repository with nothing asked of the agent yet.
 //
 // The one thing not in the file is whether a task's agent is waiting for
 // you: the agents' boxes are polled on every tick once the Board has been
@@ -38,12 +40,24 @@ var boardView = &tableView{
 		for _, t := range m.tasks {
 			state, colour := m.taskState(t)
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, cells: []string{
-				strconv.Itoa(t.ID), truncateLine(t.Title(), boardTaskWidth), orDash(repoLabel(t.Repo)),
+				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
 				state, orDash(t.Box), orDash(prLabel(t.PR)),
 			}})
 		}
 		return rows
 	},
+}
+
+// noTask is the TASK cell of a session started with nothing asked of the
+// agent.
+const noTask = "(no task)"
+
+// boardTitle is t's TASK cell: its first line.
+func boardTitle(t *board.Task) string {
+	if title := t.Title(); title != "" {
+		return title
+	}
+	return noTask
 }
 
 // taskState is t's STATE cell, from the file, and how it's coloured; on
@@ -169,9 +183,8 @@ func (m *tuiModel) recordPRs() tea.Cmd {
 // table has.
 func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
 	if key == "n" {
-		m.push(page{kind: pageTable, view: reposView})
-		m.pickRepo = tuiModel.askBoardTask
-		return m, tea.Batch(m.list("repos"), m.spinIfBusy(), m.say("which repo is the task on? enter picks it, esc cancels")), true
+		next, cmd = m.pickRepo()
+		return next, cmd, true
 	}
 	var t *board.Task
 	if r := m.currentRow(); r != nil {
@@ -227,16 +240,30 @@ func (m *tuiModel) boardAct(id int, verb string, do func(f *board.File) error) t
 	}, m.spinIfBusy())
 }
 
-// askBoardTask asks for a task on repo.
-func (m tuiModel) askBoardTask(repo string) (tea.Model, tea.Cmd) {
-	return m.askText(taskForBoard, repo, "what should the agent do on "+repo+"?")
+// pickRepo is n: the repo pick over the Board, its filter ready, so that
+// typing narrows the list and enter picks.
+func (m tuiModel) pickRepo() (tea.Model, tea.Cmd) {
+	m.push(page{kind: pageTable, view: reposView})
+	m.filter.SetValue("")
+	m.filtering = true
+	return m, tea.Batch(m.filter.Focus(), m.list("repos"), m.spinIfBusy(),
+		m.say("which repo is the task on? type to filter, enter picks it, esc cancels"))
 }
 
-// addTask adds text on repo to the Board, and shows the Board.
+// askBoardTask asks for a task on repo, the one picked.
+func (m tuiModel) askBoardTask(repo string) (tea.Model, tea.Cmd) {
+	return m.askText(taskForBoard, repo, "what should the agent do on "+repoLabel(repo)+"? (empty: a session with no task)")
+}
+
+// addTask adds text on repo to the Board, and leaves the repo pick for
+// it. An empty text is a session with nothing asked of the agent.
 func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
-	land := m.landOn(boardView)
+	if m.top().view == reposView {
+		m.pop()
+	}
+	m.filter.SetValue("") // the pick's, not the Board's
 	m.pending["a task"] = "add"
-	return m, tea.Batch(land, func() tea.Msg {
+	return m, tea.Batch(func() tea.Msg {
 		msg := tuiActionMsg{name: "a task", verb: "add", relist: "board"}
 		t, err := addBoardTask(repo, text)
 		if err != nil {
@@ -333,15 +360,18 @@ func taskStartDone(item int, box, failure string) tea.Cmd {
 // sessionArgs is the `onctl agent` command line of a session on repo, on
 // the new box box, with first as its first message: in the multiplexer
 // Settings name, else herdr (for its status, and so you can attach to the
-// agent's own screen), asked for a pull request at the end. extra goes
-// before the agent settings.
+// agent's own screen), asked for a pull request at the end. With no first
+// message the agent is asked nothing: it waits for you. extra goes before
+// the agent settings.
 func sessionArgs(repo, box, first string, extra ...string) []string {
 	args := tuiChildArgs(append([]string{"agent", "--repo", repo}, extra...)...)
 	args = append(args, "--box", box)
 	if v, _ := findAgentSetting("mux").value(agentFileSettings()); v == "" {
 		args = append(args, "--mux", "herdr") // the agent settings give it otherwise
 	}
-	args = append(args, "--prompt", first+boxrun.PRInstruction)
+	if strings.TrimSpace(first) != "" {
+		args = append(args, "--prompt", first+boxrun.PRInstruction)
+	}
 	return append(args, tuiAgentArgs()...)
 }
 

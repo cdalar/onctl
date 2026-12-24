@@ -22,7 +22,7 @@ Most of this already works: the [demo](../DEMO.md) ended in a correct fix and a 
 | Part | What it is |
 |---|---|
 | `onctl agent` | runs, `--task`, `ls`, `logs`, `status`, `fetch`, `push`, `evidence`, `--continue` |
-| Screens | Home, Repos, Board, the AI sessions, Settings |
+| Screens | Home, Board (its `n` picks the repo: Repos is no screen of its own), the AI sessions, Settings |
 | `onctl harness`, `onctl project` | rules and notes for agents (`project init` goes: it only works on GitHub) |
 | Provider `fc` | Firecracker, with pause when idle and start after a reboot |
 | Box commands | `create`, `ls`, `ssh`, `exec`, `cp`, `pause`, `resume`, `restart`, `destroy`, `images` |

@@ -2,9 +2,9 @@
 
 package cmd
 
-// :repos in the page. The list comes from GitHub's API with the token
-// given above the terminal (ONCTL_GITHUB_TOKEN), since there is no gh to
-// ask. Enter (or a) on a repository is a local LLM session: a new box on
+// The Board's repo pick (n) in the page. The list comes from GitHub's API
+// with the token given above the terminal (ONCTL_GITHUB_TOKEN), since
+// there is no gh to ask. Enter on a repository is a local LLM session: a new box on
 // boxes with it cloned, and Claude Code there on aimax's llama-server
 // rather than Anthropic's API (repollm.go), in the box's terminal.
 
@@ -23,17 +23,17 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// browserRepos sets :repos up for the page.
+// browserRepos sets the repo pick up for the page.
 func browserRepos() {
 	listGitHubRepos = func(ctx context.Context) ([]ghRepo, error) {
 		return listGitHubReposWith(ctx, http.DefaultClient, strings.TrimSpace(os.Getenv("ONCTL_GITHUB_TOKEN")))
 	}
 	repoInPage = browserLLMSession
 	reposView.empty = "No repositories: add a GitHub token under Tokens, above the terminal, then R."
-	reposView.hotkeys = []hotkey{{"enter", "local LLM session"}, {"y", "json"}}
+	reposView.hotkeys = []hotkey{{"enter", "local LLM session"}}
 }
 
-// browserLLMSession is enter on a repository in the page: a session on
+// browserLLMSession is picking a repository in the page: a session on
 // a new box, on boxes only -- they run on aimax, where the model is.
 func browserLLMSession(m tuiModel, repo string) (tea.Model, tea.Cmd) {
 	p, ok := provider.(*cloud.ProviderBoxes)

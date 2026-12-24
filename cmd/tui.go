@@ -34,7 +34,7 @@ import (
 // -- List/ListPaused, Pause, Resume, Destroy, ListImages, ListSizes --
 // and runs `onctl ssh`, `onctl create` and `onctl agent` as child
 // processes for a terminal, a new VM and Claude Code on a VM (or, from
-// `:repos`, on a box with a GitHub repository cloned -- tuirepos.go), so
+// the Board, on a box with a repository cloned -- tuiboard.go), so
 // nothing here changes how those commands behave. `:provider` switches clouds
 // like k9s's `:ctx`: the tui restarts on the other provider.
 
@@ -282,7 +282,7 @@ type (
 		err    error
 		stderr string
 	}
-	tuiClaudeDoneMsg struct { // `onctl agent --repo` from :repos ended
+	tuiClaudeDoneMsg struct { // `onctl agent --repo` for a task of the Board ended
 		repo   string
 		box    string // the box it ran on; "" for the repo's own
 		item   int    // the Board's task the session was started for; 0 for none
@@ -373,9 +373,6 @@ type tuiModel struct {
 	taskFor     taskKind // what the task prompt is for
 	taskAsk     string   // the task prompt's question, shown in its dialog
 
-	// pickRepo, when set, is what enter on a repository in :repos does
-	// next: n on the Board sent you there.
-	pickRepo   func(m tuiModel, repo string) (tea.Model, tea.Cmd)
 	azureRepos []string // the Azure DevOps collections' repositories, by URL
 	forge      string   // forgeGitHub or forgeAzure: whose repositories Repos and the Board show
 	projectsAt time.Time
@@ -449,7 +446,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		spin:         sp,
 	}
 	m.forge, _ = loadForge()
-	// The Azure DevOps repositories found last, for :repos before they
+	// The Azure DevOps repositories found last, for the repo pick before they
 	// are looked for again.
 	if c := readProjectCache(); c != nil {
 		m.gotProjects(c)
@@ -486,7 +483,6 @@ func (m *tuiModel) pop() {
 	if len(m.pages) > 1 {
 		m.pages = m.pages[:len(m.pages)-1]
 	}
-	m.pickRepo = nil // leaving the :repos n sent you to, without a pick
 }
 
 // listAfterAction lists resource again now that an action changed it: at

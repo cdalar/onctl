@@ -9,13 +9,23 @@ import (
 
 	"github.com/cdalar/onctl/pkg/forge"
 	boxrun "github.com/cdalar/onctl/pkg/run"
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// :repos is one flat list: a <name>-project repository is a repository
-// like any other, with no group under it, and no project keys (u, +, → ←).
+// pickingRepo is the Board with n pressed: the repo pick, listed, its
+// filter ready.
+func pickingRepo(t *testing.T, m tuiModel) tuiModel {
+	t.Helper()
+	_ = m.openView(boardView)
+	m, cmd := press(t, m, "n")
+	require.Equal(t, reposView, m.top().view)
+	return deliver(t, m, cmd)
+}
+
+// The repo pick is one flat list: a <name>-project repository is a
+// repository like any other, with no group under it, and no project keys
+// (u, +, → ←).
 func TestTUIReposFlat(t *testing.T) {
 	withCloudProvider(t, "hetzner")
 	withProjects(t, []ghRepo{{FullName: "acme/shop-project"}, {FullName: "acme/web"}}, map[string]string{"acme/shop-project:project.yaml": shopYAML("shop")})
@@ -36,16 +46,17 @@ func TestTUINoProjectsView(t *testing.T) {
 	assert.Nil(t, findView("projects"))
 }
 
-// a on Azure DevOps leaves the network to Settings' Network row, as on
-// GitHub: forcing --egress proxy on fc failed every session on a host
+// A task on Azure DevOps leaves the network to Settings' Network row, as
+// on GitHub: forcing --egress proxy on fc failed every session on a host
 // without sandbox-proxy, with no way round it in the tui.
-func TestClaudeArgsAzureDevOpsEgressFromSettings(t *testing.T) {
+func TestSessionArgsAzureDevOpsEgressFromSettings(t *testing.T) {
 	withCloudProvider(t, "fc")
-	assert.Equal(t, "agent --repo "+adoWeb+" --box b --provider fc", strings.Join(claudeRepoArgs(adoWeb, "b"), " "))
+	withAgentConfig(t)
+	assert.NotContains(t, strings.Join(sessionArgs(adoWeb, "b", "fix the build"), " "), "--egress")
 }
 
 // An Azure DevOps repository needs no project to be worked on, nor a
-// GitHub login: :repos lists the collections' repositories. Without gh
+// GitHub login: the repo pick lists the collections' repositories. Without gh
 // that is no popup on every open -- an on-prem host has none. A task on
 // the Board can be on one.
 func TestTUIReposAzureDevOps(t *testing.T) {
@@ -62,11 +73,7 @@ func TestTUIReposAzureDevOps(t *testing.T) {
 		return []forge.AzureRepo{{WebURL: adoWeb}, {WebURL: loose}, {WebURL: adoProject}}, nil
 	}
 
-	m := listed(t, tuiFixture(), 140, 40)
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "repos")
-	m, cmd := press(t, m, "enter")
-	m = deliver(t, m, cmd)
+	m := pickingRepo(t, listed(t, tuiFixture(), 140, 40))
 	assert.Nil(t, m.dialog, "no popup about GitHub")
 	assert.Equal(t, loose+" "+adoWeb+" "+adoProject, keys(m.rows()), "the project repository is a row like any other")
 
@@ -77,20 +84,12 @@ func TestTUIReposAzureDevOps(t *testing.T) {
 	assert.Equal(t, keys(m.rows()), keys(m2.rows()))
 
 	m, _ = press(t, m, "enter")
-	assert.Contains(t, strings.Join(m.top().lines, "\n"), "onctl agent --repo "+loose+" --provider fc`")
-	m, _ = press(t, m, "esc")
-	m, _ = press(t, m, "a")
-	require.NotNil(t, m.dialog)
-	assert.Contains(t, m.View(), "claude-invoice (not made yet")
-	m, _ = press(t, m, "esc")
-
-	picked := false
-	m.pickRepo = func(m tuiModel, _ string) (tea.Model, tea.Cmd) { picked = true; return m, nil }
-	m, _ = press(t, m, "enter")
-	assert.True(t, picked, "a task on the Board can be on Azure DevOps: enter starts it with --repo <url>")
+	require.True(t, m.tasking, "a task on the Board can be on Azure DevOps: enter starts it with --repo <url>")
+	assert.Equal(t, loose, m.taskRepo)
+	assert.Contains(t, m.View(), "New task on proj/invoice", "named as on the Board, not by its URL")
 }
 
-// Settings' Repos from picks one forge for Repos and the Board: an
+// Settings' Repos from picks one forge for the Board and its repo pick: an
 // on-prem host works on its Azure DevOps server and has GitHub repos
 // that aren't the customer's, and a GitHub user's list shouldn't carry a
 // collection's. On Azure DevOps GitHub isn't asked at all -- it has no
@@ -113,10 +112,8 @@ func TestTUIReposFrom(t *testing.T) {
 	m := listed(t, tuiFixture(), 140, 40)
 	require.Equal(t, forgeAzure, m.forge, "collections set, nothing chosen: Azure DevOps")
 	m.runs = []boxrun.Run{{Box: "gh-1", Repo: "acme/web"}, {Box: "ado-1", Repo: loose}}
-	m, _ = press(t, m, ":")
-	m = typeIn(t, m, "repos")
-	m, cmd := press(t, m, "enter")
-	m = deliver(t, m, cmd)
+	m = pickingRepo(t, m)
+	m, _ = press(t, m, "esc") // out of the filter, for Settings' key
 	assert.Equal(t, loose, keys(m.rows()))
 	assert.Equal(t, "  proj/invoice", m.rows()[0].cells[0], "project/name, as GitHub's owner/name: the URL is the key, not the screen")
 	assert.Zero(t, *asked, "GitHub isn't asked on Azure DevOps")
@@ -125,7 +122,7 @@ func TestTUIReposFrom(t *testing.T) {
 	m, _ = press(t, m, ",")
 	m.top().selected = forgeSetting
 	m, _ = press(t, m, "enter")
-	m, cmd = press(t, m, "1")
+	m, cmd := press(t, m, "1")
 	m = deliver(t, m, cmd)
 	assert.Equal(t, forgeGitHub, m.forge)
 	b, err := os.ReadFile(path)

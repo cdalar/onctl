@@ -33,21 +33,11 @@ func (m *tuiModel) gotRuns(runs []boxrun.Run) {
 	m.runs = runs
 }
 
-// landOn shows view after :repos started something for it: back to it
-// when :repos was opened by its n, opened otherwise.
-func (m *tuiModel) landOn(view *tableView) tea.Cmd {
-	if len(m.pages) > 1 && m.top().view == reposView && m.pages[len(m.pages)-2].view == view {
-		m.pop()
-		return nil
-	}
-	return m.openView(view)
-}
-
 // taskKind is what the task prompt is for.
 type taskKind int
 
 const (
-	taskForBoard   taskKind = iota // a new task on the Board (the Board, :repos)
+	taskForBoard   taskKind = iota // a new task on the Board, on the repository picked; empty is a session with no task
 	taskForSetting                 // an agent setting typed in (:settings); taskRepo is its key
 )
 
@@ -69,7 +59,7 @@ func (m tuiModel) taskTitle() string {
 	if m.taskFor == taskForSetting {
 		return "Settings: " + m.taskRepo
 	}
-	return "New task on " + m.taskRepo
+	return "New task on " + repoLabel(m.taskRepo)
 }
 
 func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -84,9 +74,6 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.tasking = false
 			m.task.Blur()
 			return m.saveSetting(m.taskRepo, task)
-		}
-		if task == "" {
-			return m, nil
 		}
 		m.tasking = false
 		m.task.Blur()

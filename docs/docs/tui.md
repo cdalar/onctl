@@ -16,8 +16,7 @@ onctl --help             # the commands
 
 ## Home
 
-`onctl` opens on Home: a tile per view -- `:repos`, `:board` and `:vms`
--- each with a live count. `enter` on a tile opens the
+`onctl` opens on Home: a tile per view -- `:board` and `:vms` -- each with a live count. `enter` on a tile opens the
 view; `esc` from a view comes back to Home, and `esc` on Home stays there;
 `q` quits. The agents' boxes aren't polled until the Board is
 opened, so a session of the tui that only looks at VMs never connects to a box.
@@ -47,18 +46,18 @@ back a page; `q` or `ctrl-c` quits.
 
 A key on a row means the same thing in every table, or nothing there:
 
-| Key | Means | Repos | Board | VMs |
-|---|---|---|---|---|
-| `enter` | open | details | the task's agent: attach, or start one on a new box | shell, as `s` |
-| `n` | new | a task on it | a task | a VM (the create form) |
-| `a` | agent | on a box (asks which) | | on the VM |
-| `s` | shell | | | `onctl ssh` |
-| `p` | pause / resume | | | pause a running VM (asks), resume a paused one |
-| `o` | open PR | | in the browser | |
-| `y` | JSON | raw | raw | raw |
-| `ctrl-r` | restart | | | from its own disk, `fc` only: a dead VM at once, any other after asking |
-| `ctrl-d` | delete | | take the task off the Board (asks; its box stays) | destroy (asks): the selected ones, else the cursor's |
-| `space` | select | | | for `ctrl-d`; again unselects, `esc` unselects all |
+| Key | Means | Board | VMs |
+|---|---|---|---|
+| `enter` | open | the task's agent: attach, or start one on a new box | shell, as `s` |
+| `n` | new | a task, on a repository you pick from a list | a VM (the create form) |
+| `a` | agent | | on the VM |
+| `s` | shell | | `onctl ssh` |
+| `p` | pause / resume | | pause a running VM (asks), resume a paused one |
+| `o` | open PR | in the browser | |
+| `y` | JSON | | raw |
+| `ctrl-r` | restart | | from its own disk, `fc` only: a dead VM at once, any other after asking |
+| `ctrl-d` | delete | take the task off the Board (asks; its box stays) | destroy (asks): the selected ones, else the cursor's |
+| `space` | select | | for `ctrl-d`; again unselects, `esc` unselects all |
 
 `d` describes a VM (on VMs `enter` is the shell). Everywhere: `/` filters,
 `:` goes to a table, `?` is help, `R` refreshes, `esc` goes back, `q` quits.
@@ -117,35 +116,12 @@ Destroy asks first:
 `:` opens a command prompt, with `tab` completion: `:se` becomes
 `:settings`; when several commands start with what you typed, `tab` again
 goes to the next, and round (`shift-tab` back); the candidates show at the
-bottom right. `:repos`, `:board`, `:vms` and `:settings` switch view; words after one filter it (`:vms web`).
+bottom right. `:board`, `:vms` and `:settings` switch view; words after one filter it (`:vms web`).
 `:provider` opens the list of providers to switch to; `:provider hetzner`
 switches without it. `:help` and `:q` are the rest.
 
 The provider's images and sizes, the ones `--image` and `--type` take, are
 `onctl images` and `onctl sizes`; the create form (`n`) offers them too.
-
-- `:repos` lists the repositories of one forge, Settings' Repos from:
-  GitHub's, those `gh`'s account can reach, or those of the Azure DevOps
-  collections named in Settings. Unset, it is Azure DevOps when collections
-  are named, else GitHub. The other forge isn't asked. It is one flat
-  list, newest push first; a `<name>-project` repository is a row like any
-  other (projects are on the command line: `onctl project`, `onctl agent
-  --project`).
-
-  On a repository, `enter` shows its details. `a` runs
-  `onctl agent --repo owner/name`: a box on this provider with the
-  repository cloned and the agent attached. It asks which box first: `n`, a
-  new one (`<name>-<word>-<word>-<id>`), so two pieces of work on a
-  repository never share a box, kept when the agent exits for `:vms` to
-  pause or destroy; or `r`, the repository's own box, `claude-<name>`, which
-  later `a`s come back to. `n` adds a task on it to the Board.
-
-  A repository on Azure DevOps needs no project, and no GitHub login: `a`
-  works on it the same way. Settings' Network row decides whether its box goes
-  through sandbox-proxy, which keeps the Azure DevOps token on the host. `n`
-  adds a task on it to the Board too.
-
-![The GitHub repos view](/img/tui/repos.png)
 
 - `:board` is the tasks in `~/.onctl/board.json`, one row each, in the
   file's order, and nothing else (`onctl board` is the same file on the
@@ -160,12 +136,24 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   first message, writes the box into the file, and attaches. Detach
   (`ctrl-b q` in herdr) and the agent keeps working; `enter` again comes
   back. A start that ends with no box puts the task back to `todo`, with
-  why. `n` adds a task, on the repository you pick in `:repos` (`enter`),
-  GitHub or Azure DevOps. `o` opens the pull request the agent opened:
+  why. `o` opens the pull request the agent opened:
   its box reports it, and the Board writes it into the task, so it stays
   when the box goes. `ctrl-d` takes a task off the Board (asking first);
   its box stays, for `:vms`. Nothing starts on its own, and nothing is
   asked of GitHub.
+
+  `n` adds a task. It first asks which repository, in a list to pick from:
+  type to narrow it, `enter` picks, `esc` goes back. The list is one forge's,
+  Settings' Repos from: GitHub's, those `gh`'s account can reach, newest push
+  first, or those of the Azure DevOps collections named in Settings. Unset,
+  it is Azure DevOps when collections are named, else GitHub; the other
+  forge isn't asked. A repository on Azure DevOps needs no project and no
+  GitHub login, and Settings' Network row decides whether its box goes
+  through sandbox-proxy, which keeps the Azure DevOps token on the host.
+  Then it asks for the task. Leave it empty for a session on the repository
+  with nothing asked of the agent yet: it is a row of the Board like any
+  other, and `enter` on it starts the agent on a new box, waiting for you.
+  There is no `:repos` view: the list is only this pick.
 
   The boxes are polled on every refresh once the Board has been opened, and
   a desktop notification goes out when an agent starts waiting for you.
@@ -184,7 +172,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
   you quit it. The API key is never written. Repos from is `github` or
   `azure`, in `repos.from`. The Azure DevOps row is the
-  collections whose repositories `:repos` lists; the login row under it says where the
+  collections whose repositories the Board's `n` lists; the login row under it says where the
   login comes from, and `enter` there checks it
   (see [Azure DevOps access](./agent#azure-devops-access)).
 - Pause idle sessions, in Settings, is for `fc` and `ch`: how long an AI

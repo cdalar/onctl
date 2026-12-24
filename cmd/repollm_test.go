@@ -186,7 +186,7 @@ func TestLLMSessionImage(t *testing.T) {
 	assert.Equal(t, "claude-agent", llmSessionImage(""))
 }
 
-// In the page, enter on a repository in :repos is a local LLM session:
+// In the page, picking a repository is a local LLM session:
 // `onctl agent` can't run there.
 func TestReposEnterInPageStartsASession(t *testing.T) {
 	var got string
@@ -200,9 +200,6 @@ func TestReposEnterInPageStartsASession(t *testing.T) {
 	m := listed(t, tuiFixture(), 140, 40)
 	m.repos = []ghRepo{{FullName: "o/one"}, {FullName: "o/two"}}
 	m.push(page{kind: pageTable, view: reposView})
-	for _, key := range []string{"enter", "a"} {
-		got = ""
-		_, _ = press(t, m, key)
-		assert.Equal(t, "o/one", got, key)
-	}
+	_, _ = press(t, m, "enter")
+	assert.Equal(t, "o/one", got)
 }

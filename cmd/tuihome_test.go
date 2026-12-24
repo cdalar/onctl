@@ -21,7 +21,8 @@ func TestTUIHomeIsTheOnePlace(t *testing.T) {
 	assert.NotContains(t, v, ":images")
 	assert.NotContains(t, v, ":sizes")
 	assert.NotContains(t, v, "ctrl-t")
-	assert.Equal(t, homeTiles[0].view, reposView, "Repos comes first: an agent's work starts from a repo")
+	assert.Equal(t, homeTiles[0].view, boardView, "the Board comes first: an agent's work starts from a task")
+	assert.NotContains(t, v, ":"+reposView.name, "the repos are the Board's n, not a view of their own")
 
 	// Opening Home lists nothing over ssh: the runs are polled once
 	// the Board is opened.
@@ -145,6 +146,10 @@ func TestTUIOneSetOfKeys(t *testing.T) {
 // Home scrolls as the tables do: up from the last tile moves the
 // selection, and the tiles stay put while the selected one is on screen.
 func TestTUIHomeWindowStaysWhileTileFits(t *testing.T) {
+	// Three tiles, so that two rows fit and one is left to scroll to.
+	tiles := homeTiles
+	t.Cleanup(func() { homeTiles = tiles })
+	homeTiles = append([]homeTile{{settingsView, "Settings", "setting"}}, tiles...)
 	m := listed(t, tuiFixture(), 40, 40) // one tile across
 	m.goHome()
 	const inner = 1 + 2*homeTileH // two tile rows fit
@@ -154,12 +159,12 @@ func TestTUIHomeWindowStaysWhileTileFits(t *testing.T) {
 	}
 	m, _ = press(t, m, "G")
 	assert.Contains(t, shown(), ":"+vmsView.name)
-	assert.NotContains(t, shown(), ":"+reposView.name)
+	assert.NotContains(t, shown(), ":"+settingsView.name)
 
 	m, _ = press(t, m, "k")
 	assert.Contains(t, shown(), ":"+vmsView.name, "the tiles must not move while the selected one is on screen")
-	assert.NotContains(t, shown(), ":"+reposView.name)
+	assert.NotContains(t, shown(), ":"+settingsView.name)
 
 	m, _ = press(t, m, "k")
-	assert.Contains(t, shown(), ":"+reposView.name, "past the top, Home scrolls")
+	assert.Contains(t, shown(), ":"+settingsView.name, "past the top, Home scrolls")
 }

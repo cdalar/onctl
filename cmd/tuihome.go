@@ -24,7 +24,6 @@ type homeTile struct {
 
 // homeTiles are Home's tiles, in order.
 var homeTiles = []homeTile{
-	{reposView, "Your repos", "repo"},
 	{boardView, "Your tasks, and the agents on them", "task"},
 	{vmsView, "Your VMs, running and paused", "VM"},
 }
@@ -60,8 +59,6 @@ func (m tuiModel) tileCount(ht homeTile) string {
 		return m.vmCounts()
 	case boardView:
 		return m.boardCount()
-	case reposView:
-		return plural(len(m.forgeRepos()), "repo")
 	}
 	return plural(len(ht.view.rows(&m)), ht.noun)
 }
