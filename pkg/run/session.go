@@ -643,7 +643,7 @@ func (s *Session) Start(ctx context.Context) error {
 	}
 	err := s.start(ctx, running, args)
 	if err == nil && s.ephemeral && !s.o.Detach {
-		// Detaching (Ctrl-b q in herdr, Ctrl-b d in tmux) returns here
+		// Detaching (Ctrl-q in herdr, Ctrl-b d in tmux) returns here
 		// with the agent still running -- maybe mid-task -- so the box
 		// isn't this run's to end: kept, work and all.
 		sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

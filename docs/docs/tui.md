@@ -141,7 +141,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   attaches; a paused box is resumed first, and an agent that has stopped is
   started again on the same conversation. Only when the box is gone it starts a new one with the task as the agent's
   first message, writes the box into the file, and attaches. Detach
-  (`ctrl-b q` in herdr) and the agent keeps working; `enter` again comes
+  (`ctrl-q` in herdr) and the agent keeps working; `enter` again comes
   back. A start that ends with no box puts the task back to `todo`, with
   why. `o` opens the pull request the agent opened:
   its box reports it, and the Board writes it into the task, so it stays

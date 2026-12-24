@@ -147,7 +147,7 @@ func TestTaskRunnerInterrupted(t *testing.T) {
 func TestTaskRunnerScreenSaysHowToLeave(t *testing.T) {
 	g := plainRunner(t, t.TempDir())
 	g.DetachKeys = Herdr{}.DetachKeys()
-	assert.Contains(t, g.Script(), "Leave with Ctrl-b q: Ctrl-C ends the run.")
+	assert.Contains(t, g.Script(), "Leave with Ctrl-q: Ctrl-C ends the run.")
 }
 
 // A follow-up's pull request was there before it, so finding it isn't

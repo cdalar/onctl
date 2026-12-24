@@ -124,24 +124,41 @@ func (Tmux) ParseList(out string) map[string]string {
 // workspace list`. Verified against herdr 0.9.5.
 type Herdr struct{}
 
-func (Herdr) Name() string       { return "herdr" }
-func (Herdr) DetachKeys() string { return "Ctrl-b q" }
+func (Herdr) Name() string { return "herdr" }
+
+// DetachKeys is one key, not herdr's own prefix+q (Ctrl-b, then q):
+// someone who has never used herdr or tmux can't guess a prefix, and
+// the hints say this. Setup binds it. herdr takes one binding per
+// action and no key sequences (so no double-Esc, which Claude Code uses
+// anyway), so prefix+q no longer detaches; the rest of prefix mode
+// (Ctrl-b ? for help) stays.
+func (Herdr) DetachKeys() string { return "Ctrl-q" }
 
 // Setup installs herdr with its own installer, into /usr/local/bin: the
 // installer's default, ~/.local/bin, isn't on a non-login shell's PATH.
-// It also turns off herdr's first-run screen (a welcome and an
-// integrations picker over every attach until someone dismisses it --
-// Start installs the agent's integration itself): `onboarding = false` at
-// the top of config.toml, unless the file already says either way. A
-// server already running is told to reload it.
+// It also sets up config.toml, leaving alone what the file already says:
+// herdr's first-run screen (a welcome and an integrations picker over
+// every attach until someone dismisses it -- Start installs the agent's
+// integration itself) is turned off, `onboarding = false` at the top,
+// unless the file says either way; and detach is bound to DetachKeys, a
+// [keys] table at the end, unless the file has a keys table of its own
+// (a second would be a parse error, and herdr would drop the whole file
+// for its defaults). A server already running is told to reload it.
 func (Herdr) Setup() string {
 	return `command -v herdr >/dev/null || { echo "Installing herdr..." >&2; curl -fsSL https://herdr.dev/install.sh | HERDR_INSTALL_DIR=/usr/local/bin sh >&2; }
 hc="$HOME/.config/herdr/config.toml"
+changed=
 if ! grep -qsE '^[[:space:]]*onboarding[[:space:]]*=' "$hc"; then
   mkdir -p "$(dirname "$hc")"
   { printf '%s\n' '# no first-run screen on a box' 'onboarding = false'; cat "$hc" 2>/dev/null || true; } >"$hc.tmp" && mv "$hc.tmp" "$hc"
-  herdr server reload-config >/dev/null 2>&1 || true
-fi`
+  changed=1
+fi
+if ! grep -qsE '^[[:space:]]*\[\[?keys[].]' "$hc"; then
+  mkdir -p "$(dirname "$hc")"
+  printf '%s\n' '' '# leave the box with one key, no prefix' '[keys]' 'detach = "ctrl+q"' >>"$hc"
+  changed=1
+fi
+[ -z "$changed" ] || herdr server reload-config >/dev/null 2>&1 || true`
 }
 
 // Start starts the server headless if it isn't running (`herdr
@@ -170,7 +187,7 @@ fi`
 // on two workspaces attaches to the first.
 //
 // A pane whose process ends is closed; an attached client then shows a
-// plain shell workspace (detach with Ctrl-b q), and the server stays for
+// plain shell workspace (detach with Ctrl-q), and the server stays for
 // the box's other sessions -- a box outlives its runs here.
 func (Herdr) Start(s Workspace, line string, detached bool) string {
 	cmdFile := RunDir + "/" + s.Session + ".cmd"

@@ -591,7 +591,7 @@ func (m *tuiModel) pushHelp() {
 			"  todo (no box yet), working (a box is on it), done; on a working task, what its box says too:",
 			"  waiting for you, or box gone. Nothing starts on its own.",
 			"  enter takes you to the task's agent: attached to its box when that's there, else a new box with",
-			"  the task as the agent's first message, written into the file, and attached (herdr: ctrl-b q",
+			"  the task as the agent's first message, written into the file, and attached (herdr: ctrl-q",
 			"  detaches; the agent keeps working). n adds a task: pick its repo from the list, then type it, or",
 			"  leave it empty for a session with nothing asked of the agent yet. o opens the pull",
 			"  request the agent opened, which its box reports and the Board writes into the task; ctrl-d takes",

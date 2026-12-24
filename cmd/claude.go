@@ -90,7 +90,7 @@ copied (.gitignore'd files left out), up to 1 GB; a directory that
 isn't a git repository is only copied with --force. Then it installs Claude Code and
 your Claude configuration, and starts Claude in it. When Claude exits,
 the box's branches and uncommitted work are fetched here as box/* (as
-onctl agent fetch does) and the box is deleted; detaching (Ctrl-b q;
+onctl agent fetch does) and the box is deleted; detaching (Ctrl-q;
 Ctrl-b d in tmux) with Claude still running keeps it, and the message
 says how to come back.
 
@@ -117,7 +117,7 @@ repository's on GitHub) gets claude-agent-go instead of claude-agent, on
 a box or on ac: the same image plus Go and gcc.
 
 Claude runs in herdr (herdr.dev), so it keeps going when you detach
-(Ctrl-b q) or the connection drops; onctl agent --box <name> comes back
+(Ctrl-q) or the connection drops; onctl agent --box <name> comes back
 to it. herdr is a terminal workspace manager made for coding agents: it
 shows every run on the box in one window, each marked working, blocked or
 idle. --mux tmux runs it in tmux instead (Ctrl-b d detaches);
