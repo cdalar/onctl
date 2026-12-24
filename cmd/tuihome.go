@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/cdalar/onctl/internal/providerfc"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -118,7 +119,39 @@ func (m tuiModel) homeView(w, inner int) (string, []string) {
 			lines = append(lines, " "+strings.Join(parts, strings.Repeat(" ", homeTileGap)))
 		}
 	}
+	lines = append(lines, m.hostNotice(w)...)
 	return k9s.title.Render("Home") + k9s.count.Render(fmt.Sprintf("[%d]", len(tiles))), lines
+}
+
+// hostProblems is what this host lacks to make a box on the current
+// provider, for Home to say before a task is written rather than its
+// start after: fc's, which needs root, KVM, firecracker, a kernel and a
+// root filesystem, none of which onctl gets by itself. A variable for
+// tests.
+var hostProblems = func() []string {
+	if cloudProvider != "fc" || hostOS != "linux" {
+		return nil
+	}
+	return providerfc.HostProblems(providerfc.GetConfig())
+}
+
+// hostNotice is Home's lines under the tiles for hostProblems, none
+// when the host is ready.
+func (m tuiModel) hostNotice(w int) []string {
+	if len(m.hostProblems) == 0 {
+		return nil
+	}
+	lines := []string{"", " " + k9s.flashErr.Render(fmt.Sprintf("This host can't make %s boxes yet:", cloudProvider))}
+	for _, p := range m.hostProblems {
+		for i, l := range wrapLines(p, max(w-6, 20)) {
+			bullet := "   "
+			if i == 0 {
+				bullet = " - "
+			}
+			lines = append(lines, bullet+l)
+		}
+	}
+	return lines
 }
 
 // tile is one tile's lines: a border (aqua when selected), the view's

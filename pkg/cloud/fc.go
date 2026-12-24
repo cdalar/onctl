@@ -288,9 +288,9 @@ type NamedImageResolver interface {
 
 var fcImageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// isFCImageName tells a published image's name from a path to an ext4
+// IsFCImageName tells a published image's name from a path to an ext4
 // file: it has no slash, and there is no such file.
-func isFCImageName(image string) bool {
+func IsFCImageName(image string) bool {
 	if !fcImageName.MatchString(image) {
 		return false
 	}
@@ -744,7 +744,7 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 			return Vm{}, fmt.Errorf("failed to build a rootfs from %s: %w", rootfsImage, err)
 		}
 		rootfsImage = path
-	} else if resolver, ok := p.Rootfs.(NamedImageResolver); ok && isFCImageName(rootfsImage) {
+	} else if resolver, ok := p.Rootfs.(NamedImageResolver); ok && IsFCImageName(rootfsImage) {
 		path, err := resolver.ResolveNamedImage(rootfsImage, filepath.Join(p.Config.StateDir, "images"))
 		if err != nil {
 			return Vm{}, fmt.Errorf("%s isn't a file here, and getting it as a published image failed: %w", rootfsImage, err)

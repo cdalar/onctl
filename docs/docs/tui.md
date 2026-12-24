@@ -21,6 +21,13 @@ view; `esc` from a view comes back to Home, and `esc` on Home stays there;
 `q` quits. The agents' boxes aren't polled until the Board is
 opened, so a session of the tui that only looks at VMs never connects to a box.
 
+On `fc`, Home also says what the host still lacks to make a box, under
+the tiles, each with what to do about it: onctl not running as root, no
+`firecracker` binary, no `/dev/kvm`, no kernel, or no root filesystem at
+`fc.rootfsImage`. onctl gets none of these by itself, and a task's start
+would otherwise fail on them one at a time. The notice goes on the refresh
+after they are fixed.
+
 Settings isn't a tile: `,` opens it from anywhere (`:settings` too), over the
 page you're on, and `esc` comes back to that page. The header shows the
 provider, the agent and its LLM (Anthropic, or the LLM server Settings name,

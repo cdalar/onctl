@@ -168,3 +168,30 @@ func TestTUIHomeWindowStaysWhileTileFits(t *testing.T) {
 	m, _ = press(t, m, "k")
 	assert.Contains(t, shown(), ":"+settingsView.name, "past the top, Home scrolls")
 }
+
+// A new fc host failed a task's start one missing thing at a time, each
+// after the task was written. Home says all of them when the tui opens,
+// keeps them in view on a narrow screen by wrapping, and drops the notice
+// on the refresh after they are fixed. A host that is ready has none.
+func TestTUIHomeSaysWhatTheHostLacks(t *testing.T) {
+	old, oldProvider := hostProblems, cloudProvider
+	t.Cleanup(func() { hostProblems, cloudProvider = old, oldProvider })
+	cloudProvider = "fc"
+	problems := []string{
+		"onctl isn't running as root: quit, then sudo -i and onctl.",
+		"no kernel at /opt/fc/images/vmlinux: get boxctl-kernel and unpack it there, which is a long line that has to wrap",
+	}
+	hostProblems = func() []string { return problems }
+
+	m := listed(t, tuiFixture(), 80, 40)
+	m.goHome()
+	v := m.View()
+	assert.Contains(t, v, "This host can't make fc boxes yet:")
+	assert.Contains(t, v, "isn't running as root")
+	assert.Contains(t, v, "has to wrap", "a long line wraps instead of being cut off")
+	assert.Contains(t, v, ":"+boardView.name, "the tiles are still there")
+
+	problems = nil // fixed in another terminal
+	m, _ = press(t, m, "R")
+	assert.NotContains(t, m.View(), "This host can't make")
+}
