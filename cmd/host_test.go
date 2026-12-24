@@ -12,7 +12,6 @@ import (
 	"github.com/cdalar/onctl/internal/offlinebundle"
 	"github.com/cdalar/onctl/internal/providerfc"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,8 +41,6 @@ func TestHostChecksOnAnEmptyHost(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Chdir(home)
-	viper.Reset()
-	t.Cleanup(viper.Reset)
 	old := hostInstaller
 	t.Cleanup(func() { hostInstaller = old })
 	hostInstaller = func() offlinebundle.Installer {

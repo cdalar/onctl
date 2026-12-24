@@ -80,7 +80,7 @@ func testSources(t *testing.T, override map[string][]byte) Sources {
 		"/proxy.tgz":                       proxy,
 		"/rel/v1/onctl-linux-amd64.tar.gz": onctl,
 		"/rel/v1/checksums.txt":            []byte(sum(onctl) + "  onctl-linux-amd64.tar.gz\n"),
-		"/catalog/boxctl-kernel.json":      manifest("boxctl-kernel", "kernel", "k.zst", []byte("kernel")),
+		"/catalog/onctl-kernel.json":       manifest("onctl-kernel", "kernel", "k.zst", []byte("kernel")),
 		"/catalog/claude-agent.json":       manifest("claude-agent", "rootfs", "c.zst", image),
 		"/catalog/alpine.json":             manifest("alpine", "rootfs", "a.zst", []byte("alpine")),
 		"/k.zst":                           zst(t, []byte("kernel")),
@@ -326,7 +326,7 @@ func TestBuildRefusesBadParts(t *testing.T) {
 		"tampered proxy":       {nil, func(_ *testing.T, o *BuildOptions) { o.Sources.SandboxProxySHA256 = sum(nil) }, "wrong checksum"},
 		"tampered onctl":       {map[string][]byte{"/rel/v1/checksums.txt": []byte(sum(nil) + "  onctl-linux-amd64.tar.gz\n")}, nil, "wrong checksum"},
 		"unknown image":        {nil, func(_ *testing.T, o *BuildOptions) { o.Images = []string{"nope"} }, "onctl images -p fc"},
-		"kernel as image":      {nil, func(_ *testing.T, o *BuildOptions) { o.Images = []string{"boxctl-kernel"} }, "not a rootfs"},
+		"kernel as image":      {nil, func(_ *testing.T, o *BuildOptions) { o.Images = []string{"onctl-kernel"} }, "not a rootfs"},
 		"not a Linux binary": {nil, func(t *testing.T, o *BuildOptions) {
 			o.SandboxProxy = filepath.Join(t.TempDir(), "mac")
 			require.NoError(t, os.WriteFile(o.SandboxProxy, []byte("\xcf\xfa\xed\xfe macOS, not ELF"), 0o755))
