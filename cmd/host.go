@@ -12,11 +12,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/cdalar/onctl/internal/offlinebundle"
 	"github.com/cdalar/onctl/internal/providerfc"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 var (
@@ -257,23 +260,56 @@ func hostChecks(ctx context.Context, home, goarch string) []providerfc.HostCheck
 	return append(checks, hostInstaller().Checks(ctx)...)
 }
 
-// reportHostChecks prints a line per check, and fails when the host lacks
-// something, so that a script can tell.
+// reportHostChecks prints a line per check, with what to do under one
+// that failed, and fails when the host lacks something, so that a script
+// can tell. A terminal gets colours, and long lines wrapped to its width.
 func reportHostChecks(w io.Writer, checks []providerfc.HostCheck) error {
+	ok, bad, dim, bold, width := "✔", "✘", "%s", "%s", 0
+	if f, isFile := w.(*os.File); isFile && term.IsTerminal(int(f.Fd())) {
+		ok, bad, dim, bold = "\033[32m✔\033[0m", "\033[31m✘\033[0m", "\033[2m%s\033[0m", "\033[1m%s\033[0m"
+		width, _, _ = term.GetSize(int(f.Fd()))
+	}
 	missing := 0
+	_, _ = fmt.Fprintf(w, "\n  "+bold+"\n\n", "Firecracker host (-p fc)")
 	for _, c := range checks {
 		if c.Problem == "" {
-			_, _ = fmt.Fprintf(w, "ok       %s\n", c.Name)
+			_, _ = fmt.Fprintf(w, "  %s %s\n", ok, c.Name)
 			continue
 		}
 		missing++
-		_, _ = fmt.Fprintf(w, "missing  %s: %s\n", c.Name, c.Problem)
+		_, _ = fmt.Fprintf(w, "  %s %s\n", bad, c.Name)
+		lines := []string{c.Problem}
+		if width > 20 {
+			lines = wrapWords(c.Problem, width-8)
+		}
+		for _, l := range lines {
+			_, _ = fmt.Fprintf(w, "      "+dim+"\n", l)
+		}
 	}
+	_, _ = fmt.Fprintln(w)
 	if missing > 0 {
-		return fmt.Errorf("this host lacks %d of %d things to run boxes and agents", missing, len(checks))
+		_, _ = fmt.Fprintf(w, "  %s %d of %d ready. `sudo onctl host install` gets what it can of the rest.\n\n", bad, len(checks)-missing, len(checks))
+		return errors.New("this host isn't ready to run boxes and agents")
 	}
-	_, _ = fmt.Fprintln(w, "This host is ready: onctl -p fc create -n test")
+	_, _ = fmt.Fprintf(w, "  %s This host is ready: onctl -p fc create -n test\n\n", ok)
 	return nil
+}
+
+// wrapWords breaks s into lines of at most width columns, at spaces only:
+// a command in it stays whole.
+func wrapWords(s string, width int) []string {
+	var lines []string
+	line := ""
+	for _, word := range strings.Fields(s) {
+		if line != "" && utf8.RuneCountInString(line)+1+utf8.RuneCountInString(word) > width {
+			lines, line = append(lines, line), ""
+		}
+		if line != "" {
+			line += " "
+		}
+		line += word
+	}
+	return append(lines, line)
 }
 
 func init() {
