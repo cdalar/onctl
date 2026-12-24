@@ -1,6 +1,6 @@
 # On-prem in one minute
 
-*As of 2026-12-17. Details: [ONPREM_DISCOVERY.md](ONPREM_DISCOVERY.md).*
+*As of 2026-12-24. Details: [ONPREM_DISCOVERY.md](ONPREM_DISCOVERY.md).*
 
 **Goal:** coding agents on your own KVM host, with your own Git server and LLM, and no internet.
 
@@ -40,7 +40,9 @@ flowchart LR
 | Audit log of runs | |
 | Boxes come back after a host reboot, under the proxy too | |
 
-**Not tried yet:** a RHEL host, and vLLM on an NVIDIA GPU (tests used vLLM on an AMD one, llama-server, and Gemma 4 31B from OpenRouter).
+**RHEL 9:** tested on AlmaLinux 9.9, a rebuild of it, with SELinux enforcing and firewalld on: install without internet, a task to a pull request, and boxes back after a reboot. RHEL itself hasn't been tried.
+
+**Not tried yet:** vLLM on an NVIDIA GPU (tests used vLLM on an AMD one, llama-server, and Gemma 4 31B from OpenRouter).
 
 ## Install without internet
 
@@ -61,7 +63,8 @@ tar -xf onctl-offline-x86_64.tar onctl
 sudo ./onctl offline-bundle install onctl-offline-x86_64.tar
 ```
 
-- **The host needs** x86_64, KVM, systemd, and the packages `iproute2 e2fsprogs nftables openssh-client git` from your own mirror.
+- **The host needs** x86_64, KVM, systemd, and the packages `iproute2 e2fsprogs nftables openssh-client git` from your own mirror (RHEL: `iproute e2fsprogs nftables openssh-clients git`).
+- **RHEL?** `sudo` doesn't look in `/usr/local/bin` there: use `sudo /usr/local/bin/onctl`, or a root login shell (`su -`). If firewalld is running, the install gives the boxes' bridge its own zone, `onctl`, with only the egress proxy's port (3128) open. If you turn firewalld on later, run the install again.
 - **Git server or LLM with a certificate from your own CA?** Set `upstream_ca` in `/etc/sandbox-proxy/config.yaml` and restart `sandbox-proxy`.
 - **LLM on vLLM?** Start it with `--enable-auto-tool-choice` and the model's `--tool-call-parser` (for Gemma 4 `gemma4`, with `--reasoning-parser gemma4`), or the agent can't use its tools. Give it at least 32K of context (`--max-model-len 32768`).
 - **To upgrade,** install a newer bundle. Your configuration is kept.
