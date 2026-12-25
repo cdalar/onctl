@@ -216,18 +216,3 @@ func TestRelabelModel(t *testing.T) {
 		{boxrun.LabelRun: "box"},
 	}, put)
 }
-
-// claude status shows the model the run chose, from the box's labels,
-// and a dash for a run that left it to the settings.
-func TestClaudeStatusShowsTheModel(t *testing.T) {
-	vm := taskVM("web-fix-1a2b", "running", `{"status":"running"}`)
-	out := captureStdout(t, func() { printTaskStatus(vm, nil) })
-	assert.Contains(t, out, "Model:   -\n")
-
-	vm.Labels[boxrun.LabelModel], vm.Labels[boxrun.LabelEffort] = "claude-sonnet-5-5", "medium"
-	out = captureStdout(t, func() { printTaskStatus(vm, nil) })
-	assert.Contains(t, out, "Model:   claude-sonnet-5-5 (medium)\n")
-
-	assert.Equal(t, "sonnet", modelText(map[string]string{boxrun.LabelModel: "sonnet"}))
-	assert.Equal(t, "- (high)", modelText(map[string]string{boxrun.LabelEffort: "high"}))
-}

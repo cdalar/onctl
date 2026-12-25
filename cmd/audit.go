@@ -250,10 +250,10 @@ func endAudit(r auditRun, events ...auditEvent) {
 	}
 }
 
-// auditBox records how the open runs on box went, reading them from it:
-// the finished ones, or with gone, the box being about to be destroyed, all.
-// It never stops the caller; a run that can't be read ends saying why.
-func auditBox(ctx context.Context, name string, gone bool) {
+// auditBox records what the open runs on box did, reading them from it,
+// as the box is about to be destroyed. It never stops the caller; a run
+// that can't be read ends saying why.
+func auditBox(ctx context.Context, name string) {
 	runs := openAudits(name)
 	if len(runs) == 0 {
 		return
@@ -267,14 +267,10 @@ func auditBox(ctx context.Context, name string, gone bool) {
 	}
 	for _, r := range runs {
 		if err != nil {
-			if gone {
-				endAudit(r, auditEvent{Event: auditEnd, Error: "what it did isn't recorded: " + err.Error()})
-			}
+			endAudit(r, auditEvent{Event: auditEnd, Error: "what it did isn't recorded: " + err.Error()})
 			continue
 		}
-		if events, finished := readRun(ctx, ssh, r); finished || gone {
-			endAudit(r, events...)
-		}
+		endAudit(r, readRun(ctx, ssh, r)...)
 	}
 }
 
@@ -295,14 +291,13 @@ func auditOpenBox(ctx context.Context, name string) (*boxSSH, error) {
 	return openRunningBox(ctx, name)
 }
 
-// readRun reads from its box what r did; finished is whether it's over,
-// which a session never is while its box is there.
-func readRun(ctx context.Context, ssh *boxSSH, r auditRun) (events []auditEvent, finished bool) {
+// readRun reads from its box what r did.
+func readRun(ctx context.Context, ssh *boxSSH, r auditRun) []auditEvent {
 	end := auditEvent{Event: auditEnd}
 	// OpenCode keeps its sessions in a database, not in lines.
 	if r.Agent != boxrun.Claude.Name {
 		end.Error = "the commands of " + r.Agent + " sessions aren't recorded"
-		return []auditEvent{end}, false
+		return []auditEvent{end}
 	}
 	logs := `cat "$HOME"/.claude/projects/*/*.jsonl 2>/dev/null || true`
 	c := &commandReader{byID: map[string]int{}}
@@ -315,7 +310,7 @@ func readRun(ctx context.Context, ssh *boxSSH, r auditRun) (events []auditEvent,
 	}
 	n := len(c.events)
 	end.Commands = &n
-	return append(c.events, end), finished
+	return append(c.events, end)
 }
 
 // commandReader picks the agent's tool calls out of the JSON lines of
@@ -423,7 +418,7 @@ func newBoxClient(p cloud.CloudProviderInterface) *box.Client {
 var beforeDestroy func(name string)
 
 func init() {
-	beforeDestroy = func(name string) { auditBox(context.Background(), name, true) }
+	beforeDestroy = func(name string) { auditBox(context.Background(), name) }
 }
 
 // toolInput is a tool call's input: the argument people recognise

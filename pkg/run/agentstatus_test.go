@@ -155,7 +155,6 @@ func TestParseStatusAgentSays(t *testing.T) {
 		{"agent ended", "dir=/w\nmux=tmux\nagent=" + `{"status":"ended"}`, "stopped"},
 		{"not started", "dir=/w\nagent=" + blocked, "not started"},
 		{"nothing said", "dir=/w\nmux=tmux\nagent=", "tmux"},
-		{"unattended", "dir=/w\nmux=tmux\nagent=" + blocked + "\ntask=" + `{"status":"failed","error":"x"}`, "failed"},
 	} {
 		got, ok := ParseStatus("b", c.out)
 		if !ok || got.Status != c.want {

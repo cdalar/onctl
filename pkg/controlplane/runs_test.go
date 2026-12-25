@@ -50,23 +50,17 @@ func connecting(down ...string) (Connect, func() []string) {
 		}
 }
 
-// On a boxes server the runs are the boxes labelled with one, and what
-// they're doing is what the server knows -- an unattended run's reported
-// status, or a paused box's state -- without connecting to them: a
-// paused box's run shows, and isn't resumed to ask. Only a running box
-// that reports nothing (an attended run, in herdr) is asked over ssh,
-// and its labels fill in what it didn't say. A box no run is on isn't
-// listed or touched.
+// On a boxes server the runs are the boxes labelled with one. A running
+// one is asked over ssh what its agent is doing, and its labels fill in
+// what it didn't say; a paused one shows as that, and isn't resumed to
+// ask. A box no run is on isn't listed or touched.
 func TestServerRuns(t *testing.T) {
 	boxAnswering(t, "/w/app")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode([]boxesapi.VM{
-			{Name: "goal-api-x", State: "running", Labels: map[string]string{run.LabelRun: "code", run.LabelRepo: "acme/api", run.LabelBranch: "boxctl/x"},
-				RunStatus: json.RawMessage(`{"status":"done","pr_url":"https://github.com/acme/api/pull/7"}`)},
 			{Name: "claude-old", State: "paused", Labels: map[string]string{run.LabelRun: run.RunBox, run.LabelProject: "/w/old"}},
 			{Name: "claude-app", State: "running", Labels: map[string]string{run.LabelRun: run.RunBox, run.LabelProject: "/w/app", run.LabelBranch: "onctl/abc"}},
 			{Name: "claude-down", State: "running", Labels: map[string]string{run.LabelRun: run.RunSession}},
-			{Name: "junk", State: "running", Labels: map[string]string{run.LabelRun: "code"}, RunStatus: json.RawMessage(`"not a status"`)},
 			{Name: "plain", State: "running"},
 		})
 	}))
@@ -75,18 +69,16 @@ func TestServerRuns(t *testing.T) {
 
 	runs, err := (&Server{Client: boxesapi.New(srv.URL, "t"), Connect: connect}).List(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, []string{"claude-app", "claude-down"}, connected(), "only running boxes that report nothing are asked")
+	assert.Equal(t, []string{"claude-app", "claude-down"}, connected(), "only running boxes a run is on are asked")
 	byBox := map[string]run.Run{}
 	for _, r := range runs {
 		byBox[r.Box] = r
 	}
 	assert.NotContains(t, byBox, "plain", "a box no run is on")
 	assert.NotContains(t, byBox, "claude-down", "a box that can't be reached")
-	assert.Equal(t, run.Run{Box: "goal-api-x", Repo: "acme/api", Dir: "/root/api", Branch: "boxctl/x", Status: "done", PR: "https://github.com/acme/api/pull/7"}, byBox["goal-api-x"])
 	assert.Equal(t, run.Run{Box: "claude-old", Dir: "/w/old", Status: "paused"}, byBox["claude-old"])
 	assert.Equal(t, run.Run{Box: "claude-app", Repo: "acme/api", Dir: "/w/app", Branch: "onctl/abc", Mux: "herdr", Status: "blocked"}, byBox["claude-app"],
 		"herdr's status from the box, the branch from its labels")
-	assert.Contains(t, byBox["junk"].Err, "its reported status", "a status that can't be read says so")
 }
 
 // Locally only the running boxes this CLI started runs on are connected
