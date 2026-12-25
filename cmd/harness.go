@@ -163,7 +163,7 @@ func runHarnessLs(cmd *cobra.Command, args []string) error {
 }
 
 func init() {
-	claudeCmd.Flags().StringVar(&claudeHarnessArg, "harness", "", "rules for Claude on the box: a directory (CLAUDE.md, managed-settings.json, agents/ skills/ commands/), or a name[@ref]: yours under ~/.onctl/harness, else that directory of the harness repository ("+harness.DefaultRepo+", or "+envHarnessRepo+"; e.g. pr-only: pull request, never merge); none for no harness (default: ~/.onctl/harness/default, else for --task/--issue pr-only)")
+	claudeCmd.Flags().StringVar(&claudeHarnessArg, "harness", "", "rules for the agent on the box: a directory (CLAUDE.md, managed-settings.json, agents/ skills/ commands/), or a name[@ref]: yours under ~/.onctl/harness, else that directory of the harness repository ("+harness.DefaultRepo+", or "+envHarnessRepo+"; e.g. pr-only: pull request, never merge); none for no harness (default: ~/.onctl/harness/default, else for --task/--issue pr-only)")
 	addOutputFlag(harnessCmd)
 	addOutputFlag(harnessLsCmd)
 	harnessCmd.AddCommand(harnessLsCmd)

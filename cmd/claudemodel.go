@@ -189,7 +189,7 @@ func modelText(labels map[string]string) string {
 }
 
 func init() {
-	claudeCmd.Flags().StringVar(&claudeModelFlag, "model", "", "model for Claude on the box, passed to claude --model as given (an alias like sonnet, or a full name); default: a harness's "+harness.ModelFile+", "+envClaudeModel+", claude.model in onctl.yaml, else your Claude settings")
-	claudeCmd.Flags().StringVar(&claudeEffortFlag, "effort", "", "effort level for Claude on the box ("+strings.Join(boxrun.Efforts, ", ")+"); default: a harness's "+harness.ModelFile+", "+envClaudeEffort+", claude.effort in onctl.yaml, else your Claude settings")
+	claudeCmd.Flags().StringVar(&claudeModelFlag, "model", "", "model for the agent on the box, passed to claude --model as given (an alias like sonnet, or a full name); default: a harness's "+harness.ModelFile+", "+envClaudeModel+", claude.model in onctl.yaml, else your Claude settings")
+	claudeCmd.Flags().StringVar(&claudeEffortFlag, "effort", "", "effort level for the agent on the box ("+strings.Join(boxrun.Efforts, ", ")+"); default: a harness's "+harness.ModelFile+", "+envClaudeEffort+", claude.effort in onctl.yaml, else your Claude settings")
 	_ = claudeCmd.RegisterFlagCompletionFunc("effort", cobra.FixedCompletions(boxrun.Efforts, cobra.ShellCompDirectiveNoFileComp))
 }

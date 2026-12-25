@@ -39,7 +39,7 @@ const egressGitHubNote = "GitHub is reached here through a proxy that refuses Gi
 	"gh api repos/OWNER/REPO/pulls -f title='...' -f head=BRANCH -f base=BASE -F body=@FILE to open a pull request."
 
 func init() {
-	claudeCmd.Flags().StringVar(&claudeEgress, "egress", "", "proxy: on -p fc, the VM reaches only the host's sandbox-proxy, which adds Claude's and GitHub's credentials -- they never reach the VM")
+	claudeCmd.Flags().StringVar(&claudeEgress, "egress", "", "proxy: on -p fc, the VM reaches only the host's sandbox-proxy, which adds the agent's and GitHub's credentials -- they never reach the VM")
 }
 
 // applyEgress makes o's run --egress proxy's: a new fc VM confined to the
