@@ -26,6 +26,9 @@ const (
 	proxyConfig = "/etc/sandbox-proxy/config.yaml"
 	proxyCA     = "/etc/sandbox-proxy/ca.crt"
 	proxyUnit   = "/etc/systemd/system/sandbox-proxy.service"
+	natName     = "onctl-nat"
+	natRules    = "/etc/onctl/boxes-nat.nft"
+	natUnit     = "/etc/systemd/system/onctl-nat.service"
 )
 
 // hostTools are the programs the fc provider and onctl agent run, and the
@@ -72,6 +75,37 @@ LogsDirectoryMode=0700
 RuntimeDirectory=sandbox-proxy
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target
+`
+
+// natRulesFile hides boxes behind the host's own address on their way out
+// of the bridge. The first two lines make loading it again replace the
+// table.
+const natRulesFile = `# Written by onctl host install.
+table ip onctl_nat
+delete table ip onctl_nat
+table ip onctl_nat {
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr 172.16.0.0/24 oifname != "fcbr0" masquerade
+	}
+}
+`
+
+// natUnitFile turns the host's forwarding on and loads natRulesFile, at
+// every boot: neither outlives one.
+const natUnitFile = `# Written by onctl host install.
+[Unit]
+Description=Internet access for onctl's boxes
+After=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward && nft -f /etc/onctl/boxes-nat.nft'
+ExecStop=/bin/sh -c 'nft delete table ip onctl_nat'
 
 [Install]
 WantedBy=multi-user.target
@@ -400,7 +434,35 @@ func (i Installer) InstallMissing(ctx context.Context, src Sources, image string
 	if err := i.openFirewall(ctx); err != nil {
 		return err
 	}
-	return i.startProxy(ctx)
+	if err := i.startProxy(ctx); err != nil {
+		return err
+	}
+	return i.routeBoxes(ctx)
+}
+
+// routeBoxes gives boxes the host's internet access: a box that isn't
+// behind the egress proxy has no network at all otherwise, since nothing
+// forwards what it sends. A host set up from a bundle has no internet
+// access to give, so only InstallMissing does this. Where firewalld runs
+// the bridge's zone lets boxes reach the proxy only, and that is kept.
+func (i Installer) routeBoxes(ctx context.Context) error {
+	if i.firewalldRunning(ctx) {
+		i.say("firewalld is running, so boxes reach only the egress proxy (--egress proxy), not the internet")
+		return nil
+	}
+	if err := i.put(i.Root+natRules, strings.NewReader(natRulesFile), 0o644); err != nil {
+		return err
+	}
+	if err := i.put(i.Root+natUnit, strings.NewReader(natUnitFile), 0o644); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", natName}, {"restart", natName}} {
+		if err := i.Run(ctx, "systemctl", args...); err != nil {
+			return err
+		}
+	}
+	i.say("Boxes reach the internet through this host (systemctl status %s)", natName)
+	return nil
 }
 
 // putFile installs the program at src as path.

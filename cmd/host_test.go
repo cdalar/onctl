@@ -75,9 +75,12 @@ func TestReportHostChecks(t *testing.T) {
 	assert.Contains(t, out.String(), "1 of 2 ready")
 	assert.NotContains(t, out.String(), "\033")
 
+	// A host without internet access is ready without giving boxes any:
+	// its install ends with this check, and must not fail on it.
 	out.Reset()
-	require.NoError(t, reportHostChecks(&out, []providerfc.HostCheck{{Name: "root"}}))
-	assert.Contains(t, out.String(), "ready")
+	require.NoError(t, reportHostChecks(&out, []providerfc.HostCheck{{Name: "root"}, {Name: "internet for boxes", Problem: "off", Optional: true}}))
+	assert.Contains(t, out.String(), "  – internet for boxes\n      off\n")
+	assert.Contains(t, out.String(), "This host is ready")
 }
 
 // A fix is often a command: wrapped in the middle of a flag ("sudo -" and

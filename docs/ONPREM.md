@@ -63,7 +63,7 @@ tar -xf onctl-offline-x86_64.tar onctl
 sudo ./onctl host install onctl-offline-x86_64.tar
 ```
 
-A bundle with onctl v0.1.46 or older inside says `offline-bundle install` instead of `host install`. A host that has internet access needs no bundle: `sudo onctl host install` downloads what it lacks.
+A bundle with onctl v0.1.46 or older inside says `offline-bundle install` instead of `host install`. A host that has internet access needs no bundle: `sudo onctl host install` downloads what it lacks. It also gives boxes the host's internet access (the `onctl-nat` service), unless firewalld is running; a host set up from a bundle keeps boxes to the egress proxy.
 
 - **Is the host ready?** `sudo /usr/local/bin/onctl host check` goes through everything boxes and agents need (KVM, Firecracker, the kernel and image, the packages, the egress proxy and its firewall rule) and says what is missing and what to do. It changes nothing.
 - **The host needs** x86_64, KVM, systemd, and the packages `iproute2 e2fsprogs nftables openssh-client git` from your own mirror (RHEL: `iproute e2fsprogs nftables openssh-clients git`).

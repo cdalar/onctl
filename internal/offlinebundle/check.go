@@ -10,7 +10,8 @@ import (
 
 // Checks is what an install puts or needs on a host besides what
 // providerfc.HostChecks asks: the packages, and the egress proxy that
-// agents' boxes are kept behind. Nothing is changed.
+// agents' boxes are kept behind, and the internet access of boxes that
+// aren't behind it, which a host can do without. Nothing is changed.
 func (i Installer) Checks(ctx context.Context) []providerfc.HostCheck {
 	checks := []providerfc.HostCheck{{Name: "packages"}, {Name: "egress proxy"}, {Name: "firewall"}}
 	if err := i.checkTools(); err != nil {
@@ -20,7 +21,11 @@ func (i Installer) Checks(ctx context.Context) []providerfc.HostCheck {
 	if i.firewalldRunning(ctx) && i.Run(ctx, "firewall-cmd", "--permanent", "--get-zone-of-interface=fcbr0") != nil {
 		checks[2].Problem = "firewalld is running and the boxes' bridge (fcbr0) has no zone, so boxes can't reach the egress proxy: run `sudo onctl host install` again, which opens 3128/tcp to them only."
 	}
-	return checks
+	internet := providerfc.HostCheck{Name: "internet for boxes", Optional: true}
+	if i.Run(ctx, "systemctl", "is-active", "--quiet", natName) != nil {
+		internet.Problem = "off: boxes reach only the egress proxy (--egress proxy), and a box without it has no network. `sudo onctl host install` without a bundle turns it on, where firewalld isn't running."
+	}
+	return append(checks, internet)
 }
 
 // proxyProblem is the first thing in the egress proxy's way, in the order
