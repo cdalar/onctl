@@ -103,8 +103,8 @@ agent in your terminal, and detaching (Ctrl-q) leaves it running. With
   onctl agent -- --model opus                    # arguments for the agent itself
 
 Log in once with onctl agent login, or on the box with /login. The agent
-gets this machine's GitHub token in its environment (--github); an
-unattended run keeps one on the box.
+gets this machine's GitHub token in its environment (--github), which
+an unattended run needs.
 
 Everything else: https://onctl.sh/docs/agent`,
 	RunE: runClaude,

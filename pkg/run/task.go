@@ -17,8 +17,9 @@ import (
 // host over vsock (boxctl-status), and the boxes server keeps as the
 // box's run_status (ReportedStatus).
 //
-// The run outlives the CLI that started it, so its box needs a GitHub
-// token stored on it (GitHubStore) to push and open the pull request.
+// The run outlives the CLI that started it, so the runner has a GitHub
+// token of its own to push and open the pull request: in its environment
+// (GitHubEnv), or stored on the box (GitHubStore).
 
 // TasksDir holds a box's unattended runs, one directory each, and
 // TasksDir/latest links the newest.
@@ -255,7 +256,7 @@ type Task struct {
 	// Prompt is what the agent is told: TaskPrompt's, or FollowUpPrompt's.
 	Prompt string
 	// Env is the agent's credentials, staged for the runner to pick up
-	// and delete (StageEnv).
+	// and delete (StageEnv), with GitHubEnv's token.
 	Env string
 	// Args are extra arguments for the agent.
 	Args []string
@@ -268,7 +269,7 @@ func (s *Session) StartTask(ctx context.Context, t Task) error {
 	w := NewWorkspace(s.Dir, "")
 	w.Session = s.o.agent().Name + "-goal-" + t.ID
 	g := TaskRunner{Dir: s.Dir, RepoDirs: s.RepoDirs, Branch: s.o.Branch, Agent: s.o.agent(), TaskDir: TaskDir(t.ID), EnvFile: w.EnvFile(), Args: t.Args, REST: s.o.Spec.EgressProxy || s.o.AzureDevOps != nil, FollowUp: s.o.BranchExists, DetachKeys: s.Mux.DetachKeys()}
-	if err := StageEnv(ctx, s.Box, w, t.Env); err != nil {
+	if err := StageEnv(ctx, s.Box, w, t.Env+s.githubEnv); err != nil {
 		return fmt.Errorf("passing %s its credentials: %w", s.o.agent().Title, err)
 	}
 	if err := s.Box.Run(ctx, "umask 077 && mkdir -p "+ShellQuote(g.TaskDir)+" && cat >"+ShellQuote(g.TaskDir+"/prompt.txt"), strings.NewReader(t.Prompt)); err != nil {

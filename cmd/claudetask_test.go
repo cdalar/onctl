@@ -128,9 +128,9 @@ func TestTaskStartsUnattended(t *testing.T) {
 	assert.Equal(t, "code", o.Spec.Labels[boxrun.LabelRun])
 	assert.Equal(t, "10m", o.Spec.Labels[boxrun.LabelPauseWhenDone])
 
-	// Nobody is attached to lend a token, so the box keeps the one from
-	// the environment.
-	assert.Equal(t, boxrun.GitHubStore, o.GitHub)
+	// Nobody is attached to lend a token, so the run gets the one from
+	// this machine's environment -- in its own, not on the box's disk.
+	assert.Equal(t, boxrun.GitHubEnv, o.GitHub)
 	token, err := o.GitHubToken(o.Box, "acme/web")
 	require.NoError(t, err)
 	assert.Equal(t, "github_pat_test", token)
