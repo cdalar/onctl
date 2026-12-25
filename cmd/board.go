@@ -24,7 +24,7 @@ import (
 // on it, or starts one on a new box. The tui's Board (tuiboard.go) is the
 // same file.
 
-var boardRepo string
+var boardRepo, boardState string
 
 var boardCmd = &cobra.Command{
 	Use:   "board",
@@ -43,14 +43,14 @@ Board (:board) shows the same file.
   onctl board open 3                             # attach, or start and attach
   onctl board done 3`,
 	Args: cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error { return boardList() },
+	RunE: func(cmd *cobra.Command, args []string) error { return boardList("") },
 }
 
 var boardLsCmd = &cobra.Command{
 	Use:   "ls",
-	Short: "List the tasks",
+	Short: "List the tasks (--state todo|working|done keeps one state)",
 	Args:  cobra.NoArgs,
-	RunE:  func(cmd *cobra.Command, args []string) error { return boardList() },
+	RunE:  func(cmd *cobra.Command, args []string) error { return boardList(boardState) },
 }
 
 var boardAddCmd = &cobra.Command{
@@ -183,6 +183,7 @@ var boardDoneCmd = &cobra.Command{
 
 func init() {
 	boardAddCmd.Flags().StringVar(&boardRepo, "repo", "", "the task's repository: owner/name, or an Azure DevOps repository's URL (default: this directory's GitHub origin)")
+	boardLsCmd.Flags().StringVar(&boardState, "state", "", "only the tasks in this state: todo, working or done")
 	boardCmd.AddCommand(boardLsCmd, boardAddCmd, boardOpenCmd, boardDoneCmd)
 	rootCmd.AddCommand(boardCmd)
 }
@@ -242,10 +243,26 @@ func addBoardTask(repo, text string) (*board.Task, error) {
 	return t, err
 }
 
-func boardList() error {
+// boardList prints the tasks, only those in state when it isn't empty.
+func boardList(state string) error {
+	switch board.State(state) {
+	case "", board.Todo, board.Working, board.Done:
+	default:
+		return fmt.Errorf("--state %q: want todo, working or done", state)
+	}
 	f, err := loadBoard()
 	if err != nil {
 		return err
+	}
+	var tasks []*board.Task
+	for _, t := range f.Tasks {
+		if state == "" || string(t.State) == state {
+			tasks = append(tasks, t)
+		}
+	}
+	if len(f.Tasks) > 0 && len(tasks) == 0 {
+		fmt.Printf("No %s tasks on the Board.\n", state)
+		return nil
 	}
 	if len(f.Tasks) == 0 {
 		fmt.Println("The Board is empty. onctl board add --repo owner/name \"...\" adds a task.")
@@ -253,7 +270,7 @@ func boardList() error {
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "ID\tTASK\tREPO\tSTATE\tBOX\tPR")
-	for _, t := range f.Tasks {
+	for _, t := range tasks {
 		_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n", t.ID, truncateLine(boardTitle(t), boardTaskWidth),
 			repoLabel(t.Repo), t.State, orDash(t.Box), orDash(prLabel(t.PR)))
 	}

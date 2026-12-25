@@ -458,7 +458,7 @@ func TestBoardCommands(t *testing.T) {
 	assert.Contains(t, out, "#1 is done.")
 	assert.Equal(t, board.Done, loadTasks(t, path)[0].State)
 
-	out = captureStdout(t, func() { require.NoError(t, boardList()) })
+	out = captureStdout(t, func() { require.NoError(t, boardList("")) })
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	require.Len(t, lines, 2)
 	assert.Equal(t, []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR"}, strings.Fields(lines[0]))
@@ -467,6 +467,27 @@ func TestBoardCommands(t *testing.T) {
 	assert.Error(t, boardDoneCmd.RunE(boardDoneCmd, []string{"9"}), "no such task")
 	assert.Error(t, boardDoneCmd.RunE(boardDoneCmd, []string{"x"}), "not a number")
 	assert.Error(t, boardAddCmd.RunE(boardAddCmd, []string{" "}), "an empty task")
+}
+
+// onctl board ls --state keeps only the tasks in that state.
+func TestBoardListState(t *testing.T) {
+	useBoard(t)
+	boardRepo = "o/r"
+	t.Cleanup(func() { boardRepo = "" })
+	captureStdout(t, func() {
+		require.NoError(t, boardAddCmd.RunE(boardAddCmd, []string{"first"}))
+		require.NoError(t, boardAddCmd.RunE(boardAddCmd, []string{"second"}))
+		require.NoError(t, boardDoneCmd.RunE(boardDoneCmd, []string{"1"}))
+	})
+
+	out := captureStdout(t, func() { require.NoError(t, boardList("todo")) })
+	assert.Contains(t, out, "second")
+	assert.NotContains(t, out, "first", "a done task isn't todo")
+
+	out = captureStdout(t, func() { require.NoError(t, boardList("working")) })
+	assert.Contains(t, out, "No working tasks")
+
+	assert.Error(t, boardList("bogus"), "an unknown state is refused, not an empty list")
 }
 
 func TestSessionArgs(t *testing.T) {
