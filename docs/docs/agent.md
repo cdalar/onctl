@@ -484,10 +484,10 @@ variable wins. A harness fetched from the repository is cached in
 Without `--harness`:
 
 - `~/.onctl/harness/default` is used when it exists.
-- Otherwise the run gets no harness. `pr-only` (open a pull request, never
-  merge) is one to name for tasks the agent carries out without you: with
-  `--harness`, or as Rules in the tui's Settings, which the Board's tasks
-  use.
+- Otherwise a Board task gets `pr-only`: open a pull request, never merge. Its
+  agent works with nobody watching and without asking for permission. Rules
+  `none` in the tui's Settings turns that off.
+- Any other session gets no harness.
 
 `onctl harness ls` lists your harnesses first, then the harness repository's
 that yours do not shadow. `-o json` prints them as JSON. It needs no provider

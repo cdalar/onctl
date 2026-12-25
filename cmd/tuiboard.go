@@ -2,10 +2,13 @@ package cmd
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/cdalar/onctl/pkg/board"
+	"github.com/cdalar/onctl/pkg/harness"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -382,6 +385,10 @@ func taskStartDone(item int, box, failure string) tea.Cmd {
 // message the agent is asked nothing: it waits for you. It isn't attached
 // to: the Board starts a session, and enter on it attaches. extra goes
 // before the agent settings.
+//
+// A task's agent works with nobody watching, permissions off, so it gets
+// the pr-only harness (pull request, never merge) unless you chose its
+// rules yourself: Settings' Rules, "none" included, or a default harness.
 func sessionArgs(repo, box, first string, extra ...string) []string {
 	args := tuiChildArgs(append([]string{"agent", "--repo", repo}, extra...)...)
 	args = append(args, "--box", box, "--detach")
@@ -390,8 +397,22 @@ func sessionArgs(repo, box, first string, extra ...string) []string {
 	}
 	if strings.TrimSpace(first) != "" {
 		args = append(args, "--prompt", first+boxrun.PRInstructionFor(repo))
+		if v, _ := findAgentSetting("harness").value(agentFileSettings()); v == "" && !hasDefaultHarness() {
+			args = append(args, "--harness", harness.PROnly)
+		}
 	}
 	return append(args, tuiAgentArgs()...)
+}
+
+// hasDefaultHarness says whether ~/.onctl/harness/default is there: the
+// harness every run gets without being asked.
+func hasDefaultHarness() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	st, err := os.Stat(filepath.Join(home, boxrun.CLI.Dir, "harness", "default"))
+	return err == nil && st.IsDir()
 }
 
 // continueArgs is the `onctl agent` command line that carries on with the
