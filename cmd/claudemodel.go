@@ -161,21 +161,6 @@ func relabelModel(ctx context.Context, name string, want map[string]string) {
 	}
 }
 
-// modelText is a box's model as its labels give it, with the effort
-// after it; "-" with neither.
-func modelText(labels map[string]string) string {
-	m, e := labels[boxrun.LabelModel], labels[boxrun.LabelEffort]
-	switch {
-	case m == "" && e == "":
-		return "-"
-	case e == "":
-		return m
-	case m == "":
-		return "- (" + e + ")"
-	}
-	return m + " (" + e + ")"
-}
-
 func init() {
 	claudeCmd.Flags().StringVar(&claudeModelFlag, "model", "", "model for the agent on the box, passed to claude --model as given (an alias like sonnet, or a full name); default: a harness's "+harness.ModelFile+", "+envClaudeModel+", claude.model in onctl.yaml, else your Claude settings")
 	claudeCmd.Flags().StringVar(&claudeEffortFlag, "effort", "", "effort level for the agent on the box ("+strings.Join(boxrun.Efforts, ", ")+"); default: a harness's "+harness.ModelFile+", "+envClaudeEffort+", claude.effort in onctl.yaml, else your Claude settings")

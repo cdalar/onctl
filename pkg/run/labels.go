@@ -1,9 +1,6 @@
 package run
 
-import (
-	"encoding/json"
-	"strings"
-)
+import "strings"
 
 // The labels a run's box carries on the boxes server: what boxctl-cli
 // and onctl both set when they make one, and what the server, ls and
@@ -43,28 +40,4 @@ func RunLabels(kind, agent, project string, repos []string, branch string) map[s
 	set(LabelRepo, strings.Join(repos, ","))
 	set(LabelBranch, branch)
 	return labels
-}
-
-// ReportedStatus is what a box reports about its run to its host, over
-// vsock, and the server keeps as the box's run_status: an unattended
-// run's status.json. An attended run reports none.
-type ReportedStatus struct {
-	Status  string   `json:"status,omitempty"` // running, done or failed
-	Branch  string   `json:"branch,omitempty"`
-	PRURL   string   `json:"pr_url,omitempty"`  // the first
-	PRURLs  []string `json:"pr_urls,omitempty"` // one per repository
-	Error   string   `json:"error,omitempty"`
-	Updated string   `json:"updated,omitempty"`
-}
-
-// ParseReportedStatus is nil for a box that reported none.
-func ParseReportedStatus(raw []byte) (*ReportedStatus, error) {
-	if strings.TrimSpace(string(raw)) == "" {
-		return nil, nil
-	}
-	var s ReportedStatus
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return nil, err
-	}
-	return &s, nil
 }

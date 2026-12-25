@@ -22,7 +22,7 @@ const (
 	AgentStatusBin = "$HOME/.boxctl/bin/onctl-status"
 	// StatusPort is the vsock port a box with a vsock device (-p fc)
 	// serves its status on, to its host: StatusScript's output now, and
-	// again when the agent's or an unattended run's status changes, each
+	// again when the agent's status changes, each
 	// ended by a StatusFrameEnd line. The Board reads it instead of asking
 	// over ssh. 1024 is boxctl-status's, the other way.
 	StatusPort = 1025
@@ -55,7 +55,7 @@ exit 0
 `
 
 // agentStatusWatchScript is agentStatusWatchBin: one connection's stream.
-// It looks at the two status files every second -- on the box, where that
+// It looks at the agent's status file every second -- on the box, where that
 // costs nothing -- and says everything again every 15 seconds, for what
 // has no file to watch (the branch, the pull request, who is attached)
 // and so the host can tell a dead stream from a quiet one. It ends when
@@ -66,7 +66,7 @@ const agentStatusWatchScript = `#!/bin/sh
 b="$HOME/.boxctl"
 last=none; n=0
 while :; do
-  cur=$(cat "$b/agent-status.json" "$b/goals/latest/status.json" 2>/dev/null)
+  cur=$(cat "$b/agent-status.json" 2>/dev/null)
   if [ "$cur" != "$last" ] || [ "$n" -ge 15 ]; then
     last=$cur; n=0
     sh "$b/bin/onctl-status-all" 2>/dev/null

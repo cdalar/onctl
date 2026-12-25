@@ -2,43 +2,29 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/cdalar/onctl/pkg/boxesapi"
-	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/cdalar/onctl/pkg/controlplane"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// statusService makes the boxes service a fake whose box list is
-// whatever list returns at that moment.
-func statusService(t *testing.T, list func() []boxesapi.VM) {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/vms" {
-			http.NotFound(w, r)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(list())
-	}))
-	t.Cleanup(srv.Close)
-	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "tok")})
-}
+// runsFunc is a poll of the agents' boxes that finds what the function
+// says at that moment.
+type runsFunc func() []boxrun.Run
 
-// taskVM is a box holding an unattended run that reported status.
-func taskVM(name, state, status string) boxesapi.VM {
-	vm := boxesapi.VM{Name: name, State: state, Labels: map[string]string{boxrun.LabelRun: "code", boxrun.LabelAgent: "claude", boxrun.LabelBranch: "onctl/fix"}}
-	if status != "" {
-		vm.RunStatus = json.RawMessage(status)
-	}
-	return vm
+func (f runsFunc) List(context.Context) ([]boxrun.Run, error) { return f(), nil }
+
+// withChangingRuns makes the poll find what list returns each time.
+func withChangingRuns(t *testing.T, list func() []boxrun.Run) {
+	t.Helper()
+	prev, prevPoll := runsSource, claudeStatusPoll
+	t.Cleanup(func() { runsSource, claudeStatusPoll = prev, prevPoll })
+	runsSource = func() controlplane.Runs { return runsFunc(list) }
+	claudeStatusPoll = 10 * time.Millisecond
 }
 
 // runClaudeStatus runs `onctl agent status <box>` and returns what it
@@ -54,131 +40,84 @@ func runClaudeStatus(t *testing.T, name string, wait bool) (string, error) {
 	return out, err
 }
 
-// The status comes from what the service stores, so a paused box whose
-// run is over still answers, with its branch and pull request.
-func TestClaudeStatusDone(t *testing.T) {
-	statusService(t, func() []boxesapi.VM {
-		return []boxesapi.VM{
-			taskVM("other", "running", `{"status":"running"}`),
-			taskVM("goal-web", "paused", `{"status":"done","branch":"onctl/fix-login","pr_url":"https://github.com/acme/web/pull/7"}`),
-		}
-	})
-	out, err := runClaudeStatus(t, "goal-web", false)
-	require.NoError(t, err)
-	assert.Equal(t, "Box:     goal-web (paused)\nRun:     claude code\nStatus:  done\nModel:   -\nBranch:  onctl/fix-login\nPR:      https://github.com/acme/web/pull/7\n", out)
+// agent status is one session as agent ls and the Board have it: there is
+// one status, the agent's own, wherever it is read.
+func TestAgentStatus(t *testing.T) {
+	withRuns(t, boxrun.Run{Box: "web-fix", Repo: "acme/web", Branch: "onctl/fix", Status: "blocked"},
+		boxrun.Run{Box: "other", Status: "working"})
+	out, err := runClaudeStatus(t, "web-fix", false)
+	require.NoError(t, err, "without --wait the status is only reported")
+	assert.Equal(t, "Box:     web-fix\nRepo:    acme/web\nStatus:  blocked\nBranch:  onctl/fix\nPR:      -\n", out)
+
+	_, err = runClaudeStatus(t, "missing", false)
+	assert.ErrorContains(t, err, "no session on a box called missing")
 }
 
-// A script waiting on a run must learn that it failed, and why: --wait
-// turns a failed run into an error carrying the run's own error. Without
-// --wait the status is only reported.
-func TestClaudeStatusFailed(t *testing.T) {
-	statusService(t, func() []boxesapi.VM {
-		return []boxesapi.VM{taskVM("goal-web", "running", `{"status":"failed","error":"tests never passed"}`)}
-	})
-	out, err := runClaudeStatus(t, "goal-web", true)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "goal-web's task failed: tests never passed")
-	assert.Contains(t, out, "Status:  failed\n")
-	assert.Contains(t, out, "Error:   tests never passed\n")
-
-	_, err = runClaudeStatus(t, "goal-web", false)
-	assert.NoError(t, err)
-}
-
-// A box that holds no unattended run has no status to show; saying so
-// beats printing an empty report.
-func TestClaudeStatusNotATask(t *testing.T) {
-	statusService(t, func() []boxesapi.VM {
-		return []boxesapi.VM{
-			{Name: "plain", State: "running"},
-			{Name: "attended", State: "running", Labels: map[string]string{boxrun.LabelRun: boxrun.RunBox}},
-		}
-	})
-	for _, name := range []string{"plain", "attended"} {
-		_, err := runClaudeStatus(t, name, false)
-		require.Error(t, err, name)
-		assert.Contains(t, err.Error(), name+" isn't running a task")
-	}
-	_, err := runClaudeStatus(t, "missing", false)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no box missing")
-}
-
-// --wait keeps asking the service until the run has finished.
-func TestClaudeStatusWait(t *testing.T) {
-	orig := claudeStatusPoll
-	t.Cleanup(func() { claudeStatusPoll = orig })
-	claudeStatusPoll = 10 * time.Millisecond
+// A script waiting on a Board task must learn how it ended: --wait
+// returns once the agent has stopped working, 0 with a pull request and
+// an error without one -- and nothing is printed before.
+func TestAgentStatusWait(t *testing.T) {
 	var calls atomic.Int32
-	statusService(t, func() []boxesapi.VM {
-		if calls.Add(1) < 3 {
-			return []boxesapi.VM{taskVM("goal-web", "running", `{"status":"running"}`)}
+	withChangingRuns(t, func() []boxrun.Run {
+		r := boxrun.Run{Box: "web-fix", Repo: "acme/web", Status: "working"}
+		if calls.Add(1) >= 3 {
+			r.Status, r.PR = "done", "https://github.com/acme/web/pull/7"
 		}
-		return []boxesapi.VM{taskVM("goal-web", "running", `{"status":"done"}`)}
+		return []boxrun.Run{r}
 	})
-	out, err := runClaudeStatus(t, "goal-web", true)
+	out, err := runClaudeStatus(t, "web-fix", true)
 	require.NoError(t, err)
 	assert.Contains(t, out, "Status:  done\n")
-	assert.NotContains(t, out, "running\n", "nothing is printed until the run has finished")
+	assert.Contains(t, out, "PR:      https://github.com/acme/web/pull/7\n")
+	assert.NotContains(t, out, "working", "nothing is printed until the agent has stopped")
 	assert.EqualValues(t, 3, calls.Load())
 }
 
-// A paused or stopped box finishes nothing: waiting on it says so
-// instead of polling forever while a script hangs.
-func TestClaudeStatusWaitStopsWhenTheBoxDoes(t *testing.T) {
-	orig := claudeStatusPoll
-	t.Cleanup(func() { claudeStatusPoll = orig })
-	claudeStatusPoll = 10 * time.Millisecond
+// A session just started has not read its first message yet: --wait
+// right after onctl board start must not take that for the end.
+func TestAgentStatusWaitsForAnAgentNotYetAsked(t *testing.T) {
 	var calls atomic.Int32
-	statusService(t, func() []boxesapi.VM {
-		if calls.Add(1) < 2 {
-			return []boxesapi.VM{taskVM("goal-web", "running", `{"status":"running"}`)}
-		}
-		return []boxesapi.VM{taskVM("goal-web", "paused", `{"status":"running"}`)}
+	withChangingRuns(t, func() []boxrun.Run {
+		status := []string{boxrun.NotStarted, "idle", "working", "blocked"}[min(int(calls.Add(1))-1, 3)]
+		return []boxrun.Run{{Box: "web-fix", Status: status}}
 	})
-	out, err := runClaudeStatus(t, "goal-web", true)
-	require.ErrorContains(t, err, "goal-web is paused with its task unfinished")
-	assert.Contains(t, out, "Status:  running\n")
-	assert.EqualValues(t, 2, calls.Load())
+	out, err := runClaudeStatus(t, "web-fix", true)
+	assert.ErrorContains(t, err, "web-fix's agent is blocked, with no pull request", "a question for you: nothing more will happen")
+	assert.Contains(t, out, "Status:  blocked\n")
+	assert.EqualValues(t, 4, calls.Load())
 }
 
-// On another provider nothing reports a run's status, so it's read from
-// the VM: the run's own file, with its Azure DevOps pull request shown
-// only if it's on the repository the run was started for -- the box wrote
-// it. A paused VM isn't resumed just to ask.
-func TestClaudeStatusOnAVM(t *testing.T) {
-	const repo = "https://ado.internal/c/p/_git/web"
-	root := fakeBoxSSH(t)
-	withCloudProvider(t, "fc")
-	withProvider(t, &tuiFakeProvider{
-		vms:    []cloud.Vm{{Name: "web-fix", Status: "running"}},
-		paused: []cloud.Vm{{Name: "old", Status: "paused"}},
-	})
-	orig, opened := openRunningBox, 0
-	t.Cleanup(func() { openRunningBox = orig })
-	openRunningBox = func(context.Context, string) (*boxSSH, error) { opened++; return testBox(), nil }
-	require.NoError(t, boxrun.AddToRegistry("web-fix", repo))
-	status := filepath.Join(root, "boxctl", "goals", "latest", "status.json")
+// A paused or dead box finishes nothing, and one that can't be asked
+// says why: waiting on either ends, instead of a script hanging.
+func TestAgentStatusWaitStopsWhenTheBoxDoes(t *testing.T) {
+	withRuns(t, boxrun.Run{Box: "web-fix", Status: boxrun.Paused})
+	_, err := runClaudeStatus(t, "web-fix", true)
+	assert.ErrorContains(t, err, "web-fix's agent is paused, with no pull request")
 
-	_, err := runClaudeStatus(t, "web-fix", false)
-	assert.ErrorContains(t, err, "web-fix isn't running a task")
+	withRuns(t, boxrun.Run{Box: "web-fix", Status: "working", Err: "ssh: no route"})
+	_, err = runClaudeStatus(t, "web-fix", true)
+	assert.ErrorContains(t, err, "web-fix: ssh: no route")
+}
 
-	write(t, status, `{"status":"done","branch":"onctl/fix","pr_url":"`+repo+`/pullrequest/7"}`+"\n")
-	out, err := runClaudeStatus(t, "web-fix", true)
+// agent status is about one box: the others on the host aren't asked, as
+// one that doesn't answer would hold the answer up for a minute.
+func TestAgentStatusAsksOnlyItsBox(t *testing.T) {
+	prev := runsSource
+	t.Cleanup(func() { runsSource = prev })
+	var asked []string
+	runsSource = func() controlplane.Runs {
+		return &controlplane.Polled{
+			Boxes: func(context.Context) ([]boxrun.BoxInfo, error) {
+				return []boxrun.BoxInfo{{Name: "web-fix", State: "running"}, {Name: "slow", State: "running"}}, nil
+			},
+			Ours: func(string) (string, bool) { return "acme/web", true },
+			Connect: func(_ context.Context, name string) *boxSSH {
+				asked = append(asked, name)
+				return nil
+			},
+		}
+	}
+	_, err := pollRun(t.Context(), "web-fix")
 	require.NoError(t, err)
-	assert.Contains(t, out, "Box:     web-fix (running)\n")
-	assert.Contains(t, out, "Status:  done\n")
-	assert.Contains(t, out, "PR:      "+repo+"/pullrequest/7\n")
-
-	write(t, status, `{"status":"failed","error":"interrupted","pr_url":"https://evil.example/_git/web/pullrequest/7"}`)
-	out, err = runClaudeStatus(t, "web-fix", true)
-	assert.ErrorContains(t, err, "web-fix's task failed: interrupted")
-	assert.NotContains(t, out, "evil")
-
-	opened = 0
-	_, err = runClaudeStatus(t, "old", false)
-	assert.ErrorContains(t, err, "old is paused")
-	assert.Zero(t, opened, "opening a paused VM resumes it")
-	_, err = runClaudeStatus(t, "missing", false)
-	assert.ErrorContains(t, err, "no box missing")
+	assert.Equal(t, []string{"web-fix"}, asked)
 }

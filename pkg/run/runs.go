@@ -41,10 +41,6 @@ func PRInstructionFor(repo string) string {
 	return "\n\nWhen the task is done: commit your work on the current branch and push it to origin. Then open a pull request with Azure DevOps' REST API (there is no gh for it; curl on this box sends the login already): get the default branch with `curl -fsS '" + api + "?api-version=7.0'` (its defaultBranch), then POST to '" + api + "/pullrequests?api-version=7.0' with Content-Type: application/json and a body of sourceRefName (refs/heads/<your branch>), targetRefName (the default branch), title, and description (what changed and why, at most 4000 characters). Then reply with the pull request's URL: " + repo + "/pullrequest/<the pullRequestId in the answer>."
 }
 
-// TasksDir is where a box started by an older onctl kept its unattended
-// runs: StatusScript still reads the last one's status there.
-const TasksDir = "/root/.boxctl/goals"
-
 // Run is a run: a box with a Claude project on it, as the list shows
 // it. (Not `run`: the package's tests have a run helper.)
 type Run struct {
@@ -104,8 +100,7 @@ echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"
 echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
 echo "title=$(` + sessionTitleScript + `)"
 echo "sessions=$(tmux ls 2>/dev/null | wc -l)"
-echo "tty=$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep -c '^sshd.*[@]pts/[0-9]')"
-echo "task=$(cat ` + TasksDir + `/latest/status.json 2>/dev/null | tr -d '\n')"`
+echo "tty=$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep -c '^sshd.*[@]pts/[0-9]')"`
 }
 
 // sessionTitleScript prints the title line of the box's newest Claude
@@ -187,16 +182,6 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 	if s.Status != "stopped" && s.Mux != "" {
 		if st := agentStatus(kv["agent"]); st != "" {
 			s.Status = st
-		}
-	}
-	// An unattended run's own status says more than its multiplexer, which
-	// sees a command running, not an agent.
-	if st, err := ParseReportedStatus([]byte(kv["task"])); err != nil {
-		s.Err = "its run's status: " + err.Error()
-	} else if st != nil {
-		s.Status, s.Err = st.Status, st.Error
-		if st.PRURL != "" {
-			s.PR = st.PRURL
 		}
 	}
 	return s, true

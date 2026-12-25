@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +18,6 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/cdalar/onctl/pkg/board"
-	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
@@ -252,16 +250,6 @@ func TestAttachCommandForwardsGitHub(t *testing.T) {
 	assert.Contains(t, string(logged), "web asked for a github.com token for git: given")
 }
 
-// fakeRunsBoxes serves the boxes list that onctl agent ls reads.
-func fakeRunsBoxes(t *testing.T, vms []boxesapi.VM) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(vms)
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 // runAgentLs runs `onctl agent ls` with args and returns what it printed
 // on stdout and stderr.
 func runAgentLs(t *testing.T, args ...string) (stdout, stderr string, err error) {
@@ -283,15 +271,10 @@ func runAgentLs(t *testing.T, args ...string) (stdout, stderr string, err error)
 func TestAgentLsListsSessions(t *testing.T) {
 	now := time.Now()
 	seedBoard(t, &board.Task{ID: 14, Repo: "o/r", Task: "fix", State: board.Working, Box: "r-fix"})
-	srv := fakeRunsBoxes(t, []boxesapi.VM{
-		{Name: "r-fix", State: "running", CreatedAt: now.Add(-2 * time.Hour), Labels: map[string]string{boxrun.LabelRun: "code", boxrun.LabelRepo: "o/r"},
-			RunStatus: json.RawMessage(`{"status":"done"}`)},
-		{Name: "x-new", State: "running", CreatedAt: now.Add(-30 * time.Minute), Labels: map[string]string{boxrun.LabelRun: "code", boxrun.LabelRepo: "o/x"},
-			RunStatus: json.RawMessage(`{"status":"working"}`)},
-		{Name: "app", State: "paused", CreatedAt: now.Add(-10 * time.Minute), Labels: map[string]string{boxrun.LabelRun: boxrun.RunBox, boxrun.LabelRepo: "o/app"}},
-		{Name: "web", State: "running", CreatedAt: now},
-	})
-	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+	withRuns(t,
+		boxrun.Run{Box: "r-fix", Repo: "o/r", Status: "done", Started: now.Add(-2 * time.Hour)},
+		boxrun.Run{Box: "x-new", Repo: "o/x", Status: "working", Started: now.Add(-30 * time.Minute)},
+		boxrun.Run{Box: "app", Repo: "o/app", Status: boxrun.Paused, Started: now.Add(-10 * time.Minute)})
 
 	out, stderr, err := runAgentLs(t)
 	require.NoError(t, err)
@@ -310,10 +293,7 @@ func TestAgentLsListsSessions(t *testing.T) {
 func TestAgentLsJSON(t *testing.T) {
 	started := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	useBoard(t)
-	srv := fakeRunsBoxes(t, []boxesapi.VM{{Name: "r-fix", State: "running", CreatedAt: started,
-		Labels:    map[string]string{boxrun.LabelRun: "code", boxrun.LabelRepo: "o/r"},
-		RunStatus: json.RawMessage(`{"status":"failed","error":"no pr"}`)}})
-	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+	withRuns(t, boxrun.Run{Box: "r-fix", Repo: "o/r", Status: "failed", Err: "no pr", Started: started})
 
 	out, _, err := runAgentLs(t, "-o", "json")
 	require.NoError(t, err)
@@ -322,8 +302,7 @@ func TestAgentLsJSON(t *testing.T) {
 	require.Len(t, raw, 1)
 	assert.Equal(t, map[string]any{"repo": "o/r", "box": "r-fix", "state": "failed", "started": started.Format(time.RFC3339), "error": "no pr"}, raw[0])
 
-	srv = fakeRunsBoxes(t, []boxesapi.VM{})
-	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+	withRuns(t)
 	out, stderr, err := runAgentLs(t, "-o", "json")
 	require.NoError(t, err)
 	assert.Equal(t, "[]", strings.TrimSpace(out))
@@ -363,26 +342,4 @@ func TestAgentLsDefaultsToBoxes(t *testing.T) {
 func TestRepoBoxPrefixAzureDevOps(t *testing.T) {
 	assert.Equal(t, "onctl", repoBoxPrefix("cdalar/onctl"))
 	assert.Equal(t, "app", repoBoxPrefix("https://ado.corp/DefaultCollection/Proj/_git/app"))
-}
-
-// An unattended run shows as its own status has it: herdr sees a command,
-// not an agent, and gh knows nothing of an Azure DevOps pull request. One
-// that isn't on the run's repository isn't shown -- o would open it.
-func TestPollRunsShowsATasksStatus(t *testing.T) {
-	const repo = "https://ado.internal/c/p/_git/web"
-	root, _, _ := fakeRunBox(t)
-	boxProject(t, root)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "herdr.json"), []byte(herdrBlocked), 0o600))
-	withCloudProvider(t, "fc")
-	withProvider(t, &tuiFakeProvider{vms: []cloud.Vm{{Name: "web", Status: "running"}}})
-	require.NoError(t, boxrun.AddToRegistry("web", repo))
-
-	for pr, want := range map[string]string{repo + "/pullrequest/7": repo + "/pullrequest/7", "https://evil.example/pullrequest/7": ""} {
-		write(t, filepath.Join(root, "boxctl", "goals", "latest", "status.json"), `{"status":"done","pr_url":"`+pr+`"}`)
-		runs, err := pollRuns()
-		require.NoError(t, err)
-		require.Len(t, runs, 1)
-		assert.Equal(t, "done", runs[0].Status)
-		assert.Equal(t, want, runs[0].PR)
-	}
 }

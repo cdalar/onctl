@@ -77,11 +77,10 @@ func (p *Polled) List(ctx context.Context) ([]run.Run, error) {
 }
 
 // Server finds runs on a boxes server: its boxes labelled with a run
-// (run.LabelRun), what they say from their labels, and the status an
-// unattended run's box reports (its run_status) -- so a paused box's run
-// is there too, and nothing is connected to. A running box that reports
-// nothing (an attended run, in herdr) is asked over ssh, if Connect is
-// set: that's how its agent's status (working, blocked, done) is known.
+// (run.LabelRun), and what they say from their labels. A running box is
+// asked over ssh, if Connect is set: that's how its agent's status
+// (working, blocked, done) is known. One that isn't running is listed
+// with its state, and nothing is connected to.
 type Server struct {
 	Client  *boxesapi.Client
 	Connect Connect
@@ -100,19 +99,12 @@ func (s *Server) List(ctx context.Context) ([]run.Run, error) {
 			continue
 		}
 		r := fromLabels(vm)
-		st, err := run.ParseReportedStatus(vm.RunStatus)
-		switch {
-		case err != nil:
-			r.Err = "its reported status: " + err.Error()
-		case st != nil:
-			withReported(&r, st)
-		case vm.State == "running" && s.Connect != nil:
+		if vm.State == "running" && s.Connect != nil {
 			labelled[vm.Name] = r
 			ask = append(ask, vm.Name)
 			continue
-		default:
-			r.Status = vm.State
 		}
+		r.Status = vm.State
 		runs = append(runs, r)
 	}
 	asked := pollAll(ctx, s.Connect, ask, func(name string) run.Run { return labelled[name] })
@@ -144,17 +136,6 @@ func fromLabels(vm boxesapi.VM) run.Run {
 		_, r.Dir = run.RepoDirs(repos)
 	}
 	return r
-}
-
-// withReported fills r in from what its box reported.
-func withReported(r *run.Run, st *run.ReportedStatus) {
-	r.Status, r.Err = st.Status, st.Error
-	if st.Branch != "" {
-		r.Branch = st.Branch
-	}
-	if run.IsPRURL(st.PRURL, r.Repo) {
-		r.PR = st.PRURL
-	}
 }
 
 // pollAll asks the boxes named over ssh, at once, for their runs. A box
