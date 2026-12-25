@@ -361,8 +361,9 @@ onctl agent --repo owner/name --pr 7
 
 These runs need two things:
 
-- A GitHub token kept on the box (`--github store`): this terminal's,
-  `ONCTL_GITHUB_TOKEN` or `gh`'s login.
+- A GitHub token: this terminal's, `ONCTL_GITHUB_TOKEN` or `gh`'s login, else
+  one onctl asks you for. It is in the agent's environment, not on the box's
+  disk (`--github store` keeps it there instead).
 - For an unattended run, a Claude login from this terminal:
   `CLAUDE_CODE_OAUTH_TOKEN`, the token `onctl agent login` saves
   ([Logging in](#logging-in)), or `ANTHROPIC_API_KEY`.

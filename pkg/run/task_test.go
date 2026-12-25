@@ -486,3 +486,19 @@ func TestTaskRunnerOpensAzureDevOpsPR(t *testing.T) {
 	assert.Empty(t, posted)
 	assert.Contains(t, status, `"pr_url":"`+origin+`/pullrequest/4"`)
 }
+
+// An unattended run pushes and opens its pull request with nobody
+// attached, so --github env's token has to reach the runner with the
+// agent's other credentials -- over stdin, into the file it deletes.
+func TestStartTaskStagesTheGitHubEnvToken(t *testing.T) {
+	bin, stdin := t.TempDir(), filepath.Join(t.TempDir(), "stdin")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\ncat >>"+stdin+"\n"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	s := &Session{o: Options{GitHub: GitHubEnv, GitHubToken: func(string, string) (string, error) { return "gho_secret", nil }},
+		Name: "b", Dir: "/root/api", Box: NewSSH("b", "root@b"), Mux: Tmux{}}
+	s.resolveGitHub(t.Context())
+	require.NoError(t, s.StartTask(t.Context(), Task{ID: "ab12cd", Prompt: "fix it", Env: "export X=1\n"}))
+	in, err := os.ReadFile(stdin)
+	require.NoError(t, err)
+	assert.Contains(t, string(in), "export X=1\nexport GH_TOKEN='gho_secret'\n")
+}

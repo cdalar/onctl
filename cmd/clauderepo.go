@@ -188,10 +188,11 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	}
 
 	// The run pushes with nobody attached to lend a token (or, for --pr,
-	// clones a branch before anyone is), so the box keeps one -- or, with
-	// --egress, the proxy does.
-	if claudeEgress == "" && len(githubRepos(cloned)) > 0 && cmd.Flags().Changed("github") && claudeGitHub != githubStore {
-		return none, nil, fmt.Errorf("--task, --issue and --pr keep a GitHub token on the box to push the branch and open the pull request, so they can't run with --github %s: leave --github out, and the box gets ONCTL_GITHUB_TOKEN, or the token you're asked for", claudeGitHub)
+	// clones a branch before anyone is), so it has one of its own: in the
+	// agent's environment, or stored on the box -- or, with --egress, the
+	// proxy has it.
+	if claudeEgress == "" && len(githubRepos(cloned)) > 0 && claudeGitHub != githubEnv && claudeGitHub != githubStore {
+		return none, nil, fmt.Errorf("--task, --issue and --pr need a GitHub token on the box to push the branch and open the pull request, so they can't run with --github %s: leave --github out, and the agent gets ONCTL_GITHUB_TOKEN, gh's, or the token you're asked for", claudeGitHub)
 	}
 	if task != "" {
 		if env == "" && claudeEgress == "" {
@@ -252,7 +253,10 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 	} else {
 		pat := token
 		if len(githubRepos(cloned)) > 0 {
-			o.GitHub, o.GitHubSet = boxrun.GitHubStore, true
+			// --github env or store, with the token asked for above: the
+			// run needs one, so this isn't env's own lookup that goes on
+			// without.
+			o.GitHubSet = true
 			o.GitHubToken = func(string, string) (string, error) { return token, nil }
 			pat = "" // token is GitHub's
 		}

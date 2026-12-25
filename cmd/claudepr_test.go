@@ -105,7 +105,7 @@ func TestPRFromForkIsRefused(t *testing.T) {
 
 // --pr without --task is an attended run on the pull request's branch,
 // on a box of its own -- the repository's shared box may hold another
-// branch -- with the token kept there, and a way back that names the box.
+// branch -- with the token in the agent's environment, and a way back that names the box.
 func TestPRWithoutTaskIsAttended(t *testing.T) {
 	withTaskRun(t)
 	withPullRequests(t)
@@ -116,7 +116,7 @@ func TestPRWithoutTaskIsAttended(t *testing.T) {
 	assert.Equal(t, "fix/x", o.Branch)
 	assert.True(t, o.BranchExists)
 	assert.Regexp(t, `^r-pr-1-[0-9a-f]{4}$`, o.Box)
-	assert.Equal(t, boxrun.GitHubStore, o.GitHub)
+	assert.Equal(t, boxrun.GitHubEnv, o.GitHub)
 	assert.Equal(t, "repo", o.Spec.Labels[boxrun.LabelRun])
 	assert.Equal(t, "onctl agent --repo o/r --box "+o.Box, o.AttachHint)
 }
