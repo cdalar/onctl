@@ -14,9 +14,12 @@ import (
 )
 
 // GitHub credentials for Claude on a box -- docs/plans/claude-on-the-box.md
-// in boxctl-vms. Three modes, by --github:
+// in boxctl-vms. Four modes, by --github:
 //
-//   - forward (default): while you're attached, a server here answers
+//   - env (default): this machine's token (hostGitHubToken) is in the
+//     agent's environment on the box, never on its disk, so git push and
+//     gh work there whether or not you're attached.
+//   - forward: while you're attached, a server here answers
 //     the box's requests for a token with `gh auth token`, over a Unix
 //     socket the attach's ssh forwards to /root/.boxctl/gh.sock. The
 //     claude-agent image's git credential helper and gh wrapper read it
@@ -29,6 +32,7 @@ import (
 //   - off: nothing.
 
 const (
+	githubEnv     = "env"
 	githubForward = "forward"
 	githubStore   = "store"
 	githubOff     = "off"
@@ -40,10 +44,7 @@ const (
 // it off the box, so it is the one you work with here; with --egress the
 // proxy holds it and the box never sees it.
 func githubToken(box, repo string) (string, error) {
-	if token := strings.TrimSpace(os.Getenv("ONCTL_GITHUB_TOKEN")); token != "" {
-		return token, nil
-	}
-	if token, err := ghAuthToken(); err == nil && token != "" {
+	if token, err := hostGitHubToken(box, repo); err == nil {
 		return token, nil
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
@@ -60,6 +61,19 @@ func githubToken(box, repo string) (string, error) {
 		return "", errors.New("no token given")
 	}
 	return token, nil
+}
+
+// hostGitHubToken is this machine's token, without asking for one:
+// ONCTL_GITHUB_TOKEN, else `gh auth token`. It is what --github env puts
+// in the agent's environment.
+func hostGitHubToken(string, string) (string, error) {
+	if token := strings.TrimSpace(os.Getenv("ONCTL_GITHUB_TOKEN")); token != "" {
+		return token, nil
+	}
+	if token, err := ghAuthToken(); err == nil && token != "" {
+		return token, nil
+	}
+	return "", errors.New("no GitHub token here: log in with gh auth login, or set ONCTL_GITHUB_TOKEN")
 }
 
 // ghAuthToken is gh's token on this machine. A variable for tests.

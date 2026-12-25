@@ -102,9 +102,9 @@ agent in your terminal, and detaching (Ctrl-q) leaves it running. With
   onctl agent --llm-base-url http://host:8080    # an LLM server of your own
   onctl agent -- --model opus                    # arguments for the agent itself
 
-Log in once with onctl agent login, or on the box with /login. While you
-are attached the box borrows your GitHub token (--github); an unattended
-run keeps one on the box.
+Log in once with onctl agent login, or on the box with /login. The agent
+gets this machine's GitHub token in its environment (--github); an
+unattended run keeps one on the box.
 
 Everything else: https://onctl.sh/docs/agent`,
 	RunE: runClaude,
@@ -127,8 +127,8 @@ func init() {
 	claudeCmd.Flags().StringVar(&claudePrompt, "prompt", "", "first message for a newly started agent")
 	claudeCmd.Flags().BoolVarP(&claudeDetach, "detach", "d", false, "start the agent on the box without attaching to it")
 	claudeCmd.Flags().BoolVarP(&claudeForce, "force", "f", false, "copy a project directory even if it isn't a git repository")
-	claudeCmd.Flags().StringVar(&claudeGitHub, "github", githubForward, "GitHub credentials for the box: forward (lent while attached), store (a token kept on the box) or off")
-	_ = claudeCmd.RegisterFlagCompletionFunc("github", cobra.FixedCompletions([]string{githubForward, githubStore, githubOff}, cobra.ShellCompDirectiveNoFileComp))
+	claudeCmd.Flags().StringVar(&claudeGitHub, "github", githubEnv, "GitHub credentials for the box: env (this machine's token, in the agent's environment), forward (lent while attached), store (kept on the box's disk) or off")
+	_ = claudeCmd.RegisterFlagCompletionFunc("github", cobra.FixedCompletions([]string{githubEnv, githubForward, githubStore, githubOff}, cobra.ShellCompDirectiveNoFileComp))
 	claudeCmd.Flags().DurationVar(&claudeIdle, "idle-ttl", claudeDefaultIdleTTL, "pause the box after this long unused, 10m to 720h (set on a new box, or on an existing one when given; boxes only)")
 	claudeCmd.PersistentFlags().StringVar(&muxArg, "mux", defaultMux(), "what keeps the agent running on the box between attaches: herdr (herdr.dev, installed on the box the first time), or tmux. "+muxEnv+" sets the default; a box keeps the one its sessions started in")
 	_ = claudeCmd.RegisterFlagCompletionFunc("mux", cobra.FixedCompletions([]string{"tmux", "herdr"}, cobra.ShellCompDirectiveNoFileComp))
@@ -144,9 +144,9 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	switch claudeGitHub {
-	case githubForward, githubStore, githubOff:
+	case githubEnv, githubForward, githubStore, githubOff:
 	default:
-		return fmt.Errorf("--github must be %s, %s or %s", githubForward, githubStore, githubOff)
+		return fmt.Errorf("--github must be %s, %s, %s or %s", githubEnv, githubForward, githubStore, githubOff)
 	}
 	if err := checkContinue(); err != nil {
 		return err
@@ -285,6 +285,9 @@ func claudeOptions(cmd *cobra.Command, env, apiKey string, args []string) boxrun
 		Command: providerHint("onctl agent"), Destroy: providerHint("onctl destroy"),
 		AttachArgs: attachArgs(cmd),
 		Progress:   os.Stderr, Terminal: terminal,
+	}
+	if o.GitHub == boxrun.GitHubEnv {
+		o.GitHubToken = hostGitHubToken // never asks: a run without one goes on
 	}
 	o.GitHubLog = githubLogPath()
 	if claudeAuth == claudeAuthAuto {

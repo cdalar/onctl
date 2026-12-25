@@ -16,6 +16,10 @@ import (
 
 // GitHubMode is how the agent on a box gets GitHub credentials.
 //
+//   - GitHubEnv: this machine's token (Options.GitHubToken) is in the
+//     agent's environment on the box, as GH_TOKEN, and git there asks gh
+//     for it. It is never written to the box's disk, and it works while
+//     nobody is attached.
 //   - GitHubForward: while you're attached, a server here answers the
 //     box's requests for a token with `gh auth token`, over a Unix socket
 //     the attach's ssh forwards to the box. The claude-agent image's git
@@ -29,6 +33,7 @@ import (
 type GitHubMode string
 
 const (
+	GitHubEnv     GitHubMode = "env"
 	GitHubForward GitHubMode = "forward"
 	GitHubStore   GitHubMode = "store"
 	GitHubOff     GitHubMode = "off"
@@ -158,6 +163,8 @@ type Session struct {
 	Workspace  Workspace
 	ephemeral  bool
 	transcript string
+	// githubEnv is GitHubEnv's token, as the shell lines that export it.
+	githubEnv string
 }
 
 func (o *Options) agent() *Agent {
@@ -401,6 +408,10 @@ func (s *Session) Prepare(ctx context.Context) error {
 // where it doesn't -- the helpers are what the forwarded socket is for.
 // Boxes always have them.
 func (s *Session) resolveGitHub(ctx context.Context) {
+	if s.o.GitHub == GitHubEnv {
+		s.resolveGitHubEnv()
+		return
+	}
 	vms, ok := s.boxes.(interface{ Provider() string })
 	if !ok || s.o.GitHub != GitHubForward || s.Box.Run(ctx, ForwardHelpersCheck, nil) == nil {
 		return
@@ -412,6 +423,46 @@ func (s *Session) resolveGitHub(ctx context.Context) {
 		say(s.o.Progress, "%s on %s gets no GitHub credentials (--github store keeps a token there).", s.o.agent().Title, id)
 	}
 	s.o.GitHub = GitHubOff
+}
+
+// resolveGitHubEnv reads this machine's token for GitHubEnv; without one
+// the mode becomes off, and the run goes on.
+func (s *Session) resolveGitHubEnv() {
+	if s.githubEnv != "" {
+		return
+	}
+	token := ""
+	if s.o.GitHubToken != nil {
+		token, _ = s.o.GitHubToken(s.Name, strings.Join(s.o.Repos, ", "))
+	}
+	if token == "" {
+		say(s.o.Progress, "No GitHub token on this machine (gh auth login, or ONCTL_GITHUB_TOKEN), so %s on %s gets no GitHub credentials.", s.o.agent().Title, s.Name)
+		s.o.GitHub = GitHubOff
+		return
+	}
+	s.githubEnv = GitHubEnvLines(token)
+}
+
+// GitHubEnvLines are the shell lines that give a process on the box the
+// token: GH_TOKEN for gh, and for git a credential helper that asks gh,
+// set in the environment so nothing is written to a config file. The
+// empty first value drops the helpers the image configured.
+func GitHubEnvLines(token string) string {
+	const key = "credential.https://github.com.helper"
+	return "export GH_TOKEN=" + ShellQuote(token) + "\n" +
+		"export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=" + key + " GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=" + key + " GIT_CONFIG_VALUE_1='!gh auth git-credential'\n"
+}
+
+// runWithGitHub runs script on the box with this run's GitHub
+// credentials: GitHubEnv's token read from ssh's stdin -- never on a
+// command line, where ps would show it -- or GitHubForward's socket.
+func (s *Session) runWithGitHub(ctx context.Context, script string) error {
+	if s.githubEnv != "" {
+		return s.Box.Run(ctx, `eval "$(cat)"`+"\n"+script, strings.NewReader(s.githubEnv))
+	}
+	extra, done := s.forwardGitHub(ctx, GitHubSocket)
+	defer done()
+	return s.Box.RunWith(ctx, extra, script)
 }
 
 // storeGitHubToken logs the token GitHubToken gives in to gh on the box,
@@ -521,8 +572,8 @@ func hasRemote(urls, repo string) bool {
 }
 
 // cloneRepo clones repo (from GitHub, or its Azure DevOps URL) to dir on
-// the box, on Branch, lending it this machine's GitHub token for the
-// clone (GitHubForward).
+// the box, on Branch, with this machine's GitHub token for the clone
+// (GitHubEnv, GitHubForward).
 func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
 	say(s.o.Progress, "Cloning %s on %s...", repo, s.Name)
 	url := RepoCloneURL(repo)
@@ -530,9 +581,7 @@ func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
 	if s.o.BranchExists {
 		script = CloneBranchScript(url, dir, s.o.Branch)
 	}
-	extra, done := s.forwardGitHub(ctx, GitHubSocket)
-	defer done()
-	if err := s.Box.RunWith(ctx, extra, script); err != nil {
+	if err := s.runWithGitHub(ctx, script); err != nil {
 		if s.o.GitHub == GitHubOff && s.o.AzureDevOps == nil {
 			return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", repo, s.Name, err)
 		}
@@ -542,12 +591,10 @@ func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
 }
 
 // clone clones the project from url on the box, on a new Branch, lending
-// it this machine's GitHub token for the clone (GitHubForward).
+// it this machine's GitHub token for the clone (GitHubEnv, GitHubForward).
 func (s *Session) clone(ctx context.Context, url string) error {
 	say(s.o.Progress, "Cloning %s on %s...", url, s.Name)
-	extra, done := s.forwardGitHub(ctx, GitHubSocket)
-	defer done()
-	if err := s.Box.RunWith(ctx, extra, CloneScript(url, s.Dir, s.o.Branch)); err != nil {
+	if err := s.runWithGitHub(ctx, CloneScript(url, s.Dir, s.o.Branch)); err != nil {
 		if s.o.GitHub == GitHubOff && s.o.AzureDevOps == nil {
 			return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", url, s.Name, err)
 		}
@@ -680,7 +727,7 @@ func (s *Session) start(ctx context.Context, running bool, args []string) error 
 		if s.o.Env == "" && s.o.LoginHint != "" {
 			say(s.o.Progress, "%s", s.o.LoginHint)
 		}
-		if err := StageEnv(ctx, s.Box, ws, s.o.Env); err != nil {
+		if err := StageEnv(ctx, s.Box, ws, s.o.Env+s.githubEnv); err != nil {
 			return fmt.Errorf("passing %s its credentials: %w", a.Title, err)
 		}
 	}

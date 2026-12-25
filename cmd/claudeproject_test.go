@@ -256,7 +256,7 @@ func TestProjectSession(t *testing.T) {
 	assert.Equal(t, []string{"acme/web", "acme/api", "acme/web-project"}, o.Repos)
 	assert.Equal(t, "claude-web-project", o.Box)
 	assert.True(t, o.DirSet, "a box holding something else is refused")
-	assert.Equal(t, boxrun.GitHubForward, o.GitHub, "no token is kept on the box")
+	assert.Equal(t, boxrun.GitHubEnv, o.GitHub, "no token is kept on the box's disk")
 	assert.Equal(t, "onctl agent --project acme/web-project", o.AttachHint)
 	require.Equal(t, []string{"--model", "opus", "--append-system-prompt"}, o.Args[:3])
 	p := o.Args[3]
