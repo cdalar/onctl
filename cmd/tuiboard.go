@@ -359,7 +359,7 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 func taskStartDone(item int, box, failure string) tea.Cmd {
 	return func() tea.Msg {
 		msg := tuiActionMsg{name: "#" + strconv.Itoa(item), verb: "start", relist: "board",
-			result: fmt.Sprintf("left #%d's agent: it keeps working, enter goes back", item)}
+			result: fmt.Sprintf("#%d's agent is working: enter goes to it", item)}
 		reverted, err := taskStartEnded(item, box)
 		switch {
 		case err != nil:
@@ -379,11 +379,12 @@ func taskStartDone(item int, box, failure string) tea.Cmd {
 // the new box box, with first as its first message: in the multiplexer
 // Settings name, else herdr (for its status, and so you can attach to the
 // agent's own screen), asked for a pull request at the end. With no first
-// message the agent is asked nothing: it waits for you. extra goes before
-// the agent settings.
+// message the agent is asked nothing: it waits for you. It isn't attached
+// to: the Board starts a session, and enter on it attaches. extra goes
+// before the agent settings.
 func sessionArgs(repo, box, first string, extra ...string) []string {
 	args := tuiChildArgs(append([]string{"agent", "--repo", repo}, extra...)...)
-	args = append(args, "--box", box)
+	args = append(args, "--box", box, "--detach")
 	if v, _ := findAgentSetting("mux").value(agentFileSettings()); v == "" {
 		args = append(args, "--mux", "herdr") // the agent settings give it otherwise
 	}

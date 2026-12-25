@@ -92,7 +92,6 @@ agent in your terminal, and detaching (Ctrl-q) leaves it running. With
   onctl agent                                    # a new box, deleted when the agent exits
   onctl agent --keep                             # the project's own box, kept
   onctl agent --repo owner/name                  # no local copy: the repository cloned on a box
-  onctl agent --prompt "fix the flaky auth test"
   onctl agent --task "fix the flaky auth test"   # unattended, ending in a pull request
   onctl agent --repo owner/name --issue 12       # unattended: resolve the issue
   onctl agent --repo owner/name --pr 7 --task "make CI pass"
@@ -125,6 +124,9 @@ func init() {
 	claudeCmd.Flags().StringVarP(&claudeImage, "image", "i", claudeDefaultImage, "image of a box created for this (another provider: its VM image; default its onctl.yaml setting)")
 	// No -p shorthand: in onctl that is the global --provider.
 	claudeCmd.Flags().StringVar(&claudePrompt, "prompt", "", "first message for a newly started agent")
+	// The Board's way to hand a task's text over: a session started here
+	// gets no first message (docs/plans/one-kind-of-session.md).
+	_ = claudeCmd.Flags().MarkHidden("prompt")
 	claudeCmd.Flags().BoolVarP(&claudeDetach, "detach", "d", false, "start the agent on the box without attaching to it")
 	claudeCmd.Flags().BoolVarP(&claudeForce, "force", "f", false, "copy a project directory even if it isn't a git repository")
 	claudeCmd.Flags().StringVar(&claudeGitHub, "github", githubEnv, "GitHub credentials for the box: env (this machine's token, in the agent's environment), forward (lent while attached), store (kept on the box's disk) or off")
