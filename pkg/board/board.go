@@ -24,13 +24,16 @@ const (
 
 // Task is one row of the Board.
 type Task struct {
-	ID      int       `json:"id"`
-	Repo    string    `json:"repo"`
-	Task    string    `json:"task"`
-	State   State     `json:"state"`
-	Box     string    `json:"box,omitempty"`
-	PR      string    `json:"pr,omitempty"`    // the pull request's URL, once the agent opened one
-	Session string    `json:"title,omitempty"` // what the agent's session is about, as the agent titles it
+	ID      int    `json:"id"`
+	Repo    string `json:"repo"`
+	Task    string `json:"task"`
+	State   State  `json:"state"`
+	Box     string `json:"box,omitempty"`
+	PR      string `json:"pr,omitempty"`    // the pull request's URL, once the agent opened one
+	Session string `json:"title,omitempty"` // what the agent's session is about, as the agent titles it
+	// Harness is the rules the task's agent gets, as --harness takes
+	// them (a name, a directory, none); "" leaves it to Settings.
+	Harness string    `json:"harness,omitempty"`
 	Created time.Time `json:"created"`
 }
 

@@ -52,8 +52,8 @@ func TestTUINoProjectsView(t *testing.T) {
 func TestSessionArgsAzureDevOpsEgressFromSettings(t *testing.T) {
 	withCloudProvider(t, "fc")
 	withAgentConfig(t)
-	assert.NotContains(t, strings.Join(sessionArgs(adoWeb, "b", "fix the build"), " "), "--egress")
-	assert.Contains(t, strings.Join(sessionArgs(adoWeb, "b", "fix the build"), " "), "/_apis/git/repositories/", "no gh for Azure DevOps: the agent opens the pull request over REST")
+	assert.NotContains(t, strings.Join(sessionArgs(adoWeb, "b", "fix the build", ""), " "), "--egress")
+	assert.Contains(t, strings.Join(sessionArgs(adoWeb, "b", "fix the build", ""), " "), "/_apis/git/repositories/", "no gh for Azure DevOps: the agent opens the pull request over REST")
 }
 
 // An Azure DevOps repository needs no project to be worked on, nor a

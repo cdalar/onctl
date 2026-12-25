@@ -25,7 +25,7 @@ import (
 // on it, or starts one on a new box. The tui's Board (tuiboard.go) is the
 // same file.
 
-var boardRepo string
+var boardRepo, boardHarness string
 
 var boardCmd = &cobra.Command{
 	Use:   "board",
@@ -56,7 +56,7 @@ var boardLsCmd = &cobra.Command{
 }
 
 var boardAddCmd = &cobra.Command{
-	Use:   "add [--repo owner/name] <task...>",
+	Use:   "add [--repo owner/name] [--harness name] <task...>",
 	Short: "Add a task (- reads it from stdin)",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -85,7 +85,7 @@ var boardAddCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		t, err := addBoardTask(repo, text)
+		t, err := addBoardTask(repo, text, boardHarness)
 		if err != nil {
 			return err
 		}
@@ -182,7 +182,7 @@ func boardOpening(arg string) (t *board.Task, r *boxrun.Run, how taskOpening, ru
 // says so. It returns the box.
 func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bool) (string, error) {
 	box := t.Box
-	agentArgs := func() []string { return sessionArgs(t.Repo, box, t.Task) }
+	agentArgs := func() []string { return sessionArgs(t.Repo, box, t.Task, t.Harness) }
 	switch how {
 	case openStart:
 		fmt.Printf("Starting #%d's agent on %s (LLM: %s).\n", t.ID, box, currentLLM())
@@ -245,6 +245,7 @@ var boardDoneCmd = &cobra.Command{
 
 func init() {
 	boardAddCmd.Flags().StringVar(&boardRepo, "repo", "", "the task's repository: owner/name, or an Azure DevOps repository's URL (default: this directory's GitHub origin)")
+	boardAddCmd.Flags().StringVar(&boardHarness, "harness", "", "the rules for the task's agent: a harness's name or directory, or none (default: Rules in the tui's Settings, else pr-only)")
 	boardCmd.AddCommand(boardLsCmd, boardAddCmd, boardStartCmd, boardOpenCmd, boardDoneCmd)
 	rootCmd.AddCommand(boardCmd)
 }
@@ -292,13 +293,14 @@ func boardID(s string) (int, error) {
 }
 
 // addBoardTask adds text on repo to the Board.
-func addBoardTask(repo, text string) (*board.Task, error) {
+func addBoardTask(repo, text, rules string) (*board.Task, error) {
 	if _, err := loadBoard(); err != nil { // the older tasks first, so ids follow theirs
 		return nil, err
 	}
 	var t *board.Task
 	err := board.Update(boardPath(), func(f *board.File) error {
 		t = f.Add(repo, text, time.Now())
+		t.Harness = strings.TrimSpace(rules)
 		return nil
 	})
 	return t, err
@@ -314,10 +316,10 @@ func boardList() error {
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "ID\tTASK\tREPO\tSTATE\tBOX\tPR")
+	_, _ = fmt.Fprintln(w, "ID\tTASK\tREPO\tSTATE\tBOX\tPR\tRULES")
 	for _, t := range f.Tasks {
-		_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n", t.ID, truncateLine(boardTitle(t), boardTaskWidth),
-			repoLabel(t.Repo), t.State, orDash(t.Box), orDash(prLabel(t.PR)))
+		_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, truncateLine(boardTitle(t), boardTaskWidth),
+			repoLabel(t.Repo), t.State, orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness))
 	}
 	return w.Flush()
 }

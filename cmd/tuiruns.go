@@ -7,7 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+
+	"github.com/cdalar/onctl/pkg/board"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
@@ -39,6 +42,7 @@ type taskKind int
 const (
 	taskForBoard   taskKind = iota // a new task on the Board, on the repository picked; empty is a session with no task
 	taskForSetting                 // an agent setting typed in (:settings); taskRepo is its key
+	taskForRules                   // a Board task's rules (h on the Board); taskRepo is its id
 )
 
 // askText opens the task prompt for kind, about repo.
@@ -59,6 +63,9 @@ func (m tuiModel) taskTitle() string {
 	if m.taskFor == taskForSetting {
 		return "Settings: " + m.taskRepo
 	}
+	if m.taskFor == taskForRules {
+		return "Rules for #" + m.taskRepo
+	}
 	return "New task on " + repoLabel(m.taskRepo)
 }
 
@@ -77,6 +84,17 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.tasking = false
 		m.task.Blur()
+		if m.taskFor == taskForRules {
+			id, _ := strconv.Atoi(m.taskRepo)
+			return m, m.boardAct(id, "rules", func(f *board.File) error {
+				t := f.Get(id)
+				if t == nil {
+					return fmt.Errorf("no task #%d on the Board", id)
+				}
+				t.Harness = task
+				return nil
+			})
+		}
 		return m.addTask(m.taskRepo, task)
 	}
 	var cmd tea.Cmd

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,17 +35,17 @@ var boardView = &tableView{
 	name:     "board",
 	title:    "Board",
 	resource: "board",
-	columns:  []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR"},
+	columns:  []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR", "RULES"},
 	stateCol: 3,
 	empty:    "Nothing on the board. Press n to add a task.",
-	hotkeys:  []hotkey{{"enter", "open"}, {"n", "new"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
+	hotkeys:  []hotkey{{"enter", "open"}, {"n", "new"}, {"h", "rules"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		for _, t := range m.tasks {
 			state, colour := m.taskState(t)
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
-				state, orDash(t.Box), orDash(prLabel(t.PR)),
+				state, orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness),
 			}})
 		}
 		return rows
@@ -212,7 +213,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		t = m.boardTask(r.key)
 	}
 	switch key {
-	case "enter", "o", "ctrl+d":
+	case "enter", "o", "h", "ctrl+d":
 		if t == nil {
 			return m, nil, true
 		}
@@ -223,6 +224,15 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	case "enter":
 		next, cmd = m.openTask(*t)
 		return next, cmd, true
+	case "h":
+		if t.Box != "" {
+			return m, m.fail("#%d has its box already: its agent got its rules when it started", t.ID), true
+		}
+		next, cmd = m.askText(taskForRules, strconv.Itoa(t.ID), "The rules for this task's agent: none, pr-only, a harness name or a directory (empty: Settings' Rules)")
+		nm := next.(tuiModel)
+		nm.task.SetValue(t.Harness)
+		nm.task.CursorEnd()
+		return nm, cmd, true
 	case "o":
 		if t.PR == "" {
 			return m, m.fail("#%d has no pull request yet", t.ID), true
@@ -286,7 +296,7 @@ func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
 	m.pending["a task"] = "add"
 	return m, tea.Batch(func() tea.Msg {
 		msg := tuiActionMsg{name: "a task", verb: "add", relist: "board"}
-		t, err := addBoardTask(repo, text)
+		t, err := addBoardTask(repo, text, "")
 		if err != nil {
 			msg.err = err
 		} else {
@@ -333,7 +343,7 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	case openAttach:
 		return m.attachRun(*r)
 	case openStart:
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, sessionArgs(t.Repo, t.Box, t.Task))
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, sessionArgs(t.Repo, t.Box, t.Task, t.Harness))
 	case openContinue:
 		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, continueArgs(t.Repo, t.Box))
 	}
@@ -354,7 +364,7 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	if mt := m.boardTask(strconv.Itoa(t.ID)); mt != nil {
 		mt.State, mt.Box = board.Working, box // until the file is read again
 	}
-	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, sessionArgs(t.Repo, box, t.Task))
+	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, sessionArgs(t.Repo, box, t.Task, t.Harness))
 }
 
 // taskStartDone is the end of `onctl agent` on task item's new box: the
@@ -388,8 +398,9 @@ func taskStartDone(item int, box, failure string) tea.Cmd {
 //
 // A task's agent works with nobody watching, permissions off, so it gets
 // the pr-only harness (pull request, never merge) unless you chose its
-// rules yourself: Settings' Rules, "none" included, or a default harness.
-func sessionArgs(repo, box, first string, extra ...string) []string {
+// rules yourself: the task's own (rules), Settings' Rules, "none"
+// included, or a default harness. The task's win over Settings'.
+func sessionArgs(repo, box, first, rules string, extra ...string) []string {
 	args := tuiChildArgs(append([]string{"agent", "--repo", repo}, extra...)...)
 	args = append(args, "--box", box, "--detach")
 	if v, _ := findAgentSetting("mux").value(agentFileSettings()); v == "" {
@@ -397,11 +408,19 @@ func sessionArgs(repo, box, first string, extra ...string) []string {
 	}
 	if strings.TrimSpace(first) != "" {
 		args = append(args, "--prompt", first+boxrun.PRInstructionFor(repo))
-		if v, _ := findAgentSetting("harness").value(agentFileSettings()); v == "" && !hasDefaultHarness() {
-			args = append(args, "--harness", harness.PROnly)
-		}
 	}
-	return append(args, tuiAgentArgs()...)
+	settings := tuiAgentArgs()
+	set := slices.Index(settings, "--harness")
+	switch {
+	case rules != "":
+		if set >= 0 {
+			settings = slices.Delete(settings, set, set+2)
+		}
+		args = append(args, "--harness", rules)
+	case strings.TrimSpace(first) != "" && set < 0 && !hasDefaultHarness():
+		args = append(args, "--harness", harness.PROnly)
+	}
+	return append(args, settings...)
 }
 
 // hasDefaultHarness says whether ~/.onctl/harness/default is there: the
