@@ -113,7 +113,8 @@ host check does. Run it as root.
 Without a bundle it downloads what the host lacks, checked against its
 checksum, and leaves what is there alone: Firecracker and the egress proxy
 (a systemd service) in /usr/local/bin, and the kernel and the ` + hostImage + `
-image in /opt/fc/images.
+image in /opt/fc/images. Boxes get this host's internet access (forwarding
+and NAT, the systemd service onctl-nat), unless firewalld is running.
 
 With a bundle made by onctl host bundle it downloads nothing, installs
 everything in the bundle (onctl too), and checks the host and the whole
@@ -212,7 +213,8 @@ var hostCheckCmd = &cobra.Command{
 	Long: `Goes through everything a Firecracker (-p fc) host needs to run boxes and
 agents, and says for each whether it is there and, when it isn't, what to do
 about it: root, KVM, Firecracker, the kernel and the box image, the packages,
-onctl.yaml, an ssh key, and the egress proxy with its firewall rule.
+onctl.yaml, an ssh key, and the egress proxy with its firewall rule. Whether
+boxes outside the proxy reach the internet is said too, and isn't required.
 
 It changes nothing, and fails when something is missing. Run it as root, the
 user that makes boxes.`,
@@ -262,11 +264,12 @@ func hostChecks(ctx context.Context, home, goarch string) []providerfc.HostCheck
 
 // reportHostChecks prints a line per check, with what to do under one
 // that failed, and fails when the host lacks something, so that a script
-// can tell. A terminal gets colours, and long lines wrapped to its width.
+// can tell; an optional check that failed is said and doesn't count. A
+// terminal gets colours, and long lines wrapped to its width.
 func reportHostChecks(w io.Writer, checks []providerfc.HostCheck) error {
-	ok, bad, dim, bold, width := "✔", "✘", "%s", "%s", 0
+	ok, bad, off, dim, bold, width := "✔", "✘", "–", "%s", "%s", 0
 	if f, isFile := w.(*os.File); isFile && term.IsTerminal(int(f.Fd())) {
-		ok, bad, dim, bold = "\033[32m✔\033[0m", "\033[31m✘\033[0m", "\033[2m%s\033[0m", "\033[1m%s\033[0m"
+		ok, bad, off, dim, bold = "\033[32m✔\033[0m", "\033[31m✘\033[0m", "\033[33m–\033[0m", "\033[2m%s\033[0m", "\033[1m%s\033[0m"
 		width, _, _ = term.GetSize(int(f.Fd()))
 	}
 	missing := 0
@@ -276,8 +279,12 @@ func reportHostChecks(w io.Writer, checks []providerfc.HostCheck) error {
 			_, _ = fmt.Fprintf(w, "  %s %s\n", ok, c.Name)
 			continue
 		}
-		missing++
-		_, _ = fmt.Fprintf(w, "  %s %s\n", bad, c.Name)
+		mark := off
+		if !c.Optional {
+			missing++
+			mark = bad
+		}
+		_, _ = fmt.Fprintf(w, "  %s %s\n", mark, c.Name)
 		lines := []string{c.Problem}
 		if width > 20 {
 			lines = wrapWords(c.Problem, width-8)

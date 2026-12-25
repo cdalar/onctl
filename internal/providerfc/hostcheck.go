@@ -21,6 +21,9 @@ type HostCheck struct {
 	// Problem says what is missing and what to do about it; empty when
 	// the host has it.
 	Problem string
+	// Optional is a check a host may fail and still be ready: its Problem
+	// is said, and not counted.
+	Optional bool
 }
 
 // HostProblems is what this host lacks to make a box with cfg, a line

@@ -386,7 +386,8 @@ func TestChecksAfterInstall(t *testing.T) {
 		}
 		return got
 	}
-	assert.Equal(t, map[string]string{"packages": "", "egress proxy": "", "firewall": ""}, problems(""))
+	assert.Equal(t, map[string]string{"packages": "", "egress proxy": "", "firewall": "", "internet for boxes": ""}, problems(""))
+	assert.Contains(t, problems("systemctl is-active --quiet onctl-nat")["internet for boxes"], "no network")
 	assert.Contains(t, problems("systemctl is-active --quiet sandbox-proxy")["egress proxy"], "isn't running")
 	assert.Contains(t, problems("firewall-cmd --permanent --get-zone-of-interface=fcbr0")["firewall"], "fcbr0")
 
@@ -424,6 +425,26 @@ func TestInstallMissing(t *testing.T) {
 	for _, c := range i.Checks(context.Background()) {
 		assert.Empty(t, c.Problem, c.Name)
 	}
+
+	// firewalld runs here (host's LookPath finds it), and its zone keeps
+	// boxes to the proxy: an install mustn't route around it.
+	assert.NoFileExists(t, i.Root+natUnit)
+
+	// Without it, boxes get the host's internet access: a box that isn't
+	// behind the proxy can't even resolve a name otherwise, and its first
+	// git clone fails.
+	open, ran := host(t)
+	open.LookPath = func(b string) (string, error) {
+		if b == "firewall-cmd" {
+			return "", errors.New("no")
+		}
+		return "/bin/x", nil
+	}
+	require.NoError(t, open.InstallMissing(context.Background(), src, "claude-agent"))
+	assert.Contains(t, read(t, open.Root+natRules), "ip saddr 172.16.0.0/24 oifname != \"fcbr0\" masquerade")
+	assert.Contains(t, read(t, open.Root+natUnit), "ip_forward")
+	assert.Contains(t, *ran, "systemctl enable onctl-nat")
+	assert.Contains(t, *ran, "systemctl restart onctl-nat")
 
 	// Again, with nothing to download from.
 	require.NoError(t, i.InstallMissing(context.Background(), Sources{Catalog: "http://127.0.0.1:1"}, "claude-agent"))
