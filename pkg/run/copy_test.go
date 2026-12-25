@@ -142,13 +142,22 @@ func TestBoxSettingsDropsMachineSpecificKeys(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got["model"] != "opus" || got["permissions"] == nil {
+	// model, permissions, the box's hooks and its skipped confirmation.
+	if len(got) != 4 || got["model"] != "opus" || got["permissions"] == nil {
 		t.Fatalf("got %v", got)
 	}
 	// Your hooks run programs on this machine; the box's say what its
 	// Claude is doing, for the Board.
 	if !reflect.DeepEqual(statusHooks(t, data), statusHooks(t, mustJSON(t, map[string]json.RawMessage{"hooks": ClaudeStatusHooks()}))) {
 		t.Fatalf("hooks: %s", data)
+	}
+	// Sessions run with permissions off; without this Claude would stop
+	// at a confirmation whose default is "No, exit".
+	var skip struct {
+		Skip bool `json:"skipDangerousModePermissionPrompt"`
+	}
+	if err := json.Unmarshal(data, &skip); err != nil || !skip.Skip {
+		t.Fatalf("the confirmation isn't skipped: %s", data)
 	}
 	// With no settings.json, the box's Claude still says what it is doing.
 	data, err = boxSettings(filepath.Join(t.TempDir(), "none.json"))
