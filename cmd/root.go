@@ -65,9 +65,9 @@ var (
 			if cmd.Parent().Name() == hostCmdName {
 				return nil
 			}
-			// The Board is a file here: only open, which starts or attaches
-			// to an agent, needs a provider -- onctl agent's.
-			if isBoardCommand(cmd) && cmd.Name() != "open" {
+			// The Board is a file here: only start and open, which start or
+			// attach to an agent, need a provider -- onctl agent's.
+			if isBoardCommand(cmd) && cmd.Name() != "open" && cmd.Name() != "start" {
 				return nil
 			}
 			// onctl project lists GitHub's repositories and keeps a file here.

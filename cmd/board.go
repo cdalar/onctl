@@ -30,17 +30,18 @@ var boardCmd = &cobra.Command{
 	Use:   "board",
 	Short: "The tasks in ~/.onctl/board.json, and the agents working on them",
 	Long: `The Board is a list of tasks in ~/.onctl/board.json: a repository and
-what to do there each. onctl board open <id> takes you to the task's
-agent: it attaches to the task's box when it's there, otherwise starts a
-new box with the task as the agent's first message, writes the box into
-the file and attaches. Detach and the agent keeps working.
+what to do there each. onctl board start <id> starts the task's agent
+on a new box, with the task as its first message, and writes the box into
+the file; the agent works without you. onctl board open <id> attaches to
+it, starting it first when it isn't running. Detach and it keeps working.
 
 A task is todo (no box yet), working (a box is on it) or done. The tui's
 Board (:board) shows the same file.
 
   onctl board                                    # list the tasks
   onctl board add --repo owner/name "fix the flaky test"
-  onctl board open 3                             # attach, or start and attach
+  onctl board start 3                            # start its agent, don't attach
+  onctl board open 3                             # attach (started first if need be)
   onctl board done 3`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error { return boardList() },
@@ -87,81 +88,141 @@ var boardAddCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Added #%d on %s. onctl board open %d starts it.\n", t.ID, t.Repo, t.ID)
+		fmt.Printf("Added #%d on %s. onctl board start %d starts it.\n", t.ID, t.Repo, t.ID)
+		return nil
+	},
+}
+
+var boardStartCmd = &cobra.Command{
+	Use:   "start <id>",
+	Short: "Start the task's agent without attaching: on a new box, or continued on its own",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		t, r, how, runs, err := boardOpening(args[0])
+		if err != nil {
+			return err
+		}
+		if how == openAttach {
+			fmt.Printf("#%d's agent is running on %s (%s). onctl board open %d attaches.\n", t.ID, t.Box, r.Status, t.ID)
+			return nil
+		}
+		if _, err := startBoardTask(t, how, runs, false); err != nil {
+			return err
+		}
+		fmt.Printf("onctl board open %d attaches.\n", t.ID)
 		return nil
 	},
 }
 
 var boardOpenCmd = &cobra.Command{
 	Use:   "open <id>",
-	Short: "Attach to the task's agent: continued on its box if that is paused or the agent stopped, else started on a new one",
+	Short: "Attach to the task's agent, starting it first when it isn't running",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		id, err := boardID(args[0])
+		t, r, how, runs, err := boardOpening(args[0])
 		if err != nil {
 			return err
 		}
-		t, err := boardTask(id)
-		if err != nil {
+		if how == openContinue {
+			// Coming back to a conversation: started again and attached.
+			_, err := startBoardTask(t, how, runs, true)
 			return err
 		}
-		runs, err := pollRuns()
-		if err != nil {
-			return fmt.Errorf("listing the agents' boxes: %w", err)
-		}
-		r := findRun(runs, t.Box)
-		exists := r != nil
-		if t.Box != "" && r == nil {
-			if exists, err = boxExists(t.Box); err != nil {
-				return fmt.Errorf("listing the boxes: %w", err)
-			}
-		}
-		how := howToOpen(t.Box, r, exists)
-		if how == openAttach {
-			c, done, err := attachCommand(*r, os.Stderr)
+		if how != openAttach {
+			box, err := startBoardTask(t, how, runs, false)
 			if err != nil {
 				return err
 			}
-			c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
-			_ = c.Run() // leaving the multiplexer ends ssh with its status
-			done()
-			return nil
+			if runs, err = pollRuns(); err != nil {
+				return fmt.Errorf("listing the agents' boxes: %w", err)
+			}
+			if r = findRun(runs, box); r == nil || r.Down() {
+				return fmt.Errorf("#%d is started on %s, which doesn't answer yet: onctl board open %d tries again", t.ID, box, t.ID)
+			}
 		}
-		box := t.Box
-		agentArgs := func() []string { return sessionArgs(t.Repo, box, t.Task) }
-		switch how {
-		case openStart:
-			fmt.Printf("Starting #%d's agent on %s (LLM: %s).\n", t.ID, box, currentLLM())
-		case openContinue:
-			agentArgs = func() []string { return continueArgs(t.Repo, box) }
-			fmt.Printf("Continuing #%d on %s (LLM: %s).\n", t.ID, box, currentLLM())
-		default:
-			taken := map[string]bool{}
-			for _, r := range runs {
-				taken[r.Box] = true
-			}
-			if box, err = newTaskBox(t.Repo, t.Task, func(s string) bool { return taken[s] }); err != nil {
-				return err
-			}
-			if err := startingTask(t.ID, box); err != nil {
-				return err
-			}
-			fmt.Printf("Starting #%d on a new box, %s (LLM: %s).\n", t.ID, box, currentLLM())
-		}
-		exe, err := os.Executable()
+		c, done, err := attachCommand(*r, os.Stderr)
 		if err != nil {
 			return err
 		}
-		c := exec.Command(exe, agentArgs()...)
 		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
-		runErr := c.Run()
-		if reverted, err := taskStartEnded(t.ID, box); err != nil {
-			return err
-		} else if reverted {
-			return fmt.Errorf("#%d didn't start (%v); it's todo again", t.ID, runErr)
-		}
+		_ = c.Run() // leaving the multiplexer ends ssh with its status
+		done()
 		return nil
 	},
+}
+
+// boardOpening is the task arg names, the run on its box (nil for none)
+// and what opening it does (howToOpen), with the runs it was told from.
+func boardOpening(arg string) (t *board.Task, r *boxrun.Run, how taskOpening, runs []boxrun.Run, err error) {
+	id, err := boardID(arg)
+	if err != nil {
+		return nil, nil, 0, nil, err
+	}
+	if t, err = boardTask(id); err != nil {
+		return nil, nil, 0, nil, err
+	}
+	if runs, err = pollRuns(); err != nil {
+		return nil, nil, 0, nil, fmt.Errorf("listing the agents' boxes: %w", err)
+	}
+	r = findRun(runs, t.Box)
+	exists := r != nil
+	if t.Box != "" && r == nil {
+		if exists, err = boxExists(t.Box); err != nil {
+			return nil, nil, 0, nil, fmt.Errorf("listing the boxes: %w", err)
+		}
+	}
+	return t, r, howToOpen(t.Box, r, exists), runs, nil
+}
+
+// startBoardTask starts the agent of a task that has none running, as
+// `onctl agent` on its box: a new one, written into the file first, with
+// the task as the first message; its own, where the agent never started;
+// or its conversation continued (openContinue), attached to when attach
+// says so. It returns the box.
+func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bool) (string, error) {
+	box := t.Box
+	agentArgs := func() []string { return sessionArgs(t.Repo, box, t.Task) }
+	switch how {
+	case openStart:
+		fmt.Printf("Starting #%d's agent on %s (LLM: %s).\n", t.ID, box, currentLLM())
+	case openContinue:
+		agentArgs = func() []string {
+			if attach {
+				return continueArgs(t.Repo, box)
+			}
+			return append(continueArgs(t.Repo, box), "--detach")
+		}
+		fmt.Printf("Continuing #%d on %s (LLM: %s).\n", t.ID, box, currentLLM())
+	default:
+		taken := map[string]bool{}
+		for _, r := range runs {
+			taken[r.Box] = true
+		}
+		var err error
+		if box, err = newTaskBox(t.Repo, t.Task, func(s string) bool { return taken[s] }); err != nil {
+			return "", err
+		}
+		if err := startingTask(t.ID, box); err != nil {
+			return "", err
+		}
+		fmt.Printf("Starting #%d on a new box, %s (LLM: %s).\n", t.ID, box, currentLLM())
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	c := exec.Command(exe, agentArgs()...)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	runErr := c.Run()
+	if reverted, err := taskStartEnded(t.ID, box); err != nil {
+		return "", err
+	} else if reverted {
+		return "", fmt.Errorf("#%d didn't start (%v); it's todo again", t.ID, runErr)
+	}
+	if runErr != nil && !attach {
+		return "", fmt.Errorf("#%d's agent didn't start on %s (%v): onctl board start %d tries again", t.ID, box, runErr, t.ID)
+	}
+	return box, nil
 }
 
 var boardDoneCmd = &cobra.Command{
@@ -183,7 +244,7 @@ var boardDoneCmd = &cobra.Command{
 
 func init() {
 	boardAddCmd.Flags().StringVar(&boardRepo, "repo", "", "the task's repository: owner/name, or an Azure DevOps repository's URL (default: this directory's GitHub origin)")
-	boardCmd.AddCommand(boardLsCmd, boardAddCmd, boardOpenCmd, boardDoneCmd)
+	boardCmd.AddCommand(boardLsCmd, boardAddCmd, boardStartCmd, boardOpenCmd, boardDoneCmd)
 	rootCmd.AddCommand(boardCmd)
 }
 

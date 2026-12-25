@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -223,6 +224,7 @@ func TestTUIBoardNewWithNoTask(t *testing.T) {
 	line := strings.Join(sessionArgs("o/r", "r-calm-otter-1a2b", ""), " ")
 	assert.Contains(t, line, "agent --repo o/r")
 	assert.Contains(t, line, "--box r-calm-otter-1a2b")
+	assert.Contains(t, line, "--detach", "the Board starts a session; enter on it attaches")
 	assert.NotContains(t, line, "--prompt", "nothing to ask the agent: it waits for you")
 	assert.Contains(t, strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix it"), " "), "--prompt fix it")
 }
@@ -266,7 +268,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 	next, more = m.Update(tuiClaudeDoneMsg{repo: "#1", box: task.Box, item: 1})
 	m = deliver(t, next.(tuiModel), more)
 	assert.False(t, m.flashErr, m.flash)
-	assert.Contains(t, m.flash, "left #1's agent")
+	assert.Contains(t, m.flash, "#1's agent is working: enter goes to it")
 	assert.Equal(t, board.Working, loadTasks(t, path)[0].State)
 }
 
@@ -453,7 +455,7 @@ func TestBoardCommands(t *testing.T) {
 	boardRepo = "o/r"
 	t.Cleanup(func() { boardRepo = "" })
 	out := captureStdout(t, func() { require.NoError(t, boardAddCmd.RunE(boardAddCmd, []string{"fix", "the", "test"})) })
-	assert.Contains(t, out, "Added #1 on o/r. onctl board open 1 starts it.")
+	assert.Contains(t, out, "Added #1 on o/r. onctl board start 1 starts it.")
 	out = captureStdout(t, func() { require.NoError(t, boardDoneCmd.RunE(boardDoneCmd, []string{"#1"})) })
 	assert.Contains(t, out, "#1 is done.")
 	assert.Equal(t, board.Done, loadTasks(t, path)[0].State)
@@ -474,10 +476,10 @@ func TestSessionArgs(t *testing.T) {
 	t.Setenv(envTUIAgent, agentOpenCode)
 	args := sessionArgs("o/r", "r-fix-1a2b", "fix the bug", "--pr", "7")
 	line := strings.Join(args, " ")
-	assert.NotContains(t, args, "--detach")
+	assert.Contains(t, args, "--detach", "starting is one action, attaching another: enter on the session")
 	assert.NotContains(t, args, "-p")
 	assert.Contains(t, line, "agent --repo o/r --pr 7")
-	assert.Contains(t, line, "--box r-fix-1a2b --mux herdr --prompt fix the bug"+boxrun.PRInstruction)
+	assert.Contains(t, line, "--box r-fix-1a2b --detach --mux herdr --prompt fix the bug"+boxrun.PRInstruction)
 	assert.Contains(t, line, "--agent opencode")
 
 	// The multiplexer Settings name, tmux: the session runs in it, and
@@ -595,4 +597,30 @@ func TestCheckContinue(t *testing.T) {
 	assert.NoError(t, checkContinue())
 	claudePrompt = "do it again"
 	assert.ErrorContains(t, checkContinue(), "--prompt")
+}
+
+// Starting and attaching are two actions: what `onctl board start` and
+// `open` do with a task depends only on what is on its box. A todo task
+// gets a new box; one whose agent is working is attached to, and start
+// leaves it alone.
+func TestBoardOpening(t *testing.T) {
+	useBoard(t)
+	todo, err := addBoardTask("o/r", "fix the flaky test")
+	require.NoError(t, err)
+	withRuns(t)
+	_, r, how, _, err := boardOpening(strconv.Itoa(todo.ID))
+	require.NoError(t, err)
+	assert.Nil(t, r)
+	assert.Equal(t, openNewBox, how)
+
+	require.NoError(t, startingTask(todo.ID, "r-fix-1a2b"))
+	withRuns(t, boxrun.Run{Box: "r-fix-1a2b", Repo: "o/r", Status: "working"})
+	task, r, how, _, err := boardOpening(strconv.Itoa(todo.ID))
+	require.NoError(t, err)
+	assert.Equal(t, "r-fix-1a2b", task.Box)
+	require.NotNil(t, r)
+	assert.Equal(t, openAttach, how)
+
+	_, _, _, _, err = boardOpening("99")
+	assert.Error(t, err)
 }

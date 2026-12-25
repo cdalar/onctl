@@ -92,14 +92,16 @@ is what the tui shows; `onctl agent` doesn't follow it.
 
 Tasks are on the Board, one file on this machine, `~/.onctl/board.json`,
 whatever the project: a task names its repository. Nothing of it is read from
-or written to GitHub or Azure DevOps. `onctl board open <id>` (or `enter` on
-the tui's Board) attaches to the task's agent, or starts one on a new box with
-the task as its first message.
+or written to GitHub or Azure DevOps. `onctl board start <id>` (or `enter` on a
+todo task in the tui's Board) starts the task's agent on a new box, with the
+task as its first message, and leaves it working. `onctl board open <id>` (or
+`enter` on a working task) attaches to it.
 
 ```bash
 onctl board                                        # the tasks
 onctl board add --repo owner/web "fix the login bug"
-onctl board open 3                                 # attach, or start and attach
+onctl board start 3                                # start its agent, don't attach
+onctl board open 3                                 # attach (started first if need be)
 onctl board done 3
 ```
 
