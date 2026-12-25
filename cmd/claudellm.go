@@ -337,6 +337,11 @@ func useRunModel(o *boxrun.Options, h *harness.Harness, unattended bool) error {
 	configureAfter(o, func(ctx context.Context, box *boxSSH) error {
 		out, err := box.OutputWith(ctx, llmSetupScript(s, a), strings.NewReader(s.boxKey()))
 		if err != nil {
+			// The script says why on stdout (fail in llmPickModel); its
+			// "exit status 3" alone wouldn't tell you.
+			if why := strings.TrimSpace(string(out)); why != "" {
+				return fmt.Errorf("setting %s up for the LLM at %s: %s", a.Title, s.Base, why)
+			}
 			return fmt.Errorf("setting %s up for the LLM at %s: %w", a.Title, s.Base, err)
 		}
 		if progress != nil {
@@ -392,7 +397,7 @@ func instruct(o *boxrun.Options, note string) {
 
 // llmSetupScript finds the server's model from the box, with its key on
 // stdin, and points the agent at it. It prints the model and its context
-// window. Exits 3 when there's no model to use, with why on stderr.
+// window. Exits 3 when there's no model to use, with why as its output.
 func llmSetupScript(s llmServer, a *boxrun.Agent) string {
 	script := `set -e
 llm=` + boxrun.ShellQuote(s.Base) + `
@@ -410,18 +415,21 @@ ask() { printf 'Authorization: Bearer %s\n' "${key:-` + llmNoKey + `}" | curl -f
 
 // llmPickModel settles model -- the one the server has, when none is named
 // -- and window, its context: vLLM says it with the model, llama-server in
-// /props (one slot's share).
-const llmPickModel = `if models=$(ask /v1/models); then
+// /props (one slot's share). fail says why on stdout, which is all of the
+// script's output a box's run keeps (useRunModel puts it in its error),
+// and exits 3.
+const llmPickModel = `fail() { echo "$*"; exit 3; }
+if models=$(ask /v1/models); then
   if [ -z "$model" ]; then
     if [ "$(printf '%s' "$models" | jq '.data | length')" != 1 ]; then
-      echo "the LLM at $llm serves these models; pick one with --llm-model: $(printf '%s' "$models" | jq -r '[.data[].id] | join(", ")')" >&2; exit 3
+      fail "the LLM at $llm serves these models; pick one with --llm-model: $(printf '%s' "$models" | jq -r '[.data[].id] | join(", ")')"
     fi
     model=$(printf '%s' "$models" | jq -r '.data[0].id')
   elif ! printf '%s' "$models" | jq -e --arg m "$model" 'any(.data[]; .id == $m)' >/dev/null; then
-    echo "the LLM at $llm doesn't serve $model, only: $(printf '%s' "$models" | jq -r '[.data[].id] | join(", ")')" >&2; exit 3
+    fail "the LLM at $llm doesn't serve $model, only: $(printf '%s' "$models" | jq -r '[.data[].id] | join(", ")')"
   fi
 else
-  echo "the LLM didn't answer at $llm/v1/models" >&2; exit 3
+  fail "the LLM didn't answer at $llm/v1/models"
 fi
 window=$(printf '%s' "$models" | jq -r --arg m "$model" 'first(.data[] | select(.id == $m) | .max_model_len // empty)')
 [ -n "$window" ] || window=$(ask /props 2>/dev/null | jq -r '(.default_generation_settings.n_ctx / (.total_slots // 1)) | floor' 2>/dev/null) || window=

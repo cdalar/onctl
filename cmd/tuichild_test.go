@@ -52,3 +52,20 @@ func TestChildEnv(t *testing.T) {
 		t.Errorf("childEnv without a terminal = %v, want it unchanged", got)
 	}
 }
+
+// What the Board says about a failed start is the command's own error,
+// not main's log line around it: the reason is what you act on.
+func TestClaudeFailureIsTheReason(t *testing.T) {
+	stderr := "the LLM didn't answer at https://llm:8080/v1/models\n" +
+		"2026/12/19 06:05:59 setting Claude up for the LLM at https://llm:8080: the LLM didn't answer at https://llm:8080/v1/models\n"
+	want := "setting Claude up for the LLM at https://llm:8080: the LLM didn't answer at https://llm:8080/v1/models"
+	if got := claudeFailure(stderr, errors.New("exit status 1")); got != want {
+		t.Fatalf("claudeFailure = %q, want %q", got, want)
+	}
+	if got := claudeFailure("", errors.New("exit status 1")); got != "exit status 1" {
+		t.Fatalf("claudeFailure with no stderr = %q, want the error", got)
+	}
+	if got := claudeFailure("Error: no such repo\nUsage: ...", nil); got != "no such repo" {
+		t.Fatalf("claudeFailure = %q, want cobra's error", got)
+	}
+}
