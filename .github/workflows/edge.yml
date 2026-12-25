@@ -19,16 +19,19 @@ permissions:
   contents: read
 
 jobs:
+  # Builds and publishes in one job: as two, the second waited for a runner
+  # and for the archives to go up and come down again, some 15 s of every
+  # edge build.
   build:
     runs-on: ubuntu-latest
-    # Cancelling a stale build as soon as a newer push starts avoids
-    # building artifacts nobody will publish. Safe to
-    # cancel here because build never touches the shared `edge` release --
-    # unlike the publish job below, an interrupted build leaves nothing
-    # half-done on GitHub.
+    permissions:
+      contents: write
+    # Not cancelled by a newer push: `gh release upload` and `edit` are
+    # separate API calls, and a run killed between them leaves the edge
+    # release half-updated. A newer push waits for the running one instead
+    # (and replaces any other that is waiting), then publishes over it.
     concurrency:
-      group: edge-build
-      cancel-in-progress: true
+      group: edge-publish
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,42 +51,6 @@ jobs:
         # can't drift; edge's version is the next patch after the latest
         # vX.Y.Z tag, plus -edge.
         run: scripts/release-build.sh edge
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: edge-dist
-          path: |
-            dist/*.tar.gz
-            dist/*.zip
-            dist/checksums.txt
-          retention-days: 1
-
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    # `gh release create` with assets is 3 separate API calls under the hood
-    # (create the release as a draft + tag, upload assets, then publish) --
-    # confirmed in `gh release create --help`. A draft release has no real
-    # git tag until that last call lands, so an interrupted run leaves
-    # `edge` stuck as an untagged draft and get-edge.sh 404s. That used to
-    # happen here because this step shared the build job's cancel-in-progress
-    # group: a second push would kill a run mid-upload. Publish now runs as
-    # its own job in its own group with cancel-in-progress left at its
-    # default (false), so a run that reaches this job always finishes it --
-    # concurrent publishes queue instead of cancelling each other. Two full
-    # publishes back-to-back just means the newer one's delete+recreate wins
-    # last, which is what we want anyway.
-    concurrency:
-      group: edge-publish
-    steps:
-      - name: Download build artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: edge-dist
-          path: dist
 
       - name: Update the rolling edge release in place
         # Moved, not recreated: deleting and recreating the release on
@@ -119,6 +86,17 @@ jobs:
             gh release create edge dist/*.tar.gz dist/*.zip dist/checksums.txt --repo "$repo" \
               --target "${{ github.sha }}" --title "$title" --notes "$notes" --prerelease
           fi
+
+      - name: Upload build artifacts
+        # For the image job; after publishing, which nobody should wait on it for.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: edge-dist
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+          retention-days: 1
 
   # The same build on Docker Hub, as release-image.yml does for releases:
   # cdalar/onctl:edge, and :vX.Y.Z-edge for the release it leads up to.

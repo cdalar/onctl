@@ -18,7 +18,8 @@
 # Signing and publishing are the workflows' (gpg, gh release).
 set -euo pipefail
 
-cd "$(git rev-parse --show-toplevel)"
+root=$(git rev-parse --show-toplevel)
+cd "$root"
 
 targets="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64"
 out=dist
@@ -50,7 +51,8 @@ mkdir -p "$out"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
-for target in $targets; do
+build() {
+  local target=$1 os arch name bin dir
   os=${target%/*} arch=${target#*/}
   name="onctl-${os}-${arch}"
   bin=onctl
@@ -60,11 +62,22 @@ for target in $targets; do
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -ldflags "$ldflags" -o "$dir/$bin" .
   cp LICENSE README.md "$dir/"
   if [ "$os" = windows ]; then
-    (cd "$dir" && zip -q -X "$OLDPWD/$out/$name.zip" LICENSE README.md "$bin")
+    (cd "$dir" && zip -q -X "$root/$out/$name.zip" LICENSE README.md "$bin")
   else
     tar -czf "$out/$name.tar.gz" -C "$dir" LICENSE README.md "$bin"
   fi
   echo "  $out/$name"
+}
+
+# All at once: one after another, six builds were most of the minutes
+# between a merge and its edge build.
+pids=()
+for target in $targets; do
+  build "$target" &
+  pids+=($!)
+done
+for pid in "${pids[@]}"; do
+  wait "$pid"
 done
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
