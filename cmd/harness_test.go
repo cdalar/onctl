@@ -214,20 +214,20 @@ func TestUseHarness(t *testing.T) {
 	var said bytes.Buffer
 
 	o := boxrun.Options{Progress: &said}
-	h, err := useHarness(ctx, "", false, &o)
+	h, err := useHarness(ctx, "", &o)
 	require.NoError(t, err)
 	assert.Nil(t, h)
-	assert.Nil(t, o.Configure, "an attended run with nothing named gets no harness")
+	assert.Nil(t, o.Configure, "a run with nothing named gets no harness")
 
-	h, err = useHarness(ctx, "", true, &o)
+	h, err = useHarness(ctx, harness.PROnly, &o)
 	require.NoError(t, err)
 	require.NotNil(t, h)
 	assert.Equal(t, "pr-only (o/h@main 0123456)", h.Label)
 	assert.NotNil(t, o.Configure)
-	assert.Contains(t, said.String(), "An unattended run gets the pr-only (o/h@main 0123456) harness")
+	assert.Empty(t, said.String(), "asked for by name: nothing to say")
 
 	o = boxrun.Options{}
-	_, err = useHarness(ctx, "nope", false, &o)
+	_, err = useHarness(ctx, "nope", &o)
 	assert.ErrorContains(t, err, "--harness nope")
 	assert.Nil(t, o.Configure)
 }

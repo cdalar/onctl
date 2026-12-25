@@ -167,14 +167,16 @@ func TestModelIsAnnounced(t *testing.T) {
 
 	var said bytes.Buffer
 	o := boxrun.Options{Progress: &said}
-	require.NoError(t, useModel(&o, h, claudeModelFlags(), true))
+	require.NoError(t, useModel(&o, h, claudeModelFlags()))
+	assert.Empty(t, said.String(), "said when a new session starts, not on every attach")
+	_, err = o.NewSession(context.Background())
+	require.NoError(t, err)
 	assert.Equal(t, "Model: haiku (harness "+h.Label+"'s managed-settings.json); effort: high (your Claude settings)\n", said.String())
 
 	said.Reset()
 	claudeModelFlag = "sonnet"
 	o = boxrun.Options{Progress: &said}
-	require.NoError(t, useModel(&o, nil, claudeModelFlags(), false))
-	assert.Empty(t, said.String(), "an attended run says it when a new session starts")
+	require.NoError(t, useModel(&o, nil, claudeModelFlags()))
 	_, err = o.NewSession(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "Model: sonnet (--model); effort: high (your Claude settings)\n", said.String())
