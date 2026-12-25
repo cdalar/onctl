@@ -72,7 +72,6 @@ It holds a `project.yaml` listing the code repositories, and notes for agents
 ```bash
 onctl agent --project shop                    # a session on the whole project
 onctl agent --project shop --repo owner/web   # only this repository, and the notes
-onctl agent --project shop --task "..."       # unattended, to pull requests
 ```
 
 `shop` is looked up among the projects your GitHub account (`gh`) can reach:
@@ -233,8 +232,9 @@ until it's destroyed, where git and `curl` send it to that host only. To keep
 it off the box, use `--egress proxy` (`-p fc`), or Network `proxy` in the tui's Settings.
 
 The box has to reach the server, and both it and this machine have to trust
-the server's certificate (here, `SSL_CERT_FILE` can name it). `--issue` works
-with GitHub only for now.
+the server's certificate (here, `SSL_CERT_FILE` can name it). There is no `gh`
+for Azure DevOps, so a Board task tells the agent to open its pull request over
+the server's REST API.
 
 ## Detaching and coming back
 
@@ -290,7 +290,7 @@ were started in.
 
 Either way, the agent says what it is doing itself. onctl gives the box's
 Claude hooks, and OpenCode a plugin, that write `~/.boxctl/agent-status.json`
-on every change: working, blocked (a question or a permission for you), done
+on every change: working, blocked (a question for you), done
 (its turn ended). That is what `onctl agent ls` and the tui's Board show, so a
 session in tmux needs you on the Board too. Your own Claude hooks run programs
 on this machine and aren't copied to the box.
@@ -301,7 +301,7 @@ A run's box is deleted when Claude exits. To keep one around:
 
 ```bash
 onctl agent --keep                      # the project's own box, claude-<project>
-onctl agent --detach --prompt "..."     # start Claude, don't attach; the box stays
+onctl agent --detach                    # start Claude, don't attach; the box stays
 ```
 
 With `--keep`, the first run creates `claude-<project>` and puts the project
@@ -323,79 +323,61 @@ can work on one project without touching each other's files. `onctl agent ls
 --workspaces` lists them with their branch, whether Claude is running and when it last showed
 activity.
 
-## Unattended runs
+## Tasks the agent carries out without you
 
-With `--task`, Claude carries out a task with nobody attached:
+There is one kind of session: an agent working on a box, which you can attach
+to. What differs is how it starts.
+
+| You do | What happens |
+|---|---|
+| `onctl agent --repo owner/name` | a session starts with no first message, and you are attached |
+| `onctl board start 3`, or `enter` on a todo task in the tui's Board | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
+| `onctl board open 3`, or `enter` on a working task | you are attached to it |
 
 ```bash
-onctl agent --task "fix the flaky auth test"
-onctl agent --repo owner/name --task "fix the flaky auth test"
+onctl board add --repo owner/name "fix the flaky auth test"
+onctl board start 1                 # prints the box's name
+onctl agent status --wait <box>     # wait until the agent has stopped working
 ```
 
-- The run gets a new box of its own.
-- The repository is cloned onto a new branch. The repository is `--repo`, or
-  without it this directory's `origin` on GitHub.
-- Claude works until it pushes the branch and a pull request is opened. With
-  several `--repo`, one pull request is opened per repository it changed.
-- The command returns once the run is going. It prints the box's name and how
-  to follow the run.
+- The task gets a new box of its own, with the repository cloned onto a new
+  branch.
+- The agent works until it has pushed the branch and opened the pull request
+  itself.
+- No session asks for permission, attached or not: the box is the sandbox.
+  `blocked` means the agent has a question for you.
+- The agent has this machine's GitHub token in its environment, not on the
+  box's disk (`--github store` keeps it there instead), and the Claude login
+  `onctl agent login` saves ([Logging in](#logging-in)).
 
-The task's description needs at least three words.
-
-`--issue N` does the same for a GitHub issue. Claude reads the issue, and the
-pull request closes it. Add `--task` to give instructions on top:
-
-```bash
-onctl agent --repo owner/name --issue 12
-onctl agent --repo owner/name --issue 12 --task "keep the public API as it is"
-```
-
-`--pr N` works on an open pull request's own branch instead of a new one, and
-opens no new pull request. With `--task` the run is unattended, for example to
-fix its CI or address a review. Without `--task` you are attached:
+`--pr N` starts a session on an open pull request's own branch instead of a new
+one, on a box of its own, for example to fix its CI or address a review. It
+takes one repository:
 
 ```bash
-onctl agent --repo owner/name --pr 7 --task "make CI pass"
 onctl agent --repo owner/name --pr 7
 ```
 
-`--issue` and `--pr` take one repository.
-
-These runs need two things:
-
-- A GitHub token: this terminal's, `ONCTL_GITHUB_TOKEN` or `gh`'s login, else
-  one onctl asks you for. It is in the agent's environment, not on the box's
-  disk (`--github store` keeps it there instead).
-- For an unattended run, a Claude login from this terminal:
-  `CLAUDE_CODE_OAUTH_TOKEN`, the token `onctl agent login` saves
-  ([Logging in](#logging-in)), or `ANTHROPIC_API_KEY`.
-
-### Following a run
+### Following a session
 
 ```bash
-onctl agent status <box>            # how the task is going
-onctl agent status --wait <box>     # wait for it to finish
-onctl agent logs <box>              # what Claude said and did
-onctl agent logs -f <box>           # keep following until the run ends
-onctl agent evidence <box>          # fetch the run's screenshots and recordings
+onctl agent status <box>            # what the agent is doing
+onctl agent status --wait <box>     # wait until it has stopped working
+onctl agent evidence <box>          # fetch the session's screenshots and recordings
 ```
 
-`onctl agent status <box>` prints the box's state, how its task is going, when
-that last changed, its branch and its pull request. It reads what the box
-reports to the service, so it works on a paused box too. A VM of another
-provider is asked over ssh, so it has to be running. With `--wait` it waits for
-the task to finish, then exits 0 if the task is done and 1 if it failed. It also
-exits 1, without waiting further, when the box is paused or stopped before the
-task finished:
+`onctl agent status <box>` prints what [`onctl agent ls`](#listing-sessions)
+and the Board show for the session: its repository, what the agent is doing and
+when that last changed, its branch and its pull request. With `--wait` it waits
+while the agent is working, or hasn't been asked anything yet, then exits 0 if
+there is a pull request and 1 if there is none:
 
 ```bash
-onctl agent status --wait goal-web-fix-login-a1b2 && echo done
+onctl board start 3 && onctl agent status --wait web-fix-login-a1b2 && echo done
 ```
 
-`onctl agent logs <box>` prints the status of the box's latest unattended run
-(running, done or failed, and the pull request's URL), then its log, one step
-per line. `--raw` prints Claude's JSON lines instead. `-f` keeps following the
-log until the run ends.
+It also exits 1 when the agent is `blocked` on a question, or the box is paused.
+To see what the agent said and did, attach.
 
 `onctl agent evidence <box> [dir]` copies the box's `/root/evidence/` (the
 screenshots and recordings a run leaves there) into `./evidence/<box>/`, or
@@ -418,9 +400,9 @@ audit:
 
 | `event` | When | Besides who, host, run, box, repositories and branch |
 |---|---|---|
-| `run.start` | before the agent starts | `task`, `issue`, `pr`, `llm`, `egress` |
+| `run.start` | before the agent starts | `task` (a Board task's first message), `pr`, `llm`, `egress` |
 | `run.command` | one per command or other tool the agent used | `tool`, `command`, and `failed` if it failed |
-| `run.end` | after them | `status`, `pr_urls`, how many `commands`, `error` |
+| `run.end` | after them | how many `commands`, `error` |
 
 ```bash
 jq -r 'select(.event=="run.command") | [.box, .tool, .command] | @tsv' /var/log/onctl/audit.jsonl
@@ -428,13 +410,11 @@ jq -r 'select(.event=="run.command") | [.box, .tool, .command] | @tsv' /var/log/
 
 - `user` is who ran onctl, and `sudo_user` who ran `sudo`.
 - A run that can't be recorded doesn't start.
-- The commands are on the box until `onctl agent status` sees a `--task` run
-  finished, or onctl destroys the box: that is when they, and `run.end`, are
-  written (`time` is that moment). If the box can't be read then, because it's
-  paused, say, `run.end` has the reason in `error`.
-- An attended session is recorded when its box is destroyed: Claude Code's
-  commands, but not OpenCode's. A box on `-p boxes` that `onctl agent` deletes
-  itself gets no `run.end`.
+- The commands are on the box until onctl destroys it: that is when they, and
+  `run.end`, are written (`time` is that moment). If the box can't be read
+  then, because it's paused, say, `run.end` has the reason in `error`.
+- Claude Code's commands are recorded, but not OpenCode's. A box on `-p boxes`
+  that `onctl agent` deletes itself gets no `run.end`.
 - The commands are what the box says. The agent is root there and could change
   its own log. Under `--egress proxy`, sandbox-proxy's audit log has every
   request the box made, with the box's name as `sandbox`, and the box can't
@@ -461,7 +441,7 @@ unless you give `-p` or set `ONCTL_CLOUD`.
 | `REPO` | the repository |
 | `BOX` | the session's box |
 | `TASK` | the Board task it works on (`#14`), or `-` for none |
-| `STATE` | what its agent is doing, as its box reports: `working`, `blocked` or `done` (both wait for you), or how an unattended run ended; `paused` or `dead` when its box isn't running, `stopped` when only the agent isn't |
+| `STATE` | what its agent is doing, as its box reports: `working`, `blocked` or `done` (both wait for you); `paused` or `dead` when its box isn't running, `stopped` when only the agent isn't |
 | `AGE` | how long ago its box was made |
 
 ## Harnesses
@@ -472,8 +452,8 @@ run one:
 ```bash
 onctl agent --harness ./my-rules           # a directory
 onctl agent --harness docs-only            # yours: ~/.onctl/harness/docs-only
-onctl agent --task "..." --harness pr-only # from the harness repository
-onctl agent --task "..." --harness none    # no harness
+onctl agent --harness pr-only              # from the harness repository
+onctl agent --harness none                 # no harness
 onctl harness ls                            # the harnesses you can name
 ```
 
@@ -504,11 +484,10 @@ variable wins. A harness fetched from the repository is cached in
 Without `--harness`:
 
 - `~/.onctl/harness/default` is used when it exists.
-- Otherwise a `--task` or `--issue` run gets `pr-only`: open a pull request,
-  never merge. Any other run gets no harness.
-
-A harness that holds only a `model.json` has no rules. A `--task` or `--issue`
-run with such a harness also gets `pr-only`.
+- Otherwise the run gets no harness. `pr-only` (open a pull request, never
+  merge) is one to name for tasks the agent carries out without you: with
+  `--harness`, or as Rules in the tui's Settings, which the Board's tasks
+  use.
 
 `onctl harness ls` lists your harnesses first, then the harness repository's
 that yours do not shadow. `-o json` prints them as JSON. It needs no provider
@@ -527,7 +506,7 @@ Without that file the description is the first line of the harness's
 
 ```bash
 onctl agent --model opus --effort high
-onctl agent --task "fix the flaky auth test" --model sonnet
+onctl agent --repo owner/name --model sonnet
 ```
 
 The efforts are `low`, `medium`, `high`, `xhigh` and `max`. Any other value is
@@ -596,15 +575,12 @@ onctl agent [flags] [-- agent-args...]
       --dir string         project directory (default: the git repository, or directory, you're in)
       --project string     work on a project: its project repository (owner/name-project) and the repositories its project.yaml lists
   -R, --repo strings       GitHub repository (owner/name) to clone on a box of its own; repeat or comma-separate for several
-      --task string        a task for Claude to carry out unattended, ending in a pull request
-      --issue int          number of a GitHub issue for Claude to resolve unattended
       --pr int             work on this open pull request's branch instead of a new one
       --harness string     rules for Claude on the box: a directory, a name[@ref], or none
       --model string       model for the run
       --effort string      effort for the run: low, medium, high, xhigh or max
   -w, --workspace string   work in a workspace of its own, in parallel: a worktree and Claude on the box
       --own-box            with --workspace: a box of its own instead of a worktree
-      --prompt string      first message for a newly started Claude
   -f, --force              copy a project directory even if it isn't a git repository
   -d, --detach             start Claude on the box without attaching to it
       --handoff string     continue this local Claude Code session (its ID) on the box
@@ -654,8 +630,7 @@ The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.
 | `onctl agent ls` | list every live session ([Listing sessions](#listing-sessions)); `--workspaces` lists this project's workspaces ([Several workspaces at once](#several-workspaces-at-once)) |
 | `onctl agent fetch` | fetch the box's branches and uncommitted work as `box/*` ([Getting the work back](#getting-the-work-back)) |
 | `onctl agent push [refspec...]` | push local commits to the project on its box |
-| `onctl agent status <box>` | show how an unattended run is going ([Following a run](#following-a-run)) |
-| `onctl agent logs <box>` | show the log of an unattended run |
+| `onctl agent status <box>` | show what the agent on a box is doing; `--wait` waits until it has stopped working ([Following a session](#following-a-session)) |
 | `onctl agent evidence <box> [dir]` | fetch a run's `/root/evidence/` from its box |
 
 :::tip From the TUI

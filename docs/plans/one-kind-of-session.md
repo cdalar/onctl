@@ -1,6 +1,6 @@
 # One kind of session
 
-Status: decided 2026-12-25; steps 1 to 4 built.
+Status: done 2026-12-25 (#1711 to #1715, and the docs).
 
 ## Context
 

@@ -124,7 +124,7 @@ var settingGroups = []settingGroup{
 			chooseSetting("name", "Which coding agent runs on a box?", agentClaude, agentOpenCode)),
 		agentRow("mux", "Multiplexer", "herdr",
 			chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
-		agentRow("harness", "Rules", "default (~/.onctl/harness/default, else pr-only for a task)",
+		agentRow("harness", "Rules", "default (~/.onctl/harness/default, else none)",
 			askSetting("harness", "The rules on the box: none, pr-only, a harness name or a directory")),
 		agentRow("agentBin", "Agent binary", "- (installed on the box)",
 			askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
