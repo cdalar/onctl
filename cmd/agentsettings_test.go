@@ -89,7 +89,7 @@ func TestSaveAgentSettingKeepsTheFile(t *testing.T) {
 	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 	text := string(b)
-	for _, want := range []string{"# ---- Hetzner Cloud ----", "# datacenter location", "#   harnessRepo: boxctl-io/harnesses", "agent:\n  llmBaseURL: http://10.0.0.1:8080"} {
+	for _, want := range []string{"# ---- Hetzner Cloud ----", "# datacenter location", "#   harnessRepo: cdalar/onctl-harnesses", "agent:\n  llmBaseURL: http://10.0.0.1:8080"} {
 		assert.Contains(t, text, want)
 	}
 	var f map[string]any

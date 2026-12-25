@@ -464,7 +464,7 @@ func TestBoardCommands(t *testing.T) {
 	out = captureStdout(t, func() { require.NoError(t, boardList()) })
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	require.Len(t, lines, 2)
-	assert.Equal(t, []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR", "RULES"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR", "HARNESS"}, strings.Fields(lines[0]))
 	assert.Equal(t, []string{"1", "fix", "the", "test", "o/r", "done", "-", "-", "merge"}, strings.Fields(lines[1]), "--harness is the task's own rules")
 
 	assert.Error(t, boardDoneCmd.RunE(boardDoneCmd, []string{"9"}), "no such task")
@@ -543,7 +543,7 @@ func TestBoardRulesKey(t *testing.T) {
 	m, cmd := press(t, m, "enter")
 	m = deliver(t, m, cmd)
 	assert.Equal(t, "merge", loadTasks(t, path)[0].Harness)
-	assert.Equal(t, "merge", m.rows()[0].cells[6], "the Board says which rules a task has")
+	assert.Equal(t, "merge", m.rows()[0].cells[6], "the Board says which harness a task has")
 
 	m, _ = press(t, m, "down")
 	m, _ = press(t, m, "h")

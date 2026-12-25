@@ -35,10 +35,10 @@ var boardView = &tableView{
 	name:     "board",
 	title:    "Board",
 	resource: "board",
-	columns:  []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR", "RULES"},
+	columns:  []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR", "HARNESS"},
 	stateCol: 3,
 	empty:    "Nothing on the board. Press n to add a task.",
-	hotkeys:  []hotkey{{"enter", "open"}, {"n", "new"}, {"h", "rules"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
+	hotkeys:  []hotkey{{"enter", "open"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		for _, t := range m.tasks {
@@ -226,9 +226,9 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		return next, cmd, true
 	case "h":
 		if t.Box != "" {
-			return m, m.fail("#%d has its box already: its agent got its rules when it started", t.ID), true
+			return m, m.fail("#%d has its box already: its agent got its harness when it started", t.ID), true
 		}
-		next, cmd = m.askText(taskForRules, strconv.Itoa(t.ID), "The rules for this task's agent: none, pr-only, a harness name or a directory (empty: Settings' Rules)")
+		next, cmd = m.askText(taskForRules, strconv.Itoa(t.ID), "The harness for this task's agent: none, pr-only, pr-merge, another's name or a directory (empty: Settings' Harness)")
 		nm := next.(tuiModel)
 		nm.task.SetValue(t.Harness)
 		nm.task.CursorEnd()
@@ -398,8 +398,8 @@ func taskStartDone(item int, box, failure string) tea.Cmd {
 //
 // A task's agent works with nobody watching, permissions off, so it gets
 // the pr-only harness (pull request, never merge) unless you chose its
-// rules yourself: the task's own (rules), Settings' Rules, "none"
-// included, or a default harness. The task's win over Settings'.
+// harness yourself: the task's own (rules), Settings' Harness, "none"
+// included, or a default harness. The task's wins over Settings'.
 func sessionArgs(repo, box, first, rules string, extra ...string) []string {
 	args := tuiChildArgs(append([]string{"agent", "--repo", repo}, extra...)...)
 	args = append(args, "--box", box, "--detach")

@@ -37,7 +37,7 @@ actions:
 # claude:
 #   model: opus                     # model of a run (--model, ONCTL_CLAUDE_MODEL); default: your Claude settings
 #   effort: high                    # effort of a run: low, medium, high, xhigh or max (--effort, ONCTL_CLAUDE_EFFORT)
-#   harnessRepo: boxctl-io/harnesses # repository harness names come from (ONCTL_HARNESS_REPO)
+#   harnessRepo: cdalar/onctl-harnesses # repository harness names come from (ONCTL_HARNESS_REPO)
 
 # ---- The coding agent (onctl agent; the tui's Settings writes these) ----
 # Each is overridden by its environment variable, then by its flag. The LLM

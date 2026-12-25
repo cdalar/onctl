@@ -476,7 +476,7 @@ A harness directory can hold:
   `pr-only@v1`;
 - `none`, for no harness.
 
-The harness repository is `boxctl-io/harnesses`. To use another, set
+The harness repository is `cdalar/onctl-harnesses`. To use another, set
 `ONCTL_HARNESS_REPO=owner/name`, or `claude.harnessRepo` in `onctl.yaml`. The
 variable wins. A harness fetched from the repository is cached in
 `~/.onctl/harness-cache`.
@@ -485,13 +485,18 @@ Without `--harness`:
 
 - `~/.onctl/harness/default` is used when it exists.
 - Otherwise a Board task gets `pr-only`: open a pull request, never merge. Its
-  agent works with nobody watching and without asking for permission. Rules
+  agent works with nobody watching and without asking for permission. Harness
   `none` in the tui's Settings turns that off.
 - Any other session gets no harness.
 
-A task can have rules of its own, which win over Settings': `h` on a todo task
-in the Board, or `onctl board add --harness <name>`. The Board's `RULES` column
-shows them.
+A task can have a harness of its own, which wins over Settings': `h` on a todo
+task in the Board, or `onctl board add --harness <name>`. The Board's `HARNESS`
+column shows it. With `pr-merge` the agent merges its own pull request once the
+checks pass:
+
+```bash
+onctl board add --repo owner/name --harness pr-merge "bump the linter"
+```
 
 `onctl harness ls` lists your harnesses first, then the harness repository's
 that yours do not shadow. `-o json` prints them as JSON. It needs no provider
