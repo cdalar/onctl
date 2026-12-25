@@ -69,15 +69,23 @@ build() {
   echo "  $out/$name"
 }
 
-# All at once: one after another, six builds were most of the minutes
-# between a merge and its edge build.
-pids=()
-for target in $targets; do
-  build "$target" &
-  pids+=($!)
-done
-for pid in "${pids[@]}"; do
-  wait "$pid"
+# Two at a time. One after another, six builds were most of the minutes
+# between a merge and its edge build; all six at once ran GitHub's runner
+# out of memory when the build cache was cold, and it killed the script
+# (exit 143) on every push.
+set -- $targets
+while [ $# -gt 0 ]; do
+  build "$1" &
+  first=$!
+  second=
+  if [ $# -gt 1 ]; then
+    build "$2" &
+    second=$!
+  fi
+  wait "$first"
+  [ -z "$second" ] || wait "$second"
+  shift
+  [ $# -eq 0 ] || shift
 done
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
