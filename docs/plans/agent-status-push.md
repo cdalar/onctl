@@ -1,6 +1,7 @@
 # Agent status: the box says it, onctl listens
 
-Status: step 1 and 1b built, 2026-12-17; steps 2 and 3 to come.
+Status: step 1 and 1b built, 2026-12-17; the vsock stream for `-p fc`
+(below) built 2026-12-25; steps 2 and 3 to come for the other providers.
 
 ## Problem
 
@@ -125,12 +126,28 @@ report too and the server path stops asking any box over ssh. That
 closes the open item in [control-plane-interface.md](control-plane-interface.md):
 "It goes once attended runs report herdr's status too".
 
+### Built first: the stream over vsock, on `-p fc`
+
+A Firecracker box has a vsock device, so its stream needs no ssh. The
+box listens on vsock port 1025 (`socat`, started when the session is set
+up) and runs `onctl-status-watch` for each connection: `StatusScript`'s
+output now, again within a second of the agent's or an unattended run's
+status changing, and every 15 seconds for what has no file to watch.
+
+The connection still goes out from onctl: it connects to the box's
+vsock socket on the host and asks for the port (`ProviderFC.DialGuest`),
+so nothing on the host has to be listening while no Board is open, and a
+Board that has just started gets the status at once.
+`controlplane.Streams` keeps one stream per box; `Polled` uses what a
+box said last and asks over ssh only the boxes without a stream (made
+before this, rebooted since, or on another provider). The tui refreshes
+when a box says something new instead of waiting for its tick.
+
 ### Not now
 
-- A vsock listener in `onctl host-agent` for fc/ch on the same host. The
-  stream covers them already, over ssh to the guest. A host-local socket
-  is an optimisation for many boxes on one host, and can come later
-  behind the same `Streamed` interface.
+- The same for `-p ch`: Cloud Hypervisor has the same vsock device and
+  host socket (`--vsock cid=3,socket=...`), but onctl's ch provider
+  doesn't attach one yet.
 
 ## Steps
 

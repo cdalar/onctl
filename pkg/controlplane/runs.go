@@ -35,6 +35,9 @@ type Polled struct {
 	// boxes the CLI never touched.
 	Ours    func(name string) (repo string, ok bool)
 	Connect Connect
+	// Streams, when set, is where a running box's status comes from
+	// while it has a stream there; the others are asked over ssh.
+	Streams *Streams
 }
 
 func (p *Polled) List(ctx context.Context) ([]run.Run, error) {
@@ -43,21 +46,32 @@ func (p *Polled) List(ctx context.Context) ([]run.Run, error) {
 		return nil, err
 	}
 	var names []string
-	var down []run.Run
+	var known []run.Run // from a stream, or paused or dead: not asked
 	repos := map[string]string{}
 	for _, b := range boxes {
 		repo, ok := p.Ours(b.Name)
 		switch {
 		case !ok:
 		case b.State == "running":
-			names = append(names, b.Name)
 			repos[b.Name] = repo
+			if p.Streams != nil {
+				if raw, ok := p.Streams.Latest(b.Name); ok {
+					if r, ok := run.ParseStatus(b.Name, raw); ok {
+						if !run.IsPRURL(r.PR, repo) {
+							r.PR = ""
+						}
+						known = append(known, r)
+					}
+					continue
+				}
+			}
+			names = append(names, b.Name)
 		case b.State == run.Paused || b.State == run.Dead:
 			// Its run can be continued: listed, and left as it is.
-			down = append(down, run.Run{Box: b.Name, Repo: repo, Status: b.State})
+			known = append(known, run.Run{Box: b.Name, Repo: repo, Status: b.State})
 		}
 	}
-	runs := append(pollAll(ctx, p.Connect, names, func(name string) run.Run { return run.Run{Box: name, Repo: repos[name]} }), down...)
+	runs := append(pollAll(ctx, p.Connect, names, func(name string) run.Run { return run.Run{Box: name, Repo: repos[name]} }), known...)
 	sortRuns(runs)
 	return runs, nil
 }

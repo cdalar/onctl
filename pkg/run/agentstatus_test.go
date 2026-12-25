@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bufio"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -163,5 +164,60 @@ func TestParseStatusAgentSays(t *testing.T) {
 	}
 	if !strings.Contains(StatusScript(), "agent=$(cat "+AgentStatusFile) {
 		t.Error("StatusScript doesn't read the agent's status")
+	}
+}
+
+// The Board stops asking a box over ssh once the box tells it: the stream
+// has to say the status when it is opened (the Board may have just
+// started) and again as soon as the agent's changes, not at the next
+// poll.
+func TestStatusWatchSaysAChangeAtOnce(t *testing.T) {
+	home, sh := statusBox(t)
+	// StatusScript reads /root's files, which only a box has: stand in for
+	// it with the part that changes here.
+	all := filepath.Join(home, ".boxctl", "bin", "onctl-status-all")
+	if err := os.WriteFile(all, []byte(`echo "dir=/root/web"; echo "agent=$(cat "$HOME/.boxctl/agent-status.json")"`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	watch := exec.Command("sh", filepath.Join(home, ".boxctl", "bin", "onctl-status-watch"))
+	watch.Env = append(os.Environ(), "HOME="+home)
+	out, err := watch.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := watch.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = watch.Process.Kill(); _ = watch.Wait() })
+
+	frames := make(chan string)
+	go func() {
+		var frame []string
+		lines := bufio.NewScanner(out)
+		for lines.Scan() {
+			if lines.Text() == StatusFrameEnd {
+				frames <- strings.Join(frame, "\n")
+				frame = nil
+				continue
+			}
+			frame = append(frame, lines.Text())
+		}
+	}()
+	next := func() string {
+		t.Helper()
+		select {
+		case raw := <-frames:
+			return raw
+		case <-time.After(5 * time.Second): // well before the 15 seconds it repeats itself after
+			t.Fatal("the stream said nothing")
+			return ""
+		}
+	}
+	if r, ok := ParseStatus("b", next()); !ok || r.Dir != "/root/web" || r.Said == "" {
+		t.Fatalf("on opening: %+v", r)
+	}
+	sh(`"$HOME/.boxctl/bin/onctl-status" blocked`)
+	if raw := next(); !strings.Contains(raw, `"status":"blocked"`) {
+		t.Fatalf("after the agent was blocked: %q", raw)
 	}
 }

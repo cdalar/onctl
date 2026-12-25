@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/json"
 	"errors"
@@ -407,6 +408,47 @@ func (p ProviderFC) vmDir(name string) string {
 
 func (p ProviderFC) metadataPath(name string) string {
 	return filepath.Join(p.vmDir(name), "metadata.json")
+}
+
+// DialGuest connects to port inside the microVM named name over its
+// vsock device, where something in the guest must be listening: no
+// network and no ssh. Firecracker's side of it is the Unix socket
+// VsockPath, which takes "CONNECT <port>" and answers "OK <port>".
+func (p ProviderFC) DialGuest(ctx context.Context, name string, port uint32) (net.Conn, error) {
+	vm, err := loadFCMetadata(p.metadataPath(name))
+	if err != nil {
+		return nil, err
+	}
+	if vm.VsockPath == "" {
+		return nil, fmt.Errorf("%s has no vsock device", name)
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", vm.VsockPath)
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := fmt.Fprintf(conn, "CONNECT %d\n", port); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	// A byte at a time: what follows the answer is the guest's.
+	var answer []byte
+	for b := make([]byte, 1); len(answer) < 64; answer = append(answer, b[0]) {
+		if _, err := conn.Read(b); err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("nothing on %s is listening on vsock port %d: %w", name, port, err)
+		}
+		if b[0] == '\n' {
+			break
+		}
+	}
+	if !strings.HasPrefix(string(answer), "OK ") {
+		_ = conn.Close()
+		return nil, fmt.Errorf("vsock port %d on %s: %s", port, name, strings.TrimSpace(string(answer)))
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return conn, nil
 }
 
 func (p ProviderFC) snapshotStatePath(name string) string {

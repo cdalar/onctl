@@ -369,7 +369,7 @@ func (s *Session) Prepare(ctx context.Context) error {
 			}
 		},
 		func() {
-			if err := s.Box.Run(ctx, AgentStatusSetupScript(), nil); err != nil {
+			if err := s.Box.Run(ctx, AgentStatusSetupScript()+StatusListenScript, nil); err != nil {
 				say(s.o.Progress, "warning: couldn't set up the agent's status on %s, so the Board won't see it: %v", s.Name, err)
 			}
 		},
