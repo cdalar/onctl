@@ -103,8 +103,8 @@ func TestTUIBoardShowsTheFile(t *testing.T) {
 
 	assert.Equal(t, "1 2 3 4", keys(m.rows()))
 	rows := m.rows()
-	assert.Equal(t, []string{"1", "fix the bug", "o/r", "todo", "-", "-"}, rows[0].cells, "the task's first line")
-	assert.Equal(t, []string{"2", "bump Go", "o/r", "waiting for you", "r-bump", "#5"}, rows[1].cells)
+	assert.Equal(t, []string{"1", "fix the bug", "o/r", "todo", "-", "-", "-"}, rows[0].cells, "the task's first line")
+	assert.Equal(t, []string{"2", "bump Go", "o/r", "waiting for you", "r-bump", "#5", "-"}, rows[1].cells)
 	assert.Equal(t, "box gone: enter starts a new one", rows[2].cells[3])
 	assert.Equal(t, "done", rows[3].cells[3])
 	assert.Equal(t, "3 tasks, 1 waiting", m.tileCount(homeTile{view: boardView}), "done isn't counted")
@@ -222,12 +222,12 @@ func TestTUIBoardNewWithNoTask(t *testing.T) {
 	assert.Equal(t, board.Task{ID: 1, Repo: "o/r", State: board.Todo, Created: tasks[0].Created}, *tasks[0])
 	assert.Equal(t, noTask, m.rows()[0].cells[1])
 
-	line := strings.Join(sessionArgs("o/r", "r-calm-otter-1a2b", ""), " ")
+	line := strings.Join(sessionArgs("o/r", "r-calm-otter-1a2b", "", ""), " ")
 	assert.Contains(t, line, "agent --repo o/r")
 	assert.Contains(t, line, "--box r-calm-otter-1a2b")
 	assert.Contains(t, line, "--detach", "the Board starts a session; enter on it attaches")
 	assert.NotContains(t, line, "--prompt", "nothing to ask the agent: it waits for you")
-	assert.Contains(t, strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix it"), " "), "--prompt fix it")
+	assert.Contains(t, strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix it", ""), " "), "--prompt fix it")
 }
 
 // enter on a task with no box: a new box named for the task, written
@@ -453,8 +453,8 @@ func TestBoardImportsBacklogs(t *testing.T) {
 // onctl board: add from the command line, list, done.
 func TestBoardCommands(t *testing.T) {
 	path := useBoard(t)
-	boardRepo = "o/r"
-	t.Cleanup(func() { boardRepo = "" })
+	boardRepo, boardHarness = "o/r", "merge"
+	t.Cleanup(func() { boardRepo, boardHarness = "", "" })
 	out := captureStdout(t, func() { require.NoError(t, boardAddCmd.RunE(boardAddCmd, []string{"fix", "the", "test"})) })
 	assert.Contains(t, out, "Added #1 on o/r. onctl board start 1 starts it.")
 	out = captureStdout(t, func() { require.NoError(t, boardDoneCmd.RunE(boardDoneCmd, []string{"#1"})) })
@@ -464,8 +464,8 @@ func TestBoardCommands(t *testing.T) {
 	out = captureStdout(t, func() { require.NoError(t, boardList()) })
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	require.Len(t, lines, 2)
-	assert.Equal(t, []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR"}, strings.Fields(lines[0]))
-	assert.Equal(t, []string{"1", "fix", "the", "test", "o/r", "done", "-", "-"}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR", "RULES"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{"1", "fix", "the", "test", "o/r", "done", "-", "-", "merge"}, strings.Fields(lines[1]), "--harness is the task's own rules")
 
 	assert.Error(t, boardDoneCmd.RunE(boardDoneCmd, []string{"9"}), "no such task")
 	assert.Error(t, boardDoneCmd.RunE(boardDoneCmd, []string{"x"}), "not a number")
@@ -475,7 +475,7 @@ func TestBoardCommands(t *testing.T) {
 func TestSessionArgs(t *testing.T) {
 	withAgentConfig(t)
 	t.Setenv(envTUIAgent, agentOpenCode)
-	args := sessionArgs("o/r", "r-fix-1a2b", "fix the bug", "--pr", "7")
+	args := sessionArgs("o/r", "r-fix-1a2b", "fix the bug", "", "--pr", "7")
 	line := strings.Join(args, " ")
 	assert.Contains(t, args, "--detach", "starting is one action, attaching another: enter on the session")
 	assert.NotContains(t, args, "-p")
@@ -486,7 +486,7 @@ func TestSessionArgs(t *testing.T) {
 	// The multiplexer Settings name, tmux: the session runs in it, and
 	// herdr isn't asked for as well.
 	require.NoError(t, saveAgentSetting("mux", "tmux"))
-	line = strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix the bug"), " ")
+	line = strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix the bug", ""), " ")
 	assert.Contains(t, line, "--mux tmux")
 	assert.NotContains(t, line, "--mux herdr")
 }
@@ -498,14 +498,17 @@ func TestSessionArgsGiveATaskPROnly(t *testing.T) {
 	withAgentConfig(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	rules := ""
 	harnessOf := func(first string) string {
-		args := sessionArgs("o/r", "r-fix-1a2b", first)
+		args := sessionArgs("o/r", "r-fix-1a2b", first, rules)
+		got := ""
 		for i, a := range args {
 			if a == "--harness" {
-				return args[i+1]
+				require.Empty(t, got, "one --harness: the last would win, whoever's it is")
+				got = args[i+1]
 			}
 		}
-		return ""
+		return got
 	}
 	assert.Equal(t, harness.PROnly, harnessOf("fix the bug"))
 	assert.Empty(t, harnessOf(""), "a session with no task is yours to drive: no rules unasked")
@@ -515,6 +518,36 @@ func TestSessionArgsGiveATaskPROnly(t *testing.T) {
 
 	require.NoError(t, saveAgentSetting("harness", harness.None))
 	assert.Equal(t, harness.None, harnessOf("fix the bug"), "none in Settings is a choice too")
+
+	// The task's own rules are for this task: they win over Settings',
+	// so one task can be let to merge while the others can't.
+	rules = "merge"
+	assert.Equal(t, "merge", harnessOf("fix the bug"))
+	assert.Equal(t, "merge", harnessOf(""))
+}
+
+// h on a todo task asks for its rules and writes them into the file; a
+// task with a box has an agent that got its rules already.
+func TestBoardRulesKey(t *testing.T) {
+	path := seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Working, Box: "r-bump"},
+	)
+	withRuns(t)
+	m := openBoard(t)
+	m, _ = press(t, m, "h")
+	require.True(t, m.tasking)
+	for _, r := range "merge" {
+		m, _ = press(t, m, string(r))
+	}
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, "merge", loadTasks(t, path)[0].Harness)
+	assert.Equal(t, "merge", m.rows()[0].cells[6], "the Board says which rules a task has")
+
+	m, _ = press(t, m, "down")
+	m, _ = press(t, m, "h")
+	assert.False(t, m.tasking, "its agent started with its rules")
 }
 
 // A pull request's number is read from GitHub's URLs and Azure DevOps'.
@@ -632,7 +665,7 @@ func TestCheckContinue(t *testing.T) {
 // leaves it alone.
 func TestBoardOpening(t *testing.T) {
 	useBoard(t)
-	todo, err := addBoardTask("o/r", "fix the flaky test")
+	todo, err := addBoardTask("o/r", "fix the flaky test", "")
 	require.NoError(t, err)
 	withRuns(t)
 	_, r, how, _, err := boardOpening(strconv.Itoa(todo.ID))

@@ -489,6 +489,10 @@ Without `--harness`:
   `none` in the tui's Settings turns that off.
 - Any other session gets no harness.
 
+A task can have rules of its own, which win over Settings': `h` on a todo task
+in the Board, or `onctl board add --harness <name>`. The Board's `RULES` column
+shows them.
+
 `onctl harness ls` lists your harnesses first, then the harness repository's
 that yours do not shadow. `-o json` prints them as JSON. It needs no provider
 and no login. A harness's description comes from its `harness.json`:

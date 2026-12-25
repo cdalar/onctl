@@ -595,7 +595,8 @@ func (m *tuiModel) pushHelp() {
 			"  enter takes you to the task's agent: attached to its box when that's there, else a new box with",
 			"  the task as the agent's first message, written into the file, and attached (herdr: ctrl-q",
 			"  detaches; the agent keeps working). n adds a task: pick its repo from the list, then type it, or",
-			"  leave it empty for a session with nothing asked of the agent yet. o opens the pull",
+			"  leave it empty for a session with nothing asked of the agent yet. h gives a todo task rules of",
+			"  its own (`onctl harness ls`, or none) in place of Settings' Rules. o opens the pull",
 			"  request the agent opened, which its box reports and the Board writes into the task; ctrl-d takes",
 			"  a task off the Board (asking first; its box stays, for :vms). Once the Board has been opened the",
 			"  boxes are polled on every refresh, and a desktop notification goes out when an agent starts waiting.")
