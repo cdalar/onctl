@@ -14,6 +14,7 @@ import (
 
 	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/controlplane"
+	"github.com/cdalar/onctl/pkg/harness"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
@@ -488,6 +489,32 @@ func TestSessionArgs(t *testing.T) {
 	line = strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix the bug"), " ")
 	assert.Contains(t, line, "--mux tmux")
 	assert.NotContains(t, line, "--mux herdr")
+}
+
+// A task's agent works unwatched with permissions off and your GitHub
+// token, so nothing but your own choice of rules takes "pull request,
+// never merge" away from it.
+func TestSessionArgsGiveATaskPROnly(t *testing.T) {
+	withAgentConfig(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	harnessOf := func(first string) string {
+		args := sessionArgs("o/r", "r-fix-1a2b", first)
+		for i, a := range args {
+			if a == "--harness" {
+				return args[i+1]
+			}
+		}
+		return ""
+	}
+	assert.Equal(t, harness.PROnly, harnessOf("fix the bug"))
+	assert.Empty(t, harnessOf(""), "a session with no task is yours to drive: no rules unasked")
+
+	require.NoError(t, os.MkdirAll(filepath.Join(home, boxrun.CLI.Dir, "harness", "default"), 0o755))
+	assert.Empty(t, harnessOf("fix the bug"), "your default harness is what the run picks itself")
+
+	require.NoError(t, saveAgentSetting("harness", harness.None))
+	assert.Equal(t, harness.None, harnessOf("fix the bug"), "none in Settings is a choice too")
 }
 
 // A pull request's number is read from GitHub's URLs and Azure DevOps'.
