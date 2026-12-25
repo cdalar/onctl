@@ -152,6 +152,6 @@ func taskStarted(o boxrun.Options) string {
 }
 
 func init() {
-	claudeCmd.Flags().StringVar(&claudeTask, "task", "", "a task for Claude to carry out unattended, ending in a pull request: its description, at least three words")
-	claudeCmd.Flags().IntVar(&claudeIssue, "issue", 0, "number of a GitHub issue for Claude to resolve unattended, ending in a pull request that closes it (one repository)")
+	claudeCmd.Flags().StringVar(&claudeTask, "task", "", "a task for the agent to carry out unattended, ending in a pull request: its description, at least three words")
+	claudeCmd.Flags().IntVar(&claudeIssue, "issue", 0, "number of a GitHub issue for the agent to resolve unattended, ending in a pull request that closes it (one repository)")
 }
