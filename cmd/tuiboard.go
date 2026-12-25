@@ -389,7 +389,7 @@ func sessionArgs(repo, box, first string, extra ...string) []string {
 		args = append(args, "--mux", "herdr") // the agent settings give it otherwise
 	}
 	if strings.TrimSpace(first) != "" {
-		args = append(args, "--prompt", first+boxrun.PRInstruction)
+		args = append(args, "--prompt", first+boxrun.PRInstructionFor(repo))
 	}
 	return append(args, tuiAgentArgs()...)
 }

@@ -19,9 +19,8 @@ import (
 
 // onctl agent --project owner/name-project: Claude works on a project --
 // its project repository (pkg/project) and the code repositories its
-// project.yaml lists, cloned side by side on the same new branch. Alone
-// it's an attended session, on the project's own box; with --task or
-// --issue an unattended run. Claude is told which notes to read, which
+// project.yaml lists, cloned side by side on the same new branch, in a
+// session on the project's own box. Claude is told which notes to read, which
 // are stale, and how to record what was learned. Which are stale is
 // worked out here, before a box exists, from GitHub: the repositories
 // aren't cloned anywhere yet. See docs/plans/projects.md.
@@ -218,18 +217,6 @@ func projectAttachHint(repos []string, box string) string {
 		return hint
 	}
 	return "onctl -p " + cloudProvider + " " + strings.TrimPrefix(hint, "onctl ")
-}
-
-// projectPrompt is what a task's prompt adds for the project repository
-// cloned at dir: targets are the task's repositories, cloned at
-// targetDirs.
-func projectPrompt(ctx context.Context, src projectSource, repo, dir string, targets, targetDirs []string) (string, error) {
-	sayCheckingNotes(repo)
-	ts, err := projectTargets(ctx, src, repo, targets, targetDirs)
-	if err != nil {
-		return "", err
-	}
-	return project.Prompt(repo, dir, ts), nil
 }
 
 // sayCheckingNotes says what a run does before its box is made, which

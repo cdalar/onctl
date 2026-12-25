@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -67,7 +68,7 @@ type auditEvent struct {
 	auditRun
 
 	// run.start
-	Task   string `json:"task,omitempty"` // --task, or an attended run's --prompt
+	Task   string `json:"task,omitempty"` // the session's first message: a Board task's
 	Issue  int    `json:"issue,omitempty"`
 	PR     int    `json:"pr,omitempty"`
 	LLM    string `json:"llm,omitempty"`
@@ -151,48 +152,39 @@ func writeAudit(r auditRun, events ...auditEvent) error {
 	return nil
 }
 
-// auditRunStart records that a run starts on o's box. An attended one is
-// open from here on, until auditBox ends it; an unattended one once it's
-// going (openAudit), as a box that fails to set up is destroyed. id is the unattended run's, "" for an attended
-// one: coming back to an attended run's box is the same run, started again.
-func auditRunStart(o boxrun.Options, id string) (auditRun, error) {
+// auditRunStart records that a session starts on o's box. It is open
+// from here on, until auditBox ends it; coming back to its box is the
+// same run, started again.
+func auditRunStart(o boxrun.Options) (auditRun, error) {
 	if auditFile() == "" {
 		return auditRun{}, nil
 	}
-	r := auditRun{RunID: id, Provider: cloudProvider, Box: o.Box, Agent: claudeAgent.Name, Attended: id == "", Repos: o.Repos, Branch: o.Branch}
+	r := auditRun{Provider: cloudProvider, Box: o.Box, Agent: claudeAgent.Name, Attended: true, Repos: o.Repos, Branch: o.Branch}
 	if len(r.Repos) == 0 {
 		if repo := boxrun.ProjectRepo(o.Dir); repo != "" {
 			r.Repos = []string{repo}
 		}
 	}
-	if r.Attended {
-		for _, open := range openAudits(r.Box) {
-			if open.Attended {
-				r.RunID = open.RunID
-			}
-		}
-		if r.RunID == "" {
-			b := make([]byte, 6)
-			if _, err := rand.Read(b); err != nil {
-				return r, err
-			}
-			r.RunID = hex.EncodeToString(b)
+	for _, open := range openAudits(r.Box) {
+		if open.Attended {
+			r.RunID = open.RunID
 		}
 	}
-	e := auditEvent{Event: auditStart, Task: claudeTask, Issue: claudeIssue, PR: claudePR, Egress: claudeEgress}
-	if r.Attended {
-		e.Task = claudePrompt
+	if r.RunID == "" {
+		b := make([]byte, 6)
+		if _, err := rand.Read(b); err != nil {
+			return r, err
+		}
+		r.RunID = hex.EncodeToString(b)
 	}
+	e := auditEvent{Event: auditStart, Task: o.Prompt, PR: claudePR, Egress: claudeEgress}
 	if claudeLLM != nil {
 		e.LLM = claudeLLM.Base
 	}
 	if err := writeAudit(r, e); err != nil {
 		return r, fmt.Errorf("the run isn't started, as it can't be recorded: %w", err)
 	}
-	if r.Attended {
-		return r, openAudit(r)
-	}
-	return r, nil
+	return r, openAudit(r)
 }
 
 // openAudit marks r as having no run.end yet.
@@ -300,43 +292,19 @@ func auditOpenBox(ctx context.Context, name string) (*boxSSH, error) {
 	if vms[i].state != "running" {
 		return nil, fmt.Errorf("the box is %s", vms[i].state)
 	}
-	return claudeLogsOpenBox(ctx, name)
+	return openRunningBox(ctx, name)
 }
 
-// readRun reads from its box what r did and how it went; finished is
-// whether it's over, which an attended run never is while its box is there.
+// readRun reads from its box what r did; finished is whether it's over,
+// which a session never is while its box is there.
 func readRun(ctx context.Context, ssh *boxSSH, r auditRun) (events []auditEvent, finished bool) {
 	end := auditEvent{Event: auditEnd}
-	// An attended OpenCode keeps its sessions in a database, not in lines.
-	logs := `cat "$HOME"/.claude/projects/*/*.jsonl 2>/dev/null || true`
-	if r.Attended && r.Agent != boxrun.Claude.Name {
-		end.Error = "the commands of an attended " + r.Agent + " session aren't recorded"
+	// OpenCode keeps its sessions in a database, not in lines.
+	if r.Agent != boxrun.Claude.Name {
+		end.Error = "the commands of " + r.Agent + " sessions aren't recorded"
 		return []auditEvent{end}, false
 	}
-	if !r.Attended {
-		dir := boxrun.TaskDir(r.RunID)
-		logs = "cat " + shellQuote(dir+"/claude.log")
-		raw, err := ssh.Output(ctx, "cat "+shellQuote(dir+"/status.json"))
-		var st *boxrun.ReportedStatus
-		if err == nil {
-			st, err = boxrun.ParseReportedStatus(raw)
-		}
-		switch {
-		case err != nil:
-			end.Error = "reading the run's status: " + err.Error()
-		case st != nil:
-			finished = taskFinished(st)
-			end.Status, end.Error = auditText(st.Status), auditText(st.Error)
-			if finished {
-				end.Finished = auditText(st.Updated)
-			}
-			for _, u := range append([]string{st.PRURL}, st.PRURLs...) {
-				if len(end.PRURLs) < len(r.Repos)+1 && !slices.Contains(end.PRURLs, u) && boxrun.IsPRURL(u, strings.Join(r.Repos, ",")) {
-					end.PRURLs = append(end.PRURLs, u)
-				}
-			}
-		}
-	}
+	logs := `cat "$HOME"/.claude/projects/*/*.jsonl 2>/dev/null || true`
 	c := &commandReader{byID: map[string]int{}}
 	if err := ssh.StreamTo(ctx, logs, c); err != nil {
 		end.Error = strings.TrimPrefix(end.Error+"; reading its commands: "+err.Error(), "; ")
@@ -350,9 +318,9 @@ func readRun(ctx context.Context, ssh *boxSSH, r auditRun) (events []auditEvent,
 	return append(c.events, end), finished
 }
 
-// commandReader picks the agent's tool calls out of its JSON lines: the
-// log of an unattended run, or Claude's transcripts. What it keeps is
-// bounded, as the box decides what it's sent.
+// commandReader picks the agent's tool calls out of the JSON lines of
+// Claude's transcripts. What it keeps is bounded, as the box decides what
+// it's sent.
 type commandReader struct {
 	buf     []byte
 	skip    bool // the rest of a line over auditMaxLine
@@ -390,17 +358,23 @@ func (c *commandReader) line() {
 	if len(line) == 0 || line[0] != '{' {
 		return
 	}
-	var oc openCodeEvent
-	if json.Unmarshal(line, &oc) == nil && oc.SessionID != "" && oc.Type == "tool_use" {
-		st := oc.Part.State
-		c.add("", oc.Part.Tool, toolInput(st.Input), st.Status == "error" || st.Metadata.Metadata.Exit != 0)
-		return
+	var ev struct {
+		Type    string `json:"type"`
+		Message struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
 	}
-	var ev logEvent
 	if json.Unmarshal(line, &ev) != nil || (ev.Type != "assistant" && ev.Type != "user") {
 		return
 	}
-	var blocks []logBlock
+	var blocks []struct {
+		Type      string                 `json:"type"`
+		ID        string                 `json:"id"`
+		Name      string                 `json:"name"`
+		Input     map[string]interface{} `json:"input"`
+		ToolUseID string                 `json:"tool_use_id"`
+		IsError   bool                   `json:"is_error"`
+	}
 	if json.Unmarshal(ev.Message.Content, &blocks) != nil {
 		return
 	}
@@ -450,4 +424,24 @@ var beforeDestroy func(name string)
 
 func init() {
 	beforeDestroy = func(name string) { auditBox(context.Background(), name, true) }
+}
+
+// toolInput is a tool call's input: the argument people recognise
+// (command, path, pattern) if there is one, else all of them.
+func toolInput(in map[string]interface{}) string {
+	for _, k := range []string{"command", "file_path", "path", "pattern", "url", "description"} {
+		if v, ok := in[k].(string); ok {
+			return v
+		}
+	}
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%v", k, in[k]))
+	}
+	return strings.Join(parts, " ")
 }

@@ -134,7 +134,7 @@ func checkCloudProvider() string {
 // happen in rootCmd.PersistentPreRunE (after flag parsing) so CLI flags can
 // override config values.
 // interruptHandled is set while the running command answers Ctrl-C
-// itself, as onctl agent --task does: main lets the first one through.
+// itself, as onctl exec does: main lets the first one through.
 var interruptHandled atomic.Bool
 
 // InterruptHandled reports whether the running command answers Ctrl-C

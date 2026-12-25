@@ -17,13 +17,12 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
-// onctl agent --repo owner/name --pr N [--task "..."]: a run on the
-// branch of an open pull request instead of a new one -- a follow-up:
-// fix its CI, resolve a conflict with the default branch, address a
-// review. The box clones that branch (and fetches the others, so
-// origin/<default> is there to merge), Claude pushes to it, and no new
-// pull request is opened: the runner's `gh pr list --head <branch>`
-// finds the one that's there, so a task that pushed ends "done" with its URL.
+// onctl agent --repo owner/name --pr N: a session on the branch of an
+// open pull request instead of a new one -- a follow-up: fix its CI,
+// resolve a conflict with the default branch, address a review. The box
+// clones that branch (and fetches the others, so origin/<default> is
+// there to merge), Claude pushes to it, and no new pull request is
+// opened.
 //
 // Only a pull request whose branch is in the repository itself: a fork's
 // branch can't be pushed with the token the box has.
@@ -116,14 +115,12 @@ func prBranch(ctx context.Context, repo string, n int, token string) (string, er
 }
 
 // checkPRFlags is what --pr can't go with.
-func checkPRFlags(pr int, repos []string, issue int) error {
+func checkPRFlags(pr int, repos []string) error {
 	switch {
 	case pr == 0:
 		return nil
 	case pr < 0:
 		return fmt.Errorf("--pr %d: use a pull request number", pr)
-	case issue != 0:
-		return errors.New("--pr and --issue can't be combined: --pr works on a pull request that's there, --issue opens one")
 	case len(repos) != 1:
 		return errors.New("--pr is a pull request of one repository: pass a single --repo")
 	}
@@ -131,5 +128,5 @@ func checkPRFlags(pr int, repos []string, issue int) error {
 }
 
 func init() {
-	claudeCmd.Flags().IntVar(&claudePR, "pr", 0, "work on this open pull request's branch instead of a new one (one repository): push to it, open no new pull request -- with --task, an unattended follow-up such as a CI fix")
+	claudeCmd.Flags().IntVar(&claudePR, "pr", 0, "work on this open pull request's branch instead of a new one (one repository): push to it, open no new pull request")
 }

@@ -1,6 +1,6 @@
 # One kind of session
 
-Status: decided 2026-12-25; steps 1 and 2 built.
+Status: decided 2026-12-25; steps 1 to 3 built. Left of step 3: the unused `unattended` choice in the harness and model code, and `project.Prompt`.
 
 ## Context
 

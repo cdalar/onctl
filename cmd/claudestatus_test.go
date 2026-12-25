@@ -148,15 +148,15 @@ func TestClaudeStatusWaitStopsWhenTheBoxDoes(t *testing.T) {
 // it. A paused VM isn't resumed just to ask.
 func TestClaudeStatusOnAVM(t *testing.T) {
 	const repo = "https://ado.internal/c/p/_git/web"
-	root := taskFakeSSH(t)
+	root := fakeBoxSSH(t)
 	withCloudProvider(t, "fc")
 	withProvider(t, &tuiFakeProvider{
 		vms:    []cloud.Vm{{Name: "web-fix", Status: "running"}},
 		paused: []cloud.Vm{{Name: "old", Status: "paused"}},
 	})
-	orig, opened := claudeLogsOpenBox, 0
-	t.Cleanup(func() { claudeLogsOpenBox = orig })
-	claudeLogsOpenBox = func(context.Context, string) (*boxSSH, error) { opened++; return taskTestBox(), nil }
+	orig, opened := openRunningBox, 0
+	t.Cleanup(func() { openRunningBox = orig })
+	openRunningBox = func(context.Context, string) (*boxSSH, error) { opened++; return testBox(), nil }
 	require.NoError(t, boxrun.AddToRegistry("web-fix", repo))
 	status := filepath.Join(root, "boxctl", "goals", "latest", "status.json")
 

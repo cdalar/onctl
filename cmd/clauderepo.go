@@ -25,9 +25,8 @@ import (
 // then sit side by side under boxrun.RepoWorkspace, Claude starts in
 // that directory, and every repository gets the same new branch.
 //
-// --task and --issue start Claude on the repositories unattended
-// (claudetask.go), and --pr works on an open pull request's branch
-// (claudepr.go). Each of those runs gets a new box of its own.
+// --pr works on an open pull request's branch (claudepr.go), on a new
+// box of its own.
 
 // claudeRepos is --repo, as given.
 var claudeRepos []string
@@ -68,17 +67,8 @@ func githubRepos(repos []string) []string {
 	return gh
 }
 
-// checkAzureDevOps refuses what an Azure DevOps repository can't do yet:
-// --issue talks to GitHub's API.
-func checkAzureDevOps(repos []string) error {
-	if claudeIssue != 0 && len(azureDevOpsRepos(repos)) > 0 {
-		return errors.New("--issue works with GitHub repositories only, for now")
-	}
-	return nil
-}
-
-// repoConflicts names the claude flags that make no sense with --repo,
-// --task, --issue or --pr: the ones about a project here, or a box that
+// repoConflicts names the claude flags that make no sense with --repo
+// or --pr: the ones about a project here, or a box that
 // holds one.
 func repoConflicts() []string {
 	var conflicts []string
@@ -96,133 +86,107 @@ func repoConflicts() []string {
 	return conflicts
 }
 
-// repoRun is the run --repo, --task, --issue and --pr describe: its
-// options, and for an unattended run the task to start there (nil for
-// an attended one). Everything that can fail without a box fails here.
-func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, error) {
+// repoRun is the session --repo, --project and --pr describe: its
+// options. Everything that can fail without a box fails here.
+func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, error) {
 	var none boxrun.Options
-	if err := checkTaskText(claudeTask); err != nil {
-		return none, nil, err
-	}
 	if conflicts := repoConflicts(); len(conflicts) > 0 {
-		return none, nil, fmt.Errorf("--repo, --task, --issue and --pr work on a repository cloned on a box, so they can't be combined with %s", strings.Join(conflicts, ", "))
+		return none, fmt.Errorf("--repo and --pr work on a repository cloned on a box, so they can't be combined with %s", strings.Join(conflicts, ", "))
 	}
 	repos, err := reposToUse()
 	if err != nil {
-		return none, nil, err
+		return none, err
 	}
-	if err := checkAzureDevOps(repos); err != nil {
-		return none, nil, err
+	if err := checkPRFlags(claudePR, repos); err != nil {
+		return none, err
 	}
-	if err := checkPRFlags(claudePR, repos, claudeIssue); err != nil {
-		return none, nil, err
-	}
-	// task is what Claude is asked to do unattended; "" for an attended
-	// run. slugText names the run's box and branch.
-	task, slugText := claudeTask, claudeTask
-	switch {
-	case claudeIssue < 0:
-		return none, nil, fmt.Errorf("--issue %d: use an issue number", claudeIssue)
-	case claudeIssue != 0 && len(repos) != 1:
-		return none, nil, errors.New("--issue is an issue of one repository: pass a single --repo")
-	case claudeIssue != 0:
-		task, slugText = issueTask(repos[0], claudeIssue, claudeTask), fmt.Sprintf("issue %d", claudeIssue)
-	case claudePR != 0 && claudeTask == "":
+	// slugText names the box and branch of a run that gets its own.
+	slugText := ""
+	if claudePR != 0 {
 		slugText = fmt.Sprintf("pr %d", claudePR)
 	}
 	if claudeBootstrap {
 		switch {
 		case claudeProject == "":
-			return none, nil, errors.New("--bootstrap writes a project repository's notes for --repo's repositories: name it with --project owner/name-project")
-		case claudeIssue != 0 || claudePR != 0:
-			return none, nil, errors.New("--bootstrap is a run of its own: not with --issue or --pr")
+			return none, errors.New("--bootstrap writes a project repository's notes for --repo's repositories: name it with --project owner/name-project")
+		case claudePR != 0:
+			return none, errors.New("--bootstrap is a session of its own: not with --pr")
 		}
-		// --task, if given, is guidance for the canned discovery task.
-		task, slugText = strings.TrimSpace(project.BootstrapTask+"\n\n"+claudeTask), "bootstrap notes"
+		slugText = "bootstrap notes"
 	}
 	// cloned is every repository on the box: repos, then the
 	// project's.
 	cloned := repos
 	if claudeProject != "" {
 		if claudePR != 0 {
-			return none, nil, errors.New("--project works on a new branch, not on a pull request's: leave it out with --pr")
+			return none, errors.New("--project works on a new branch, not on a pull request's: leave it out with --pr")
 		}
 		ov, err := boxrun.ParseRepo(claudeProject)
 		if err != nil {
-			return none, nil, fmt.Errorf("--project: %w", err)
+			return none, fmt.Errorf("--project: %w", err)
 		}
 		// Checked like --repo: it is cloned beside them.
 		if cloned, err = parseRepos(append(append([]string{}, repos...), ov)); err != nil {
-			return none, nil, err
+			return none, err
 		}
 		if len(cloned) == len(repos) {
-			return none, nil, fmt.Errorf("--project %s is also a --repo", ov)
+			return none, fmt.Errorf("--project %s is also a --repo", ov)
 		}
 	}
 	env, apiKey, err := claudeRunEnv()
 	if err != nil {
-		return none, nil, err
+		return none, err
 	}
 	o := claudeOptions(cmd, env, apiKey, args)
 	o.Repos = repos
-	// An unattended run gets the pr-only harness unless --harness says
-	// otherwise.
-	h, err := useHarness(cmd.Context(), claudeHarnessArg, task != "", &o)
+	h, err := useHarness(cmd.Context(), claudeHarnessArg, false, &o)
 	if err != nil {
-		return none, nil, err
+		return none, err
 	}
-	if err := useRunModel(&o, h, task != ""); err != nil {
-		return none, nil, err
+	if err := useRunModel(&o, h, false); err != nil {
+		return none, err
 	}
-	if task == "" && claudePR == 0 {
+	if claudePR == 0 && !claudeBootstrap {
 		o.Branch, o.AttachHint = boxrun.RepoBranch(), repoAttachHint(repos, claudeBox)
 		if claudeProject != "" {
 			if err := projectSession(cmd.Context(), &o, repos, cloned); err != nil {
-				return none, nil, err
+				return none, err
 			}
 		}
 		if err := azureDevOpsOnBox(&o, cloned, ""); err != nil {
-			return none, nil, err
+			return none, err
 		}
-		return o, nil, applyEgress(&o, cloned, "")
+		return o, applyEgress(&o, cloned, "")
 	}
 
-	// The run pushes with nobody attached to lend a token (or, for --pr,
-	// clones a branch before anyone is), so it has one of its own: in the
-	// agent's environment, or stored on the box -- or, with --egress, the
-	// proxy has it.
+	// --pr clones a pull request's branch, and --bootstrap opens a pull
+	// request, on a box of the session's own: it needs a token there -- in
+	// the agent's environment, or stored on the box -- or, with --egress,
+	// the proxy has it.
 	if claudeEgress == "" && len(githubRepos(cloned)) > 0 && claudeGitHub != githubEnv && claudeGitHub != githubStore {
-		return none, nil, fmt.Errorf("--task, --issue and --pr need a GitHub token on the box to push the branch and open the pull request, so they can't run with --github %s: leave --github out, and the agent gets ONCTL_GITHUB_TOKEN, gh's, or the token you're asked for", claudeGitHub)
+		return none, fmt.Errorf("--pr and --bootstrap need a GitHub token on the box, so they can't run with --github %s: leave --github out, and the agent gets ONCTL_GITHUB_TOKEN, gh's, or the token you're asked for", claudeGitHub)
 	}
-	if task != "" {
-		if env == "" && claudeEgress == "" {
-			return none, nil, errors.New("a task runs without you, so Claude can't log in on the box with /login: run onctl agent login once, or use --claude-auth api-key")
-		}
-		if claudePrompt != "" {
-			return none, nil, errors.New("--prompt is an attended run's first message: give an unattended run its instructions with --task")
-		}
-	}
-	// The run's own box, named for the repository (or the workspace of
-	// several) and the task; --box names the box, not the branch.
+	// The session's own box, named for the repository (or the workspace
+	// of several) and what it is for; --box names the box, not the branch.
 	prefix := "workspace"
 	if len(repos) == 1 {
 		prefix = boxrun.RepoName(repos[0])
 	}
 	gen, err := newBoxName(cmd.Context(), prefix, slugText)
 	if err != nil {
-		return none, nil, err
+		return none, err
 	}
 	name := gen.box()
 	if claudeBox != "" {
 		name = claudeBox
 	}
-	// Asked for here, not when the box is prepared, so a run with no
+	// Asked for here, not when the box is prepared, so a session with no
 	// token fails before a box is made for it. Azure DevOps' PAT is
 	// applyEgress's or azureDevOpsOnBox's, unless --pr needs it first.
 	var token string
 	if gh := githubRepos(cloned); len(gh) > 0 {
 		if token, err = githubToken(name, strings.Join(gh, ", ")); err != nil {
-			return none, nil, err
+			return none, err
 		}
 	}
 	branch := gen.branch()
@@ -230,72 +194,58 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, *boxrun.Task, e
 		// The pull request's branch, not a new one.
 		if token == "" {
 			if token, err = azureDevOpsPAT(name, repos[0]); err != nil {
-				return none, nil, err
+				return none, err
 			}
 		}
 		if branch, err = prBranch(cmd.Context(), repos[0], claudePR, token); err != nil {
-			return none, nil, err
+			return none, err
 		}
-	}
-	kind := ""
-	if task != "" {
-		kind = unattendedRunKind()
 	}
 	// DirSet: the repositories are the project, whatever --box holds.
 	o.Box, o.DirSet = name, true
 	o.Branch, o.BranchExists = branch, claudePR != 0
 	if claudeEgress != "" {
-		// The token stays here, for the proxy; the box gets a placeholder
-		// and opens its pull requests over REST (TaskRunner.REST).
+		// The token stays here, for the proxy; the box gets a placeholder.
 		if err := applyEgress(&o, cloned, token); err != nil {
-			return none, nil, err
+			return none, err
 		}
 	} else {
 		pat := token
 		if len(githubRepos(cloned)) > 0 {
 			// --github env or store, with the token asked for above: the
-			// run needs one, so this isn't env's own lookup that goes on
-			// without.
+			// session needs one, so this isn't env's own lookup that goes
+			// on without.
 			o.GitHubSet = true
 			o.GitHubToken = func(string, string) (string, error) { return token, nil }
 			pat = "" // token is GitHub's
 		}
 		if err := azureDevOpsOnBox(&o, cloned, pat); err != nil {
-			return none, nil, err
+			return none, err
 		}
 	}
 	o.Repos = cloned
-	o.Spec.Labels = runLabels(kind, cloned, branch, claudeIssue, claudePR)
-	if task == "" {
-		o.AttachHint = repoAttachHint(repos, name)
-		return o, nil, nil
-	}
-	o.Detach = true
-	dirs, _ := boxrun.RepoDirs(cloned)
-	prompt := boxrun.TaskPrompt(task, cloned, dirs, branch, boxrun.TaskDir(gen.id))
-	if claudePR != 0 {
-		prompt = boxrun.FollowUpPrompt(task, repos[0], claudePR, branch)
-	}
-	if len(cloned) > len(repos) {
+	o.Spec.Labels = runLabels(cloned, branch, claudePR)
+	o.AttachHint = repoAttachHint(repos, name)
+	if claudeBootstrap {
+		// The one session started here with a first message: the canned
+		// discovery task, and what it is to write where.
 		n := len(repos)
-		add := projectPrompt
-		if claudeBootstrap {
-			add = projectBootstrapPrompt
-		}
+		dirs, _ := boxrun.RepoDirs(cloned)
 		src, err := projectSourceFor(cmd.Context(), cloned[n], token)
 		if err != nil {
-			return none, nil, err
+			return none, err
 		}
-		more, err := add(cmd.Context(), src, cloned[n], dirs[n], repos, dirs[:n])
+		more, err := projectBootstrapPrompt(cmd.Context(), src, cloned[n], dirs[n], repos, dirs[:n])
 		if err != nil {
-			return none, nil, err
+			return none, err
 		}
-		prompt += more
+		how := "with `gh pr create`"
+		if boxrun.IsAzureDevOps(cloned[n]) {
+			how = "over Azure DevOps' REST API, with curl (there is no gh for it)"
+		}
+		o.Prompt = project.BootstrapTask + more + "\n\nWhen the notes are written: commit them in " + dirs[n] + ", push the branch to origin and open the notes pull request " + how + ". Then reply with its URL."
 	}
-	if claudeEgress != "" {
-		env = o.Env // the placeholders applyEgress put there
-	}
-	return o, &boxrun.Task{ID: gen.id, Prompt: prompt, Env: env, Args: o.Args}, nil
+	return o, nil
 }
 
 // projectSession makes o, an attended run on repos, one on --project:
@@ -337,16 +287,12 @@ func projectBox(repo string) string {
 	return box + "-" + hex.EncodeToString(sum[:2])
 }
 
-// runRepo is onctl agent --repo, --project, --task, --issue or --pr: runClaude's
-// shape, with a clone from GitHub on the box in place of a copy from
-// here -- or, for a task, an unattended start in place of the attach.
+// runRepo is onctl agent --repo, --project or --pr: runClaude's shape,
+// with a clone from GitHub on the box in place of a copy from here.
 func runRepo(cmd *cobra.Command, args []string) error {
-	o, task, err := repoRun(cmd, args)
+	o, err := repoRun(cmd, args)
 	if err != nil {
 		return err
-	}
-	if task != nil {
-		return runTask(cmd, o, *task)
 	}
 	s, err := openSession(cmd.Context(), o)
 	if err != nil {
@@ -354,7 +300,7 @@ func runRepo(cmd *cobra.Command, args []string) error {
 	}
 	defer s.End()
 	o.Box = s.Name
-	if _, err := auditRunStart(o, ""); err != nil {
+	if _, err := auditRunStart(o); err != nil {
 		return err
 	}
 	return prepareAndStart(cmd.Context(), s)
