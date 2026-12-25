@@ -357,7 +357,8 @@ func ConfigFilesIn(src string, entries []string) ([]string, int64, error) {
 }
 
 // boxSettings is settings.json without claudeSettingsDropped, with the
-// box's own hooks: ClaudeStatusHooks, which say what Claude is doing.
+// box's own hooks (ClaudeStatusHooks, which say what Claude is doing) and
+// no question about running with permissions off.
 func boxSettings(p string) ([]byte, error) {
 	settings := map[string]json.RawMessage{}
 	data, err := os.ReadFile(p)
@@ -373,6 +374,9 @@ func boxSettings(p string) ([]byte, error) {
 		delete(settings, k)
 	}
 	settings["hooks"] = ClaudeStatusHooks()
+	// Every session runs with permissions off (Agent.NoAsk): without this
+	// Claude first asks to confirm that, and "No, exit" is its default.
+	settings["skipDangerousModePermissionPrompt"] = json.RawMessage("true")
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetIndent("", "  ")

@@ -25,6 +25,12 @@ type Agent struct {
 	// Continue is its flag that picks the last conversation back up; ""
 	// when it has none.
 	Continue string
+	// NoAsk are its arguments that turn permission prompts off, and
+	// NoAskEnv what it needs in its environment to take them: every
+	// session runs so, attached or not, since the box is the sandbox.
+	// Empty for an agent whose configuration allows everything already.
+	NoAsk    []string
+	NoAskEnv string
 	// Task is its command for an unattended run (TaskRunner): the prompt in
 	// "$d/prompt.txt" carried out to the end with nothing asked, one JSON
 	// event a line on stdout. args are the run's extra ones, quoted.
@@ -38,6 +44,8 @@ var Claude = &Agent{
 	Name: "claude", Title: "Claude", Product: "Claude Code",
 	Bin: "claude", BinDir: ".local/bin", Install: "curl -fsSL https://claude.ai/install.sh | bash",
 	Mux: "herdr", Continue: "--continue",
+	// Claude refuses the flag as root unless it's told it's in a sandbox.
+	NoAsk: []string{"--dangerously-skip-permissions"}, NoAskEnv: "IS_SANDBOX=1",
 	Task: func(args string) string {
 		return `claude -p "$(cat "$d/prompt.txt")" --dangerously-skip-permissions --output-format stream-json --verbose ` + args
 	},
@@ -82,11 +90,15 @@ func (a *Agent) commandLine(prompt string, args []string, shellAfter bool) strin
 		}
 	}
 	retry := len(fresh) != len(args)
-	line := a.path() + " exec " + a.invocation(prompt, args)
+	env := a.path()
+	if a.NoAskEnv != "" {
+		env += " " + a.NoAskEnv
+	}
+	line := env + " exec " + a.invocation(prompt, args)
 	if shellAfter || retry {
 		// No exec, and PATH exported, for the shell that follows or the
 		// retry.
-		line = "export " + a.path() + "; " + a.invocation(prompt, args)
+		line = "export " + env + "; " + a.invocation(prompt, args)
 	}
 	if retry {
 		line += " || " + a.invocation(prompt, fresh)
@@ -106,7 +118,7 @@ func (a *Agent) commandLine(prompt string, args []string, shellAfter bool) strin
 
 // invocation is the agent's command with args and prompt, quoted.
 func (a *Agent) invocation(prompt string, args []string) string {
-	words := []string{a.Bin}
+	words := append([]string{a.Bin}, a.NoAsk...)
 	for _, arg := range args {
 		words = append(words, ShellQuote(arg))
 	}

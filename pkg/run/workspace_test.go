@@ -39,7 +39,7 @@ echo "token=$CLAUDE_CODE_OAUTH_TOKEN socket=$BOXCTL_GH_SOCKET args=$*"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(string(out)); got != "token=sk-ant-oat01-secret socket=/root/.boxctl/gh-auth.sock args=" {
+	if got := strings.TrimSpace(string(out)); got != "token=sk-ant-oat01-secret socket=/root/.boxctl/gh-auth.sock args=--dangerously-skip-permissions" {
 		t.Errorf("claude saw %q", got)
 	}
 	if _, err := os.Stat(envFile); !os.IsNotExist(err) {
