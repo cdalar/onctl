@@ -325,9 +325,9 @@ func openCodeBinary(ctx context.Context, dir, machine string, progress io.Writer
 // --llm-base-url, which the box is asked for and the agent pointed at
 // while the box is prepared, after your configuration and the harness h
 // are on it; else Claude's (useModel).
-func useRunModel(o *boxrun.Options, h *harness.Harness, unattended bool) error {
+func useRunModel(o *boxrun.Options, h *harness.Harness) error {
 	if claudeLLM == nil {
-		return useModel(o, h, claudeModelFlags(), unattended)
+		return useModel(o, h, claudeModelFlags())
 	}
 	s, a, progress := *claudeLLM, claudeAgent, o.Progress
 	o.ExtraLabels = boxrun.ModelChoice{Model: s.Model}.Labels()

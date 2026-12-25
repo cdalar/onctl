@@ -61,9 +61,6 @@ func modelSources(h *harness.Harness) ([]boxrun.ModelSource, error) {
 			return nil, fmt.Errorf("%s: %w", h.Model, err)
 		}
 		from := "harness " + h.Label
-		if h.ModelFrom != "" {
-			from = "harness " + h.ModelFrom
-		}
 		srcs = append(srcs, boxrun.ModelSource{ModelFrom: from, EffortFrom: from, Model: m.Model, Effort: m.Effort})
 	}
 	return append(srcs,
@@ -74,11 +71,10 @@ func modelSources(h *harness.Harness) ([]boxrun.ModelSource, error) {
 
 // useModel resolves the model and effort of o's run -- flag first, then
 // o.Args, then h's and your settings -- and has the run use them: the
-// labels of a box made for it, and claude's arguments. An unattended run
-// gets them in o.Args, and what they are is said now; an attended one
-// when a new session starts, since one already running keeps its own
-// model. Everything is checked here, before any box is created.
-func useModel(o *boxrun.Options, h *harness.Harness, flag boxrun.ModelSource, unattended bool) error {
+// labels of a box made for it, and the agent's arguments when a new
+// session starts, where what they are is said: one already running keeps
+// its own model. Everything is checked here, before any box is created.
+func useModel(o *boxrun.Options, h *harness.Harness, flag boxrun.ModelSource) error {
 	srcs, err := modelSources(h)
 	if err != nil {
 		return err
@@ -89,18 +85,10 @@ func useModel(o *boxrun.Options, h *harness.Harness, flag boxrun.ModelSource, un
 	}
 	o.Args, o.ExtraLabels = args, c.Labels()
 	progress := o.Progress
-	announce := func() {
+	o.NewSession = func(context.Context) ([]string, error) {
 		if progress != nil {
 			_, _ = fmt.Fprintln(progress, c.Describe(boxModelSettings(h)))
 		}
-	}
-	if unattended {
-		announce()
-		o.Args = append(c.Args(), o.Args...)
-		return nil
-	}
-	o.NewSession = func(context.Context) ([]string, error) {
-		announce()
 		return c.Args(), nil
 	}
 	return nil

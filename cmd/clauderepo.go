@@ -139,11 +139,11 @@ func repoRun(cmd *cobra.Command, args []string) (boxrun.Options, error) {
 	}
 	o := claudeOptions(cmd, env, apiKey, args)
 	o.Repos = repos
-	h, err := useHarness(cmd.Context(), claudeHarnessArg, false, &o)
+	h, err := useHarness(cmd.Context(), claudeHarnessArg, &o)
 	if err != nil {
 		return none, err
 	}
-	if err := useRunModel(&o, h, false); err != nil {
+	if err := useRunModel(&o, h); err != nil {
 		return none, err
 	}
 	if claudePR == 0 && !claudeBootstrap {
