@@ -14,19 +14,18 @@ import (
 
 func TestCheckPRFlags(t *testing.T) {
 	for _, c := range []struct {
-		pr, issue int
-		repos     []string
-		want      string
+		pr    int
+		repos []string
+		want  string
 	}{
-		{0, 0, nil, ""},
-		{7, 0, []string{"o/r"}, ""},
-		{-1, 0, []string{"o/r"}, "use a pull request number"},
-		{7, 3, []string{"o/r"}, "can't be combined"},
-		{7, 0, []string{"o/a", "o/b"}, "single --repo"},
+		{0, nil, ""},
+		{7, []string{"o/r"}, ""},
+		{-1, []string{"o/r"}, "use a pull request number"},
+		{7, []string{"o/a", "o/b"}, "single --repo"},
 	} {
-		err := checkPRFlags(c.pr, c.repos, c.issue)
+		err := checkPRFlags(c.pr, c.repos)
 		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
-			t.Errorf("checkPRFlags(%d, %v, %d) = %v, want %q", c.pr, c.repos, c.issue, err, c.want)
+			t.Errorf("checkPRFlags(%d, %v) = %v, want %q", c.pr, c.repos, err, c.want)
 		}
 	}
 }
@@ -74,50 +73,33 @@ func TestPRBranch(t *testing.T) {
 	}
 }
 
-// --pr with --task is a follow-up: the box clones the pull request's
-// branch as it is, Claude is told to push to it and open nothing new,
-// and the box is labelled with the pull request.
-func TestPRTaskWorksOnThePullRequestsBranch(t *testing.T) {
-	started := withTaskRun(t)
-	withPullRequests(t)
-	claudeRepos, claudePR, claudeTask = []string{"o/r"}, 1, "make CI pass"
-	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
-	require.Equal(t, 1, started.count)
-	assert.Equal(t, "fix/x", started.o.Branch)
-	assert.True(t, started.o.BranchExists, "the branch is the pull request's, not one to create")
-	assert.Equal(t, "change", started.o.Spec.Labels[boxrun.LabelRun])
-	assert.Equal(t, "1", started.o.Spec.Labels[boxrun.LabelPR])
-	assert.Equal(t, "fix/x", started.o.Spec.Labels[boxrun.LabelBranch])
-	assert.Contains(t, started.t.Prompt, "on the branch fix/x of its open pull request #1")
-	assert.Contains(t, started.t.Prompt, "don't open a new pull request")
-}
-
 // A fork's branch can't be pushed with the token the box has, so the run
 // is refused before a box is made for it.
 func TestPRFromForkIsRefused(t *testing.T) {
-	started := withTaskRun(t)
+	withRepoRun(t)
 	withPullRequests(t)
-	claudeRepos, claudePR, claudeTask = []string{"o/r"}, 3, "make CI pass"
-	err := claudeCmd.RunE(claudeCmd, nil)
+	claudeRepos, claudePR = []string{"o/r"}, 3
+	_, err := repoRun(claudeCmd, nil)
 	require.ErrorContains(t, err, "fork")
-	assert.Zero(t, started.count)
 }
 
-// --pr without --task is an attended run on the pull request's branch,
-// on a box of its own -- the repository's shared box may hold another
-// branch -- with the token in the agent's environment, and a way back that names the box.
-func TestPRWithoutTaskIsAttended(t *testing.T) {
-	withTaskRun(t)
+// --pr is a session on the pull request's branch as it is, not one to
+// create, on a box of its own -- the repository's shared box may hold
+// another branch -- labelled with the pull request, with the token in the
+// agent's environment, and a way back that names the box.
+func TestPRSessionWorksOnThePullRequestsBranch(t *testing.T) {
+	withRepoRun(t)
 	withPullRequests(t)
 	claudeRepos, claudePR = []string{"o/r"}, 1
-	o, task, err := repoRun(claudeCmd, nil)
+	o, err := repoRun(claudeCmd, nil)
 	require.NoError(t, err)
-	assert.Nil(t, task)
 	assert.Equal(t, "fix/x", o.Branch)
 	assert.True(t, o.BranchExists)
 	assert.Regexp(t, `^r-pr-1-[0-9a-f]{4}$`, o.Box)
 	assert.Equal(t, boxrun.GitHubEnv, o.GitHub)
 	assert.Equal(t, "repo", o.Spec.Labels[boxrun.LabelRun])
+	assert.Equal(t, "1", o.Spec.Labels[boxrun.LabelPR])
+	assert.Equal(t, "fix/x", o.Spec.Labels[boxrun.LabelBranch])
 	assert.Equal(t, "onctl agent --repo o/r --box "+o.Box, o.AttachHint)
 }
 
@@ -178,22 +160,20 @@ func TestAzurePRBranch(t *testing.T) {
 	}
 }
 
-// A follow-up on Azure DevOps: the pull request's own branch, the PAT for
-// the proxy only, and no gh in what the agent is told to run.
-func TestPRTaskOnAzureDevOps(t *testing.T) {
-	withTaskRun(t)
+// A pull request on Azure DevOps: its own branch, and the PAT for the
+// proxy only.
+func TestPRSessionOnAzureDevOps(t *testing.T) {
+	withRepoRun(t)
 	withEgress(t, egressProxy, claudeAuthAuto)
 	t.Setenv("ONCTL_GITHUB_TOKEN", "")
 	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
 	repo := withAzurePullRequests(t)
-	claudeRepos, claudePR, claudeTask = []string{repo}, 7, "address the review"
+	claudeRepos, claudePR = []string{repo}, 7
 
-	o, task, err := repoRun(claudeCmd, nil)
+	o, err := repoRun(claudeCmd, nil)
 	require.NoError(t, err)
-	require.NotNil(t, task)
 	assert.Equal(t, "fix/x", o.Branch)
 	assert.True(t, o.BranchExists, "the branch is the pull request's, not one to create")
 	assert.Equal(t, "ado-pat-real", o.Spec.EgressSecrets["azuredevops"])
-	assert.NotContains(t, task.Env+task.Prompt, "ado-pat-real")
-	assert.NotContains(t, task.Prompt, "gh pr")
+	assert.NotContains(t, o.Env+o.Prompt+strings.Join(o.Args, " "), "ado-pat-real")
 }

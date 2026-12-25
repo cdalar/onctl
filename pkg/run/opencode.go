@@ -39,10 +39,7 @@ func openCodeInstall() string {
 		`tar -xzf "$t/o.tgz" -C "$t" package/bin/opencode; mkdir -p "$HOME/.opencode/bin"; install -m 755 "$t/package/bin/opencode" "$HOME/.opencode/bin/opencode" )`
 }
 
-// OpenCode runs unattended with a server of its own (--standalone, not the
-// background one it otherwise leaves running) and approves what it would
-// ask for, as Claude does there. It exits non-zero when the model can't be
-// reached or refuses. Started cold with --prompt it sends that before it has
+// OpenCode. Started cold with --prompt it sends that before it has
 // read its configuration, to its default model instead of the configured one;
 // listing the models first makes its server load it (starting the server
 // alone doesn't).
@@ -50,7 +47,4 @@ var OpenCode = &Agent{
 	Name: "opencode", Title: "OpenCode", Product: "OpenCode " + OpenCodeVersion,
 	Bin: "opencode", BinDir: ".opencode/bin", Install: openCodeInstall(),
 	PromptFlag: "--prompt", Warm: "opencode models", Mux: "herdr", Continue: "--continue",
-	Task: func(args string) string {
-		return `opencode run --standalone --auto --format json ` + args + ` -- "$(cat "$d/prompt.txt")" </dev/null`
-	},
 }

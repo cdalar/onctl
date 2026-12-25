@@ -232,43 +232,32 @@ func TestUseHarness(t *testing.T) {
 	assert.Nil(t, o.Configure)
 }
 
-// onctl agent --task runs with nobody to stop it merging its own work,
-// so it gets pr-only's rules unless told otherwise; --harness none is
-// how to say so. An attended run gets a harness only when one is named
-// or is your default.
+// A session gets a harness only when one is named or is your default;
+// one that can't be found stops it before a box is made.
 func TestClaudeHarnessFlag(t *testing.T) {
-	started := withTaskRun(t)
+	withRepoRun(t)
 	t.Cleanup(func() { claudeHarnessArg = "" })
-	claudeRepos, claudeTask = []string{"acme/web"}, "fix the login bug"
-	run := func() boxrun.Options {
-		t.Helper()
-		var err error
-		captureStdout(t, func() { err = claudeCmd.RunE(claudeCmd, nil) })
-		require.NoError(t, err)
-		return started.o
-	}
+	claudeRepos = []string{"acme/web"}
 
-	assert.NotNil(t, run().Configure, "an unattended run gets pr-only")
+	o, err := repoRun(claudeCmd, nil)
+	require.NoError(t, err)
+	assert.Nil(t, o.Configure, "nothing named: none")
 	claudeHarnessArg = harness.None
-	assert.Nil(t, run().Configure, "--harness none")
+	o, err = repoRun(claudeCmd, nil)
+	require.NoError(t, err)
+	assert.Nil(t, o.Configure, "--harness none")
 
 	claudeHarnessArg = "nope"
-	n := started.count
-	assert.ErrorContains(t, claudeCmd.RunE(claudeCmd, nil), "--harness nope")
-	assert.Equal(t, n, started.count, "a harness that can't be found stops the run before a box is made")
+	_, err = repoRun(claudeCmd, nil)
+	assert.ErrorContains(t, err, "--harness nope")
 
-	claudeTask, claudeHarnessArg = "", ""
-	o, task, err := repoRun(claudeCmd, nil)
-	require.NoError(t, err)
-	assert.Nil(t, task)
-	assert.Nil(t, o.Configure, "an attended run gets none")
 	claudeHarnessArg = "docs"
-	o, _, err = repoRun(claudeCmd, nil)
+	o, err = repoRun(claudeCmd, nil)
 	require.NoError(t, err)
 	assert.NotNil(t, o.Configure, "--harness docs")
 	claudeHarnessArg = ""
 	yourHarness(t, "default", "CLAUDE.md", "mine")
-	o, _, err = repoRun(claudeCmd, nil)
+	o, err = repoRun(claudeCmd, nil)
 	require.NoError(t, err)
 	assert.NotNil(t, o.Configure, "your default harness")
 }

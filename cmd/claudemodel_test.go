@@ -28,14 +28,17 @@ func setModelFlags(t *testing.T, model, effort string) {
 	t.Cleanup(func() { claudeModelFlag, claudeEffortFlag = "", "" })
 }
 
-// startedTask runs onctl agent --task with args after the separator
-// and returns the unattended start it asked for.
-func startedTask(t *testing.T, started *taskStart, args ...string) (boxrun.Options, boxrun.Task) {
+// sessionModel is the session onctl agent --repo makes with args after
+// the separator, and the arguments its new agent is started with: the
+// model chosen for it, then args.
+func sessionModel(t *testing.T, args ...string) (boxrun.Options, []string) {
 	t.Helper()
-	var err error
-	captureStdout(t, func() { err = claudeCmd.RunE(claudeCmd, args) })
+	o, err := repoRun(claudeCmd, args)
 	require.NoError(t, err)
-	return started.o, started.t
+	require.NotNil(t, o.NewSession)
+	chosen, err := o.NewSession(context.Background())
+	require.NoError(t, err)
+	return o, append(chosen, o.Args...)
 }
 
 // A run's model is the one asked for on the command line, whatever a
@@ -43,28 +46,27 @@ func startedTask(t *testing.T, started *taskStart, args ...string) (boxrun.Optio
 // harness's model.json decides, then the variable, then onctl.yaml. The
 // effort is picked the same way, on its own.
 func TestRunModelPrecedence(t *testing.T) {
-	started := withTaskRun(t)
+	withRepoRun(t)
 	setModelFlags(t, "", "")
-	claudeRepos, claudeTask = []string{"acme/web"}, "fix the login bug"
+	claudeRepos = []string{"acme/web"}
 
 	withViper(t, "claude.model", "yaml-model")
 	withViper(t, "claude.effort", "max")
-	o, task := startedTask(t, started)
-	assert.Equal(t, []string{"--model", "yaml-model", "--effort", "max"}, task.Args)
+	o, got := sessionModel(t)
+	assert.Equal(t, []string{"--model", "yaml-model", "--effort", "max"}, got)
 	assert.Equal(t, map[string]string{boxrun.LabelModel: "yaml-model", boxrun.LabelEffort: "max"}, o.ExtraLabels)
 
 	t.Setenv(envClaudeModel, "env-model")
-	_, task = startedTask(t, started)
-	assert.Equal(t, []string{"--model", "env-model", "--effort", "max"}, task.Args, "the variable beats onctl.yaml")
+	_, got = sessionModel(t)
+	assert.Equal(t, []string{"--model", "env-model", "--effort", "max"}, got, "the variable beats onctl.yaml")
 
 	yourHarness(t, "default", harness.ModelFile, `{"model":"harness-model","effort":"low"}`)
-	o, task = startedTask(t, started)
-	assert.Equal(t, []string{"--model", "harness-model", "--effort", "low"}, task.Args, "the harness beats the variable")
-	assert.NotNil(t, o.Configure, "a harness that is only a model leaves the unattended run its pr-only rules")
+	o, got = sessionModel(t)
+	assert.Equal(t, []string{"--model", "harness-model", "--effort", "low"}, got, "the harness beats the variable")
 
 	claudeModelFlag = "opus"
-	o, task = startedTask(t, started)
-	assert.Equal(t, []string{"--model", "opus", "--effort", "low"}, task.Args, "--model beats them all")
+	o, got = sessionModel(t)
+	assert.Equal(t, []string{"--model", "opus", "--effort", "low"}, got, "--model beats them all")
 	assert.Equal(t, map[string]string{boxrun.LabelModel: "opus", boxrun.LabelEffort: "low"}, o.ExtraLabels)
 }
 
@@ -72,76 +74,74 @@ func TestRunModelPrecedence(t *testing.T) {
 // chooses the model: nothing below it adds a second --model, and the box
 // is labelled with it.
 func TestModelPassedAfterTheSeparator(t *testing.T) {
-	started := withTaskRun(t)
+	withRepoRun(t)
 	setModelFlags(t, "", "")
 	t.Setenv(envClaudeModel, "env-model")
-	claudeRepos, claudeTask = []string{"acme/web"}, "fix the login bug"
+	claudeRepos = []string{"acme/web"}
 
-	o, task := startedTask(t, started, "--model", "opus", "--verbose")
-	assert.Equal(t, []string{"--model", "opus", "--verbose"}, task.Args)
+	o, got := sessionModel(t, "--model", "opus", "--verbose")
+	assert.Equal(t, []string{"--model", "opus", "--verbose"}, got)
 	assert.Equal(t, map[string]string{boxrun.LabelModel: "opus"}, o.ExtraLabels)
 
 	claudeModelFlag = "sonnet"
-	_, task = startedTask(t, started, "--model", "opus", "--verbose")
-	assert.Equal(t, []string{"--model", "sonnet", "--verbose"}, task.Args, "onctl's own flag wins, and claude gets one --model")
+	_, got = sessionModel(t, "--model", "opus", "--verbose")
+	assert.Equal(t, []string{"--model", "sonnet", "--verbose"}, got, "onctl's own flag wins, and claude gets one --model")
 }
 
 // With nothing chosen claude gets no --model, so your own Claude
 // settings, copied to the box, decide; and the box gets no model label.
 // boxctl's variable is not onctl's.
 func TestNoModelChosen(t *testing.T) {
-	started := withTaskRun(t)
+	withRepoRun(t)
 	setModelFlags(t, "", "")
 	t.Setenv("BOXCTL_CLAUDE_MODEL", "fable")
 	t.Setenv("BOXCTL_CLAUDE_EFFORT", "max")
-	claudeRepos, claudeTask = []string{"acme/web"}, "fix the login bug"
+	claudeRepos = []string{"acme/web"}
 
-	o, task := startedTask(t, started)
-	assert.Empty(t, task.Args)
+	o, got := sessionModel(t)
+	assert.Empty(t, got)
 	assert.Empty(t, o.ExtraLabels)
 }
 
 // A mistyped effort stops the run before a box is made for it, and says
 // which efforts there are.
 func TestUnknownEffortIsRefused(t *testing.T) {
-	started := withTaskRun(t)
+	withRepoRun(t)
 	setModelFlags(t, "", "extreme")
-	claudeRepos, claudeTask = []string{"acme/web"}, "fix the login bug"
+	claudeRepos = []string{"acme/web"}
 
-	err := claudeCmd.RunE(claudeCmd, nil)
+	_, err := repoRun(claudeCmd, nil)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, `effort "extreme" (from --effort)`)
 	assert.ErrorContains(t, err, "low, medium, high, xhigh, max")
-	assert.Zero(t, started.count)
 
 	claudeEffortFlag = ""
 	t.Setenv(envClaudeEffort, "turbo")
-	assert.ErrorContains(t, claudeCmd.RunE(claudeCmd, nil), envClaudeEffort)
-	assert.Zero(t, started.count)
+	_, err = repoRun(claudeCmd, nil)
+	assert.ErrorContains(t, err, envClaudeEffort)
 }
 
 // A model.json with a misspelled key would silently choose nothing, so
 // it's refused -- before a box is made.
 func TestHarnessModelFileIsChecked(t *testing.T) {
-	started := withTaskRun(t)
+	withRepoRun(t)
 	setModelFlags(t, "", "")
-	claudeRepos, claudeTask = []string{"acme/web"}, "fix the login bug"
+	claudeRepos = []string{"acme/web"}
 	yourHarness(t, "default", harness.ModelFile, `{"modle":"sonnet"}`)
 
-	assert.ErrorContains(t, claudeCmd.RunE(claudeCmd, nil), harness.ModelFile)
-	assert.Zero(t, started.count)
+	_, err := repoRun(claudeCmd, nil)
+	assert.ErrorContains(t, err, harness.ModelFile)
 }
 
 // An attended run's model goes to a new session only: one already
 // running on the box keeps its own, so the choice is handed over, and
 // said, when the session starts rather than added to every attach.
 func TestAttendedRunGetsTheModelWithItsNewSession(t *testing.T) {
-	withTaskRun(t)
+	withRepoRun(t)
 	setModelFlags(t, "sonnet", "High")
 	claudeRepos = []string{"acme/web"}
-	o, task, err := repoRun(claudeCmd, []string{"--verbose"})
+	o, err := repoRun(claudeCmd, []string{"--verbose"})
 	require.NoError(t, err)
-	require.Nil(t, task)
 	assert.Equal(t, []string{"--verbose"}, o.Args)
 	require.NotNil(t, o.NewSession)
 	args, err := o.NewSession(context.Background())

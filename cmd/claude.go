@@ -86,15 +86,14 @@ starts the agent there, and brings the work back when the agent exits.
 
 The project is a repository cloned onto a new branch (--repo, or this
 directory's origin), or this directory copied. Attached, you work with the
-agent in your terminal, and detaching (Ctrl-q) leaves it running. With
---task or --issue it works unattended and ends in a pull request.
+agent in your terminal, and detaching (Ctrl-q) leaves it running. A task
+for it to carry out without you goes on the Board: onctl board add, then
+onctl board start.
 
   onctl agent                                    # a new box, deleted when the agent exits
   onctl agent --keep                             # the project's own box, kept
   onctl agent --repo owner/name                  # no local copy: the repository cloned on a box
-  onctl agent --task "fix the flaky auth test"   # unattended, ending in a pull request
-  onctl agent --repo owner/name --issue 12       # unattended: resolve the issue
-  onctl agent --repo owner/name --pr 7 --task "make CI pass"
+  onctl agent --repo owner/name --pr 7           # on an open pull request's branch
   onctl agent --box <name> --continue            # carry on with a session
   onctl agent --project owner/shop-project       # all of a project's repositories
   onctl -p fc agent --egress proxy               # the box reaches only this host's proxy
@@ -102,8 +101,8 @@ agent in your terminal, and detaching (Ctrl-q) leaves it running. With
   onctl agent -- --model opus                    # arguments for the agent itself
 
 Log in once with onctl agent login, or on the box with /login. The agent
-gets this machine's GitHub token in its environment (--github), which
-an unattended run needs.
+gets this machine's GitHub token in its environment (--github), so it
+can push and open pull requests with nobody attached.
 
 Everything else: https://onctl.sh/docs/agent`,
 	RunE: runClaude,
@@ -177,7 +176,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	if !cmd.Flags().Changed("image") && projectHasGoMod(cmd.Context()) {
 		claudeImage = goImage(claudeImage)
 	}
-	if len(claudeRepos) > 0 || claudeProject != "" || claudeBootstrap || claudeTask != "" || claudeIssue != 0 || claudePR != 0 {
+	if len(claudeRepos) > 0 || claudeProject != "" || claudeBootstrap || claudePR != 0 {
 		return runRepo(cmd, args)
 	}
 	if err := resolveWorkspace(); err != nil {
@@ -236,7 +235,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	}
 	defer s.End()
 	o.Box = s.Name
-	if _, err := auditRunStart(o, ""); err != nil {
+	if _, err := auditRunStart(o); err != nil {
 		return err
 	}
 	return prepareAndStart(ctx, s)
@@ -262,8 +261,7 @@ func checkContinue() error {
 	if claudeBox == "" && !claudeKeep && len(claudeRepos) == 0 && claudeProject == "" {
 		return errors.New("--continue needs the session's box: --box <name> (onctl agent ls lists them)")
 	}
-	for flag, set := range map[string]bool{"--prompt": claudePrompt != "", "--handoff": claudeHandoff != "", "--task": claudeTask != "",
-		"--issue": claudeIssue != 0, "--pr": claudePR != 0, "--bootstrap": claudeBootstrap} {
+	for flag, set := range map[string]bool{"--prompt": claudePrompt != "", "--handoff": claudeHandoff != "", "--pr": claudePR != 0, "--bootstrap": claudeBootstrap} {
 		if set {
 			return fmt.Errorf("--continue carries on with what is on the box, so it can't be combined with %s", flag)
 		}

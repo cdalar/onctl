@@ -29,6 +29,22 @@ const ProjectMarker = "/root/.boxctl/project"
 // is the point of the run, and writing its title and body is Claude's to do.
 const PRInstruction = "\n\nWhen the task is done: commit your work on the current branch, push it to origin, and open a pull request with `gh pr create`, with a clear title and a body that says what changed and why. Then reply with the pull request's URL."
 
+// PRInstructionFor is PRInstruction for repo: GitHub's, or for an Azure
+// DevOps repository, which has no gh, how to open the pull request over
+// its REST API -- curl on the box sends the login already
+// (StoreAzureDevOpsLogin).
+func PRInstructionFor(repo string) string {
+	if !IsAzureDevOps(repo) {
+		return PRInstruction
+	}
+	api := AzureDevOpsAPI(repo)
+	return "\n\nWhen the task is done: commit your work on the current branch and push it to origin. Then open a pull request with Azure DevOps' REST API (there is no gh for it; curl on this box sends the login already): get the default branch with `curl -fsS '" + api + "?api-version=7.0'` (its defaultBranch), then POST to '" + api + "/pullrequests?api-version=7.0' with Content-Type: application/json and a body of sourceRefName (refs/heads/<your branch>), targetRefName (the default branch), title, and description (what changed and why, at most 4000 characters). Then reply with the pull request's URL: " + repo + "/pullrequest/<the pullRequestId in the answer>."
+}
+
+// TasksDir is where a box started by an older onctl kept its unattended
+// runs: StatusScript still reads the last one's status there.
+const TasksDir = "/root/.boxctl/goals"
+
 // Run is a run: a box with a Claude project on it, as the list shows
 // it. (Not `run`: the package's tests have a run helper.)
 type Run struct {

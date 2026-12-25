@@ -1,9 +1,16 @@
 package cmd
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/cdalar/onctl/pkg/boxesapi"
+	"github.com/cdalar/onctl/pkg/cloud"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -76,17 +83,14 @@ func TestParseRepos(t *testing.T) {
 	}
 }
 
-// --repo alone is the run it was before --task, --issue and --pr: the
-// repository's own box (claude-<name>, by leaving the name out), a new
-// branch, GitHub lent while attached, the default labels, and nothing
-// started unattended.
+// --repo alone is a session on the repository's own box (claude-<name>,
+// by leaving the name out), on a new branch, with this machine's GitHub
+// token in the agent's environment, the default labels, and attached.
 func TestRepoAloneIsTheAttendedRun(t *testing.T) {
-	started := withTaskRun(t)
+	withRepoRun(t)
 	claudeRepos = []string{"acme/web.git"}
-	o, task, err := repoRun(claudeCmd, []string{"--model", "opus"})
+	o, err := repoRun(claudeCmd, []string{"--model", "opus"})
 	require.NoError(t, err)
-	assert.Nil(t, task)
-	assert.Zero(t, started.count)
 	assert.Equal(t, []string{"acme/web"}, o.Repos)
 	assert.Equal(t, "", o.Box)
 	assert.Regexp(t, `^onctl/[0-9a-f]{6}$`, o.Branch)
@@ -102,9 +106,70 @@ func TestRepoAloneIsTheAttendedRun(t *testing.T) {
 
 	// Several are the same run, side by side on one box.
 	claudeRepos = []string{"acme/web", "acme/api"}
-	o, task, err = repoRun(claudeCmd, nil)
+	o, err = repoRun(claudeCmd, nil)
 	require.NoError(t, err)
-	assert.Nil(t, task)
 	assert.Equal(t, []string{"acme/web", "acme/api"}, o.Repos)
 	assert.Equal(t, "onctl agent --repo acme/web,acme/api", o.AttachHint)
 }
+
+// withRepoRun sets up onctl agent for a --repo, --project or --pr session
+// without a service or a box: the boxes provider with no boxes on it, a
+// Claude token and a GitHub token in the environment. The agent's flags
+// are put back afterwards.
+func withRepoRun(t *testing.T) {
+	t.Helper()
+	withHarnessRepo(t) // a home directory of the test's own, and GitHub's harness repository
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-test-xxxxxxxxxxxx")
+	t.Setenv("ONCTL_GITHUB_TOKEN", "github_pat_test")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/vms" {
+			t.Errorf("the service was asked for %s %s: only the box names are read before a start", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte("[]"))
+	}))
+	t.Cleanup(srv.Close)
+	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "tok")})
+
+	savedGoMod, savedMux, savedMuxSet := repoHasGoMod, mux, muxExplicit
+	savedBox, savedImage, savedSize, savedGitHub, savedAuth := claudeBox, claudeImage, claudeSize, claudeGitHub, claudeAuth
+	t.Cleanup(func() {
+		repoHasGoMod, mux, muxExplicit = savedGoMod, savedMux, savedMuxSet
+		claudeBox, claudeImage, claudeSize, claudeGitHub, claudeAuth = savedBox, savedImage, savedSize, savedGitHub, savedAuth
+		claudeRepos, claudePR, claudePrompt = nil, 0, ""
+		claudeWorkspace, claudeOwnBox, claudeHandoff, claudeDir = "", false, "", ""
+		claudeCmd.Flags().Lookup("github").Changed = false
+	})
+	repoHasGoMod = func(context.Context, string) bool { return false }
+	claudeCmd.SetContext(context.Background())
+}
+
+// repoSession is the session onctl agent would open for the flags set,
+// with args after the separator: runClaude's, up to the box.
+func repoSession(t *testing.T, args ...string) (boxrun.Options, error) {
+	t.Helper()
+	if claudeProject != "" {
+		if err := resolveProject(t.Context()); err != nil {
+			return boxrun.Options{}, err
+		}
+	}
+	return repoRun(claudeCmd, args)
+}
+
+// fakeBoxSSH makes "the box" this machine: the ssh on PATH runs the
+// box's command with sh, the box's /root/.boxctl being <root>/boxctl.
+func fakeBoxSSH(t *testing.T) (root string) {
+	t.Helper()
+	root = t.TempDir()
+	bin := filepath.Join(root, "bin")
+	write(t, filepath.Join(bin, "ssh"), `#!/bin/sh
+for a; do last=$a; done
+exec sh -c "$(printf '%s' "$last" | sed "s#/root/.boxctl#$FAKE_ROOT/boxctl#g")"
+`)
+	require.NoError(t, os.Chmod(filepath.Join(bin, "ssh"), 0o755))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE_ROOT", root)
+	t.Setenv("HOME", root)
+	return root
+}
+
+func testBox() *boxSSH { return boxrun.NewSSH("goal-web", "root@goal-web") }

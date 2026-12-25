@@ -31,10 +31,6 @@ type Agent struct {
 	// Empty for an agent whose configuration allows everything already.
 	NoAsk    []string
 	NoAskEnv string
-	// Task is its command for an unattended run (TaskRunner): the prompt in
-	// "$d/prompt.txt" carried out to the end with nothing asked, one JSON
-	// event a line on stdout. args are the run's extra ones, quoted.
-	Task func(args string) string
 }
 
 // Claude is Claude Code. Its installer is Anthropic's, which installs to
@@ -46,9 +42,6 @@ var Claude = &Agent{
 	Mux: "herdr", Continue: "--continue",
 	// Claude refuses the flag as root unless it's told it's in a sandbox.
 	NoAsk: []string{"--dangerously-skip-permissions"}, NoAskEnv: "IS_SANDBOX=1",
-	Task: func(args string) string {
-		return `claude -p "$(cat "$d/prompt.txt")" --dangerously-skip-permissions --output-format stream-json --verbose ` + args
-	},
 }
 
 // path is shell that puts the agent's directory on PATH.

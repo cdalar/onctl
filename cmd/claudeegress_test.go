@@ -110,26 +110,24 @@ func TestApplyEgressPointsClaudeAtREST(t *testing.T) {
 	assert.Empty(t, o.Args)
 }
 
-// An unattended run with --egress keeps the GitHub token here, for the
-// proxy, like an attended one: the box gets placeholders, the runner
-// stages them (not the real credentials), and Claude is pointed at REST.
-func TestTaskWithEgressKeepsTheTokenHere(t *testing.T) {
-	withTaskRun(t)
+// A session with --egress keeps the GitHub token here, for the proxy: the
+// box gets placeholders (not the real credentials), and Claude is
+// pointed at REST.
+func TestSessionWithEgressKeepsTheTokenHere(t *testing.T) {
+	withRepoRun(t)
 	withEgress(t, egressProxy, claudeAuthAuto)
-	claudeRepos, claudeTask = []string{"acme/web"}, "fix the login bug"
+	claudeRepos = []string{"acme/web"}
 
-	o, task, err := repoRun(claudeCmd, nil)
+	o, err := repoRun(claudeCmd, nil)
 	require.NoError(t, err)
-	require.NotNil(t, task)
 
 	assert.True(t, o.Spec.EgressProxy)
 	assert.Equal(t, boxrun.GitHubOff, o.GitHub, "storing would hand the box the token")
 	assert.Equal(t, "github_pat_test", o.Spec.EgressSecrets["github"])
-	assert.NotContains(t, task.Env, "test-xxxx", "the real Claude token stays here")
-	assert.Contains(t, task.Env, "CLAUDE_CODE_OAUTH_TOKEN="+egressTokenPlaceholder)
-	assert.Contains(t, task.Env, "GH_TOKEN="+egressGHPlaceholder)
-	assert.Equal(t, []string{"--append-system-prompt", egressGitHubNote}, task.Args)
-	assert.Contains(t, task.Prompt, "pr.md", "the runner opens the pull request from the agent's file")
+	assert.NotContains(t, o.Env, "test-xxxx", "the real Claude token stays here")
+	assert.Contains(t, o.Env, "CLAUDE_CODE_OAUTH_TOKEN="+egressTokenPlaceholder)
+	assert.Contains(t, o.Env, "GH_TOKEN="+egressGHPlaceholder)
+	assert.Equal(t, []string{"--append-system-prompt", egressGitHubNote}, o.Args)
 }
 
 // An Azure DevOps repository gets a rule of its own: its host, the
@@ -163,47 +161,38 @@ func TestApplyEgressAzureDevOps(t *testing.T) {
 	assert.Equal(t, "az-pat", o.Spec.EgressSecrets["azuredevops"])
 }
 
-// An unattended run on an Azure DevOps repository: no GitHub token asked
-// for, and the PAT for the proxy. Without --egress there is no proxy to
+// A session on an Azure DevOps repository: no GitHub token asked for,
+// and the PAT for the proxy. Without --egress there is no proxy to
 // hold it, so this terminal's login goes on the box, as GitHub's does.
-func TestTaskOnAzureDevOps(t *testing.T) {
-	withTaskRun(t)
+func TestSessionOnAzureDevOps(t *testing.T) {
+	withRepoRun(t)
 	withEgress(t, egressProxy, claudeAuthAuto)
 	t.Setenv("ONCTL_GITHUB_TOKEN", "")
 	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
 	const repo = "https://ado.internal/DefaultCollection/proj/_git/web"
-	claudeRepos, claudeTask = []string{repo}, "fix the login bug"
+	claudeRepos = []string{repo}
 
-	o, task, err := repoRun(claudeCmd, nil)
+	o, err := repoRun(claudeCmd, nil)
 	require.NoError(t, err)
-	require.NotNil(t, task)
 	assert.Equal(t, []string{repo}, o.Repos)
-	assert.Contains(t, o.Box, "web")
 	assert.Equal(t, "ado-pat-real", o.Spec.EgressSecrets["azuredevops"])
 	assert.NotContains(t, o.Spec.EgressSecrets, "github")
-	assert.NotContains(t, task.Env, "ado-pat-real")
-	assert.Contains(t, task.Prompt, "a clone of "+repo)
+	assert.NotContains(t, o.Env, "ado-pat-real")
 
 	assert.Nil(t, o.AzureDevOps, "with --egress the PAT isn't put on the box")
 
 	claudeEgress = ""
-	o, task, err = repoRun(claudeCmd, nil)
+	o, err = repoRun(claudeCmd, nil)
 	require.NoError(t, err)
 	assert.Equal(t, &boxrun.AzureDevOpsLogin{Repos: []string{repo}, Token: "ado-pat-real"}, o.AzureDevOps)
 	assert.Equal(t, boxrun.GitHubOff, o.GitHub, "no GitHub repository, no GitHub token")
-	assert.NotContains(t, strings.Join(task.Args, " ")+task.Env+task.Prompt, "ado-pat-real")
+	assert.NotContains(t, strings.Join(o.Args, " ")+o.Env+o.Prompt, "ado-pat-real")
 
 	// No login anywhere: refused before a box is made.
 	t.Setenv("ONCTL_ADO_PAT", "")
 	t.Setenv("AZURE_DEVOPS_EXT_PAT", "")
-	_, _, err = repoRun(claudeCmd, nil)
+	_, err = repoRun(claudeCmd, nil)
 	assert.ErrorContains(t, err, "ONCTL_ADO_PAT")
-	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
-
-	claudeEgress, claudeIssue = egressProxy, 3
-	t.Cleanup(func() { claudeIssue = 0 })
-	_, _, err = repoRun(claudeCmd, nil)
-	assert.ErrorContains(t, err, "GitHub repositories only")
 }
 
 // A repository on each forge: the GitHub token applyEgress is given must

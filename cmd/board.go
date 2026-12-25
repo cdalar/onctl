@@ -13,6 +13,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/cdalar/onctl/pkg/board"
 	boxrun "github.com/cdalar/onctl/pkg/run"
@@ -458,4 +459,24 @@ func readLimited(r io.Reader, max int64) (string, error) {
 		return "", fmt.Errorf("a task over %d bytes", max)
 	}
 	return string(data), nil
+}
+
+// truncateLine flattens s to one line of at most n runes.
+func truncateLine(s string, n int) string {
+	s = strings.Join(strings.Fields(plain(s)), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// plain is s without control characters, tabs and newlines aside: a
+// task's text may not drive the terminal.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\t' && r != '\n' {
+			return -1
+		}
+		return r
+	}, s)
 }

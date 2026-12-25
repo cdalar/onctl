@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -65,9 +66,9 @@ repos:
       - {name: ui, paths: [src/ui/**]}
 `
 
-// withProject is withTaskRun with GitHub's answers for --project faked.
-func withProject(t *testing.T) (*taskStart, *fakeProject) {
-	started := withTaskRun(t)
+// withProject is withRepoRun with GitHub's answers for --project faked.
+func withProject(t *testing.T) *fakeProject {
+	withRepoRun(t)
 	f := &fakeProject{
 		files: map[string]string{
 			"acme/web-project:project.yaml":                     webProject,
@@ -80,27 +81,29 @@ func withProject(t *testing.T) (*taskStart, *fakeProject) {
 	saved := projectGitHub
 	projectGitHub = func(token string) projectSource { f.token = token; return f }
 	t.Cleanup(func() { projectGitHub, claudeProject, claudeBootstrap, claudeWholeProject = saved, "", false, false })
-	return started, f
+	return f
 }
 
-// The project repository is cloned beside the task's repository on the same branch,
-// so its pull request is opened like the code's; the prompt names the
-// notes on the box, flags only the module whose code moved, and gives
-// the commit to record.
-func TestTaskWithProject(t *testing.T) {
-	started, f := withProject(t)
-	claudeRepos, claudeTask, claudeProject = []string{"acme/web"}, "fix the login bug", "acme/web-project"
-	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
-	require.Equal(t, 1, started.count)
+// notes is what a project's session tells Claude about the project's
+// notes: its --append-system-prompt.
+func notes(t *testing.T, o boxrun.Options) string {
+	t.Helper()
+	i := slices.Index(o.Args, "--append-system-prompt")
+	require.True(t, i >= 0 && i+1 < len(o.Args), "%v", o.Args)
+	return o.Args[i+1]
+}
 
-	o, p := started.o, started.t.Prompt
+// The project repository is cloned beside --repo's; Claude is told where
+// the notes are on the box, which module's code moved since they were
+// checked -- and no others -- and the commit to record.
+func TestSessionWithProject(t *testing.T) {
+	withProject(t)
+	claudeRepos, claudeProject = []string{"acme/web"}, "acme/web-project"
+	o, err := repoSession(t)
+	require.NoError(t, err)
 	assert.Equal(t, []string{"acme/web", "acme/web-project"}, o.Repos)
-	assert.Equal(t, "acme/web,acme/web-project", o.Spec.Labels[boxrun.LabelRepo])
-	assert.Regexp(t, `^web-fix-login-bug-`, o.Box, "named for the task's repository, not the notes")
-	assert.Equal(t, "github_pat_test", f.token, "the project repository is read with the run's token")
 
-	assert.Contains(t, p, "/pr-web.md")
-	assert.Contains(t, p, "/pr-web-project.md", "the notes get a pull request of their own")
+	p := notes(t, o)
 	assert.Contains(t, p, "/root/workspace/web-project is a clone of acme/web-project")
 	assert.Contains(t, p, "/root/workspace/web-project/repos/web/modules/auth/AGENTS.md")
 	assert.Contains(t, p, "acme/web, module auth: 1 file(s) changed since old")
@@ -111,13 +114,14 @@ func TestTaskWithProject(t *testing.T) {
 	assert.Contains(t, p, "acme/web (/root/workspace/web): no repository notes yet")
 }
 
-// With repos/web/AGENTS.md in the project repository, the prompt names it to read.
-func TestTaskWithProjectRepoNotes(t *testing.T) {
-	started, f := withProject(t)
+// With repos/web/AGENTS.md in the project repository, Claude is told to read it.
+func TestSessionWithProjectRepoNotes(t *testing.T) {
+	f := withProject(t)
 	f.files["acme/web-project:repos/web/AGENTS.md"] = "# web\n"
-	claudeRepos, claudeTask, claudeProject = []string{"acme/web"}, "fix the login bug", "acme/web-project"
-	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
-	assert.Contains(t, started.t.Prompt, "acme/web (/root/workspace/web): /root/workspace/web-project/repos/web/AGENTS.md\n")
+	claudeRepos, claudeProject = []string{"acme/web"}, "acme/web-project"
+	o, err := repoSession(t)
+	require.NoError(t, err)
+	assert.Contains(t, notes(t, o), "acme/web (/root/workspace/web): /root/workspace/web-project/repos/web/AGENTS.md\n")
 }
 
 // --project is refused before a box exists when it can't work: no
@@ -137,15 +141,13 @@ func TestProjectRefusals(t *testing.T) {
 		"target head unknown": {func(f *fakeProject) { delete(f.heads, "acme/web") }, "the commit acme/web starts from"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			started, f := withProject(t)
+			f := withProject(t)
 			withProjects(t, nil, nil) // none found: a short name is looked up there
-			claudeRepos, claudeTask, claudeProject = []string{"acme/web"}, "fix the login bug", "acme/web-project"
+			claudeRepos, claudeProject = []string{"acme/web"}, "acme/web-project"
 			c.set(f)
-			var err error
-			captureStdout(t, func() { err = claudeCmd.RunE(claudeCmd, nil) })
+			_, err := repoSession(t)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), c.want)
-			assert.Zero(t, started.count, "a refused run must not reach a box")
 		})
 	}
 }
@@ -153,35 +155,37 @@ func TestProjectRefusals(t *testing.T) {
 // A repository project.yaml doesn't list still runs, with notes for the
 // listed ones only: the project repository may not cover every repository yet.
 func TestProjectWithUnlistedRepo(t *testing.T) {
-	started, _ := withProject(t)
-	claudeRepos, claudeTask, claudeProject = []string{"acme/web", "acme/api"}, "rename the login endpoint", "acme/web-project"
-	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
-	p := started.t.Prompt
+	withProject(t)
+	claudeRepos, claudeProject = []string{"acme/web", "acme/api"}, "acme/web-project"
+	o, err := repoSession(t)
+	require.NoError(t, err)
+	p := notes(t, o)
 	assert.Contains(t, p, "acme/api has no entry in")
 	assert.Contains(t, p, "For acme/web that commit is head1.")
 	assert.NotContains(t, p, "head2")
 }
 
-// --bootstrap on a project repository with no project.yaml: the canned discovery
-// task, with --task as guidance, the project repository cloned beside the code so
-// its notes get a pull request, and each repository's starting commit
-// given to record as verified.
+// --bootstrap on a project repository with no project.yaml: a session on
+// a box of its own whose first message is the canned discovery task, the
+// project repository cloned beside the code, each repository's starting
+// commit given to record as verified, and the notes' pull request for the
+// agent to open -- there is nothing else that would.
 func TestBootstrap(t *testing.T) {
-	started, f := withProject(t)
+	f := withProject(t)
 	delete(f.files, "acme/web-project:project.yaml")
 	f.heads["acme/web-project"] = "n1"
 	claudeRepos, claudeProject, claudeBootstrap = []string{"acme/web"}, "acme/web-project", true
-	claudeTask = "the docs folder is out of scope"
-	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
-	require.Equal(t, 1, started.count)
+	o, err := repoSession(t)
+	require.NoError(t, err)
 
-	o, p := started.o, started.t.Prompt
+	p := o.Prompt
 	assert.Equal(t, []string{"acme/web", "acme/web-project"}, o.Repos)
 	assert.Regexp(t, `^web-bootstrap-notes-`, o.Box)
-	assert.True(t, strings.HasPrefix(p, project.BootstrapTask+"\n\nthe docs folder is out of scope"), p)
-	assert.Contains(t, p, "/pr-web-project.md")
+	assert.True(t, strings.HasPrefix(p, project.BootstrapTask), p)
 	assert.Contains(t, p, "It has no project.yaml yet")
 	assert.Contains(t, p, "- acme/web, in /root/workspace/web, at commit head1")
+	assert.Contains(t, p, "commit them in /root/workspace/web-project, push the branch to origin and open the notes pull request with `gh pr create`")
+	assert.NotContains(t, p, "pull request file", "nothing opens a pull request from a file any more")
 }
 
 // --bootstrap on a project that has a project.yaml adds --repo's
@@ -189,14 +193,13 @@ func TestBootstrap(t *testing.T) {
 // included, and leave the ones there alone -- not to write the manifest
 // from scratch, which would lose what a person decided.
 func TestBootstrapAddsToProject(t *testing.T) {
-	started, f := withProject(t)
+	f := withProject(t)
 	f.files["acme/web-project:project.yaml"] = webProject
 	f.heads["acme/web-project"] = "n1"
 	claudeRepos, claudeProject, claudeBootstrap = []string{"acme/api"}, "acme/web-project", true
-	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
-	require.Equal(t, 1, started.count)
-
-	o, p := started.o, started.t.Prompt
+	o, err := repoSession(t)
+	require.NoError(t, err)
+	p := o.Prompt
 	assert.Equal(t, []string{"acme/api", "acme/web-project"}, o.Repos)
 	assert.Contains(t, p, "this run adds the ones below to it")
 	assert.Contains(t, p, "- acme/api, in /root/workspace/api, at commit head2")
@@ -206,7 +209,7 @@ func TestBootstrapAddsToProject(t *testing.T) {
 
 // --bootstrap is refused before a box exists when it can't work: the
 // overlay's manifest lists --repo already or doesn't parse, has no commit for a pull request to
-// start from, isn't named, or the run is on an issue or a PR.
+// start from, isn't named, or the session is on a pull request.
 func TestBootstrapRefusals(t *testing.T) {
 	for name, c := range map[string]struct {
 		set  func(f *fakeProject)
@@ -222,19 +225,17 @@ func TestBootstrapRefusals(t *testing.T) {
 			f.hidden = map[string]bool{"acme/web-project": true}
 		}, "can't see it: give that token access to acme/web-project"},
 		"no --project": {func(*fakeProject) { claudeProject = "" }, "name it with --project"},
-		"with --pr":    {func(*fakeProject) { claudePR = 7 }, "not with --issue or --pr"},
+		"with --pr":    {func(*fakeProject) { claudePR = 7 }, "not with --pr"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			started, f := withProject(t)
+			f := withProject(t)
 			delete(f.files, "acme/web-project:project.yaml")
 			f.heads["acme/web-project"] = "n1"
 			claudeRepos, claudeProject, claudeBootstrap = []string{"acme/web"}, "acme/web-project", true
 			c.set(f)
-			var err error
-			captureStdout(t, func() { err = claudeCmd.RunE(claudeCmd, nil) })
+			_, err := repoSession(t)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), c.want)
-			assert.Zero(t, started.count, "a refused run must not reach a box")
 		})
 	}
 }
@@ -244,14 +245,12 @@ func TestBootstrapRefusals(t *testing.T) {
 // box -- not claude-workspace, which every project would share -- with
 // the notes in the system prompt, as there's no task to add them to.
 func TestProjectSession(t *testing.T) {
-	started, f := withProject(t)
+	f := withProject(t)
 	f.files["acme/web-project:project.yaml"] = webProject + "  - {name: api, url: \"git@github.com:acme/api.git\"}\n"
 	claudeProject = "acme/web-project"
 	require.NoError(t, resolveProject(t.Context()))
-	o, task, err := repoRun(claudeCmd, []string{"--model", "opus"})
+	o, err := repoRun(claudeCmd, []string{"--model", "opus"})
 	require.NoError(t, err)
-	assert.Nil(t, task, "attended")
-	assert.Zero(t, started.count)
 
 	assert.Equal(t, []string{"acme/web", "acme/api", "acme/web-project"}, o.Repos)
 	assert.Equal(t, "claude-web-project", o.Box)
@@ -269,24 +268,15 @@ func TestProjectSession(t *testing.T) {
 // --repo narrows a project's session, and the way back says so: without
 // it the next one would be the whole project's.
 func TestProjectSessionOnSomeRepos(t *testing.T) {
-	_, f := withProject(t)
+	f := withProject(t)
 	f.files["acme/web-project:project.yaml"] = webProject + "  - {name: api, url: \"https://github.com/acme/api\"}\n"
 	claudeProject, claudeRepos, claudeBox = "acme/web-project", []string{"acme/api"}, "mine"
 	require.NoError(t, resolveProject(t.Context()))
-	o, _, err := repoRun(claudeCmd, nil)
+	o, err := repoRun(claudeCmd, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"acme/api", "acme/web-project"}, o.Repos)
 	assert.Equal(t, "mine", o.Box)
 	assert.Equal(t, "onctl agent --project acme/web-project --repo acme/api --box mine", o.AttachHint)
-}
-
-// An unattended run on a project works on its repositories too, not on
-// the one of the directory it's started from.
-func TestProjectTaskWithoutRepo(t *testing.T) {
-	started, _ := withProject(t)
-	claudeProject, claudeTask = "acme/web-project", "fix the login bug"
-	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
-	assert.Equal(t, []string{"acme/web", "acme/web-project"}, started.o.Repos)
 }
 
 // --project was the directory flag, and the plugin's handoff still
@@ -359,21 +349,21 @@ func withAzureProject(t *testing.T) (*fakeProject, *string) {
 // with the PAT, from this host; its repositories, named by URL, are
 // cloned beside it, and the prompt flags the notes whose code moved, as
 // on GitHub -- but tells of no backlog in GitHub issues, which it hasn't.
-func TestTaskWithAzureDevOpsProject(t *testing.T) {
-	started := withTaskRun(t)
+func TestSessionWithAzureDevOpsProject(t *testing.T) {
+	withRepoRun(t)
 	withEgress(t, egressProxy, claudeAuthAuto)
 	t.Setenv("ONCTL_GITHUB_TOKEN", "")
 	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
 	_, asked := withAzureProject(t)
-	claudeTask, claudeProject = "fix the login bug", adoProject
+	claudeProject = adoProject
 
-	captureStdout(t, func() { require.NoError(t, claudeCmd.RunE(claudeCmd, nil)) })
-	require.Equal(t, 1, started.count)
+	o, err := repoSession(t)
+	require.NoError(t, err)
 	assert.Equal(t, "https://ado.internal/DefaultCollection ado-pat-real", *asked)
-	assert.Equal(t, []string{adoWeb, adoProject}, started.o.Repos)
-	assert.Equal(t, "ado-pat-real", started.o.Spec.EgressSecrets["azuredevops"])
-	assert.NotContains(t, started.o.Spec.EgressSecrets, "github", "no GitHub token for an Azure DevOps project")
-	p := started.t.Prompt
+	assert.Equal(t, []string{adoWeb, adoProject}, o.Repos)
+	assert.Equal(t, "ado-pat-real", o.Spec.EgressSecrets["azuredevops"])
+	assert.NotContains(t, o.Spec.EgressSecrets, "github", "no GitHub token for an Azure DevOps project")
+	p := notes(t, o)
 	assert.Contains(t, p, "module auth: 1 file(s) changed since old")
 	assert.Contains(t, p, "For "+adoWeb+" that commit is head1.")
 }
@@ -381,14 +371,14 @@ func TestTaskWithAzureDevOpsProject(t *testing.T) {
 // A project is on one forge: an Azure DevOps project listing a GitHub
 // repository, or one in another collection, is refused before a box.
 func TestAzureDevOpsProjectRefusals(t *testing.T) {
-	started := withTaskRun(t)
+	withRepoRun(t)
 	withEgress(t, egressProxy, claudeAuthAuto)
 	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
 	f, _ := withAzureProject(t)
 
 	f.files["proj/web-project:project.yaml"] = strings.Replace(adoYAML, adoWeb, "https://github.com/acme/web", 1)
-	claudeTask, claudeProject = "fix the login bug", adoProject
-	err := claudeCmd.RunE(claudeCmd, nil)
+	claudeProject = adoProject
+	_, err := repoSession(t)
 	assert.ErrorContains(t, err, "a project is on one forge")
 
 	src, err := projectSourceFor(t.Context(), adoProject, "")
@@ -399,9 +389,8 @@ func TestAzureDevOpsProjectRefusals(t *testing.T) {
 	t.Setenv("ONCTL_ADO_PAT", "")
 	t.Setenv("AZURE_DEVOPS_EXT_PAT", "")
 	claudeProject = adoProject
-	err = claudeCmd.RunE(claudeCmd, nil)
+	_, err = repoSession(t)
 	assert.ErrorContains(t, err, "ONCTL_ADO_PAT")
-	assert.Zero(t, started.count, "nothing started")
 }
 
 // A notes pull request verifies a repository's modules at one commit, so

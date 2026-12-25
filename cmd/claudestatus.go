@@ -15,6 +15,9 @@ import (
 
 var claudeStatusWait bool
 
+// openRunningBox opens the box whose run is read; tests replace it.
+var openRunningBox = openBox
+
 var claudeStatusCmd = &cobra.Command{
 	Use:   "status <box>",
 	Short: "Show how a --task run on a box is going, without connecting to it",
@@ -75,7 +78,7 @@ func (v *taskVMs) list(ctx context.Context) ([]boxesapi.VM, error) {
 		return nil, fmt.Errorf("%s is %s, and its run's status is on it: resume it first", v.name, vms[i].state)
 	}
 	if v.ssh == nil {
-		if v.ssh, err = claudeLogsOpenBox(ctx, v.name); err != nil {
+		if v.ssh, err = openRunningBox(ctx, v.name); err != nil {
 			return nil, err
 		}
 	}
