@@ -94,7 +94,7 @@ func TestRepoAloneIsTheAttendedRun(t *testing.T) {
 	assert.False(t, o.DirSet)
 	assert.False(t, o.Detach)
 	assert.False(t, o.Ephemeral)
-	assert.Equal(t, boxrun.GitHubForward, o.GitHub)
+	assert.Equal(t, boxrun.GitHubEnv, o.GitHub)
 	assert.False(t, o.GitHubSet)
 	assert.Nil(t, o.Spec.Labels)
 	assert.Equal(t, "onctl agent --repo acme/web", o.AttachHint)

@@ -192,3 +192,25 @@ func TestRepoCloneIsLentTheToken(t *testing.T) {
 	}
 	t.Fatalf("no clone: %s", b)
 }
+
+// Under --github env the clone gets the token on ssh's stdin: a command
+// line would show it in ps on the box, and a file would keep it there.
+func TestRepoCloneGetsTheEnvTokenOnStdin(t *testing.T) {
+	bin, dir := t.TempDir(), t.TempDir()
+	argv, stdin := filepath.Join(dir, "argv"), filepath.Join(dir, "stdin")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nprintf '%s ' \"$@\" >>"+argv+"\ncat >>"+stdin+"\n"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	s := &Session{o: Options{GitHub: GitHubEnv, Branch: "b1", GitHubToken: func(string, string) (string, error) { return "gho_secret", nil }},
+		Name: "b", Box: NewSSH("b", "root@b")}
+	s.resolveGitHub(t.Context())
+	require.NoError(t, s.cloneRepo(t.Context(), "acme/web", "/root/web"))
+
+	a, err := os.ReadFile(argv)
+	require.NoError(t, err)
+	assert.Contains(t, string(a), "git clone")
+	assert.NotContains(t, string(a), "gho_secret")
+	assert.NotContains(t, string(a), "-R ", "no socket is forwarded")
+	in, err := os.ReadFile(stdin)
+	require.NoError(t, err)
+	assert.Contains(t, string(in), "export GH_TOKEN='gho_secret'")
+}

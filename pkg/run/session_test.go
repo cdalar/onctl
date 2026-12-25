@@ -2,9 +2,15 @@ package run
 
 import (
 	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The hint printed after a session brings the user back to the same box
@@ -58,3 +64,29 @@ func (fakeVMs) Open(context.Context, string, BoxSpec, bool) (*SSH, bool, error) 
 }
 func (fakeVMs) Destroy(context.Context, string) error   { return nil }
 func (fakeVMs) List(context.Context) ([]BoxInfo, error) { return nil, nil }
+
+// --github env is the default, so a machine with no GitHub login must
+// still start the agent: the mode turns off and the run goes on.
+func TestResolveGitHubEnvWithoutAToken(t *testing.T) {
+	var said strings.Builder
+	s := &Session{o: Options{GitHub: GitHubEnv, Progress: &said, GitHubToken: func(string, string) (string, error) { return "", errors.New("none") }}, Name: "b"}
+	s.resolveGitHub(t.Context())
+	assert.Equal(t, GitHubOff, s.o.GitHub)
+	assert.Empty(t, s.githubEnv)
+	assert.Contains(t, said.String(), "gh auth login")
+}
+
+// The token reaches git without a config file: the lines must work in a
+// real shell with real git, where the helper the image set up (here: one
+// that fails loudly) is dropped and gh is asked instead.
+func TestGitHubEnvLinesGiveGitTheToken(t *testing.T) {
+	bin, home := t.TempDir(), t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\n[ \"$1 $2\" = \"auth git-credential\" ] && printf 'username=x-access-token\\npassword=%s\\n' \"$GH_TOKEN\"\n"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[credential \"https://github.com\"]\n\thelper = \"!echo image helper ran >&2; false\"\n"), 0o644))
+	c := exec.Command("sh", "-c", GitHubEnvLines("gho it's")+`printf 'protocol=https\nhost=github.com\n\n' | git credential fill`)
+	c.Env = []string{"HOME=" + home, "PATH=" + bin + ":" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}
+	out, err := c.CombinedOutput()
+	require.NoError(t, err, string(out))
+	assert.Contains(t, string(out), "password=gho it's")
+	assert.NotContains(t, string(out), "image helper ran")
+}

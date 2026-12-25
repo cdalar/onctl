@@ -195,16 +195,18 @@ connectors don't work with it. For a box that needs them, use
 
 ## GitHub access
 
-While you're attached, the box **borrows your `gh` token** for `git push` and
-`gh pr ...`: it asks this machine per use over the ssh connection and keeps
-nothing (each use is logged to `~/.onctl/claude/github.log`). Detached, it has
-none.
+The agent on the box gets **this machine's GitHub token** for `git push` and
+`gh pr ...`: `ONCTL_GITHUB_TOKEN`, else `gh`'s own login (`gh auth token`). It
+is put in the agent's environment (`GH_TOKEN`) and never written to the box's
+disk, so it works whether or not you're attached. A machine with no GitHub
+login starts the agent without one.
 
-- `--github store` keeps this terminal's token on the box, for work that
-  must reach GitHub while you're away: `ONCTL_GITHUB_TOKEN`, else `gh`'s own
-  login (`gh auth token`), else one onctl asks you for. It stays there until
-  the box is destroyed. To keep tokens off the box entirely, use
-  `--egress proxy`.
+- `--github forward` lends the token only while you're attached: the box asks
+  this machine per use over the ssh connection and keeps nothing (each use is
+  logged to `~/.onctl/claude/github.log`). Detached, it has none.
+- `--github store` keeps the token on the box's disk until the box is
+  destroyed, and asks you for one when this machine has none. To keep tokens
+  off the box entirely, use `--egress proxy`.
 - `--github off` gives it nothing.
 
 Your git `user.name` and `user.email` are set on the box either way. If this
@@ -604,7 +606,7 @@ onctl agent [flags] [-- agent-args...]
   -d, --detach             start Claude on the box without attaching to it
       --handoff string     continue this local Claude Code session (its ID) on the box
       --claude-auth string how Claude on the box logs in: auto, token, login or api-key
-      --github string      GitHub credentials for the box: forward, store or off (default forward)
+      --github string      GitHub credentials for the box: env, forward, store or off (default env)
   -s, --size string        size of a box created for this (default medium)
   -i, --image string       image of a box created for this (default claude-agent)
       --idle-ttl duration  pause the box after this long unused, 10m to 720h (default 24h)
