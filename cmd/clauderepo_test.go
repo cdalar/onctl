@@ -101,7 +101,7 @@ func TestRepoAloneIsTheAttendedRun(t *testing.T) {
 	assert.Equal(t, boxrun.GitHubEnv, o.GitHub)
 	assert.False(t, o.GitHubSet)
 	assert.Nil(t, o.Spec.Labels)
-	assert.Equal(t, "onctl agent --repo acme/web", o.AttachHint)
+	assert.Equal(t, "onctl -p boxes agent --repo acme/web", o.AttachHint)
 	assert.Equal(t, []string{"--model", "opus"}, o.Args)
 
 	// Several are the same run, side by side on one box.
@@ -109,7 +109,7 @@ func TestRepoAloneIsTheAttendedRun(t *testing.T) {
 	o, err = repoRun(claudeCmd, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"acme/web", "acme/api"}, o.Repos)
-	assert.Equal(t, "onctl agent --repo acme/web,acme/api", o.AttachHint)
+	assert.Equal(t, "onctl -p boxes agent --repo acme/web,acme/api", o.AttachHint)
 }
 
 // withRepoRun sets up onctl agent for a --repo, --project or --pr session
@@ -129,6 +129,7 @@ func withRepoRun(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "tok")})
+	withCloudProvider(t, "boxes") // the hints name it: onctl agent has no default provider
 
 	savedGoMod, savedMux, savedMuxSet := repoHasGoMod, mux, muxExplicit
 	savedBox, savedImage, savedSize, savedGitHub, savedAuth := claudeBox, claudeImage, claudeSize, claudeGitHub, claudeAuth

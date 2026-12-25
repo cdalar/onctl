@@ -21,9 +21,9 @@ import (
 // claude` (aws, fc, ac, ...) creates the project's VM through the
 // provider, as onctl create does, and reaches it over plain ssh at its
 // address with the key onctl.yaml names (ssh.privateKey) -- the follow-up
-// docs/plans/boxes-provider.md ("onctl agent") describes. Boxes stay the
-// default: they need nothing set up, and their image has the GitHub
-// helpers --github forward relies on. A VM gets tmux, git and curl from
+// docs/plans/boxes-provider.md ("onctl agent") describes. Boxes (-p
+// boxes) need nothing set up, and their image has the GitHub helpers
+// --github forward relies on. A VM gets tmux, git and curl from
 // apt on first use (boxrun.Agent.SetupScript) and Claude Code from its installer.
 //
 // Everything on the VM runs as root, like on a box, so the project can go
@@ -104,7 +104,7 @@ var repoHasGoMod = func(ctx context.Context, repo string) bool {
 }
 
 // claudeBoxes is where onctl agent's boxes come from: the boxes
-// service with -p boxes (the default), else the selected provider's VMs,
+// service with -p boxes, else the selected provider's VMs,
 // with the key pair onctl.yaml names (ssh.privateKey).
 func claudeBoxes() (boxrun.Boxes, error) {
 	if onBoxes() {

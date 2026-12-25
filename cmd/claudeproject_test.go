@@ -256,7 +256,7 @@ func TestProjectSession(t *testing.T) {
 	assert.Equal(t, "claude-web-project", o.Box)
 	assert.True(t, o.DirSet, "a box holding something else is refused")
 	assert.Equal(t, boxrun.GitHubEnv, o.GitHub, "no token is kept on the box's disk")
-	assert.Equal(t, "onctl agent --project acme/web-project", o.AttachHint)
+	assert.Equal(t, "onctl -p boxes agent --project acme/web-project", o.AttachHint)
 	require.Equal(t, []string{"--model", "opus", "--append-system-prompt"}, o.Args[:3])
 	p := o.Args[3]
 	assert.Contains(t, p, "/root/workspace/web-project is a clone of acme/web-project")
@@ -276,7 +276,7 @@ func TestProjectSessionOnSomeRepos(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"acme/api", "acme/web-project"}, o.Repos)
 	assert.Equal(t, "mine", o.Box)
-	assert.Equal(t, "onctl agent --project acme/web-project --repo acme/api --box mine", o.AttachHint)
+	assert.Equal(t, "onctl -p boxes agent --project acme/web-project --repo acme/api --box mine", o.AttachHint)
 }
 
 // --project was the directory flag, and the plugin's handoff still

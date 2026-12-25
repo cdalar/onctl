@@ -100,7 +100,7 @@ func TestPRSessionWorksOnThePullRequestsBranch(t *testing.T) {
 	assert.Equal(t, "repo", o.Spec.Labels[boxrun.LabelRun])
 	assert.Equal(t, "1", o.Spec.Labels[boxrun.LabelPR])
 	assert.Equal(t, "fix/x", o.Spec.Labels[boxrun.LabelBranch])
-	assert.Equal(t, "onctl agent --repo o/r --box "+o.Box, o.AttachHint)
+	assert.Equal(t, "onctl -p boxes agent --repo o/r --box "+o.Box, o.AttachHint)
 }
 
 // GitHub names a repository in the case it was created with, whatever

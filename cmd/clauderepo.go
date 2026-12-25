@@ -310,16 +310,13 @@ func runRepo(cmd *cobra.Command, args []string) error {
 // same --repo (--box from a directory here would be another project),
 // with the same --box when the box was named (the tui names a new one
 // each time; --repo alone would go to claude-<name>), naming the
-// provider when it isn't the default.
+// provider (providerHint).
 func repoAttachHint(repos []string, box string) string {
 	hint := "onctl agent --repo " + strings.Join(repos, ",")
 	if box != "" {
 		hint += " --box " + box
 	}
-	if onBoxes() {
-		return hint
-	}
-	return "onctl -p " + cloudProvider + " " + strings.TrimPrefix(hint, "onctl ")
+	return providerHint(hint)
 }
 
 func init() {

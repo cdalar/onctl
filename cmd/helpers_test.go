@@ -48,16 +48,19 @@ func TestStateStyle(t *testing.T) {
 }
 
 // The hints printed after a session must bring the user back to the same
-// box, so the commands they're made from name the provider unless it's
-// boxes, the default.
+// box, so the commands they're made from always name the provider: onctl
+// agent has no default of its own, so a bare "onctl agent" could land
+// on another provider's boxes -- boxes included, which used to be left
+// out as the default.
 func TestClaudeOptionsHintsNameTheProvider(t *testing.T) {
 	orig := cloudProvider
 	t.Cleanup(func() { cloudProvider = orig })
 
 	withProvider(t, &cloud.ProviderBoxes{})
+	cloudProvider = "boxes"
 	o := claudeOptions(claudeCmd, "", "", nil)
-	assert.Equal(t, "onctl agent", o.Command)
-	assert.Equal(t, "onctl destroy", o.Destroy)
+	assert.Equal(t, "onctl -p boxes agent", o.Command)
+	assert.Equal(t, "onctl -p boxes destroy", o.Destroy)
 
 	withProvider(t, &cloud.ProviderStatic{})
 	cloudProvider = "ac"

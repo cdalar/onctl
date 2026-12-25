@@ -8,6 +8,7 @@ import (
 
 	"github.com/cdalar/onctl/internal/files"
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -194,6 +195,46 @@ func TestSavedProviderIsTheDefault(t *testing.T) {
 		providerFlag = ""
 		withProvider(t, nil)
 		ensureProvider()
+		assert.Equal(t, "ac", cloudProvider)
+	})
+}
+
+// onctl agent used to reach for the boxes service (boxctl.io) whenever
+// neither -p nor ONCTL_CLOUD named a provider, so a bare `onctl agent`
+// made a hosted box on a machine whose owner never chose that service.
+// It must pick its provider the way every other command does: -p,
+// ONCTL_CLOUD, the tui's saved pick, then the credentials guess -- and
+// never boxes on its own.
+func TestAgentHasNoProviderOfItsOwn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(t.TempDir())
+	for _, k := range []string{"AWS_ACCESS_KEY_ID", "AWS_PROFILE", "AZURE_CLIENT_ID", "GOOGLE_CREDENTIALS", "OVH_APPLICATION_KEY"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("HCLOUD_TOKEN", "guess-me")
+	t.Setenv("ONCTL_CLOUD", "")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".onctl"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".onctl", "onctl.yaml"), []byte("ac:\n"), 0o644))
+	origFlag, origCloud := providerFlag, cloudProvider
+	t.Cleanup(func() { providerFlag, cloudProvider = origFlag, origCloud })
+
+	for _, cmd := range []*cobra.Command{claudeCmd, boardOpenCmd} {
+		t.Run(cmd.Name()+" takes the credentials guess, not boxes", func(t *testing.T) {
+			providerFlag = ""
+			withProvider(t, nil)
+			require.NoError(t, rootCmd.PersistentPreRunE(cmd, nil))
+			assert.Equal(t, "hetzner", cloudProvider)
+		})
+	}
+
+	saveTUIProvider("ac")
+	t.Run("agent takes the tui's saved pick, not boxes", func(t *testing.T) {
+		// The guess above set ONCTL_CLOUD (checkCloudProvider does), so clear it.
+		t.Setenv("ONCTL_CLOUD", "")
+		providerFlag = ""
+		withProvider(t, nil)
+		require.NoError(t, rootCmd.PersistentPreRunE(claudeCmd, nil))
 		assert.Equal(t, "ac", cloudProvider)
 	})
 }

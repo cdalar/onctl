@@ -213,10 +213,7 @@ func projectAttachHint(repos []string, box string) string {
 	if box != "" {
 		hint += " --box " + box
 	}
-	if onBoxes() {
-		return hint
-	}
-	return "onctl -p " + cloudProvider + " " + strings.TrimPrefix(hint, "onctl ")
+	return providerHint(hint)
 }
 
 // sayCheckingNotes says what a run does before its box is made, which

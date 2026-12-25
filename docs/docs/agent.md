@@ -24,14 +24,16 @@ Claude exits, whatever it did comes back as git branches (`box/*`, see
 
 ## Where it runs
 
-The box is a hosted one by default (`-p boxes`: `onctl login` once, no cloud
-account, no host to run; see [Hosted boxes](./boxes)). It can
-also be a VM of any other provider, or an Apple container on a Mac:
+The box is a VM of the provider you pick, the same way as for every other
+command: `-p`, else `ONCTL_CLOUD`, else the provider last used in the tui,
+else the one your credentials point at. Nothing is picked for you: without
+one, `onctl agent` says so and stops, and never makes a box on a service you
+didn't choose.
 
 ```bash
-onctl agent               # a hosted box
 onctl -p hetzner agent    # your own Hetzner VM (or aws, gcp, azure, ovh, fc, ch)
 onctl -p ac agent         # an Apple container, from the claude-agent image
+onctl -p boxes agent      # a hosted box (see [Hosted boxes](./boxes))
 ```
 
 On a cloud VM, `--size` and `--image` are the provider's type and image (unset,
@@ -433,8 +435,8 @@ onctl agent ls -o json
 A session is an agent working on a box, which you can attach to.
 `onctl agent ls` lists every one whose box is there, one row each: the same list as the
 Board's in the tui, so the two never disagree. Working sessions come first,
-then the newest. It reads the provider `onctl agent` uses: hosted boxes
-unless you give `-p` or set `ONCTL_CLOUD`.
+then the newest. It reads the provider `onctl agent` uses (`-p`,
+`ONCTL_CLOUD`, or the one last used in the tui).
 
 | Column | |
 |---|---|
