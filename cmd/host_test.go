@@ -54,6 +54,11 @@ func TestHostChecksOnAnEmptyHost(t *testing.T) {
 	problems := map[string]string{}
 	for _, c := range hostChecks(context.Background(), home, "arm64") {
 		problems[c.Name] = c.Problem
+		// The report is a line a check, so each needs both halves of one.
+		assert.NotEmpty(t, c.About, c.Name)
+		assert.NotEmpty(t, c.Fix, c.Name)
+		assert.Less(t, len(c.Name)+len(c.About), 85, c.Name)
+		assert.Less(t, len(c.Name)+len(c.Fix), 85, c.Name)
 	}
 	assert.Contains(t, problems["x86_64"], "arm64")
 	assert.Contains(t, problems["onctl.yaml"], "host install")
@@ -65,28 +70,25 @@ func TestHostChecksOnAnEmptyHost(t *testing.T) {
 }
 
 // A script (or the installer's last step) has to be able to tell a ready
-// host from one that isn't, and a person which thing to fix.
+// host from one that isn't, and a person which thing to fix: one line
+// each, what it is or what to do, not a paragraph to read through.
 func TestReportHostChecks(t *testing.T) {
 	var out bytes.Buffer
-	err := reportHostChecks(&out, []providerfc.HostCheck{{Name: "root"}, {Name: "KVM", Problem: "no /dev/kvm"}})
+	err := reportHostChecks(&out, []providerfc.HostCheck{
+		{Name: "root", About: "onctl runs as root"},
+		{Name: "KVM", About: "virtualization", Problem: "no /dev/kvm: a long story.", Fix: "turn it on"},
+	})
 	require.Error(t, err)
 	// Not a terminal: the marks, and no colour codes for a pipe to choke on.
-	assert.Contains(t, out.String(), "  ✔ root\n  ✘ KVM\n      no /dev/kvm\n")
+	assert.Contains(t, out.String(), "  ✔ root  onctl runs as root\n  ✘ KVM   turn it on\n")
+	assert.NotContains(t, out.String(), "a long story")
 	assert.Contains(t, out.String(), "1 of 2 ready")
 	assert.NotContains(t, out.String(), "\033")
 
 	// A host without internet access is ready without giving boxes any:
 	// its install ends with this check, and must not fail on it.
 	out.Reset()
-	require.NoError(t, reportHostChecks(&out, []providerfc.HostCheck{{Name: "root"}, {Name: "internet for boxes", Problem: "off", Optional: true}}))
-	assert.Contains(t, out.String(), "  – internet for boxes\n      off\n")
+	require.NoError(t, reportHostChecks(&out, []providerfc.HostCheck{{Name: "root"}, {Name: "internet", Problem: "off: why.", Fix: "off", Optional: true}}))
+	assert.Contains(t, out.String(), "  ✔ root\n  – internet  off\n")
 	assert.Contains(t, out.String(), "This host is ready")
-}
-
-// A fix is often a command: wrapped in the middle of a flag ("sudo -" and
-// "i" on the next line) it can't be read, let alone copied.
-func TestWrapWords(t *testing.T) {
-	assert.Equal(t, []string{"quit, then sudo", "-i and onctl"}, wrapWords("quit, then sudo -i and onctl", 16))
-	assert.Equal(t, []string{"short"}, wrapWords("short", 80))
-	assert.Equal(t, []string{"averyveryverylongword", "x"}, wrapWords("averyveryverylongword x", 5))
 }
