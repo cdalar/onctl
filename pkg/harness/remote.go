@@ -31,7 +31,7 @@ import (
 
 const (
 	// DefaultRepo is the harness repository unless a Store names another.
-	DefaultRepo = "boxctl-io/harnesses"
+	DefaultRepo = "cdalar/onctl-harnesses"
 	defaultRef  = "main"
 	// tarballMax caps a harness repository's download.
 	tarballMax = 20 << 20

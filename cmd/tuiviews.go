@@ -60,7 +60,7 @@ var rowKeys = map[string]string{
 	"u":      "use",
 	"p":      "pause/resume",
 	"o":      "open PR",
-	"h":      "rules", // Board only: a task's own harness
+	"h":      "harness", // Board only: a task's own
 	"y":      "json",
 	"ctrl-r": "restart",
 	"ctrl-d": "delete",
