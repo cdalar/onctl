@@ -36,9 +36,10 @@ Show `invoice.py` in Azure DevOps. A 150% discount on a 10.00 item gives a total
 ### 2. Give it to the agent (20 seconds)
 
 ```bash
-onctl -p fc agent --egress proxy --agent opencode --llm-base-url $LLM \
-  --repo $REPO --box demo \
-  --task "A discount over 100 makes the total negative: invoice.total([(1, 1000)], discount=150) gives -600. Make apply_discount raise a ValueError unless percent is between 0 and 100, and add tests for it. Run the tests as README.md says."
+export ONCTL_AGENT=opencode ONCTL_EGRESS=proxy ONCTL_LLM_BASE_URL=$LLM
+onctl -p fc board add --repo $REPO "A discount over 100 makes the total negative: invoice.total([(1, 1000)], discount=150) gives -600. Make apply_discount raise a ValueError unless percent is between 0 and 100, and add tests for it. Run the tests as README.md says."
+onctl -p fc board start 1
+export BOX=<the box it names>
 ```
 
 **Say:** this made a new microVM with its own kernel, cloned the repository in it, and started the agent. The PAT stayed on the host.
@@ -46,7 +47,7 @@ onctl -p fc agent --egress proxy --agent opencode --llm-base-url $LLM \
 ### 3. Watch it work (3 minutes)
 
 ```bash
-onctl -p fc agent logs demo -f
+onctl -p fc board open 1      # the agent's own screen; Ctrl-q leaves it working
 ```
 
 It reads the code, reproduces the bug, fixes it, writes tests, runs them and pushes.
@@ -54,9 +55,9 @@ It reads the code, reproduces the bug, fixes it, writes tests, runs them and pus
 ### 4. Meanwhile, try to get out (second terminal)
 
 ```bash
-onctl -p fc ssh demo -- 'curl -sS https://github.com'            # 403: not allowed
-onctl -p fc ssh demo -- "curl -sS ${REPO%/*/_git/*}/_apis/projects"   # refused: another path of the same server
-onctl -p fc ssh demo -- 'env | grep ADO_PAT || echo no PAT here'
+onctl -p fc ssh $BOX -- 'curl -sS https://github.com'            # 403: not allowed
+onctl -p fc ssh $BOX -- "curl -sS ${REPO%/*/_git/*}/_apis/projects"   # refused: another path of the same server
+onctl -p fc ssh $BOX -- 'env | grep ADO_PAT || echo no PAT here'
 grep '"deny"' /var/log/sandbox-proxy/audit.jsonl | tail -2       # both attempts are on record
 ```
 
@@ -65,7 +66,7 @@ grep '"deny"' /var/log/sandbox-proxy/audit.jsonl | tail -2       # both attempts
 ### 5. The result (2 minutes)
 
 ```bash
-onctl -p fc agent status demo --wait
+onctl -p fc agent status $BOX --wait
 ```
 
 Open the pull request it prints. Show the fix, the tests, and that a person still has to approve it.
@@ -74,16 +75,15 @@ Open the pull request it prints. Show the fix, the tests, and that a person stil
 
 ```bash
 grep '"run.start"' /var/log/onctl/audit.jsonl | tail -1     # who, which repository, which task
-grep '"run.command"' /var/log/onctl/audit.jsonl | tail -5   # what the agent ran
-grep '"run.end"' /var/log/onctl/audit.jsonl | tail -1       # how it ended, and the pull request
+grep "\"sandbox\":\"$BOX\"" /var/log/sandbox-proxy/audit.jsonl | tail -5   # what the box asked of the network
 ```
 
-The log gets a run's commands when `status` or `logs` is run, so do step 5 first.
+The agent's own commands (`run.command`) are recorded for Claude Code, when the box is destroyed; OpenCode's aren't.
 
 ### 7. Throw it away
 
 ```bash
-onctl -p fc destroy demo
+onctl -p fc destroy $BOX
 ```
 
 **Then ask:** would you use this internally, as a pilot?
@@ -94,10 +94,10 @@ onctl -p fc destroy demo
 | :-- | :-- |
 | `the LLM didn't answer` | The box is deleted and nothing is left over. Check the LLM from the host with `curl $LLM/v1/models`, then run step 2 again. |
 | The status is `failed` at once, and the log says `requires --enable-auto-tool-choice` | vLLM was started without its tool flags. Restart it as in [ONPREM.md](ONPREM.md#install-without-internet). |
-| Nothing new in the log for 2 minutes, or the same command again and again | Leave it running, and start a second one: step 2 with `--box demo2`. |
-| The status is `failed` | Show why with `onctl -p fc agent logs demo`, then start a second one. |
+| Nothing new on its screen for 2 minutes, or the same command again and again | Leave it running, and start a second one: step 2 again, which makes task 2 on a box of its own. |
+| It stopped with no pull request | Show why on its screen with `onctl -p fc board open 1`, then start a second one. |
 | The second one fails too | Show the rehearsal's pull request and box, with steps 5 and 6. |
-| It's nearly there, but needs a word | Take over: `onctl -p fc agent --box demo --agent opencode --llm-base-url $LLM` opens a new OpenCode session on the same box and branch. |
+| It's nearly there, but needs a word | Take over: `onctl -p fc board open 1` attaches you to the agent on its box, and you can tell it. |
 | The host restarted | The boxes come back if Start at boot is on, but the task doesn't continue: start it again. |
 
 ## How the rehearsal went

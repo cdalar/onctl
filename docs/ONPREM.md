@@ -10,7 +10,7 @@
 
 ```mermaid
 flowchart LR
-  you["You: onctl agent --task"] --> box
+  you["You: onctl board start"] --> box
   subgraph host["Your KVM host"]
     box["Box (microVM)<br/>Claude Code or OpenCode<br/>no real credentials"] -->|only way out| proxy["sandbox-proxy<br/>adds the credentials"]
   end
@@ -75,16 +75,16 @@ A bundle with onctl v0.1.46 or older inside says `offline-bundle install` instea
 - **Templates or images from your own server?** Set `ONCTL_TEMPLATES_URL` (a URL, or a directory with a copy of [onctl-templates](https://github.com/cdalar/onctl-templates)) and `ONCTL_FC_CATALOG_URL` (a mirror of the image catalog). Both have an onctl.yaml setting, `templates.url` and `fc.catalogURL`.
 - **Boxes outside the proxy need your DNS servers?** Set `fc.network.nameservers` (IP addresses) in onctl.yaml. Boxes under `--egress proxy` don't need it.
 - **Boxes back after a reboot?** Turn on Start at boot in Settings (`sudo onctl`, then `,`). It needs systemd 250 or newer to bring back the access of boxes under the proxy. A task that was running when the host went down isn't continued: start it again.
-- **An audit log?** Set `audit.file: /var/log/onctl/audit.jsonl` in onctl.yaml: who ran what on which repository, the agent's commands and the pull request, one JSON line each ([format](docs/agent.md#audit-log)). What each box asked of the network is in `/var/log/sandbox-proxy/audit.jsonl`.
+- **An audit log?** Set `audit.file: /var/log/onctl/audit.jsonl` in onctl.yaml: who started which task on which repository, and Claude Code's commands (not OpenCode's), one JSON line each ([format](docs/agent.md#audit-log)). What each box asked of the network is in `/var/log/sandbox-proxy/audit.jsonl`.
 
 ## Try it
 
 ```bash
 export ONCTL_ADO_PAT=...
-onctl -p fc agent --egress proxy --agent opencode \
-  --llm-base-url http://<llm-host>:8080 \
-  --repo https://<host>/<collection>/<project>/_git/<repo> \
-  --task "Fix the login bug"
+export ONCTL_AGENT=opencode ONCTL_EGRESS=proxy ONCTL_LLM_BASE_URL=http://<llm-host>:8080
+onctl -p fc board add --repo https://<host>/<collection>/<project>/_git/<repo> "Fix the login bug"
+onctl -p fc board start 1      # the agent works on a new box; it prints the box's name
+onctl -p fc board open 1       # attach to watch it; Ctrl-q leaves it working
 ```
 
 Run it as root on the host.
