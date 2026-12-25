@@ -2,13 +2,16 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"os/exec"
 	"runtime"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/cdalar/onctl/pkg/controlplane"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
@@ -100,7 +103,39 @@ var runsSource = func() controlplane.Runs {
 		},
 		Ours:    func(name string) (string, bool) { repo, ok := reg[name]; return repo, ok },
 		Connect: func(ctx context.Context, name string) *boxSSH { return agentConn(ctx, name) },
+		Streams: statusStreams(),
 	}
+}
+
+// fcStatusStreams are the status streams of this host's Firecracker
+// boxes, which say what they are doing over vsock (boxrun.StatusPort);
+// statusChanged is told when one says something new.
+var (
+	fcStatusStreams = &controlplane.Streams{
+		Dial: func(ctx context.Context, name string) (net.Conn, error) {
+			fc, ok := provider.(*cloud.ProviderFC)
+			if !ok {
+				return nil, errors.New("not a Firecracker box")
+			}
+			return fc.DialGuest(ctx, name, boxrun.StatusPort)
+		},
+		Changed: func() {
+			select {
+			case statusChanged <- struct{}{}:
+			default: // one is waiting to be read already
+			}
+		},
+	}
+	statusChanged = make(chan struct{}, 1)
+)
+
+// statusStreams is where running boxes' statuses come from without ssh:
+// on -p fc, their vsock streams; elsewhere nil, and every box is asked.
+func statusStreams() *controlplane.Streams {
+	if _, ok := provider.(*cloud.ProviderFC); !ok {
+		return nil
+	}
+	return fcStatusStreams
 }
 
 // notifyDesktop shows a desktop notification. A variable for tests.

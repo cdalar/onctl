@@ -599,8 +599,18 @@ func (m *tuiModel) refreshAll() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// tick is the next refresh: in tuiRefreshEvery, or as soon as a box says
+// something new on its status stream (statusChanged), so the Board shows
+// it without waiting.
 func (m tuiModel) tick() tea.Cmd {
-	return tea.Tick(tuiRefreshEvery, func(t time.Time) tea.Msg { return tuiTickMsg(t) })
+	return func() tea.Msg {
+		select {
+		case t := <-time.After(tuiRefreshEvery):
+			return tuiTickMsg(t)
+		case <-statusChanged:
+			return tuiTickMsg(time.Now())
+		}
+	}
 }
 
 // busy reports whether something is in flight, i.e. the spinner should

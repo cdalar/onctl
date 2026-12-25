@@ -20,6 +20,18 @@ const (
 	AgentStatusFile = "$HOME/.boxctl/agent-status.json"
 	// AgentStatusBin writes AgentStatusFile: onctl-status STATUS [ERROR].
 	AgentStatusBin = "$HOME/.boxctl/bin/onctl-status"
+	// StatusPort is the vsock port a box with a vsock device (-p fc)
+	// serves its status on, to its host: StatusScript's output now, and
+	// again when the agent's or an unattended run's status changes, each
+	// ended by a StatusFrameEnd line. The Board reads it instead of asking
+	// over ssh. 1024 is boxctl-status's, the other way.
+	StatusPort = 1025
+	// StatusFrameEnd ends one StatusScript output on that stream.
+	StatusFrameEnd = "--onctl-status-end--"
+	// agentStatusAllBin is StatusScript on the box, and agentStatusWatchBin
+	// what a connection to StatusPort runs.
+	agentStatusAllBin   = "$HOME/.boxctl/bin/onctl-status-all"
+	agentStatusWatchBin = "$HOME/.boxctl/bin/onctl-status-watch"
 	// openCodeStatusPlugin is OpenCode's global plugin directory for it,
 	// which OpenCode loads by itself.
 	openCodeStatusPlugin = "$HOME/.config/opencode/plugins/onctl-status"
@@ -41,6 +53,39 @@ if [ -z "$e" ] && grep -q "\"status\":\"$s\"" "$f" 2>/dev/null; then exit 0; fi
 printf '{"status":"%s","error":"%s","updated":"%s"}\n' "$s" "$e" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$f.tmp" 2>/dev/null && mv "$f.tmp" "$f" 2>/dev/null
 exit 0
 `
+
+// agentStatusWatchScript is agentStatusWatchBin: one connection's stream.
+// It looks at the two status files every second -- on the box, where that
+// costs nothing -- and says everything again every 15 seconds, for what
+// has no file to watch (the branch, the pull request, who is attached)
+// and so the host can tell a dead stream from a quiet one. It ends when
+// the host hangs up: the write fails.
+const agentStatusWatchScript = `#!/bin/sh
+# onctl-status-watch: this box's status for onctl's Board, as a stream --
+# what a connection from the host to vsock port 1025 gets.
+b="$HOME/.boxctl"
+last=none; n=0
+while :; do
+  cur=$(cat "$b/agent-status.json" "$b/goals/latest/status.json" 2>/dev/null)
+  if [ "$cur" != "$last" ] || [ "$n" -ge 15 ]; then
+    last=$cur; n=0
+    sh "$b/bin/onctl-status-all" 2>/dev/null
+    echo "` + StatusFrameEnd + `" || exit 0
+  fi
+  sleep 1; n=$((n+1))
+done
+`
+
+// StatusListenScript starts the listener on StatusPort, once, on a box
+// that has a vsock device (the virtio device 0x0013, as boxctl-status
+// checks) and socat; AgentStatusSetupScript has put what it runs there.
+// The ^ keeps pgrep from finding the shell running this, whose command
+// line holds these words too.
+const StatusListenScript = `if command -v socat >/dev/null 2>&1 && grep -qsx 0x0013 /sys/bus/virtio/devices/*/device; then
+  if ! pgrep -f '^socat VSOCK-LISTEN:1025' >/dev/null 2>&1; then
+    setsid socat VSOCK-LISTEN:1025,fork EXEC:"$HOME/.boxctl/bin/onctl-status-watch" </dev/null >/dev/null 2>&1 &
+  fi
+fi`
 
 // claudeStatusHooks are the Claude Code hook events, with their matcher,
 // and the status each one means. A Notification is matched to its kind:
@@ -122,8 +167,8 @@ export default {
 }
 `
 
-// AgentStatusSetupScript puts AgentStatusBin and OpenCode's plugin on the
-// box, and marks the agent idle until it says otherwise: a box kept from
+// AgentStatusSetupScript puts AgentStatusBin, OpenCode's plugin and the
+// status stream (StatusPort) on the box, and marks the agent idle until it says otherwise: a box kept from
 // an earlier session doesn't still say what that one was doing.
 func AgentStatusSetupScript() string {
 	return strings.Join([]string{
@@ -135,6 +180,12 @@ func AgentStatusSetupScript() string {
 ` + openCodeStatusPluginJS + `ONCTL_PLUGIN_EOF`,
 		`rm -f "` + AgentStatusFile + `"`,
 		`"` + AgentStatusBin + `" idle`,
+		`cat >"` + agentStatusAllBin + `" <<'ONCTL_STATUS_EOF'
+` + StatusScript() + `
+ONCTL_STATUS_EOF`,
+		`cat >"` + agentStatusWatchBin + `" <<'ONCTL_STATUS_EOF'
+` + agentStatusWatchScript + `ONCTL_STATUS_EOF`,
+		`chmod 0755 "` + agentStatusWatchBin + `"`,
 	}, "\n") + "\n"
 }
 
