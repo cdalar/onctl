@@ -39,6 +39,8 @@ var agentConn = func(ctx context.Context, name string) *boxSSH {
 	b, err := openBox(ctx, name)
 	if err != nil {
 		b = nil
+	} else if tuiOnScreen.Load() {
+		b.Stderr = nil // the tui has the terminal: what ssh says would land on its screen
 	}
 	agentConns.Lock()
 	agentConns.m[name] = b

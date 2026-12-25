@@ -555,6 +555,36 @@ func TestTUIBoardOpenPaused(t *testing.T) {
 	assert.Equal(t, "r-t", loadTasks(t, path)[0].Box)
 }
 
+// pollsFail is a poll of the agents' boxes that mustn't happen.
+type pollsFail struct{ t *testing.T }
+
+func (p pollsFail) List(context.Context) ([]boxrun.Run, error) {
+	p.t.Error("the agents' boxes were polled")
+	return nil, nil
+}
+
+// `onctl agent` returning doesn't poll the boxes to see whether the
+// task's is there: the Board polls them at that moment too, and two ssh
+// opening a box's shared connection at once has the loser complain on the
+// tui's screen ("ControlSocket ... already exists").
+func TestTaskStartEndedDoesNotPollTheBoxes(t *testing.T) {
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Working, Box: "r-t"})
+	withRuns(t)
+	runsSource = func() controlplane.Runs { return pollsFail{t} }
+
+	boxExists = func(string) (bool, error) { return true, nil }
+	reverted, err := taskStartEnded(1, "r-t")
+	require.NoError(t, err)
+	assert.False(t, reverted)
+	assert.Equal(t, board.Working, loadTasks(t, path)[0].State)
+
+	boxExists = func(string) (bool, error) { return false, nil }
+	reverted, err = taskStartEnded(1, "r-t")
+	require.NoError(t, err)
+	assert.True(t, reverted)
+	assert.Equal(t, board.Todo, loadTasks(t, path)[0].State)
+}
+
 // --continue is about a box that's there: it needs to be told which, and
 // takes nothing that starts something new.
 func TestCheckContinue(t *testing.T) {

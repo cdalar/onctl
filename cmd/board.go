@@ -301,14 +301,13 @@ func startingTask(id int, box string) error {
 // taskStartEnded is called once `onctl agent` returned on task id's new
 // box: when the box never got made, the task is todo again, with no box,
 // and reverted says so. A box that is there keeps the task working:
-// detaching, or a dropped connection, ends `onctl agent` too.
+// detaching, or a dropped connection, ends `onctl agent` too. The provider
+// is asked, not the boxes: the Board polls those as `onctl agent` returns,
+// and a second poll beside it has two ssh open each box's shared
+// connection at once.
 func taskStartEnded(id int, box string) (reverted bool, err error) {
-	runs, err := pollRuns()
-	if err != nil || findRun(runs, box) != nil {
-		return false, nil // can't tell: leave it working, open tries it again
-	}
 	if there, err := boxExists(box); err != nil || there {
-		return false, nil // there, but not answering: its session isn't lost
+		return false, nil // there, or can't tell: leave it working, open tries it again
 	}
 	err = board.Change(boardPath(), id, func(t *board.Task) {
 		if t.Box == box {
