@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/cdalar/onctl/internal/offlinebundle"
 	"github.com/cdalar/onctl/internal/providerfc"
@@ -240,15 +239,16 @@ var hostInstaller = func() offlinebundle.Installer {
 // hostChecks is every check of this host, in the order an operator would
 // fix them. home is the directory ~/.onctl and ~/.ssh are in.
 func hostChecks(ctx context.Context, home, goarch string) []providerfc.HostCheck {
-	arch := providerfc.HostCheck{Name: "x86_64"}
+	const install = "sudo onctl host install"
+	arch := providerfc.HostCheck{Name: "x86_64", About: "the machine type the kernel and images are built for", Fix: "this machine is " + goarch + ": only x86_64 is supported"}
 	if goarch != "amd64" {
 		arch.Problem = "this machine is " + goarch + ": the published kernel, images and bundle are for x86_64 only."
 	}
-	config := providerfc.HostCheck{Name: "onctl.yaml"}
+	config := providerfc.HostCheck{Name: "onctl.yaml", About: "onctl's configuration", Fix: install}
 	if err := ReadConfig(); err != nil {
 		config.Problem = "no onctl.yaml in " + filepath.Join(home, onctlDirName) + ": `sudo onctl host install` writes one."
 	}
-	key := providerfc.HostCheck{Name: "ssh key"}
+	key := providerfc.HostCheck{Name: "ssh key", About: "the key onctl reaches boxes with", Fix: install}
 	if keys, _ := filepath.Glob(filepath.Join(home, ".ssh", "id_*.pub")); len(keys) == 0 {
 		key.Problem = home + " has no ssh key, which onctl reaches boxes with: `sudo onctl host install` makes one."
 	}
@@ -262,36 +262,32 @@ func hostChecks(ctx context.Context, home, goarch string) []providerfc.HostCheck
 	return append(checks, hostInstaller().Checks(ctx)...)
 }
 
-// reportHostChecks prints a line per check, with what to do under one
-// that failed, and fails when the host lacks something, so that a script
-// can tell; an optional check that failed is said and doesn't count. A
-// terminal gets colours, and long lines wrapped to its width.
+// reportHostChecks prints a line per check: what it is, or what to do when
+// the host lacks it. It fails when the host lacks something, so that a
+// script can tell; an optional check that failed doesn't count. A terminal
+// gets colours.
 func reportHostChecks(w io.Writer, checks []providerfc.HostCheck) error {
-	ok, bad, off, dim, bold, width := "✔", "✘", "–", "%s", "%s", 0
+	ok, bad, off, dim, bold := "✔", "✘", "–", "%s", "%s"
 	if f, isFile := w.(*os.File); isFile && term.IsTerminal(int(f.Fd())) {
 		ok, bad, off, dim, bold = "\033[32m✔\033[0m", "\033[31m✘\033[0m", "\033[33m–\033[0m", "\033[2m%s\033[0m", "\033[1m%s\033[0m"
-		width, _, _ = term.GetSize(int(f.Fd()))
+	}
+	names := 0
+	for _, c := range checks {
+		names = max(names, len(c.Name))
 	}
 	missing := 0
 	_, _ = fmt.Fprintf(w, "\n  "+bold+"\n\n", "Firecracker host (-p fc)")
 	for _, c := range checks {
-		if c.Problem == "" {
-			_, _ = fmt.Fprintf(w, "  %s %s\n", ok, c.Name)
-			continue
-		}
-		mark := off
-		if !c.Optional {
+		mark, text := ok, fmt.Sprintf(dim, c.About)
+		switch {
+		case c.Problem == "":
+		case c.Optional:
+			mark, text = off, c.Fix
+		default:
 			missing++
-			mark = bad
+			mark, text = bad, c.Fix
 		}
-		_, _ = fmt.Fprintf(w, "  %s %s\n", mark, c.Name)
-		lines := []string{c.Problem}
-		if width > 20 {
-			lines = wrapWords(c.Problem, width-8)
-		}
-		for _, l := range lines {
-			_, _ = fmt.Fprintf(w, "      "+dim+"\n", l)
-		}
+		_, _ = fmt.Fprintln(w, strings.TrimRight(fmt.Sprintf("  %s %-*s  %s", mark, names, c.Name, text), " "))
 	}
 	_, _ = fmt.Fprintln(w)
 	if missing > 0 {
@@ -300,23 +296,6 @@ func reportHostChecks(w io.Writer, checks []providerfc.HostCheck) error {
 	}
 	_, _ = fmt.Fprintf(w, "  %s This host is ready: onctl -p fc create -n test\n\n", ok)
 	return nil
-}
-
-// wrapWords breaks s into lines of at most width columns, at spaces only:
-// a command in it stays whole.
-func wrapWords(s string, width int) []string {
-	var lines []string
-	line := ""
-	for _, word := range strings.Fields(s) {
-		if line != "" && utf8.RuneCountInString(line)+1+utf8.RuneCountInString(word) > width {
-			lines, line = append(lines, line), ""
-		}
-		if line != "" {
-			line += " "
-		}
-		line += word
-	}
-	return append(lines, line)
 }
 
 func init() {

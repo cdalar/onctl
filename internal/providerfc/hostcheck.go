@@ -18,6 +18,9 @@ var (
 // HostCheck is one thing a host needs to make a box.
 type HostCheck struct {
 	Name string
+	// About says in a few words what it is, Fix what to do when it is
+	// missing: each a part of one line, where Problem is whole sentences.
+	About, Fix string
 	// Problem says what is missing and what to do about it; empty when
 	// the host has it.
 	Problem string
@@ -42,7 +45,14 @@ func HostProblems(cfg cloud.FCConfig) []string {
 
 // HostChecks is HostProblems with what the host does have too.
 func HostChecks(cfg cloud.FCConfig) []HostCheck {
-	checks := []HostCheck{{Name: "root"}, {Name: "firecracker"}, {Name: "KVM"}, {Name: "kernel"}, {Name: "root filesystem"}}
+	const install = "sudo onctl host install"
+	checks := []HostCheck{
+		{Name: "root", About: "onctl runs as root, which boxes' network devices need", Fix: "run it as root: sudo -i, then onctl"},
+		{Name: "firecracker", About: "the program that runs each box as a microVM", Fix: install},
+		{Name: "KVM", About: "hardware virtualization, which microVMs run on", Fix: "no " + kvmDevice + ": turn virtualization on (in a VM: nested)"},
+		{Name: "kernel", About: "the Linux kernel boxes boot", Fix: install},
+		{Name: "root filesystem", About: "the image a new box starts from", Fix: install},
+	}
 	if geteuid() != 0 {
 		checks[0].Problem = "onctl isn't running as root, which a box's network devices need: quit, then sudo -i and onctl. Root has its own ~/.onctl: its own Board and logins."
 	}
