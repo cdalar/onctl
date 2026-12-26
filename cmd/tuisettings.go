@@ -76,6 +76,54 @@ func chooseSetting(key, title string, values ...string) func(m tuiModel) (tea.Mo
 	}
 }
 
+// imageSetting is the row of the image an agent's box is made from. Its
+// value is in agent: under the provider's own key (agentImageKey).
+const imageSetting = "image"
+
+// defaultAgentImage is what an agent's box is made from on the provider in
+// use when Settings names no image.
+func defaultAgentImage() string {
+	switch {
+	case onBoxes():
+		return claudeDefaultImage + " (" + claudeGoImage + " for a Go project)"
+	case vmClaudeImage() != "":
+		return vmClaudeImage() + " (its -go image for a Go project)"
+	}
+	return "- (" + cloudProvider + "'s own default)"
+}
+
+var imageRow = settingRow{key: imageSetting, label: "Agent image",
+	value: func(*tuiModel) (string, string) {
+		if cloudProvider == "" {
+			return "- (pick a provider first)", ""
+		}
+		if v := agentImageSetting(); v != "" {
+			return v, "onctl.yaml"
+		}
+		return defaultAgentImage(), "default"
+	},
+	change: func(m tuiModel) (tea.Model, tea.Cmd) {
+		if cloudProvider == "" {
+			return m, m.fail("pick a provider first: each has its own images")
+		}
+		next, cmd := m.askText(taskForSetting, imageSetting, "The image a new agent's box is made from on "+cloudProvider+", used as it is (onctl images lists what the provider has). Boxes that exist keep theirs. (empty: the default)")
+		nm := next.(tuiModel)
+		nm.task.SetValue(agentImageSetting())
+		nm.task.CursorEnd()
+		return nm, cmd
+	}}
+
+// saveImageSetting writes the agent image for the provider in use.
+func (m tuiModel) saveImageSetting(value string) (tea.Model, tea.Cmd) {
+	if err := saveAgentSetting(agentImageKey(cloudProvider), value); err != nil {
+		return m, m.fail("saving the setting: %v", err)
+	}
+	if value == "" {
+		return m, m.say("agents on %s get the default image again", cloudProvider)
+	}
+	return m, m.say("new agents on %s get %s", cloudProvider, value)
+}
+
 // settingGroup is a heading of Settings and the rows under it.
 type settingGroup struct {
 	title string
@@ -128,6 +176,7 @@ var settingGroups = []settingGroup{
 			askSetting("harness", "What the agent works under on the box: none, pr-only, pr-merge, another harness's name or a directory")),
 		agentRow("agentBin", "Agent binary", "- (installed on the box)",
 			askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
+		imageRow,
 	}},
 	{"LLM", []settingRow{
 		agentRow("llmBaseURL", "LLM server", "- (Anthropic, on Claude's login)",
@@ -396,6 +445,9 @@ func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
 	value = strings.TrimSpace(value)
 	if key == idlePauseKey {
 		return m.saveIdlePause(value)
+	}
+	if key == imageSetting {
+		return m.saveImageSetting(value)
 	}
 	if strings.HasPrefix(value, egressProxy+" ") {
 		value = egressProxy

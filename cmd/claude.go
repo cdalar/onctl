@@ -120,7 +120,7 @@ func init() {
 	_ = claudeCmd.RegisterFlagCompletionFunc("claude-auth", cobra.FixedCompletions([]string{claudeAuthAuto, claudeAuthToken, claudeAuthLogin, claudeAuthAPIKey}, cobra.ShellCompDirectiveNoFileComp))
 	claudeCmd.Flags().StringVarP(&claudeSize, "size", "s", claudeDefaultSize, "size of a box created for this (another provider: its VM type; default its onctl.yaml setting)")
 	_ = claudeCmd.RegisterFlagCompletionFunc("size", completeSizes)
-	claudeCmd.Flags().StringVarP(&claudeImage, "image", "i", claudeDefaultImage, "image of a box created for this (another provider: its VM image; default its onctl.yaml setting)")
+	claudeCmd.Flags().StringVarP(&claudeImage, "image", "i", claudeDefaultImage, "image of a box created for this (another provider: its VM image; default the one Settings names, agent.<provider>Image in onctl.yaml, else the provider's own)")
 	// No -p shorthand: in onctl that is the global --provider.
 	claudeCmd.Flags().StringVar(&claudePrompt, "prompt", "", "first message for a newly started agent")
 	// The Board's way to hand a task's text over: a session started here
@@ -157,12 +157,9 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		// forwarding; whether the VM has them is settled once it's up
 		// (resolveVMGitHub). The flag defaults are box image and size
 		// names; a VM takes the provider's own defaults unless told
-		// otherwise -- except the image on ac, which runs a box's.
+		// otherwise (the image: boxImage).
 		if !cmd.Flags().Changed("size") {
 			claudeSize = ""
-		}
-		if !cmd.Flags().Changed("image") {
-			claudeImage = vmClaudeImage()
 		}
 	}
 	if err := projectPathFlag(); err != nil {
@@ -173,9 +170,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	if !cmd.Flags().Changed("image") && projectHasGoMod(cmd.Context()) {
-		claudeImage = goImage(claudeImage)
-	}
+	claudeImage = boxImage(claudeImage, cmd.Flags().Changed("image"), func() bool { return projectHasGoMod(cmd.Context()) })
 	if len(claudeRepos) > 0 || claudeProject != "" || claudeBootstrap || claudePR != 0 {
 		return runRepo(cmd, args)
 	}

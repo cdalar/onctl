@@ -127,3 +127,48 @@ func TestRequireBoxes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Same(t, service.Client, client)
 }
+
+// The image Settings names for a provider is what a new agent's box there
+// is made from, as it is: it's the user's own image, so it isn't swapped
+// for the Go one, and it doesn't follow them to another provider, whose
+// images are other ones. --image still beats it.
+func TestBoxImageFromSettings(t *testing.T) {
+	withAgentConfig(t)
+	withProvider(t, &cloud.ProviderAC{})
+	withCloudProvider(t, "ac")
+	goMod := func() bool { return true }
+	noGoMod := func() bool { return false }
+
+	assert.Equal(t, acClaudeImage, boxImage(claudeDefaultImage, false, noGoMod))
+	assert.Equal(t, acClaudeGoImage, boxImage(claudeDefaultImage, false, goMod))
+
+	require.NoError(t, saveAgentSetting(agentImageKey("ac"), "ghcr.io/me/agent:1"))
+	assert.Equal(t, "ghcr.io/me/agent:1", boxImage(claudeDefaultImage, false, goMod))
+	assert.Equal(t, "other", boxImage("other", true, goMod), "--image wins")
+
+	withProvider(t, nil)
+	withCloudProvider(t, "hetzner")
+	assert.Empty(t, boxImage(claudeDefaultImage, false, noGoMod), "ac's image isn't hetzner's")
+}
+
+// Settings' Agent image row writes the image for the provider in use,
+// and empty goes back to the default.
+func TestTUISettingsAgentImage(t *testing.T) {
+	withAgentConfig(t)
+	withProvider(t, &cloud.ProviderAC{})
+	withCloudProvider(t, "ac")
+	m := listed(t, tuiFixture(), 160, 40)
+	v, from := imageRow.value(&m)
+	assert.Contains(t, v, acClaudeImage)
+	assert.Equal(t, "default", from)
+
+	next, _ := m.saveSetting(imageSetting, " ghcr.io/me/agent:1 ")
+	assert.Equal(t, "ghcr.io/me/agent:1", agentFileSettings()["acImage"])
+	nm := next.(tuiModel)
+	v, from = imageRow.value(&nm)
+	assert.Equal(t, "ghcr.io/me/agent:1", v)
+	assert.Equal(t, "onctl.yaml", from)
+
+	_, _ = nm.saveSetting(imageSetting, "")
+	assert.Empty(t, agentFileSettings()["acImage"], "empty is the default")
+}
