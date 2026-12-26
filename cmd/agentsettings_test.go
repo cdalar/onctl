@@ -129,7 +129,7 @@ func TestTUISettings(t *testing.T) {
 	m = typeIn(t, m, "settings")
 	m, _ = press(t, m, "enter")
 	require.Equal(t, settingsView, m.top().view)
-	assert.Equal(t, "g:Boxes provider egress idlePause boot g:Agent name mux harness agentBin g:LLM llmBaseURL llmModel apiKey g:Repos reposFrom azureDevOps azureLogin g:Config file", keys(m.rows()))
+	assert.Equal(t, "g:Boxes provider egress idlePause boot g:Agent name mux harness agentBin image g:LLM llmBaseURL llmModel apiKey g:Repos reposFrom azureDevOps azureLogin g:Config file", keys(m.rows()))
 	assert.Equal(t, "provider", m.currentRow().key, "the cursor starts past the first heading")
 	assert.Contains(t, m.View(), path, "the file it writes is shown")
 

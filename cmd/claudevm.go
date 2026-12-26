@@ -66,6 +66,26 @@ func vmClaudeImage() string {
 	return ""
 }
 
+// boxImage is the image a box for an agent is made from: --image's
+// (flag, when given), else the one Settings names for the provider, both
+// as they are. With neither it is the default -- a box's, on ac too,
+// elsewhere the provider's own -- with Go for a project that has a go.mod.
+func boxImage(flag string, given bool, hasGoMod func() bool) string {
+	if given {
+		return flag
+	}
+	if image := agentImageSetting(); image != "" {
+		return image
+	}
+	if !onBoxes() {
+		flag = vmClaudeImage()
+	}
+	if hasGoMod() {
+		return goImage(flag)
+	}
+	return flag
+}
+
 // goImage is image's counterpart with Go, for a project with a go.mod:
 // claude-agent becomes claude-agent-go. Other images (a cloud VM's) are
 // kept.

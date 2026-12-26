@@ -628,7 +628,14 @@ agent:
   harness: pr-only                # --harness
   mux: tmux                       # --mux, ONCTL_MUX: herdr (the default) or tmux
   idlePause: 30m                  # pause idle sessions' boxes (fc, ch): 10m by default, or off
+  acImage: ghcr.io/me/agent:latest # the image a new agent's box is made from on ac
 ```
+
+The image is set per provider, as `<provider>Image` (`acImage`, `fcImage`,
+`hetznerImage`), since each provider has its own images; Settings' "Agent
+image" row writes the one for the provider in use. It is used as it is: a
+project with a `go.mod` no longer gets the `-go` image in its place. `--image`
+beats it, and boxes that exist keep the image they were made from.
 
 The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.
 

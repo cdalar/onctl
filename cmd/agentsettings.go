@@ -125,6 +125,20 @@ func tuiAgentArgs() []string {
 	return args
 }
 
+// agentImageKey is the agent: key of the image a box for an agent is made
+// from on provider: acImage, fcImage. One per provider, since each has
+// its own images -- an OCI reference on ac, a cloud's image elsewhere.
+func agentImageKey(provider string) string { return provider + "Image" }
+
+// agentImageSetting is that image for the provider in use as onctl.yaml
+// has it, "" for none: the provider's default then.
+func agentImageSetting() string {
+	if cloudProvider == "" {
+		return ""
+	}
+	return strings.TrimSpace(agentFileSettings()[agentImageKey(cloudProvider)])
+}
+
 // saveAgentSetting writes key's value into onctl.yaml's agent: section,
 // "" removing it, and leaves the rest of the file -- its comments too --
 // as it was.
