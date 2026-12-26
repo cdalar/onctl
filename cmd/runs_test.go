@@ -312,15 +312,14 @@ func TestAgentLsJSON(t *testing.T) {
 	require.Error(t, err, "an unknown format fails before anything is listed")
 }
 
-// onctl agent ls is on the service like onctl agent: with no provider
-// named it uses boxes, even when another one was saved in the tui, while
-// other commands follow the saved one.
-func TestAgentLsDefaultsToBoxes(t *testing.T) {
+// onctl agent ls follows the provider saved in the tui like every other
+// command when none is named. It used to go to the boxes service instead,
+// so it listed the sessions of a service the user hadn't picked.
+func TestAgentLsFollowsTheSavedProvider(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Chdir(t.TempDir())
 	t.Setenv("ONCTL_CLOUD", "")
-	t.Setenv("ONCTL_BOXES_TOKEN", "t")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".onctl"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".onctl", "onctl.yaml"), []byte("ac:\n"), 0o644))
 	saveTUIProvider("ac")
@@ -330,7 +329,7 @@ func TestAgentLsDefaultsToBoxes(t *testing.T) {
 	for _, tc := range []struct {
 		cmd  *cobra.Command
 		want string
-	}{{claudeLsCmd, "boxes"}, {listCmd, "ac"}} {
+	}{{claudeLsCmd, "ac"}, {listCmd, "ac"}} {
 		providerFlag = ""
 		t.Setenv("ONCTL_CLOUD", "")
 		withProvider(t, nil)

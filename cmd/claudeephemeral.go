@@ -34,11 +34,9 @@ func ephemeralBoxName(ctx context.Context, dir string) (boxName, error) {
 	return newBoxName(ctx, filepath.Base(dir), claudePrompt)
 }
 
-// providerHint is an onctl command line naming the provider when it isn't
-// the default.
+// providerHint is an onctl command line naming the provider. Always:
+// onctl agent has no default provider of its own, so a line without -p
+// could land on another provider's boxes.
 func providerHint(line string) string {
-	if onBoxes() {
-		return line
-	}
 	return "onctl -p " + cloudProvider + " " + strings.TrimPrefix(line, "onctl ")
 }
