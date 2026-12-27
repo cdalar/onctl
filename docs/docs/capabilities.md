@@ -11,7 +11,7 @@ statuses a paused VM has there.
 <!-- capabilities:start -->
 | Provider | `onctl pause` | `onctl images` | `onctl sizes` | `onctl restart` |
 | --- | --- | --- | --- | --- |
-| ac | ✅ | — | — | — |
+| ac | ✅ | ✅ | — | — |
 | aws | ✅ | — | — | — |
 | azure | ✅ | — | — | — |
 | boxes | ✅ | ✅ | ✅ | — |

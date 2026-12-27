@@ -107,6 +107,12 @@ func (f *fakeACRunner) Run(args ...string) ([]byte, error) {
 				return []byte("[]"), nil
 			}
 			return nil, errors.New("not found")
+		case "ls":
+			var list []map[string]any
+			for name := range f.images {
+				list = append(list, map[string]any{"configuration": map[string]any{"name": name, "creationDate": "2026-04-16T23:53:24Z"}})
+			}
+			return json.Marshal(list)
 		case "pull":
 			if f.images == nil {
 				f.images = map[string]bool{}
@@ -518,3 +524,29 @@ func TestAC_ParseContainers_StatusObject(t *testing.T) {
 		assert.Equal(t, "", list[1].ip())
 	}
 }
+
+// onctl images -p ac, and Settings' image pick, list what is pulled on this
+// Mac: under configuration.name, or reference as container 0.x had it.
+func TestAC_ListImages(t *testing.T) {
+	f := &fakeACRunner{images: map[string]bool{"ghcr.io/me/agent:1": true}}
+	images, err := newTestAC(t, f).ListImages()
+	require.NoError(t, err)
+	require.Len(t, images, 1)
+	assert.Equal(t, "ghcr.io/me/agent:1", images[0].Name)
+	assert.Equal(t, "pulled on this Mac, built 2026-04-16", images[0].Description)
+
+	old := ProviderAC{CLI: acOutput(`[{"reference":"docker.io/library/alpine:3.20"}]`)}
+	images, err = old.ListImages()
+	require.NoError(t, err)
+	require.Len(t, images, 1)
+	assert.Equal(t, "docker.io/library/alpine:3.20", images[0].Name)
+
+	_, err = ProviderAC{CLI: acOutput("not json")}.ListImages()
+	assert.ErrorContains(t, err, "container CLI")
+}
+
+// acOutput is a container CLI that prints the same thing whatever it's asked.
+type acOutput string
+
+func (o acOutput) Run(...string) ([]byte, error) { return []byte(o), nil }
+func (o acOutput) Stream(...string) error        { return nil }

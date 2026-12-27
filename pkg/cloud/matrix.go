@@ -244,6 +244,7 @@ var matrix = []Capabilities{
 		SSHReady:       declared(ReadyFromStatus),
 		Size:           request(),
 		Image:          request(),
+		ListImages:     declared(true),
 	},
 	{
 		Provider:       "aws",

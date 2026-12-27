@@ -172,3 +172,53 @@ func TestTUISettingsAgentImage(t *testing.T) {
 	_, _ = nm.saveSetting(imageSetting, "")
 	assert.Empty(t, agentFileSettings()["acImage"], "empty is the default")
 }
+
+// enter on Settings' Agent image opens a pick of the provider's images,
+// so the name needn't be known or typed: enter on one saves it and goes
+// back to Settings. The pick also has the default, and a name typed in for
+// an image the provider doesn't list.
+func TestTUISettingsImagePick(t *testing.T) {
+	withAgentConfig(t)
+	withCloudProvider(t, "hetzner") // the fixture's: it lists images
+	m := listed(t, tuiFixture(), 160, 40)
+	_ = m.openView(settingsView)
+	m.top().selected = imageSetting
+	m, cmd := press(t, m, "enter")
+	require.Equal(t, imagePickView, m.top().view)
+	m = deliver(t, m, cmd)
+	assert.Equal(t, imagePickDefault+" "+imagePickOther+" debian-12 ubuntu-24.04", keys(m.rows()))
+	assert.Equal(t, "*", m.rows()[0].cells[2], "nothing set: the default is the one in use")
+
+	m.top().selected = "ubuntu-24.04"
+	m, _ = press(t, m, "enter")
+	assert.Equal(t, "ubuntu-24.04", agentFileSettings()["hetznerImage"])
+	assert.Equal(t, settingsView, m.top().view, "picked: back on Settings")
+
+	m.top().selected = imageSetting
+	m, _ = press(t, m, "enter")
+	assert.Equal(t, "*", m.rows()[3].cells[2], "the one in use is marked")
+	m.top().selected = imagePickOther
+	m, _ = press(t, m, "enter")
+	require.True(t, m.tasking, "other: its name is typed")
+	for range "ubuntu-24.04" {
+		m, _ = press(t, m, "backspace")
+	}
+	m = typeIn(t, m, "my-snapshot")
+	m, _ = press(t, m, "enter")
+	assert.Equal(t, "my-snapshot", agentFileSettings()["hetznerImage"])
+	assert.Equal(t, settingsView, m.top().view)
+
+	m.top().selected = imageSetting
+	m, _ = press(t, m, "enter")
+	assert.Equal(t, []string{"other…", "my-snapshot", "*"}, m.rows()[1].cells, "one the list doesn't have is on the other row")
+	m.top().selected = imagePickDefault
+	m, _ = press(t, m, "enter")
+	assert.Empty(t, agentFileSettings()["hetznerImage"])
+
+	// A provider that can't list its images: the name is typed at once.
+	withCloudProvider(t, "aws")
+	m.top().selected = imageSetting
+	m, _ = press(t, m, "enter")
+	assert.True(t, m.tasking)
+	assert.Equal(t, settingsView, m.top().view)
+}
