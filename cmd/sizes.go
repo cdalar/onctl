@@ -41,9 +41,10 @@ configured location. The default size is marked with *.`,
 // sizesUnsupported explains, for a provider without a SizeLister, why
 // there's no list and where to find what --type takes instead.
 func sizesUnsupported(provider string) string {
-	switch provider {
-	case "fc", "ch", "ac":
+	if sizedInVCPUs(provider) {
 		return "The " + provider + " provider has no fixed sizes: set --vcpu and --memory on create."
+	}
+	switch provider {
 	case "static":
 		return "Imported (static) hosts already exist: there are no sizes to choose."
 	case "aws":

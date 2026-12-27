@@ -86,8 +86,13 @@ type Capabilities struct {
 	ReportsDead Cell[bool]
 	// ConfigOptional is whether the provider runs without an onctl.yaml.
 	ConfigOptional Cell[bool]
-	Size           Cell[Source]
-	Image          Cell[Source]
+	// HostOS is the OS of the machine onctl runs on that the provider
+	// needs, for one that makes its VMs on that machine: "linux" for the
+	// KVM monitors, "darwin" for Apple containers. Empty for a provider
+	// that makes them elsewhere, which runs from any OS.
+	HostOS Cell[string]
+	Size   Cell[Source]
+	Image  Cell[Source]
 
 	// The optional interfaces the provider implements.
 	ListImages      Cell[bool] // ImageLister
@@ -114,6 +119,7 @@ func (c Capabilities) Cells() []NamedCell {
 		named("ssh-ready", c.SSHReady),
 		named("reports-dead", c.ReportsDead),
 		named("config-optional", c.ConfigOptional),
+		named("host-os", c.HostOS),
 		named("size", c.Size),
 		named("image", c.Image),
 		named("list-images", c.ListImages),
@@ -151,6 +157,7 @@ func (c Capabilities) ProvenOnly() Capabilities {
 		SSHReady:        provenOnly(c.SSHReady),
 		ReportsDead:     provenOnly(c.ReportsDead),
 		ConfigOptional:  provenOnly(c.ConfigOptional),
+		HostOS:          provenOnly(c.HostOS),
 		Size:            provenOnly(c.Size),
 		Image:           provenOnly(c.Image),
 		ListImages:      provenOnly(c.ListImages),
@@ -182,6 +189,10 @@ func CapabilitiesOf(id string) (Capabilities, error) {
 	}
 	return Capabilities{}, fmt.Errorf("%s: %w", id, ErrNoCapabilities)
 }
+
+// Local reports whether the provider makes its VMs on the machine onctl
+// runs on, not in a cloud or on another host.
+func (c Capabilities) Local() bool { return c.HostOS.Value != "" }
 
 // Matrix is every provider's row.
 func Matrix() []Capabilities { return slices.Clone(matrix) }
@@ -242,6 +253,7 @@ var matrix = []Capabilities{
 		StoppedIn:      declared(InList),
 		PausedStatuses: statuses("stopped"),
 		SSHReady:       declared(ReadyFromStatus),
+		HostOS:         declared("darwin"),
 		Size:           request(),
 		Image:          request(),
 		ListImages:     declared(true),
@@ -287,6 +299,7 @@ var matrix = []Capabilities{
 		PausedStatuses: statuses(),
 		SSHReady:       declared(ReadyProbe),
 		ReportsDead:    declared(true),
+		HostOS:         declared("linux"),
 		Size:           request(),
 		Image:          request(),
 	},
@@ -299,6 +312,7 @@ var matrix = []Capabilities{
 		PausedStatuses: statuses(),
 		SSHReady:       declared(ReadyFromStatus),
 		ReportsDead:    declared(true),
+		HostOS:         declared("linux"),
 		Size:           request(),
 		Image:          request(),
 		Restart:        declared(true),
@@ -409,6 +423,8 @@ func (c *Capabilities) markProven(name string) {
 		c.ReportsDead.Proven = true
 	case "config-optional":
 		c.ConfigOptional.Proven = true
+	case "host-os":
+		c.HostOS.Proven = true
 	case "size":
 		c.Size.Proven = true
 	case "image":

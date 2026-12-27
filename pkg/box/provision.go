@@ -154,7 +154,8 @@ func (c *Client) Provision(conn *Conn, s Setup) error {
 // preparing the rootfs and fails on a missing debugfs, which reads as
 // "install e2fsprogs" when no package would make it work.
 func LocalVMMCheck(id, goos string) error {
-	if (id != "fc" && id != "ch") || goos == "linux" {
+	caps, err := cloud.CapabilitiesOf(id)
+	if err != nil || caps.HostOS.Value != "linux" || goos == "linux" {
 		return nil
 	}
 	hint := ""

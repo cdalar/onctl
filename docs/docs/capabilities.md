@@ -42,6 +42,7 @@ shows the rest of what `pkg/cloud/matrix.go` declares, for contributors:
 | PAUSED STATUS | The statuses that mean paused on a listed VM (per provider only). |
 | SSH READY | How onctl knows ssh is up: a TCP probe, the VM's status, or never (it waits for ssh itself). |
 | NO CONFIG | Whether the provider works without an `onctl.yaml`. |
+| HOST | The OS the provider needs on the machine onctl runs on, for one that makes its VMs on that machine: `linux` or `darwin` (a Mac). `-` for a provider that makes them elsewhere. |
 | --SIZE, --IMAGE | Whether `onctl create` takes the flag, or through which config key it is set instead. |
 | DEAD | Whether a VM can show as dead: a local microVM whose process died, which `onctl create` replaces. |
 | SNAPSHOT RM | Delete a paused VM that is only a snapshot. |

@@ -243,7 +243,7 @@ func describeVM(vm cloud.Vm) []string {
 	if vm.SSHKeyID != "" {
 		lines = append(lines, kv("SSH Key ID", vm.SSHKeyID))
 	}
-	if vm.Provider == "fc" || vm.Provider == "ch" {
+	if caps, err := cloud.CapabilitiesOf(vm.Provider); err == nil && caps.SSHReady.Value != cloud.ReadyNever {
 		ready := "no"
 		if vm.SSHReady {
 			ready = "yes"

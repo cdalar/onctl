@@ -108,9 +108,11 @@ func boxSize(flag string, given bool) string {
 }
 
 // sizedInVCPUs reports whether provider's sizes are <vcpus>vcpu-<MiB>mb,
-// any number of each (fc, ch, ac), rather than a list of named ones.
+// any number of each, rather than a list of named ones: the providers
+// that make their VMs on this machine (fc, ch, ac).
 func sizedInVCPUs(provider string) bool {
-	return provider == "fc" || provider == "ch" || provider == "ac"
+	caps, err := cloud.CapabilitiesOf(provider)
+	return err == nil && caps.Local()
 }
 
 // vcpuSizePattern is such a size, as fc, ch and ac parse it (parseFCType).

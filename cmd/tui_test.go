@@ -775,10 +775,20 @@ func TestTUIDescribe(t *testing.T) {
 			t.Errorf("describe lacks %q:\n%s", want, lines)
 		}
 	}
-	// No cost block without a price; fc/ch say whether sshd is up.
+	// No cost block without a price; fc says whether sshd is up.
 	lines = strings.Join(describeVM(cloud.Vm{Name: "mv", Provider: "fc", Status: "running", SSHReady: true}), "\n")
 	if strings.Contains(lines, "Cost:") || !strings.Contains(lines, "SSH Ready:      yes") {
 		t.Errorf("fc describe:\n%s", lines)
+	}
+	// So does every provider that sets SSHReady, and no other: a "no"
+	// from one that never sets it would read as a VM you can't reach.
+	lines = strings.Join(describeVM(cloud.Vm{Name: "c1", Provider: "ac", Status: "stopped"}), "\n")
+	if !strings.Contains(lines, "SSH Ready:      no") {
+		t.Errorf("ac describe:\n%s", lines)
+	}
+	lines = strings.Join(describeVM(cloud.Vm{Name: "web", Provider: "aws", Status: "running"}), "\n")
+	if strings.Contains(lines, "SSH Ready") {
+		t.Errorf("aws describe:\n%s", lines)
 	}
 }
 
