@@ -62,7 +62,7 @@ A key on a row means the same thing in every table, or nothing there:
 | `p` | pause / resume | | pause a running VM (asks), resume a paused one |
 | `o` | open PR | in the browser | |
 | `y` | JSON | | raw |
-| `ctrl-r` | restart | | from its own disk, `fc` only: a dead VM at once, any other after asking |
+| `ctrl-r` | restart | the task from the beginning, on a new box (asks; its box stays) | from its own disk, `fc` only: a dead VM at once, any other after asking |
 | `ctrl-d` | delete | take the task off the Board (asks; its box stays) | destroy (asks): the selected ones, else the cursor's |
 | `space` | select | | for `ctrl-d`; again unselects, `esc` unselects all |
 
@@ -150,7 +150,11 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   when the box goes. TASK is the task's first line until the agent's
   session has a title of its own (Claude Code gives it one, and changes it
   as the conversation moves on; `/rename` sets it); the Board then shows
-  that, and writes it into the task as `title`. `ctrl-d` takes a task off the Board (asking first);
+  that, and writes it into the task as `title`. `ctrl-r` starts a task again
+  from the beginning (asking first): a new box, the task as the first
+  message, and the agent and LLM Settings has now -- change those first to
+  give a task to another agent or model. Its pull request and title go from
+  the task; the box it was on stays, for `:vms`. `ctrl-d` takes a task off the Board (asking first);
   its box stays, for `:vms`. Nothing starts on its own, and nothing is
   asked of GitHub.
 

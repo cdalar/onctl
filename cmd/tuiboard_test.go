@@ -403,6 +403,72 @@ func TestTUIBoardDelete(t *testing.T) {
 }
 
 // Nothing on the Board: the keys that act on a row do nothing.
+// A task that went wrong on one agent or model is given to another:
+// ctrl-r puts it on a new box, from the beginning, with what Settings has
+// now. The task forgets the first attempt -- its box, pull request and
+// title -- or the Board would show the old attempt's on the new one. The
+// old box is not the Board's to delete, so the dialog says it stays.
+func TestTUIBoardRestart(t *testing.T) {
+	path := seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "r-old",
+			PR: "https://github.com/o/r/pull/7", Session: "Flaky test"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Todo})
+	withCloudProvider(t, "hetzner")
+	reg := t.TempDir()
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
+	withRuns(t, boxrun.Run{Box: "r-old", Repo: "o/r", Status: "working"})
+	m := openBoard(t)
+	m.top().selected = "1"
+
+	m, _ = press(t, m, "ctrl+r")
+	require.NotNil(t, m.dialog, "a working agent's task isn't taken from it unasked")
+	assert.Contains(t, m.View(), "r-old stays")
+	assert.Contains(t, m.View(), currentAgent()+", "+currentLLM(), "what the new attempt runs on")
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, "r-old", loadTasks(t, path)[0].Box, "esc changes nothing")
+
+	m, _ = press(t, m, "ctrl+r")
+	m, cmd := press(t, m, "y")
+	require.NotNil(t, cmd, "onctl agent, on the new box")
+	assert.False(t, m.flashErr, m.flash)
+	task := loadTasks(t, path)[0]
+	assert.Equal(t, board.Doing, task.State)
+	assert.NotEqual(t, "r-old", task.Box)
+	assert.True(t, strings.HasPrefix(task.Box, "r-"), task.Box)
+	assert.Empty(t, task.PR, "the first attempt's pull request isn't the new one's")
+	assert.Empty(t, task.Session)
+	assert.Equal(t, "fix the flaky test", task.Task, "the same task, as the first message again")
+	assert.Equal(t, task.Box, m.rows()[0].cells[5], "on the row at once")
+
+	// A task with no box has nothing to start again from.
+	m.top().selected = "2"
+	m, _ = press(t, m, "ctrl+r")
+	require.NotNil(t, m.dialog)
+	assert.True(t, m.dialog.alert, "said, not asked")
+	assert.Contains(t, m.View(), "r starts it")
+	assert.Equal(t, board.Todo, loadTasks(t, path)[1].State)
+}
+
+// restart on the command line takes the task off its box before it
+// starts it, so the start finds a task with no box and makes a new one.
+func TestRestartingTask(t *testing.T) {
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Done, Box: "r-old",
+		PR: "https://github.com/o/r/pull/7", Session: "A", Harness: "pr-merge"})
+	old, err := restartingTask(1)
+	require.NoError(t, err)
+	assert.Equal(t, "r-old", old, "said, so its owner can delete it")
+	task := loadTasks(t, path)[0]
+	assert.Equal(t, board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo, Harness: "pr-merge", Created: task.Created}, *task,
+		"todo as when it was added, its harness kept")
+	assert.Equal(t, openNewBox, howToOpen(task.Box, nil, false))
+
+	_, err = restartingTask(9)
+	assert.Error(t, err, "no such task")
+	assert.Error(t, boardRestartCmd.RunE(boardRestartCmd, []string{"x"}), "not a number")
+}
+
 func TestTUIBoardEmptyKeys(t *testing.T) {
 	useBoard(t)
 	m := openBoard(t)

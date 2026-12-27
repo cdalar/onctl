@@ -38,7 +38,7 @@ var boardView = &tableView{
 	columns:  []string{"ID", "TASK", "REPO", "STATE", "AGENT", "BOX", "PR", "HARNESS"},
 	stateCol: 4,
 	empty:    "Nothing on the board. Press n to add a task.",
-	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
+	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		for _, t := range m.tasks {
@@ -218,7 +218,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		t = m.boardTask(r.key)
 	}
 	switch key {
-	case "enter", "r", "o", "h", "ctrl+d":
+	case "enter", "r", "ctrl+r", "o", "h", "ctrl+d":
 		if t == nil {
 			return m, nil, true
 		}
@@ -232,6 +232,26 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	case "r":
 		next, cmd = m.startTaskNow(*t)
 		return next, cmd, true
+	case "ctrl+r":
+		if t.Box == "" {
+			return m, m.fail("#%d has no box to start again from: r starts it", t.ID), true
+		}
+		id := t.ID
+		m.ask(fmt.Sprintf("Restart #%d from the beginning?", id), []string{
+			fmt.Sprintf("A new box, with Settings' agent and LLM: %s, %s.", currentAgent(), currentLLM()),
+			t.Box + " stays: ctrl-d on :vms deletes it.",
+		}, func(m tuiModel) (tea.Model, tea.Cmd) {
+			if _, err := restartingTask(id); err != nil {
+				return m, m.fail("#%d: %v", id, err)
+			}
+			t := m.boardTask(strconv.Itoa(id))
+			if t == nil {
+				return m, m.list("board")
+			}
+			t.State, t.Box, t.PR, t.Session = board.Todo, "", "", "" // until the file is read again
+			return m.startNewTask(*t, "")
+		})
+		return m, nil, true
 	case "h":
 		if t.Box != "" {
 			return m, m.fail("#%d has its box already: its agent got its harness when it started", t.ID), true
