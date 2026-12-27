@@ -305,6 +305,9 @@ func (m tuiModel) boxView() string {
 	case m.create != nil:
 		title = "Create a VM"
 		lines = m.create.lines(w)
+	case m.restartForm != nil:
+		title = fmt.Sprintf("Restart #%d from the beginning", m.restartForm.id)
+		lines = m.restartForm.lines(w)
 	case m.top().kind == pageText:
 		title, lines = m.textPage(w, inner)
 	case m.top().kind == pageHome:
@@ -607,6 +610,9 @@ func (m tuiModel) crumbsView() string {
 	}
 	if m.create != nil {
 		chips = append(chips, k9s.crumbActive.Render(" <create> "))
+	}
+	if m.restartForm != nil {
+		chips = append(chips, k9s.crumbActive.Render(" <restart> "))
 	}
 	left := strings.Join(chips, " ")
 	// An error popup already says it; the flash below would repeat it.

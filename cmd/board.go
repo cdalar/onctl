@@ -18,6 +18,7 @@ import (
 	"github.com/cdalar/onctl/pkg/board"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 // The Board: the tasks in ~/.onctl/board.json, nothing else. A task is a
@@ -26,6 +27,9 @@ import (
 // same file.
 
 var boardRepo, boardHarness, boardImage string
+
+// board restart's flags: what the task's new attempt runs on.
+var boardAgent, boardLLM, boardModel, boardSize string
 
 var boardCmd = &cobra.Command{
 	Use:   "board",
@@ -183,18 +187,20 @@ func boardOpening(arg string) (t *board.Task, r *boxrun.Run, how taskOpening, ru
 // says so. It returns the box.
 func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bool) (string, error) {
 	box := t.Box
-	agentArgs := func() []string { return sessionArgs(t.Repo, box, t.Task, t.Harness, imageArgs(boardImage)...) }
+	agentArgs := func() []string {
+		return append(sessionArgs(t.Repo, box, t.Task, t.Harness, append(imageArgs(boardImage), sizeArgs(boardSize)...)...), taskArgs(*t)...)
+	}
 	switch how {
 	case openStart:
-		fmt.Printf("Starting #%d's agent on %s (LLM: %s).\n", t.ID, box, currentLLM())
+		fmt.Printf("Starting #%d's agent on %s (LLM: %s).\n", t.ID, box, taskLLM(*t))
 	case openContinue:
 		agentArgs = func() []string {
 			if attach {
-				return continueArgs(t.Repo, box)
+				return append(continueArgs(t.Repo, box), taskArgs(*t)...)
 			}
-			return append(continueArgs(t.Repo, box), "--detach")
+			return append(append(continueArgs(t.Repo, box), "--detach"), taskArgs(*t)...)
 		}
-		fmt.Printf("Continuing #%d on %s (LLM: %s).\n", t.ID, box, currentLLM())
+		fmt.Printf("Continuing #%d on %s (LLM: %s).\n", t.ID, box, taskLLM(*t))
 	default:
 		taken := map[string]bool{}
 		for _, r := range runs {
@@ -207,7 +213,7 @@ func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bo
 		if err := startingTask(t.ID, box); err != nil {
 			return "", err
 		}
-		fmt.Printf("Starting #%d on a new box, %s (LLM: %s).\n", t.ID, box, currentLLM())
+		fmt.Printf("Starting #%d on a new box, %s (LLM: %s).\n", t.ID, box, taskLLM(*t))
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -229,11 +235,18 @@ func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bo
 
 var boardRestartCmd = &cobra.Command{
 	Use:   "restart <id>",
-	Short: "Start the task again from the beginning: on a new box, with the agent and LLM Settings has now",
+	Short: "Start the task again from the beginning: on a new box, with an agent and LLM of its own if you say so",
 	Long: `Start the task again from the beginning, on a new box, with the task as
-the agent's first message. The agent and the LLM are the ones Settings has
-now, so this is how a task started on one is given to another: change
-Settings' Agent and LLM, then restart the task.
+the agent's first message. This is how a task started on one agent or model
+is given to another:
+
+  onctl board restart 3 --agent claude-code --llm anthropic --model opus
+  onctl board restart 3 --agent opencode --llm http://10.0.0.5:8080/v1
+  onctl board restart 3 --size large --image claude-agent-go
+
+Each flag left out takes what Settings has now. The agent, LLM and model
+are written into the task, which keeps them when it is continued later,
+whatever Settings say then.
 
 The box the task was on stays, with what its agent did there: onctl
 destroy deletes it.`,
@@ -243,13 +256,15 @@ destroy deletes it.`,
 		if err != nil {
 			return err
 		}
-		old, err := restartingTask(id)
+		p := restartFlags(cmd)
+		old, err := restartingTask(id, p)
 		if err != nil {
 			return err
 		}
 		if old != "" {
 			fmt.Printf("#%d is off %s, which stays: onctl destroy %s deletes it.\n", id, old, old)
 		}
+		boardSize = p.size
 		t, _, how, runs, err := boardOpening(args[0])
 		if err != nil {
 			return err
@@ -262,15 +277,132 @@ destroy deletes it.`,
 	},
 }
 
+// restartPick is what a task started again runs on: its agent, LLM and
+// model, written into the task, and the size and image of its new box
+// ("" for the default of each). llm is the server's URL, "" or
+// board.Anthropic for Anthropic's API.
+type restartPick struct{ agent, llm, model, size, image string }
+
+// restartFlags is what board restart's flags pick: Settings', with each
+// flag that was given in its place. Another LLM leaves Settings' model
+// behind, which is its own LLM's.
+func restartFlags(cmd *cobra.Command) restartPick {
+	p := settingsPick()
+	given := func(flag string) bool { return cmd.Flags().Changed(flag) }
+	if given("llm") {
+		p.llm, p.model = boardLLM, ""
+	}
+	if given("agent") {
+		p.agent = boardAgent
+	}
+	if given("model") {
+		p.model = boardModel
+	}
+	if given("size") {
+		p.size = boardSize
+	}
+	return p
+}
+
+// settingsPick is what Settings has now: what a restart takes where
+// nothing else is picked.
+func settingsPick() restartPick {
+	file := agentFileSettings()
+	p := restartPick{agent: currentAgent(), size: strings.TrimSpace(file["size"]), image: agentImageSetting()}
+	if p.llm, _ = findAgentSetting("llmBaseURL").value(file); p.llm != "" {
+		p.model, _ = findAgentSetting("llmModel").value(file)
+	} else if p.model = strings.TrimSpace(os.Getenv(envClaudeModel)); p.model == "" {
+		p.model = strings.TrimSpace(viper.GetString("claude.model"))
+	}
+	return p
+}
+
+// check tidies p and says what is wrong with it.
+func (p *restartPick) check() error {
+	p.agent, p.llm, p.model = strings.TrimSpace(p.agent), strings.TrimSpace(p.llm), strings.TrimSpace(p.model)
+	p.size, p.image = strings.TrimSpace(p.size), strings.TrimSpace(p.image)
+	if strings.EqualFold(p.llm, board.Anthropic) {
+		p.llm = ""
+	}
+	switch {
+	case p.agent != agentClaude && p.agent != agentOpenCode:
+		return fmt.Errorf("the agent is %s or %s, not %q", agentClaude, agentOpenCode, p.agent)
+	case p.agent == agentOpenCode && p.llm == "":
+		return fmt.Errorf("%s needs an LLM server: its URL, http://host:port", agentOpenCode)
+	}
+	return nil
+}
+
 // restartingTask takes task id off its box, which it returns: todo again,
 // with no box, pull request or session title, as when it was added, so
-// starting it makes a new box. The box itself stays.
-func restartingTask(id int) (old string, err error) {
+// starting it makes a new box -- and with p's agent, LLM and model as its
+// own from here on. The box itself stays.
+func restartingTask(id int, p restartPick) (old string, err error) {
+	if err := p.check(); err != nil {
+		return "", err
+	}
 	err = board.Change(boardPath(), id, func(t *board.Task) {
 		old = t.Box
 		t.State, t.Box, t.PR, t.Session = board.Todo, "", "", ""
+		p.onto(t)
 	})
 	return old, err
+}
+
+// onto writes p's agent, LLM and model into t.
+func (p restartPick) onto(t *board.Task) {
+	t.Agent, t.LLM, t.Model = p.agent, p.llm, p.model
+	if t.LLM == "" {
+		t.LLM = board.Anthropic
+	}
+}
+
+// taskArgs is `onctl agent`'s flags for the agent, LLM and model that are
+// t's own; none for a task that leaves them to Settings. They come after
+// Settings' on the command line, where the last one given counts. An
+// empty --llm-base-url is Anthropic's API even when Settings name a
+// server.
+func taskArgs(t board.Task) []string {
+	var args []string
+	if t.Agent != "" {
+		args = append(args, "--agent="+t.Agent)
+	}
+	switch t.LLM {
+	case "":
+	case board.Anthropic:
+		args = append(args, "--llm-base-url=", "--llm-model=")
+		if t.Model != "" {
+			args = append(args, "--model="+t.Model)
+		}
+	default:
+		args = append(args, "--llm-base-url="+t.LLM, "--llm-model="+t.Model)
+	}
+	return args
+}
+
+// taskLLM is the model t's agent talks to, as currentLLM says Settings':
+// the task's own where it has one.
+func taskLLM(t board.Task) string {
+	switch {
+	case t.LLM == "":
+		return currentLLM()
+	case t.LLM == board.Anthropic && t.Model != "":
+		return "Anthropic, " + t.Model
+	case t.LLM == board.Anthropic:
+		return "Anthropic"
+	case t.Model != "":
+		return t.Model + " at " + t.LLM
+	}
+	return t.LLM
+}
+
+// sizeArgs is `onctl agent`'s flags for a new box of size; none for "",
+// the default.
+func sizeArgs(size string) []string {
+	if size == "" {
+		return nil
+	}
+	return []string{"--size", size}
 }
 
 var boardDoneCmd = &cobra.Command{
@@ -296,6 +428,10 @@ func init() {
 	for _, c := range []*cobra.Command{boardStartCmd, boardOpenCmd, boardRestartCmd} {
 		c.Flags().StringVar(&boardImage, "image", "", "the image a new box for the task is made from (default: Default image in the tui's Settings, else the provider's)")
 	}
+	boardRestartCmd.Flags().StringVar(&boardAgent, "agent", "", "the coding agent for the task from here on: "+agentClaude+" or "+agentOpenCode+" (default: Settings' Agent)")
+	boardRestartCmd.Flags().StringVar(&boardLLM, "llm", "", "the task's LLM from here on: your LLM server's URL (http://host:port), or anthropic for Anthropic's API (default: Settings' LLM server)")
+	boardRestartCmd.Flags().StringVar(&boardModel, "model", "", "the model: the LLM server's, or with anthropic Claude's (opus, sonnet, a full name) (default: Settings')")
+	boardRestartCmd.Flags().StringVar(&boardSize, "size", "", "the size of the new box (default: Settings' Box size, else the provider's)")
 	boardCmd.AddCommand(boardLsCmd, boardAddCmd, boardStartCmd, boardOpenCmd, boardRestartCmd, boardDoneCmd)
 	rootCmd.AddCommand(boardCmd)
 }

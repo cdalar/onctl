@@ -22,6 +22,10 @@ const (
 	Done  State = "done"  // finished, kept for the record
 )
 
+// Anthropic is a task's LLM that is Anthropic's API, not a server of
+// your own.
+const Anthropic = "anthropic"
+
 // working is what Doing was called in the file before: the word is the
 // agent's now (what it is doing), not the task's.
 const working State = "working"
@@ -37,7 +41,14 @@ type Task struct {
 	Session string `json:"title,omitempty"` // what the agent's session is about, as the agent titles it
 	// Harness is the rules the task's agent gets, as --harness takes
 	// them (a name, a directory, none); "" leaves it to Settings.
-	Harness string    `json:"harness,omitempty"`
+	Harness string `json:"harness,omitempty"`
+	// Agent, LLM and Model are the task's own, picked when it was started
+	// again (onctl board restart): the coding agent, its LLM server's URL
+	// (Anthropic for Anthropic's API) and the model there. "" leaves each
+	// to Settings.
+	Agent   string    `json:"agent,omitempty"`
+	LLM     string    `json:"llm,omitempty"`
+	Model   string    `json:"model,omitempty"`
 	Created time.Time `json:"created"`
 }
 

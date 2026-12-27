@@ -62,7 +62,7 @@ A key on a row means the same thing in every table, or nothing there:
 | `p` | pause / resume | | pause a running VM (asks), resume a paused one |
 | `o` | open PR | in the browser | |
 | `y` | JSON | | raw |
-| `ctrl-r` | restart | the task from the beginning, on a new box (asks; its box stays) | from its own disk, `fc` only: a dead VM at once, any other after asking |
+| `ctrl-r` | restart | the task from the beginning, on a new box: a form asks for its agent, LLM, model, size and image (its box stays) | from its own disk, `fc` only: a dead VM at once, any other after asking |
 | `ctrl-d` | delete | take the task off the Board (asks; its box stays) | destroy (asks): the selected ones, else the cursor's |
 | `space` | select | | for `ctrl-d`; again unselects, `esc` unselects all |
 
@@ -151,10 +151,15 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   session has a title of its own (Claude Code gives it one, and changes it
   as the conversation moves on; `/rename` sets it); the Board then shows
   that, and writes it into the task as `title`. `ctrl-r` starts a task again
-  from the beginning (asking first): a new box, the task as the first
-  message, and the agent and LLM Settings has now -- change those first to
-  give a task to another agent or model. Its pull request and title go from
-  the task; the box it was on stays, for `:vms`. `ctrl-d` takes a task off the Board (asking first);
+  from the beginning, on a new box with the task as the first message. A
+  form asks what it runs on -- Agent, LLM (your server's URL; empty for
+  Anthropic), Model, and the new box's Size and Image -- each filled in
+  with what Settings has; `tab` moves, `←`/`→` walk the agent, and the
+  sizes and images the provider lists, `enter` restarts, `esc` cancels.
+  The agent, LLM and model are written into the task and stay its own
+  when it is continued, whatever Settings say by then: this is how one
+  task is given to another agent or model. Its pull request and title go
+  from the task; the box it was on stays, for `:vms`. `ctrl-d` takes a task off the Board (asking first);
   its box stays, for `:vms`. Nothing starts on its own, and nothing is
   asked of GitHub.
 

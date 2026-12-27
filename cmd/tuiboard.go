@@ -236,22 +236,8 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		if t.Box == "" {
 			return m, m.fail("#%d has no box to start again from: r starts it", t.ID), true
 		}
-		id := t.ID
-		m.ask(fmt.Sprintf("Restart #%d from the beginning?", id), []string{
-			fmt.Sprintf("A new box, with Settings' agent and LLM: %s, %s.", currentAgent(), currentLLM()),
-			t.Box + " stays: ctrl-d on :vms deletes it.",
-		}, func(m tuiModel) (tea.Model, tea.Cmd) {
-			if _, err := restartingTask(id); err != nil {
-				return m, m.fail("#%d: %v", id, err)
-			}
-			t := m.boardTask(strconv.Itoa(id))
-			if t == nil {
-				return m, m.list("board")
-			}
-			t.State, t.Box, t.PR, t.Session = board.Todo, "", "", "" // until the file is read again
-			return m.startNewTask(*t, "")
-		})
-		return m, nil, true
+		next, cmd = m.openRestart(*t)
+		return next, cmd, true
 	case "h":
 		if t.Box != "" {
 			return m, m.fail("#%d has its box already: its agent got its harness when it started", t.ID), true
@@ -372,9 +358,9 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	case openAttach:
 		return m.attachRun(*r)
 	case openStart:
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, sessionArgs(t.Repo, t.Box, t.Task, t.Harness))
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(sessionArgs(t.Repo, t.Box, t.Task, t.Harness), taskArgs(t)...))
 	case openContinue:
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, continueArgs(t.Repo, t.Box))
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(continueArgs(t.Repo, t.Box), taskArgs(t)...))
 	}
 	if !listsImages(cloudProvider) {
 		return m.startNewTask(t, "")
@@ -398,9 +384,9 @@ func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 	case openAttach:
 		return m, m.say("#%d's agent is running already: enter goes to it", t.ID)
 	case openStart:
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, sessionArgs(t.Repo, t.Box, t.Task, t.Harness))
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(sessionArgs(t.Repo, t.Box, t.Task, t.Harness), taskArgs(t)...))
 	case openContinue:
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(continueArgs(t.Repo, t.Box), "--detach"))
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(append(continueArgs(t.Repo, t.Box), "--detach"), taskArgs(t)...))
 	}
 	return m.startNewTask(t, "")
 }
@@ -409,7 +395,7 @@ func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 // (Settings' Default image, else the provider's). The box is written into
 // the file before it is made. A start that ends with no box puts the task
 // back to todo (tuiClaudeDoneMsg).
-func (m tuiModel) startNewTask(t board.Task, image string) (tea.Model, tea.Cmd) {
+func (m tuiModel) startNewTask(t board.Task, image string, extra ...string) (tea.Model, tea.Cmd) {
 	taken := map[string]bool{}
 	for _, vm := range m.vms {
 		taken[vm.Name] = true
@@ -427,7 +413,8 @@ func (m tuiModel) startNewTask(t board.Task, image string) (tea.Model, tea.Cmd) 
 	if mt := m.boardTask(strconv.Itoa(t.ID)); mt != nil {
 		mt.State, mt.Box = board.Doing, box // until the file is read again
 	}
-	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, sessionArgs(t.Repo, box, t.Task, t.Harness, imageArgs(image)...))
+	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box,
+		append(sessionArgs(t.Repo, box, t.Task, t.Harness, append(imageArgs(image), extra...)...), taskArgs(t)...))
 }
 
 // imageArgs is `onctl agent`'s flags for a box made from image; none for
