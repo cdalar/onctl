@@ -43,6 +43,7 @@ const (
 	taskForBoard   taskKind = iota // a new task on the Board, on the repository picked; empty is a session with no task
 	taskForSetting                 // an agent setting typed in (:settings); taskRepo is its key
 	taskForRules                   // a Board task's harness (h on the Board); taskRepo is its id
+	taskForImage                   // the image of a Board task's new box, typed in (the image pick's other…); taskRepo is its id
 )
 
 // askText opens the task prompt for kind, about repo.
@@ -66,6 +67,9 @@ func (m tuiModel) taskTitle() string {
 	if m.taskFor == taskForRules {
 		return "Harness for #" + m.taskRepo
 	}
+	if m.taskFor == taskForImage {
+		return "Image for #" + m.taskRepo
+	}
 	return "New task on " + repoLabel(m.taskRepo)
 }
 
@@ -84,6 +88,9 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.tasking = false
 		m.task.Blur()
+		if m.taskFor == taskForImage {
+			return m.startTaskWith(task)
+		}
 		if m.taskFor == taskForRules {
 			id, _ := strconv.Atoi(m.taskRepo)
 			return m, m.boardAct(id, "harness", func(f *board.File) error {

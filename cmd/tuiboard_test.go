@@ -245,8 +245,9 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 	m := openBoard(t)
 
 	m.top().selected = "1"
-	m, cmd := press(t, m, "enter")
+	m, cmd := press(t, m, "r")
 	require.NotNil(t, cmd, "onctl agent, in the foreground")
+	assert.Equal(t, boardView, m.top().view, "r asks nothing")
 	assert.False(t, m.flashErr, m.flash)
 	task := loadTasks(t, path)[0]
 	assert.Equal(t, board.Working, task.State)
@@ -263,7 +264,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 
 	// Made, then left: working, on its box.
 	m = ack(t, m)
-	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "r")
 	task = loadTasks(t, path)[0]
 	withRuns(t, boxrun.Run{Box: task.Box, Repo: "o/r", Status: "working"})
 	next, more = m.Update(tuiClaudeDoneMsg{repo: "#1", box: task.Box, item: 1})
@@ -299,7 +300,7 @@ func TestTUIBoardOpenAttaches(t *testing.T) {
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
 	boxrun.RegistryPath = func() (string, error) { return "", errors.New("no home") }
 	m.top().selected = "3"
-	m, cmd = press(t, m, "enter")
+	m, cmd = press(t, m, "r")
 	assert.True(t, m.flashErr)
 	assert.Contains(t, m.flash, "remembering web-new-")
 	assert.Nil(t, cmd, "no onctl agent ran")
@@ -683,4 +684,61 @@ func TestBoardOpening(t *testing.T) {
 
 	_, _, _, _, err = boardOpening("99")
 	assert.Error(t, err)
+}
+
+// enter on a task with no box asks which image its box is made from, so
+// one session can run on another image than Settings' default: the pick
+// has the default first, so enter again starts it as r does, and a row's
+// image goes to that session alone -- Settings keep theirs.
+func TestTUIBoardOpenAsksTheImage(t *testing.T) {
+	withAgentConfig(t)
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo})
+	withCloudProvider(t, "hetzner") // the fixture's: it lists images
+	reg := t.TempDir()
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
+	require.NoError(t, saveAgentSetting(agentImageKey("hetzner"), "debian-12"))
+	m := openBoard(t)
+
+	m.top().selected = "1"
+	m, cmd := press(t, m, "enter")
+	require.Equal(t, imagePickView, m.top().view)
+	m = deliver(t, m, cmd)
+	assert.Equal(t, board.Todo, loadTasks(t, path)[0].State, "nothing started yet")
+	assert.Equal(t, []string{"default", "debian-12", "*"}, m.rows()[0].cells, "Settings' image is the default")
+	assert.Equal(t, imagePickDefault, m.currentRow().key, "enter again takes the default")
+
+	m.top().selected = "ubuntu-24.04"
+	m, cmd = press(t, m, "enter")
+	require.NotNil(t, cmd, "onctl agent, in the foreground")
+	assert.Equal(t, boardView, m.top().view)
+	assert.Equal(t, board.Working, loadTasks(t, path)[0].State)
+	assert.Equal(t, "debian-12", agentFileSettings()["hetznerImage"], "the default stays")
+
+	assert.Equal(t, []string{"--image", "ubuntu-24.04"}, imageArgs("ubuntu-24.04"))
+	assert.Empty(t, imageArgs(""), "the default: onctl agent takes Settings'")
+	assert.Contains(t, strings.Join(sessionArgs("o/r", "r-t", "t", "", imageArgs("ubuntu-24.04")...), " "), "--image ubuntu-24.04")
+
+	// A provider that can't list its images: enter starts it, as before.
+	seedBoard(t, &board.Task{ID: 2, Repo: "o/r", Task: "t", State: board.Todo})
+	withCloudProvider(t, "aws")
+	m = openBoard(t)
+	m.top().selected = "2"
+	m, cmd = press(t, m, "enter")
+	require.NotNil(t, cmd)
+	assert.Equal(t, boardView, m.top().view)
+}
+
+// r on a task whose agent is running starts nothing, and doesn't go to
+// it: that is enter's.
+func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Working, Box: "r-t"})
+	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: "working"})
+	m := openBoard(t)
+	m.top().selected = "1"
+	m, _ = press(t, m, "r")
+	assert.Contains(t, m.flash, "running already")
+	assert.Equal(t, boardView, m.top().view)
 }

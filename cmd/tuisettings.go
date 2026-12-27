@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,7 +94,7 @@ func defaultAgentImage() string {
 	return "- (" + cloudProvider + "'s own default)"
 }
 
-var imageRow = settingRow{key: imageSetting, label: "Agent image",
+var imageRow = settingRow{key: imageSetting, label: "Default image",
 	value: func(*tuiModel) (string, string) {
 		if cloudProvider == "" {
 			return "- (pick a provider first)", ""
@@ -111,6 +112,7 @@ var imageRow = settingRow{key: imageSetting, label: "Agent image",
 			return m.askImage() // nothing to pick from
 		}
 		// Over Settings, as the provider pick is: esc comes back to them.
+		m.imageFor = 0
 		m.push(page{kind: pageTable, view: imagePickView})
 		m.filter.SetValue("")
 		return m, tea.Batch(m.list("images"), m.spinIfBusy())
@@ -129,12 +131,14 @@ const (
 	imagePickOther   = "<other>"
 )
 
-// imagePickView is the image pick: enter on Settings' Agent image, where
-// the provider lists its images. The default, a name typed in, then what
-// the provider has, the one in use marked; enter picks the row's.
+// imagePickView is the image pick, where the provider lists its images:
+// enter on Settings' Default image, which it sets, and enter on a Board
+// task with no box (imageFor), whose box alone is made from the one
+// picked. The default, a name typed in, then what the provider has, the
+// default marked; enter picks the row's.
 var imagePickView = &tableView{
-	name:     "agent image",
-	title:    "Agent image",
+	name:     "image",
+	title:    "Image",
 	resource: "images",
 	columns:  []string{"IMAGE", "DESCRIPTION", "CURRENT"},
 	stateCol: -1,
@@ -157,6 +161,17 @@ var imagePickView = &tableView{
 			images = append(images, tableRow{key: img.Name, cells: []string{img.Name, img.Description, mark(img.Name == set)}})
 		}
 		other := "an image the list doesn't have: type its name"
+		if m.imageFor != 0 {
+			// For one task: the default is Settings', and what's marked.
+			def := set
+			if def == "" {
+				def = defaultAgentImage()
+			}
+			return append([]tableRow{
+				{key: imagePickDefault, cells: []string{"default", def, "*"}},
+				{key: imagePickOther, cells: []string{"other…", other, ""}},
+			}, images...)
+		}
 		if set != "" && !listed {
 			other = set
 		}
@@ -178,11 +193,17 @@ func (m tuiModel) askImage() (tea.Model, tea.Cmd) {
 
 // pickImage is enter on the image pick's row key.
 func (m tuiModel) pickImage(key string) (tea.Model, tea.Cmd) {
-	switch key {
-	case imagePickOther:
+	forTask := m.imageFor != 0
+	switch {
+	case key == imagePickOther && forTask:
+		return m.askText(taskForImage, strconv.Itoa(m.imageFor), "The image #"+strconv.Itoa(m.imageFor)+"'s box is made from on "+cloudProvider+" (empty: the default)")
+	case key == imagePickOther:
 		return m.askImage()
-	case imagePickDefault:
+	case key == imagePickDefault:
 		key = ""
+	}
+	if forTask {
+		return m.startTaskWith(key)
 	}
 	return m.saveImageSetting(key)
 }

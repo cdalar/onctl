@@ -25,7 +25,7 @@ import (
 // on it, or starts one on a new box. The tui's Board (tuiboard.go) is the
 // same file.
 
-var boardRepo, boardHarness string
+var boardRepo, boardHarness, boardImage string
 
 var boardCmd = &cobra.Command{
 	Use:   "board",
@@ -182,7 +182,7 @@ func boardOpening(arg string) (t *board.Task, r *boxrun.Run, how taskOpening, ru
 // says so. It returns the box.
 func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bool) (string, error) {
 	box := t.Box
-	agentArgs := func() []string { return sessionArgs(t.Repo, box, t.Task, t.Harness) }
+	agentArgs := func() []string { return sessionArgs(t.Repo, box, t.Task, t.Harness, imageArgs(boardImage)...) }
 	switch how {
 	case openStart:
 		fmt.Printf("Starting #%d's agent on %s (LLM: %s).\n", t.ID, box, currentLLM())
@@ -246,6 +246,9 @@ var boardDoneCmd = &cobra.Command{
 func init() {
 	boardAddCmd.Flags().StringVar(&boardRepo, "repo", "", "the task's repository: owner/name, or an Azure DevOps repository's URL (default: this directory's GitHub origin)")
 	boardAddCmd.Flags().StringVar(&boardHarness, "harness", "", "the harness for the task's agent: a name (pr-only, pr-merge, ...), a directory, or none (default: Harness in the tui's Settings, else pr-only)")
+	for _, c := range []*cobra.Command{boardStartCmd, boardOpenCmd} {
+		c.Flags().StringVar(&boardImage, "image", "", "the image a new box for the task is made from (default: Default image in the tui's Settings, else the provider's)")
+	}
 	boardCmd.AddCommand(boardLsCmd, boardAddCmd, boardStartCmd, boardOpenCmd, boardDoneCmd)
 	rootCmd.AddCommand(boardCmd)
 }

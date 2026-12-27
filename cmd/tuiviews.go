@@ -61,6 +61,7 @@ var rowKeys = map[string]string{
 	"p":      "pause/resume",
 	"o":      "open PR",
 	"h":      "harness", // Board only: a task's own
+	"r":      "start",   // Board only: a task's agent, without going to it
 	"y":      "json",
 	"ctrl-r": "restart",
 	"ctrl-d": "delete",
