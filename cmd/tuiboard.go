@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/cdalar/onctl/pkg/board"
+	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/harness"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	tea "github.com/charmbracelet/bubbletea"
@@ -362,7 +363,7 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	case openContinue:
 		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(continueArgs(t.Repo, t.Box), taskArgs(t)...))
 	}
-	if !listsImages(cloudProvider) {
+	if !box.ListsImages(cloudProvider) {
 		return m.startNewTask(t, "")
 	}
 	m.imageFor = t.ID

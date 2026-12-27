@@ -50,11 +50,8 @@ func init() {
 // on this host's own microVMs, where a pause keeps the memory and so the
 // agent.
 func idlePauses(provider string) bool {
-	if provider != "fc" && provider != "ch" {
-		return false
-	}
 	caps, err := cloud.CapabilitiesOf(provider)
-	return err == nil && caps.Pause.Value == cloud.PauseSnapshotMemory
+	return err == nil && caps.Local() && caps.Pause.Value == cloud.PauseSnapshotMemory
 }
 
 // parseIdlePause reads the setting: 0 for off, the default for "".

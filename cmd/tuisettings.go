@@ -108,7 +108,7 @@ var imageRow = settingRow{key: imageSetting, label: "Default image",
 		if cloudProvider == "" {
 			return m, m.fail("pick a provider first: each has its own images")
 		}
-		if !listsImages(cloudProvider) {
+		if !box.ListsImages(cloudProvider) {
 			return m.askImage() // nothing to pick from
 		}
 		// Over Settings, as the provider pick is: esc comes back to them.
@@ -117,13 +117,6 @@ var imageRow = settingRow{key: imageSetting, label: "Default image",
 		m.filter.SetValue("")
 		return m, tea.Batch(m.list("images"), m.spinIfBusy())
 	}}
-
-// listsImages reports whether provider can say which images it has, as
-// `onctl images` shows them.
-func listsImages(provider string) bool {
-	caps, err := cloud.CapabilitiesOf(provider)
-	return provider == "fc" || (err == nil && caps.ListImages.Value)
-}
 
 // The image pick's rows that aren't one of the provider's images.
 const (
@@ -606,13 +599,14 @@ func providerSource() string {
 // providerUnavailable is why this host can't run the provider name, ""
 // when it can: fc and ch need Linux, ac a Mac.
 func providerUnavailable(name string) string {
-	if err := box.LocalVMMCheck(name, hostOS); err != nil {
-		return "needs a Linux host"
+	caps, err := cloud.CapabilitiesOf(name)
+	if err != nil || !caps.Local() || caps.HostOS.Value == hostOS {
+		return ""
 	}
-	if name == "ac" && hostOS != "darwin" {
+	if caps.HostOS.Value == "darwin" {
 		return "needs a Mac"
 	}
-	return ""
+	return "needs a Linux host"
 }
 
 // currentAgent is the agent onctl agent runs, for the header's Agent line.

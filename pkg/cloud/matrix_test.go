@@ -39,13 +39,29 @@ func TestCellsOfOneProvider(t *testing.T) {
 	snap, ok := c.Cell("destroy-snapshot")
 	require.True(t, ok)
 	assert.Equal(t, true, snap.Value)
-	assert.Len(t, c.Cells(), 14)
+	assert.Len(t, c.Cells(), 15)
 }
 
 // Enumerating across providers answers "who can do X".
 func TestProvidersWithACapability(t *testing.T) {
 	assert.ElementsMatch(t, []string{"boxes", "openshell"}, ProvidersWith("dial", true))
 	assert.ElementsMatch(t, []string{"ch", "fc"}, ProvidersWith("reports-dead", true))
+}
+
+// Callers ask the matrix which providers make their VMs on this machine,
+// and which OS it has to be, in place of naming fc, ch and ac: a provider
+// missing here is offered on a host that can't run it, and its idle
+// sessions are never paused.
+func TestLocalProvidersAndTheirHost(t *testing.T) {
+	assert.ElementsMatch(t, []string{"ch", "fc"}, ProvidersWith("host-os", "linux"))
+	assert.ElementsMatch(t, []string{"ac"}, ProvidersWith("host-os", "darwin"))
+	var local []string
+	for _, c := range Matrix() {
+		if c.Local() {
+			local = append(local, c.Provider)
+		}
+	}
+	assert.ElementsMatch(t, []string{"ac", "ch", "fc"}, local)
 }
 
 // The verdicts are the contract suite's whole judgment: a wrong declaration

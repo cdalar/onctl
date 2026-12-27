@@ -62,6 +62,16 @@ func TestMatrix_InterfacesMatchTheProviders(t *testing.T) {
 	}
 }
 
+// The image pick and `onctl capabilities` ask ListsImages before they
+// call Images: fc has no ImageLister, but Images lists its catalog, so a
+// "no" for it would hide images that are there.
+func TestListsImagesWhereImagesWorks(t *testing.T) {
+	assert.True(t, ListsImages("fc"), "fc lists its catalog")
+	assert.True(t, ListsImages("hetzner"), "an ImageLister")
+	assert.False(t, ListsImages("ch"))
+	assert.False(t, ListsImages("nope"))
+}
+
 // onctl create checks an image with CheckSetup, and onctl agent and
 // pkg/run hand it over with WithSizeAndImage; if the two disagree, one
 // path refuses an image the other delivers (fc and ch once did: both take

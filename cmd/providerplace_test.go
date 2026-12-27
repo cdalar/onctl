@@ -3,6 +3,7 @@ package cmd
 import (
 	"testing"
 
+	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -15,6 +16,16 @@ func TestProviderPlaces(t *testing.T) {
 		p, ok := providerPlaces[name]
 		assert.True(t, ok, "provider %s has no place", name)
 		assert.NotEmpty(t, p.name, "provider %s has no long name", name)
+	}
+}
+
+// TestLocalPlacesAreTheMatrixsLocalProviders: "on this machine" in a
+// message and the matrix's host OS are one fact kept in two tables; a
+// provider local in one only is either offered on a host that can't run
+// it or said to be somewhere it isn't.
+func TestLocalPlacesAreTheMatrixsLocalProviders(t *testing.T) {
+	for _, caps := range cloud.Matrix() {
+		assert.Equal(t, caps.Local(), providerPlaces[caps.Provider].kind == placeLocal, caps.Provider)
 	}
 }
 
