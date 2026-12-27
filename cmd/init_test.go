@@ -238,6 +238,9 @@ func TestPopulateOnctlEnv_InvalidPath(t *testing.T) {
 }
 
 func TestPopulateOnctlEnv_ErrorWritingFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: a read-only directory is still writable")
+	}
 	// Create a temporary directory
 	tempDir, err := os.MkdirTemp("", "onctl-test")
 	require.NoError(t, err)

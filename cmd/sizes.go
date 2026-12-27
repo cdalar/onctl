@@ -41,7 +41,7 @@ configured location. The default size is marked with *.`,
 // sizesUnsupported explains, for a provider without a SizeLister, why
 // there's no list and where to find what --type takes instead.
 func sizesUnsupported(provider string) string {
-	if caps, err := cloud.CapabilitiesOf(provider); err == nil && caps.Local() {
+	if sizedInVCPUs(provider) {
 		return "The " + provider + " provider has no fixed sizes: set --vcpu and --memory on create."
 	}
 	switch provider {
