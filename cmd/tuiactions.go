@@ -353,6 +353,8 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case t.view == providersView:
 			return m.switchProvider(r.key)
+		case t.view == imagePickView:
+			return m.pickImage(r.key)
 		case t.view == vmsView:
 			// On a VM, enter opens its shell, as s does; d describes it.
 			return m.ssh(r.key)

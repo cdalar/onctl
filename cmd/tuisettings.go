@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/box"
+	"github.com/cdalar/onctl/pkg/cloud"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"gopkg.in/yaml.v3"
@@ -106,17 +107,94 @@ var imageRow = settingRow{key: imageSetting, label: "Agent image",
 		if cloudProvider == "" {
 			return m, m.fail("pick a provider first: each has its own images")
 		}
-		next, cmd := m.askText(taskForSetting, imageSetting, "The image a new agent's box is made from on "+cloudProvider+", used as it is (onctl images lists what the provider has). Boxes that exist keep theirs. (empty: the default)")
-		nm := next.(tuiModel)
-		nm.task.SetValue(agentImageSetting())
-		nm.task.CursorEnd()
-		return nm, cmd
+		if !listsImages(cloudProvider) {
+			return m.askImage() // nothing to pick from
+		}
+		// Over Settings, as the provider pick is: esc comes back to them.
+		m.push(page{kind: pageTable, view: imagePickView})
+		m.filter.SetValue("")
+		return m, tea.Batch(m.list("images"), m.spinIfBusy())
 	}}
+
+// listsImages reports whether provider can say which images it has, as
+// `onctl images` shows them.
+func listsImages(provider string) bool {
+	caps, err := cloud.CapabilitiesOf(provider)
+	return provider == "fc" || (err == nil && caps.ListImages.Value)
+}
+
+// The image pick's rows that aren't one of the provider's images.
+const (
+	imagePickDefault = "<default>"
+	imagePickOther   = "<other>"
+)
+
+// imagePickView is the image pick: enter on Settings' Agent image, where
+// the provider lists its images. The default, a name typed in, then what
+// the provider has, the one in use marked; enter picks the row's.
+var imagePickView = &tableView{
+	name:     "agent image",
+	title:    "Agent image",
+	resource: "images",
+	columns:  []string{"IMAGE", "DESCRIPTION", "CURRENT"},
+	stateCol: -1,
+	hotkeys:  []hotkey{{"enter", "pick"}},
+	rows: func(m *tuiModel) []tableRow {
+		set := agentImageSetting()
+		mark := func(on bool) string {
+			if on {
+				return "*"
+			}
+			return ""
+		}
+		listed := false
+		var images []tableRow
+		for _, img := range m.images {
+			if img.Type == "kernel" { // fc's catalog lists it: not an image to boot
+				continue
+			}
+			listed = listed || img.Name == set
+			images = append(images, tableRow{key: img.Name, cells: []string{img.Name, img.Description, mark(img.Name == set)}})
+		}
+		other := "an image the list doesn't have: type its name"
+		if set != "" && !listed {
+			other = set
+		}
+		return append([]tableRow{
+			{key: imagePickDefault, cells: []string{"default", defaultAgentImage(), mark(set == "")}},
+			{key: imagePickOther, cells: []string{"other…", other, mark(set != "" && !listed)}},
+		}, images...)
+	},
+}
+
+// askImage asks for the agent image by name.
+func (m tuiModel) askImage() (tea.Model, tea.Cmd) {
+	next, cmd := m.askText(taskForSetting, imageSetting, "The image a new agent's box is made from on "+cloudProvider+", used as it is (onctl images lists what the provider has). Boxes that exist keep theirs. (empty: the default)")
+	nm := next.(tuiModel)
+	nm.task.SetValue(agentImageSetting())
+	nm.task.CursorEnd()
+	return nm, cmd
+}
+
+// pickImage is enter on the image pick's row key.
+func (m tuiModel) pickImage(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case imagePickOther:
+		return m.askImage()
+	case imagePickDefault:
+		key = ""
+	}
+	return m.saveImageSetting(key)
+}
 
 // saveImageSetting writes the agent image for the provider in use.
 func (m tuiModel) saveImageSetting(value string) (tea.Model, tea.Cmd) {
 	if err := saveAgentSetting(agentImageKey(cloudProvider), value); err != nil {
 		return m, m.fail("saving the setting: %v", err)
+	}
+	if m.top().view == imagePickView {
+		m.pop() // picked: back to Settings
+		m.filter.SetValue("")
 	}
 	if value == "" {
 		return m, m.say("agents on %s get the default image again", cloudProvider)

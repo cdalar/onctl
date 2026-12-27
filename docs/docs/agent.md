@@ -633,7 +633,10 @@ agent:
 
 The image is set per provider, as `<provider>Image` (`acImage`, `fcImage`,
 `hetznerImage`), since each provider has its own images; Settings' "Agent
-image" row writes the one for the provider in use. It is used as it is: a
+image" row writes the one for the provider in use. Enter on it lists the
+provider's images to pick from (on ac, the ones pulled on this Mac), with the
+default and "other…", a name typed in, above them; on a provider that can't
+list its images the name is typed. It is used as it is: a
 project with a `go.mod` no longer gets the `-go` image in its place. `--image`
 beats it, and boxes that exist keep the image they were made from.
 

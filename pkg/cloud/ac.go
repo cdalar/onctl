@@ -259,6 +259,45 @@ func (p ProviderAC) listAll() ([]acContainer, error) {
 	return managed, nil
 }
 
+var _ ImageLister = ProviderAC{}
+
+// ListImages is the images pulled on this Mac (`container image ls`),
+// which a container starts from without a download. Any other reference
+// is an image too: Deploy pulls it.
+func (p ProviderAC) ListImages() ([]CloudImage, error) {
+	out, err := p.CLI.Run("image", "ls", "--format", "json")
+	if err != nil {
+		return nil, err
+	}
+	// The name is configuration.name; container 0.x had it as reference.
+	var list []struct {
+		Reference     string `json:"reference"`
+		Configuration struct {
+			Name         string `json:"name"`
+			CreationDate string `json:"creationDate"`
+		} `json:"configuration"`
+	}
+	if err := json.Unmarshal(out, &list); err != nil {
+		return nil, fmt.Errorf("unexpected output from the container CLI: %w", err)
+	}
+	var images []CloudImage
+	for _, i := range list {
+		name := i.Configuration.Name
+		if name == "" {
+			name = i.Reference
+		}
+		if name == "" {
+			continue
+		}
+		description := "pulled on this Mac"
+		if day, _, ok := strings.Cut(i.Configuration.CreationDate, "T"); ok {
+			description += ", built " + day
+		}
+		images = append(images, CloudImage{Name: name, Description: description})
+	}
+	return images, nil
+}
+
 // find returns the named container, or nil if onctl has none by that name.
 func (p ProviderAC) find(name string) (*acContainer, error) {
 	all, err := p.listAll()

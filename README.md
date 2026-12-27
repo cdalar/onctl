@@ -64,7 +64,7 @@ A session may open a pull request. Only you merge it, and merging it finishes th
 <!-- capabilities:start -->
 | Provider | `onctl pause` | `onctl images` | `onctl sizes` | `onctl restart` |
 | --- | --- | --- | --- | --- |
-| ac | ✅ | — | — | — |
+| ac | ✅ | ✅ | — | — |
 | aws | ✅ | — | — | — |
 | azure | ✅ | — | — | — |
 | boxes | ✅ | ✅ | ✅ | — |
