@@ -342,3 +342,21 @@ func TestRepoBoxPrefixAzureDevOps(t *testing.T) {
 	assert.Equal(t, "onctl", repoBoxPrefix("cdalar/onctl"))
 	assert.Equal(t, "app", repoBoxPrefix("https://ado.corp/DefaultCollection/Proj/_git/app"))
 }
+
+// Only a Firecracker box tells the Board its status over vsock. An Apple
+// container has the same vsock device in its VM, so the box side would
+// listen (run.StatusListenScript), but Apple's `container` CLI gives the
+// host no way to dial a guest's vsock port (its API server's containerDial
+// XPC route is reachable only from Swift, and used only by `container
+// build`), so on -p ac the Board has no stream and asks over ssh, as on
+// every provider but fc. Wiring ac to fcStatusStreams would make it wait
+// on a stream that can never open.
+func TestStatusStreamsOnlyOnFirecracker(t *testing.T) {
+	withProvider(t, &cloud.ProviderAC{})
+	assert.Nil(t, statusStreams(), "an Apple container has no stream to the host: the Board asks over ssh")
+	_, err := fcStatusStreams.Dial(context.Background(), "box")
+	assert.EqualError(t, err, "not a Firecracker box")
+
+	withProvider(t, &cloud.ProviderFC{})
+	assert.Same(t, fcStatusStreams, statusStreams())
+}

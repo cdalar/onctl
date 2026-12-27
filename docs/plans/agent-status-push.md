@@ -148,6 +148,17 @@ when a box says something new instead of waiting for its tick.
 - The same for `-p ch`: Cloud Hypervisor has the same vsock device and
   host socket (`--vsock cid=3,socket=...`), but onctl's ch provider
   doesn't attach one yet.
+- The same for `-p ac`, checked 2026-12-27 against apple/container
+  and apple/containerization: an Apple container's VM has the vsock
+  device (vminitd itself listens on port 1024 of it), and the
+  claude-agent image ships socat, so the box side would listen on 1025
+  as on fc. But the host side has no way in: the `container` CLI has no
+  command that dials a guest's vsock port. The API server does have one,
+  the `containerDial` XPC route (`ContainerClient.dial(id:port:)`),
+  which only `container build` uses, to reach buildkit -- so a stream
+  would take a small Swift helper, or a `container` plugin, speaking XPC
+  to `com.apple.container.apiserver`. Until then `statusStreams()` is nil
+  on ac and the Board asks over ssh (`TestStatusStreamsOnlyOnFirecracker`).
 
 ## Steps
 
