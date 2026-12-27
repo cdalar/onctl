@@ -365,6 +365,10 @@ type tuiModel struct {
 	// doesn't open it again every 15 seconds.
 	listErrShown map[string]string
 
+	// imageFor is the Board task the image pick is open for: its new box
+	// is made from the image picked. 0 is Settings' Default image.
+	imageFor int
+
 	runs        []boxrun.Run      // the Board's sessions (tuiruns.go)
 	runStatuses map[string]string // each box's status at the last poll; nil before the first
 	tasking     bool              // typing in the task prompt: a new run's task, or taskFor's

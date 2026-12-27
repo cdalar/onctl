@@ -38,7 +38,7 @@ var boardView = &tableView{
 	columns:  []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR", "HARNESS"},
 	stateCol: 3,
 	empty:    "Nothing on the board. Press n to add a task.",
-	hotkeys:  []hotkey{{"enter", "open"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
+	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		for _, t := range m.tasks {
@@ -213,7 +213,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		t = m.boardTask(r.key)
 	}
 	switch key {
-	case "enter", "o", "h", "ctrl+d":
+	case "enter", "r", "o", "h", "ctrl+d":
 		if t == nil {
 			return m, nil, true
 		}
@@ -223,6 +223,9 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	switch key {
 	case "enter":
 		next, cmd = m.openTask(*t)
+		return next, cmd, true
+	case "r":
+		next, cmd = m.startTaskNow(*t)
 		return next, cmd, true
 	case "h":
 		if t.Box != "" {
@@ -331,9 +334,10 @@ func howToOpen(box string, r *boxrun.Run, exists bool) taskOpening {
 	return openAttach
 }
 
-// openTask is enter on a task, once the boxes are listed (howToOpen). A
-// new box is written into the file before it is made. A start that ends
-// with no box puts the task back to todo (tuiClaudeDoneMsg).
+// openTask is enter on a task, once the boxes are listed (howToOpen): to
+// its agent where one is running, else it is started. A task with no box
+// asks first which image the new one is made from, where the provider
+// lists its images (r starts it without asking).
 func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	r := findRun(m.runs, t.Box)
 	if r == nil && !m.loaded["runs"] {
@@ -347,6 +351,40 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	case openContinue:
 		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, continueArgs(t.Repo, t.Box))
 	}
+	if !listsImages(cloudProvider) {
+		return m.startNewTask(t, "")
+	}
+	m.imageFor = t.ID
+	m.push(page{kind: pageTable, view: imagePickView})
+	m.filter.SetValue("")
+	return m, tea.Batch(m.list("images"), m.spinIfBusy(),
+		m.say("which image is #%d's box made from? enter on default takes Settings'; esc cancels", t.ID))
+}
+
+// startTaskNow is r on a task: its agent started, with nothing asked and
+// without going to it. A new box is made from the default image; a paused
+// or stopped session is continued. One that is running is left alone.
+func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
+	r := findRun(m.runs, t.Box)
+	if r == nil && !m.loaded["runs"] {
+		return m, tea.Batch(m.list("runs"), m.say("listing the agents' boxes first: r again in a moment"))
+	}
+	switch howToOpen(t.Box, r, m.vm(t.Box) != nil) {
+	case openAttach:
+		return m, m.say("#%d's agent is running already: enter goes to it", t.ID)
+	case openStart:
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, sessionArgs(t.Repo, t.Box, t.Task, t.Harness))
+	case openContinue:
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(continueArgs(t.Repo, t.Box), "--detach"))
+	}
+	return m.startNewTask(t, "")
+}
+
+// startNewTask starts t on a new box made from image, "" for the default
+// (Settings' Default image, else the provider's). The box is written into
+// the file before it is made. A start that ends with no box puts the task
+// back to todo (tuiClaudeDoneMsg).
+func (m tuiModel) startNewTask(t board.Task, image string) (tea.Model, tea.Cmd) {
 	taken := map[string]bool{}
 	for _, vm := range m.vms {
 		taken[vm.Name] = true
@@ -364,7 +402,33 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	if mt := m.boardTask(strconv.Itoa(t.ID)); mt != nil {
 		mt.State, mt.Box = board.Working, box // until the file is read again
 	}
-	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, sessionArgs(t.Repo, box, t.Task, t.Harness))
+	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, sessionArgs(t.Repo, box, t.Task, t.Harness, imageArgs(image)...))
+}
+
+// imageArgs is `onctl agent`'s flags for a box made from image; none for
+// "", the default.
+func imageArgs(image string) []string {
+	if image == "" {
+		return nil
+	}
+	return []string{"--image", image}
+}
+
+// startTaskWith is the image picked for the Board task the pick was
+// opened for: the task started on a new box made from it.
+func (m tuiModel) startTaskWith(image string) (tea.Model, tea.Cmd) {
+	if m.top().view == imagePickView {
+		m.pop()
+		m.filter.SetValue("")
+	}
+	t := m.boardTask(strconv.Itoa(m.imageFor))
+	if t == nil {
+		return m, m.fail("#%d isn't on the Board any more", m.imageFor)
+	}
+	if t.Box != "" {
+		return m, m.fail("#%d has a box by now, %s: enter goes to it", t.ID, t.Box)
+	}
+	return m.startNewTask(*t, image)
 }
 
 // taskStartDone is the end of `onctl agent` on task item's new box: the

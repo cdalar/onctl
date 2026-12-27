@@ -93,8 +93,8 @@ is what the tui shows; `onctl agent` doesn't follow it.
 
 Tasks are on the Board, one file on this machine, `~/.onctl/board.json`,
 whatever the project: a task names its repository. Nothing of it is read from
-or written to GitHub or Azure DevOps. `onctl board start <id>` (or `enter` on a
-todo task in the tui's Board) starts the task's agent on a new box, with the
+or written to GitHub or Azure DevOps. `onctl board start <id>` (or `r` on a
+todo task in the tui's Board; `enter` asks for the box's image first) starts the task's agent on a new box, with the
 task as its first message, and leaves it working. `onctl board open <id>` (or
 `enter` on a working task) attaches to it.
 
@@ -333,7 +333,7 @@ to. What differs is how it starts.
 | You do | What happens |
 |---|---|
 | `onctl agent --repo owner/name` | a session starts with no first message, and you are attached |
-| `onctl board start 3`, or `enter` on a todo task in the tui's Board | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
+| `onctl board start 3`, or `r` on a todo task in the tui's Board (`enter` asks for the image first) | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
 | `onctl board open 3`, or `enter` on a working task | you are attached to it |
 
 ```bash
@@ -632,8 +632,11 @@ agent:
 ```
 
 The image is set per provider, as `<provider>Image` (`acImage`, `fcImage`,
-`hetznerImage`), since each provider has its own images; Settings' "Agent
-image" row writes the one for the provider in use. Enter on it lists the
+`hetznerImage`), since each provider has its own images; Settings' "Default
+image" row writes the one for the provider in use. It is the default: one
+session can be made from another image with `--image`, `onctl board start
+<id> --image`, or enter on a todo task in the tui's Board, which asks (r there
+starts the task on the default, asking nothing). Enter on it lists the
 provider's images to pick from (on ac, the ones pulled on this Mac), with the
 default and "other…", a name typed in, above them; on a provider that can't
 list its images the name is typed. It is used as it is: a
