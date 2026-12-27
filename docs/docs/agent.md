@@ -107,12 +107,23 @@ onctl board restart 3                              # from the beginning, on a ne
 onctl board done 3
 ```
 
-`onctl board restart <id>` (or `ctrl-r` on the task in the tui's Board) starts
-a task again from the beginning: a new box, the task as the agent's first
-message, and the agent and LLM Settings has now. So a task started with one
-agent or model is given to another by changing Settings' Agent and LLM and
-restarting it. The box it was on stays, with what its agent did there, until
-you delete it (`onctl destroy`).
+`onctl board restart <id>` (or `ctrl-r` on the task in the tui's Board, which
+asks the same in a form) starts a task again from the beginning: a new box,
+with the task as the agent's first message. It is how a task started with
+one agent or model is given to another:
+
+```bash
+onctl board restart 3 --agent claude-code --llm anthropic --model opus
+onctl board restart 3 --agent opencode --llm http://10.0.0.5:8080/v1
+onctl board restart 3 --size 2vcpu-4096mb --image claude-agent-go
+```
+
+`--agent`, `--llm` (your LLM server's URL, or `anthropic`), `--model`, `--size`
+and `--image` each default to what Settings has. The agent, LLM and model
+are written into the task (`agent`, `llm`, `model` in `board.json`) and stay
+its own when it is continued, whatever Settings say by then. The box it was
+on stays, with what its agent did there, until you delete it (`onctl
+destroy`).
 
 All of the project's repositories are cloned side by side on the project's own
 box, `claude-shop-project`, on the same new branch. The same command comes back

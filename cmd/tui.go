@@ -394,6 +394,7 @@ type tuiModel struct {
 	completeAt  int
 	dialog      *tuiDialog
 	create      *tuiCreateForm
+	restartForm *tuiRestartForm   // the Board's restart form (tuiboardrestart.go)
 	pending     map[string]string // VM -> verb in flight
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
 	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
@@ -725,7 +726,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			azure := msg.resource == "repos" && len(azureCollections()) > 0
 			if azure {
 				cmd = tea.Batch(m.setFlash(text, true), m.listProjects(true))
-			} else if m.dialog == nil && m.create == nil && m.listErrShown[msg.resource] != text {
+			} else if m.dialog == nil && m.create == nil && m.restartForm == nil && m.listErrShown[msg.resource] != text {
 				m.listErrShown[msg.resource] = text
 				cmd = m.fail("%s", text)
 			} else {
@@ -871,6 +872,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.create != nil {
 			m.create.setCatalog(msg)
 		}
+		if m.restartForm != nil {
+			m.restartForm.setCatalog(msg)
+		}
 		return m, nil
 
 	case tea.KeyMsg:
@@ -905,6 +909,8 @@ func (m *tuiModel) updateInputs(msg tea.Msg) tea.Cmd {
 		m.task, cmd = m.task.Update(msg)
 	case m.create != nil:
 		cmd = m.create.update(msg)
+	case m.restartForm != nil:
+		cmd = m.restartForm.update(msg)
 	}
 	return cmd
 }

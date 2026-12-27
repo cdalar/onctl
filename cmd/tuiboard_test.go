@@ -17,6 +17,8 @@ import (
 	"github.com/cdalar/onctl/pkg/harness"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -404,11 +406,17 @@ func TestTUIBoardDelete(t *testing.T) {
 
 // Nothing on the Board: the keys that act on a row do nothing.
 // A task that went wrong on one agent or model is given to another:
-// ctrl-r puts it on a new box, from the beginning, with what Settings has
-// now. The task forgets the first attempt -- its box, pull request and
-// title -- or the Board would show the old attempt's on the new one. The
-// old box is not the Board's to delete, so the dialog says it stays.
+// ctrl-r opens a form filled in with what Settings has now, and enter puts
+// the task on a new box, from the beginning, with what the form says. The
+// task forgets the first attempt -- its box, pull request and title -- or
+// the Board would show the old attempt's on the new one, and it keeps the
+// agent and LLM as its own: continued later, it must come back to the
+// agent it was started with, whatever Settings say by then.
 func TestTUIBoardRestart(t *testing.T) {
+	withAgentConfig(t)
+	require.NoError(t, saveAgentSetting("name", agentOpenCode))
+	require.NoError(t, saveAgentSetting("llmBaseURL", "http://llm:8080/v1"))
+	require.NoError(t, saveAgentSetting("llmModel", "gemma"))
 	path := seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "r-old",
 			PR: "https://github.com/o/r/pull/7", Session: "Flaky test"},
@@ -422,17 +430,43 @@ func TestTUIBoardRestart(t *testing.T) {
 	m := openBoard(t)
 	m.top().selected = "1"
 
-	m, _ = press(t, m, "ctrl+r")
-	require.NotNil(t, m.dialog, "a working agent's task isn't taken from it unasked")
-	assert.Contains(t, m.View(), "r-old stays")
-	assert.Contains(t, m.View(), currentAgent()+", "+currentLLM(), "what the new attempt runs on")
+	m, cmd := press(t, m, "ctrl+r")
+	m = deliver(t, m, cmd)
+	require.NotNil(t, m.restartForm, "a working agent's task isn't taken from it unasked")
+	view := m.View()
+	for _, want := range []string{"Restart #1", agentOpenCode, "http://llm:8080/v1", "gemma", "r-old stays"} {
+		assert.Contains(t, view, want, "filled in with Settings'")
+	}
 	m, _ = press(t, m, "esc")
+	assert.Nil(t, m.restartForm)
 	assert.Equal(t, "r-old", loadTasks(t, path)[0].Box, "esc changes nothing")
 
+	// OpenCode has no Anthropic login: the form stays, and says so.
+	clear := func(m tuiModel, n int) tuiModel {
+		for range n {
+			m, _ = press(t, m, "backspace")
+		}
+		return m
+	}
 	m, _ = press(t, m, "ctrl+r")
-	m, cmd := press(t, m, "y")
+	m, _ = press(t, m, "tab")
+	m = clear(m, len("http://llm:8080/v1"))
+	m, _ = press(t, m, "enter")
+	require.NotNil(t, m.restartForm)
+	assert.True(t, m.flashErr)
+	assert.Contains(t, m.flash, "needs an LLM server")
+	assert.Equal(t, "r-old", loadTasks(t, path)[0].Box)
+
+	// Claude Code on Anthropic's opus, in place of Settings' local LLM.
+	m, _ = press(t, m, "shift+tab")
+	m, _ = press(t, m, "right") // opencode -> claude-code
+	m, _ = press(t, m, "tab")
+	m, _ = press(t, m, "tab")
+	m = clear(m, len("gemma"))
+	m, _ = press(t, m, "opus")
+	m, cmd = press(t, m, "enter")
 	require.NotNil(t, cmd, "onctl agent, on the new box")
-	assert.False(t, m.flashErr, m.flash)
+	assert.Nil(t, m.restartForm)
 	task := loadTasks(t, path)[0]
 	assert.Equal(t, board.Doing, task.State)
 	assert.NotEqual(t, "r-old", task.Box)
@@ -440,11 +474,14 @@ func TestTUIBoardRestart(t *testing.T) {
 	assert.Empty(t, task.PR, "the first attempt's pull request isn't the new one's")
 	assert.Empty(t, task.Session)
 	assert.Equal(t, "fix the flaky test", task.Task, "the same task, as the first message again")
+	assert.Equal(t, []string{agentClaude, board.Anthropic, "opus"}, []string{task.Agent, task.LLM, task.Model})
 	assert.Equal(t, task.Box, m.rows()[0].cells[5], "on the row at once")
+	assert.Equal(t, agentOpenCode, currentAgent(), "Settings are as they were: the pick is the task's")
 
 	// A task with no box has nothing to start again from.
 	m.top().selected = "2"
 	m, _ = press(t, m, "ctrl+r")
+	assert.Nil(t, m.restartForm)
 	require.NotNil(t, m.dialog)
 	assert.True(t, m.dialog.alert, "said, not asked")
 	assert.Contains(t, m.View(), "r starts it")
@@ -452,21 +489,70 @@ func TestTUIBoardRestart(t *testing.T) {
 }
 
 // restart on the command line takes the task off its box before it
-// starts it, so the start finds a task with no box and makes a new one.
+// starts it, so the start finds a task with no box and makes a new one;
+// what it was given to run on is the task's from then on.
 func TestRestartingTask(t *testing.T) {
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Done, Box: "r-old",
 		PR: "https://github.com/o/r/pull/7", Session: "A", Harness: "pr-merge"})
-	old, err := restartingTask(1)
+	old, err := restartingTask(1, restartPick{agent: agentOpenCode, llm: " http://llm:8080/v1 ", model: "gemma"})
 	require.NoError(t, err)
 	assert.Equal(t, "r-old", old, "said, so its owner can delete it")
 	task := loadTasks(t, path)[0]
-	assert.Equal(t, board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo, Harness: "pr-merge", Created: task.Created}, *task,
+	assert.Equal(t, board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo, Harness: "pr-merge",
+		Agent: agentOpenCode, LLM: "http://llm:8080/v1", Model: "gemma", Created: task.Created}, *task,
 		"todo as when it was added, its harness kept")
 	assert.Equal(t, openNewBox, howToOpen(task.Box, nil, false))
 
-	_, err = restartingTask(9)
+	_, err = restartingTask(1, restartPick{agent: agentOpenCode, llm: "Anthropic"})
+	assert.ErrorContains(t, err, "needs an LLM server")
+	_, err = restartingTask(1, restartPick{agent: "gpt"})
+	assert.ErrorContains(t, err, "claude-code or opencode")
+	assert.Equal(t, agentOpenCode, loadTasks(t, path)[0].Agent, "a pick that can't run changes nothing")
+	_, err = restartingTask(9, restartPick{agent: agentClaude})
 	assert.Error(t, err, "no such task")
 	assert.Error(t, boardRestartCmd.RunE(boardRestartCmd, []string{"x"}), "not a number")
+}
+
+// A task's own agent and LLM come after Settings' on `onctl agent`'s
+// command line, where the last one counts. Anthropic is an empty
+// --llm-base-url, given: left out, Settings' server would be used.
+func TestTaskArgs(t *testing.T) {
+	assert.Empty(t, taskArgs(board.Task{}), "Settings' for a task with none of its own")
+	assert.Equal(t, []string{"--agent=claude-code", "--llm-base-url=", "--llm-model=", "--model=opus"},
+		taskArgs(board.Task{Agent: agentClaude, LLM: board.Anthropic, Model: "opus"}))
+	assert.Equal(t, []string{"--agent=claude-code", "--llm-base-url=", "--llm-model="},
+		taskArgs(board.Task{Agent: agentClaude, LLM: board.Anthropic}), "no --model: your Claude settings'")
+	assert.Equal(t, []string{"--agent=opencode", "--llm-base-url=http://llm:8080/v1", "--llm-model=gemma"},
+		taskArgs(board.Task{Agent: agentOpenCode, LLM: "http://llm:8080/v1", Model: "gemma"}))
+	assert.Equal(t, "Anthropic, opus", taskLLM(board.Task{LLM: board.Anthropic, Model: "opus"}), "said when it starts: not Settings'")
+	assert.Equal(t, "gemma at http://llm:8080/v1", taskLLM(board.Task{LLM: "http://llm:8080/v1", Model: "gemma"}))
+	assert.Equal(t, []string{"--size", "large"}, sizeArgs("large"))
+	assert.Empty(t, sizeArgs(""))
+}
+
+// board restart's flags stand in for Settings' one by one; another LLM
+// doesn't inherit the model of Settings' own.
+func TestRestartFlags(t *testing.T) {
+	withAgentConfig(t)
+	require.NoError(t, saveAgentSetting("name", agentOpenCode))
+	require.NoError(t, saveAgentSetting("llmBaseURL", "http://llm:8080/v1"))
+	require.NoError(t, saveAgentSetting("llmModel", "gemma"))
+	withCloudProvider(t, "hetzner")
+	t.Setenv(envClaudeModel, "")
+	set := func(args ...string) restartPick {
+		t.Helper()
+		c := &cobra.Command{}
+		c.Flags().AddFlagSet(boardRestartCmd.LocalFlags())
+		t.Cleanup(func() {
+			boardAgent, boardLLM, boardModel, boardSize, boardImage = "", "", "", "", ""
+			boardRestartCmd.LocalFlags().VisitAll(func(f *pflag.Flag) { f.Changed = false })
+		})
+		require.NoError(t, c.Flags().Parse(args))
+		return restartFlags(c)
+	}
+	assert.Equal(t, restartPick{agent: agentOpenCode, llm: "http://llm:8080/v1", model: "gemma"}, set(), "Settings'")
+	assert.Equal(t, restartPick{agent: agentClaude, llm: "anthropic", size: "large"},
+		set("--agent", agentClaude, "--llm", "anthropic", "--size", "large"), "gemma is the local server's, not Anthropic's")
 }
 
 func TestTUIBoardEmptyKeys(t *testing.T) {
