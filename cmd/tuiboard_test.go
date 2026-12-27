@@ -252,7 +252,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 	task := loadTasks(t, path)[0]
 	assert.Equal(t, board.Working, task.State)
 	assert.True(t, strings.HasPrefix(task.Box, "r-"), task.Box)
-	assert.Equal(t, task.Box, m.rows()[0].cells[4], "on the row at once")
+	assert.Equal(t, "working", m.rows()[0].cells[3], "on the row at once")
 	assert.Contains(t, boxrun.ReadRegistry(), task.Box, "remembered as o/r's, so the poll finds it")
 
 	// It never got made: todo again, and why is said.
@@ -741,4 +741,19 @@ func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
 	m, _ = press(t, m, "r")
 	assert.Contains(t, m.flash, "running already")
 	assert.Equal(t, boardView, m.top().view)
+}
+
+// d on a task shows everything about it and its box: the Board's row no
+// longer carries the box's name, so this page is where it is found.
+func TestTUIBoardDescribe(t *testing.T) {
+	m := tuiModel{tasks: []*board.Task{
+		{ID: 1, Repo: "o/r", Task: "fix the test\nmore", State: board.Working, Box: "r-t", PR: "https://github.com/o/r/pull/3"},
+		{ID: 2, Repo: "o/r", Task: "later", State: board.Todo},
+	}, loaded: map[string]bool{}}
+	lines := strings.Join(m.describeTaskLines(1), "\n")
+	assert.Contains(t, lines, "r-t", "the box's name")
+	assert.Contains(t, lines, "pull/3")
+	assert.Contains(t, lines, "more", "the whole task, not its first line")
+	assert.Contains(t, strings.Join(m.describeTaskLines(2), "\n"), "none yet", "a todo task has no box")
+	assert.Contains(t, strings.Join(m.describeTaskLines(9), "\n"), "isn't on the Board")
 }

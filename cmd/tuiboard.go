@@ -35,17 +35,17 @@ var boardView = &tableView{
 	name:     "board",
 	title:    "Board",
 	resource: "board",
-	columns:  []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR", "HARNESS"},
+	columns:  []string{"ID", "TASK", "REPO", "STATE", "PR", "HARNESS"},
 	stateCol: 3,
 	empty:    "Nothing on the board. Press n to add a task.",
-	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
+	hotkeys:  []hotkey{{"enter", "open"}, {"d", "describe"}, {"r", "start"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		for _, t := range m.tasks {
 			state, colour := m.taskState(t)
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
-				state, orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness),
+				state, orDash(prLabel(t.PR)), orDash(t.Harness),
 			}})
 		}
 		return rows
@@ -213,7 +213,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		t = m.boardTask(r.key)
 	}
 	switch key {
-	case "enter", "r", "o", "h", "ctrl+d":
+	case "enter", "d", "r", "o", "h", "ctrl+d":
 		if t == nil {
 			return m, nil, true
 		}
@@ -223,6 +223,9 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	switch key {
 	case "enter":
 		next, cmd = m.openTask(*t)
+		return next, cmd, true
+	case "d":
+		next, cmd = m.describeTask(t.ID)
 		return next, cmd, true
 	case "r":
 		next, cmd = m.startTaskNow(*t)
@@ -522,4 +525,83 @@ func prOf(url string) int {
 		return 0
 	}
 	return n
+}
+
+// describeTask is d on a task: a page with all the file says of it, and
+// of its box when it has one (the agent's run, the VM). It follows the
+// Board's refreshes.
+func (m tuiModel) describeTask(id int) (tea.Model, tea.Cmd) {
+	m.push(page{kind: pageText, title: "#" + strconv.Itoa(id), lines: m.describeTaskLines(id),
+		refresh: func(m *tuiModel) []string { return m.describeTaskLines(id) }})
+	return m, nil
+}
+
+// describeTaskLines is the describe page of task id, laid out as
+// describeVM does; the task's box is described below it, when there is one.
+func (m *tuiModel) describeTaskLines(id int) []string {
+	t := m.boardTask(strconv.Itoa(id))
+	if t == nil {
+		return []string{fmt.Sprintf("#%d isn't on the Board any more", id)}
+	}
+	kv := func(k, v string) string { return fmt.Sprintf("%-16s%s", k+":", v) }
+	state, _ := m.taskState(t)
+	lines := []string{
+		kv("ID", strconv.Itoa(t.ID)),
+		kv("Title", orDash(t.Title())),
+		kv("Repo", orDash(repoLabel(t.Repo))),
+		kv("State", state),
+		kv("Harness", orDash(t.Harness)),
+		kv("Pull request", orDash(t.PR)),
+	}
+	if !t.Created.IsZero() {
+		lines = append(lines, kv("Created", stamp(t.Created)+" ("+vmAge(t.Created)+" ago)"))
+	}
+	lines = append(lines, "", "Task:")
+	if strings.TrimSpace(t.Task) == "" {
+		lines = append(lines, "  "+noTask)
+	}
+	for _, l := range strings.Split(strings.TrimSpace(t.Task), "\n") {
+		if l != "" {
+			lines = append(lines, "  "+l)
+		}
+	}
+	lines = append(lines, "", "Box:")
+	if t.Box == "" {
+		return append(lines, "  none yet: enter starts one")
+	}
+	lines = append(lines, "  "+kv("Name", t.Box))
+	if r := findRun(m.runs, t.Box); r != nil {
+		lines = append(lines, "  "+kv("Agent", orDash(r.Status)))
+		if r.Err != "" {
+			lines = append(lines, "  "+kv("Error", r.Err))
+		}
+		lines = append(lines, "  "+kv("Branch", orDash(r.Branch)), "  "+kv("Directory", orDash(r.Dir)),
+			"  "+kv("Multiplexer", orDash(r.Mux)))
+		if r.Title != "" {
+			lines = append(lines, "  "+kv("Session", r.Title))
+		}
+		if r.Said != "" {
+			lines = append(lines, "  "+kv("Doing", r.Said))
+		}
+		if !r.Started.IsZero() {
+			lines = append(lines, "  "+kv("Started", stamp(r.Started)+" ("+vmAge(r.Started)+" ago)"))
+		}
+		lines = append(lines, "  "+kv("Attached", boolWord(r.Attached)))
+	}
+	vm := m.vm(t.Box)
+	if vm == nil {
+		return append(lines, "  "+kv("VM", "not on "+orDash(cloudProvider)))
+	}
+	lines = append(lines, "", "VM:")
+	for _, l := range describeVM(*vm) {
+		lines = append(lines, "  "+l)
+	}
+	return lines
+}
+
+func boolWord(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
 }

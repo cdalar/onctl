@@ -56,6 +56,7 @@ A key on a row means the same thing in every table, or nothing there:
 | Key | Means | Board | VMs |
 |---|---|---|---|
 | `enter` | open | the task's agent: attach, or start one on a new box | shell, as `s` |
+| `d` | describe | everything about the task and its box | the VM |
 | `n` | new | a task, on a repository you pick from a list | a VM (the create form) |
 | `a` | agent | | on the VM |
 | `s` | shell | | `onctl ssh` |
