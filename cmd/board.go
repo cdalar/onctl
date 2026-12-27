@@ -43,6 +43,7 @@ Board (:board) shows the same file.
   onctl board add --repo owner/name "fix the flaky test"
   onctl board start 3                            # start its agent, don't attach
   onctl board open 3                             # attach (started first if need be)
+  onctl board restart 3                          # from the beginning, on a new box
   onctl board done 3`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error { return boardList() },
@@ -226,6 +227,52 @@ func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bo
 	return box, nil
 }
 
+var boardRestartCmd = &cobra.Command{
+	Use:   "restart <id>",
+	Short: "Start the task again from the beginning: on a new box, with the agent and LLM Settings has now",
+	Long: `Start the task again from the beginning, on a new box, with the task as
+the agent's first message. The agent and the LLM are the ones Settings has
+now, so this is how a task started on one is given to another: change
+Settings' Agent and LLM, then restart the task.
+
+The box the task was on stays, with what its agent did there: onctl
+destroy deletes it.`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := boardID(args[0])
+		if err != nil {
+			return err
+		}
+		old, err := restartingTask(id)
+		if err != nil {
+			return err
+		}
+		if old != "" {
+			fmt.Printf("#%d is off %s, which stays: onctl destroy %s deletes it.\n", id, old, old)
+		}
+		t, _, how, runs, err := boardOpening(args[0])
+		if err != nil {
+			return err
+		}
+		if _, err := startBoardTask(t, how, runs, false); err != nil {
+			return err
+		}
+		fmt.Printf("onctl board open %d attaches.\n", t.ID)
+		return nil
+	},
+}
+
+// restartingTask takes task id off its box, which it returns: todo again,
+// with no box, pull request or session title, as when it was added, so
+// starting it makes a new box. The box itself stays.
+func restartingTask(id int) (old string, err error) {
+	err = board.Change(boardPath(), id, func(t *board.Task) {
+		old = t.Box
+		t.State, t.Box, t.PR, t.Session = board.Todo, "", "", ""
+	})
+	return old, err
+}
+
 var boardDoneCmd = &cobra.Command{
 	Use:   "done <id>",
 	Short: "Mark a task done (its box stays: onctl destroy deletes it)",
@@ -246,10 +293,10 @@ var boardDoneCmd = &cobra.Command{
 func init() {
 	boardAddCmd.Flags().StringVar(&boardRepo, "repo", "", "the task's repository: owner/name, or an Azure DevOps repository's URL (default: this directory's GitHub origin)")
 	boardAddCmd.Flags().StringVar(&boardHarness, "harness", "", "the harness for the task's agent: a name (pr-only, pr-merge, ...), a directory, or none (default: Harness in the tui's Settings, else pr-only)")
-	for _, c := range []*cobra.Command{boardStartCmd, boardOpenCmd} {
+	for _, c := range []*cobra.Command{boardStartCmd, boardOpenCmd, boardRestartCmd} {
 		c.Flags().StringVar(&boardImage, "image", "", "the image a new box for the task is made from (default: Default image in the tui's Settings, else the provider's)")
 	}
-	boardCmd.AddCommand(boardLsCmd, boardAddCmd, boardStartCmd, boardOpenCmd, boardDoneCmd)
+	boardCmd.AddCommand(boardLsCmd, boardAddCmd, boardStartCmd, boardOpenCmd, boardRestartCmd, boardDoneCmd)
 	rootCmd.AddCommand(boardCmd)
 }
 

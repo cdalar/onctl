@@ -103,8 +103,16 @@ onctl board                                        # the tasks
 onctl board add --repo owner/web "fix the login bug"
 onctl board start 3                                # start its agent, don't attach
 onctl board open 3                                 # attach (started first if need be)
+onctl board restart 3                              # from the beginning, on a new box
 onctl board done 3
 ```
+
+`onctl board restart <id>` (or `ctrl-r` on the task in the tui's Board) starts
+a task again from the beginning: a new box, the task as the agent's first
+message, and the agent and LLM Settings has now. So a task started with one
+agent or model is given to another by changing Settings' Agent and LLM and
+restarting it. The box it was on stays, with what its agent did there, until
+you delete it (`onctl destroy`).
 
 All of the project's repositories are cloned side by side on the project's own
 box, `claude-shop-project`, on the same new branch. The same command comes back
