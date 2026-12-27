@@ -36,7 +36,11 @@ import (
 
 const (
 	claudeDefaultImage = "claude-agent"
+	// claudeDefaultSize is a box's size when neither --size nor Settings
+	// says; microVMDefaultSize a microVM's or sandbox's on fc, ch and ac,
+	// whose sizes are vCPUs and memory: 2 vCPUs, 8 GiB.
 	claudeDefaultSize  = "medium"
+	microVMDefaultSize = "2vcpu-8192mb"
 	// acClaudeImage is what a sandbox for Claude boots from on the ac
 	// provider unless --image says otherwise: boxctl's claude-agent image
 	// (images/claude-agent in boxctl-io/boxctl-images), published to ghcr
@@ -118,7 +122,7 @@ func init() {
 	claudeCmd.PersistentFlags().BoolVar(&claudeOwnBox, "own-box", false, "with --workspace: give the workspace a box of its own (claude-<project>-<name>) instead of a worktree")
 	claudeCmd.Flags().StringVar(&claudeAuth, "claude-auth", claudeAuthAuto, "how Claude on the box logs in: auto (the token onctl agent login saved, else /login), token, login or api-key")
 	_ = claudeCmd.RegisterFlagCompletionFunc("claude-auth", cobra.FixedCompletions([]string{claudeAuthAuto, claudeAuthToken, claudeAuthLogin, claudeAuthAPIKey}, cobra.ShellCompDirectiveNoFileComp))
-	claudeCmd.Flags().StringVarP(&claudeSize, "size", "s", claudeDefaultSize, "size of a box created for this (another provider: its VM type; default its onctl.yaml setting)")
+	claudeCmd.Flags().StringVarP(&claudeSize, "size", "s", "", "size of a box created for this: a box's small, medium or large; <vcpus>vcpu-<MiB>mb on fc, ch and ac; a cloud's VM type (default the one Settings names, agent.<provider>Size in onctl.yaml, else "+claudeDefaultSize+", "+microVMDefaultSize+" on fc, ch and ac, or the cloud's own)")
 	_ = claudeCmd.RegisterFlagCompletionFunc("size", completeSizes)
 	claudeCmd.Flags().StringVarP(&claudeImage, "image", "i", claudeDefaultImage, "image of a box created for this (another provider: its VM image; default the one Settings names, agent.<provider>Image in onctl.yaml, else the provider's own)")
 	// No -p shorthand: in onctl that is the global --provider.
@@ -152,16 +156,12 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	if err := checkContinue(); err != nil {
 		return err
 	}
-	if !onBoxes() {
-		// The box image's credential helper and gh wrapper do the
-		// forwarding; whether the VM has them is settled once it's up
-		// (resolveVMGitHub). The flag defaults are box image and size
-		// names; a VM takes the provider's own defaults unless told
-		// otherwise (the image: boxImage).
-		if !cmd.Flags().Changed("size") {
-			claudeSize = ""
-		}
-	}
+	// The size: --size's, else Settings' for the provider, else the
+	// default (boxSize); the image the same way, below (boxImage). On a
+	// VM the box image's credential helper and gh wrapper do the
+	// forwarding; whether the VM has them is settled once it's up
+	// (resolveVMGitHub).
+	claudeSize = boxSize(claudeSize, cmd.Flags().Changed("size"))
 	if err := projectPathFlag(); err != nil {
 		return err
 	}

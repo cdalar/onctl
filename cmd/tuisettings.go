@@ -118,6 +118,70 @@ var imageRow = settingRow{key: imageSetting, label: "Default image",
 		return m, tea.Batch(m.list("images"), m.spinIfBusy())
 	}}
 
+// sizeSetting is the row of the size an agent's box is made in. Its value
+// is in agent: under the provider's own key (agentSizeKey).
+const sizeSetting = "size"
+
+// defaultAgentSize is the size an agent's box gets on the provider in use
+// when Settings names none (boxSize).
+func defaultAgentSize() string {
+	switch {
+	case onBoxes():
+		return claudeDefaultSize
+	case sizedInVCPUs(cloudProvider):
+		return microVMDefaultSize + " (2 vCPUs, 8 GiB)"
+	}
+	return "- (" + cloudProvider + "'s own default)"
+}
+
+// sizeHint says how provider names a size.
+func sizeHint(provider string) string {
+	switch {
+	case provider == "boxes":
+		return "small, medium or large"
+	case sizedInVCPUs(provider):
+		return "<vcpus>vcpu-<MiB>mb, like " + microVMDefaultSize
+	}
+	return "its VM type (onctl sizes lists them)"
+}
+
+var agentSizeRow = settingRow{key: sizeSetting, label: "Default size",
+	value: func(*tuiModel) (string, string) {
+		if cloudProvider == "" {
+			return "- (pick a provider first)", ""
+		}
+		if v := agentSizeSetting(); v != "" {
+			return v, "onctl.yaml"
+		}
+		return defaultAgentSize(), "default"
+	},
+	change: func(m tuiModel) (tea.Model, tea.Cmd) {
+		if cloudProvider == "" {
+			return m, m.fail("pick a provider first: each has its own sizes")
+		}
+		next, cmd := m.askText(taskForSetting, sizeSetting, "The size a new agent's box is made in on "+cloudProvider+": "+sizeHint(cloudProvider)+". Boxes that exist keep theirs. (empty: the default)")
+		nm := next.(tuiModel)
+		nm.task.SetValue(agentSizeSetting())
+		nm.task.CursorEnd()
+		return nm, cmd
+	}}
+
+// saveSizeSetting writes the agent size for the provider in use. On fc,
+// ch and ac it has to be vCPUs and memory: anything else they'd silently
+// take as their defaults.
+func (m tuiModel) saveSizeSetting(value string) (tea.Model, tea.Cmd) {
+	if value != "" && sizedInVCPUs(cloudProvider) && !vcpuSizePattern.MatchString(strings.ToLower(value)) {
+		return m, m.fail("a size on %s is <vcpus>vcpu-<MiB>mb, like %s", cloudProvider, microVMDefaultSize)
+	}
+	if err := saveAgentSetting(agentSizeKey(cloudProvider), value); err != nil {
+		return m, m.fail("saving the setting: %v", err)
+	}
+	if value == "" {
+		return m, m.say("new agents on %s get the default size, %s", cloudProvider, defaultAgentSize())
+	}
+	return m, m.say("new agents on %s get %s", cloudProvider, value)
+}
+
 // listsImages reports whether provider can say which images it has, as
 // `onctl images` shows them.
 func listsImages(provider string) bool {
@@ -276,6 +340,7 @@ var settingGroups = []settingGroup{
 		agentRow("agentBin", "Agent binary", "- (installed on the box)",
 			askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
 		imageRow,
+		agentSizeRow,
 	}},
 	{"LLM", []settingRow{
 		agentRow("llmBaseURL", "LLM server", "- (Anthropic, on Claude's login)",
@@ -547,6 +612,9 @@ func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
 	}
 	if key == imageSetting {
 		return m.saveImageSetting(value)
+	}
+	if key == sizeSetting {
+		return m.saveSizeSetting(value)
 	}
 	if strings.HasPrefix(value, egressProxy+" ") {
 		value = egressProxy

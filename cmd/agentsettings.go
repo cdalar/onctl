@@ -139,6 +139,21 @@ func agentImageSetting() string {
 	return strings.TrimSpace(agentFileSettings()[agentImageKey(cloudProvider)])
 }
 
+// agentSizeKey is the agent: key of the size a box for an agent is made
+// in on provider: fcSize, boxesSize. One per provider, as the image: each
+// names its sizes its own way -- vCPUs and memory on fc, ch and ac,
+// small/medium/large on boxes, a VM type on a cloud.
+func agentSizeKey(provider string) string { return provider + "Size" }
+
+// agentSizeSetting is that size for the provider in use as onctl.yaml has
+// it, "" for none: the default then (boxSize).
+func agentSizeSetting() string {
+	if cloudProvider == "" {
+		return ""
+	}
+	return strings.TrimSpace(agentFileSettings()[agentSizeKey(cloudProvider)])
+}
+
 // saveAgentSetting writes key's value into onctl.yaml's agent: section,
 // "" removing it, and leaves the rest of the file -- its comments too --
 // as it was.

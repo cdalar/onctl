@@ -8,6 +8,7 @@ import (
 	"github.com/cdalar/onctl/pkg/run/vm"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"time"
 
@@ -85,6 +86,35 @@ func boxImage(flag string, given bool, hasGoMod func() bool) string {
 	}
 	return flag
 }
+
+// boxSize is the size a box for an agent is made in: --size's (flag, when
+// given), else the one Settings names for the provider. With neither it
+// is the default: a box's medium; 2 vCPUs and 8 GiB on fc, ch and ac,
+// whose sizes are vCPUs and memory; elsewhere the provider's own ("").
+func boxSize(flag string, given bool) string {
+	if given {
+		return flag
+	}
+	if size := agentSizeSetting(); size != "" {
+		return size
+	}
+	switch {
+	case onBoxes():
+		return claudeDefaultSize
+	case sizedInVCPUs(cloudProvider):
+		return microVMDefaultSize
+	}
+	return ""
+}
+
+// sizedInVCPUs reports whether provider's sizes are <vcpus>vcpu-<MiB>mb,
+// any number of each (fc, ch, ac), rather than a list of named ones.
+func sizedInVCPUs(provider string) bool {
+	return provider == "fc" || provider == "ch" || provider == "ac"
+}
+
+// vcpuSizePattern is such a size, as fc, ch and ac parse it (parseFCType).
+var vcpuSizePattern = regexp.MustCompile(`^[1-9][0-9]*vcpu-[1-9][0-9]*mb$`)
 
 // goImage is image's counterpart with Go, for a project with a go.mod:
 // claude-agent becomes claude-agent-go. Other images (a cloud VM's) are
