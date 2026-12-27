@@ -1,12 +1,14 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/harness"
@@ -286,9 +288,79 @@ func (m tuiModel) askBoardTask(repo string) (tea.Model, tea.Cmd) {
 	return m.askText(taskForBoard, repo, "what should the agent do on "+repoLabel(repo)+"? (empty: a session with no task)")
 }
 
-// addTask adds text on repo to the Board, and leaves the repo pick for
-// it. An empty text is a session with nothing asked of the agent.
-func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
+// tuiHarnessMsg is the harnesses a new task can be given, listed in the
+// background: the pick that follows the task's text.
+type tuiHarnessMsg struct {
+	repo, text string
+	entries    []harness.Entry
+}
+
+// listHarnesses lists the harnesses; a variable so tests say what there
+// is. A harness repository that can't be reached only leaves its own
+// out, as in `onctl harness ls`.
+var listHarnesses = func(ctx context.Context) ([]harness.Entry, error) {
+	s, err := harnessStore(nil)
+	if err != nil {
+		return nil, err
+	}
+	return s.List(ctx)
+}
+
+// maxHarnessChoices is how many harnesses the pick has keys for, 1 being
+// Settings': h on the task takes any other.
+const maxHarnessChoices = 9
+
+// pickHarness follows the task's text: which harness the task's agent
+// works under. The list comes in the background; with none to pick from
+// the task is added as it is, under Settings'.
+func (m tuiModel) pickHarness(repo, text string) (tea.Model, tea.Cmd) {
+	m.pending["a task"] = "add"
+	return m, tea.Batch(func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		entries, _ := listHarnesses(ctx)
+		return tuiHarnessMsg{repo: repo, text: text, entries: entries}
+	}, m.spinIfBusy())
+}
+
+// harnessDialog is the pick: Settings' harness (what a task without one
+// gets), then the harnesses there are. Esc leaves the task unadded.
+func (m tuiModel) harnessDialog(msg tuiHarnessMsg) (tea.Model, tea.Cmd) {
+	var usable []harness.Entry
+	for _, e := range msg.entries {
+		if e.Error == "" {
+			usable = append(usable, e)
+		}
+	}
+	if len(usable) == 0 {
+		return m.addTask(msg.repo, msg.text, "")
+	}
+	delete(m.pending, "a task")
+	usable = usable[:min(len(usable), maxHarnessChoices-1)]
+	body := []string{"The harness for this task's agent:", "", "1  Settings' harness (empty: pr-only for a task)"}
+	choices := []tuiChoice{{key: "1", label: "Settings'", do: func(m tuiModel) (tea.Model, tea.Cmd) {
+		return m.addTask(msg.repo, msg.text, "")
+	}}}
+	for i, e := range usable {
+		name, k := e.Name, strconv.Itoa(i+2)
+		line := k + "  " + name
+		if e.Description != "" {
+			line += " - " + truncateLine(e.Description, 50)
+		}
+		body = append(body, line)
+		choices = append(choices, tuiChoice{key: k, label: name, do: func(m tuiModel) (tea.Model, tea.Cmd) {
+			return m.addTask(msg.repo, msg.text, name)
+		}})
+	}
+	body = append(body, "", "none for no harness, or another's name: h on the task")
+	m.choose("Harness for the new task", body, choices...)
+	return m, nil
+}
+
+// addTask adds text on repo to the Board, under the harness rules ("":
+// Settings'), and leaves the repo pick for it. An empty text is a session
+// with nothing asked of the agent.
+func (m tuiModel) addTask(repo, text, rules string) (tea.Model, tea.Cmd) {
 	if m.top().view == reposView {
 		m.pop()
 	}
@@ -296,7 +368,7 @@ func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
 	m.pending["a task"] = "add"
 	return m, tea.Batch(func() tea.Msg {
 		msg := tuiActionMsg{name: "a task", verb: "add", relist: "board"}
-		t, err := addBoardTask(repo, text, "")
+		t, err := addBoardTask(repo, text, rules)
 		if err != nil {
 			msg.err = err
 		} else {

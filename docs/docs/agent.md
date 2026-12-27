@@ -491,8 +491,10 @@ Without `--harness`:
   `none` in the tui's Settings turns that off.
 - Any other session gets no harness.
 
-A task can have a harness of its own, which wins over Settings': `h` on a todo
-task in the Board, or `onctl board add --harness <name>`. The Board's `HARNESS`
+A task can have a harness of its own, which wins over Settings': pick it when
+you add the task with `n` in the Board (after typing the task, a list of your
+harnesses and the harness repository's; `1` leaves it to Settings'), `h` on a
+todo task, or `onctl board add --harness <name>`. The Board's `HARNESS`
 column shows it. With `pr-merge` the agent merges its own pull request once the
 checks pass:
 

@@ -95,7 +95,7 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return nil
 			})
 		}
-		return m.addTask(m.taskRepo, task)
+		return m.pickHarness(m.taskRepo, task)
 	}
 	var cmd tea.Cmd
 	m.task, cmd = m.task.Update(msg)
