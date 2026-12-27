@@ -17,6 +17,7 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"golang.org/x/term"
 )
 
 // The repo pick: n on the Board asks which repository the task is on,
@@ -423,6 +424,7 @@ func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea
 	cmd := exec.Command(exe, args...)
 	tail := &tailBuffer{max: 4096}
 	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
+	cmd.Env = childEnv(os.Environ(), term.IsTerminal(int(os.Stderr.Fd())))
 	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
 		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String()}
 	})
