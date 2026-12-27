@@ -27,7 +27,11 @@ import (
 // waiting since the last one.
 func (m *tuiModel) gotRuns(runs []boxrun.Run) {
 	for _, s := range boxrun.NewlyWaiting(m.runStatuses, runs) {
-		go notifyDesktop("Claude is waiting: "+s.Box, orDash(s.Repo)+" -- "+s.Status)
+		title := "The agent's turn ended: " + s.Box
+		if s.Status == "blocked" {
+			title = "The agent asks you: " + s.Box
+		}
+		go notifyDesktop(title, orDash(s.Repo))
 	}
 	m.runStatuses = map[string]string{}
 	for _, s := range runs {

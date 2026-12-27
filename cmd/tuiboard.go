@@ -35,17 +35,17 @@ var boardView = &tableView{
 	name:     "board",
 	title:    "Board",
 	resource: "board",
-	columns:  []string{"ID", "TASK", "REPO", "STATE", "BOX", "PR", "HARNESS"},
-	stateCol: 3,
+	columns:  []string{"ID", "TASK", "REPO", "STATE", "AGENT", "BOX", "PR", "HARNESS"},
+	stateCol: 4,
 	empty:    "Nothing on the board. Press n to add a task.",
 	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		for _, t := range m.tasks {
-			state, colour := m.taskState(t)
+			agent, colour := m.taskAgent(t)
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
-				state, orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness),
+				string(t.State), orDash(agent), orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness),
 			}})
 		}
 		return rows
@@ -64,17 +64,20 @@ func boardTitle(t *board.Task) string {
 	return noTask
 }
 
-// taskState is t's STATE cell, from the file, and how it's coloured; on
-// a working task, what its box says: waiting for you, or gone.
-func (m *tuiModel) taskState(t *board.Task) (state, colour string) {
-	switch t.State {
-	case board.Done:
-		return "done", "done"
-	case board.Todo:
-		return "todo", ""
-	}
-	if t.Box == "" || !m.loaded["runs"] {
-		return string(t.State), "running"
+// The AGENT cell's words for an agent that waits for you, which are not
+// the task's: it asks you something in the middle of its work, or its
+// turn ended and the next move is yours. Neither says the task is done.
+const (
+	agentAsks     = "asking you"
+	agentYourTurn = "your turn"
+)
+
+// taskAgent is t's AGENT cell and how it's coloured: what the box of a
+// task that is doing says of its agent, or of itself. STATE is the
+// file's, and says nothing of the agent.
+func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
+	if t.State != board.Doing || t.Box == "" || !m.loaded["runs"] {
+		return "", ""
 	}
 	switch r := findRun(m.runs, t.Box); {
 	case r == nil && m.vm(t.Box) != nil:
@@ -84,13 +87,15 @@ func (m *tuiModel) taskState(t *board.Task) (state, colour string) {
 	case r.Err != "":
 		return "can't reach the box", "blocked"
 	case r.Status == boxrun.NotStarted:
-		return "agent not started: enter starts it", "dead"
+		return "not started: enter starts it", "dead"
 	case r.Status == boxrun.Paused:
 		return "paused: enter continues", "paused"
 	case r.Status == boxrun.Dead, r.Status == boxrun.Stopped:
 		return "stopped: enter continues", "paused"
+	case r.Status == "blocked":
+		return agentAsks, "blocked"
 	case r.Waiting():
-		return "waiting for you", "blocked"
+		return agentYourTurn, "blocked"
 	}
 	return "working", "running"
 }
@@ -116,7 +121,7 @@ func (m tuiModel) boardCount() string {
 			continue
 		}
 		open++
-		if s, _ := m.taskState(t); s == "waiting for you" {
+		if s, _ := m.taskAgent(t); s == agentAsks || s == agentYourTurn {
 			waiting++
 		}
 	}
@@ -400,7 +405,7 @@ func (m tuiModel) startNewTask(t board.Task, image string) (tea.Model, tea.Cmd) 
 		return m, m.fail("#%d: %v", t.ID, err)
 	}
 	if mt := m.boardTask(strconv.Itoa(t.ID)); mt != nil {
-		mt.State, mt.Box = board.Working, box // until the file is read again
+		mt.State, mt.Box = board.Doing, box // until the file is read again
 	}
 	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, sessionArgs(t.Repo, box, t.Task, t.Harness, imageArgs(image)...))
 }

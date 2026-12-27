@@ -79,7 +79,7 @@ func (s session) cells() []string {
 func sessions(runs []boxrun.Run, tasks []*board.Task) []session {
 	byBox := map[string]*board.Task{}
 	for _, t := range tasks {
-		if t.Box != "" && t.State == board.Working {
+		if t.Box != "" && t.State == board.Doing {
 			byBox[t.Box] = t
 		}
 	}

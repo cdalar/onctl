@@ -17,10 +17,14 @@ import (
 type State string
 
 const (
-	Todo    State = "todo"    // no box yet
-	Working State = "working" // a box is on it
-	Done    State = "done"    // finished, kept for the record
+	Todo  State = "todo"  // no box yet
+	Doing State = "doing" // a box is on it
+	Done  State = "done"  // finished, kept for the record
 )
+
+// working is what Doing was called in the file before: the word is the
+// agent's now (what it is doing), not the task's.
+const working State = "working"
 
 // Task is one row of the Board.
 type Task struct {
@@ -87,6 +91,11 @@ func Load(path string) (*File, error) {
 	var f File
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	for _, t := range f.Tasks {
+		if t.State == working {
+			t.State = Doing
+		}
 	}
 	return &f, nil
 }

@@ -133,9 +133,11 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
 - `:board` is the tasks in `~/.onctl/board.json`, one row each, in the
   file's order, and nothing else (`onctl board` is the same file on the
   command line). A task is a repository and what to do there; STATE is the
-  file's: `todo` (no box yet), `working` (a box is on it) or `done`. On a
-  working task the Board also says what its box says: `waiting for you`,
-  `paused`, `stopped` or `box gone`.
+  task's, from the file: `todo` (no box yet), `doing` (a box is on it) or
+  `done` (you said so: `onctl board done`). AGENT is what the box of a task
+  that is doing says: `working`, `asking you` (a question, in the middle
+  of its work), `your turn` (its turn ended: read what it did, then
+  answer it or mark the task done), `paused`, `stopped` or `box gone`.
 
   `enter` takes you to the task's agent. When its box is there, it
   attaches; a paused box is resumed first, and an agent that has stopped is
@@ -166,7 +168,8 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   There is no `:repos` view: the list is only this pick.
 
   The boxes are polled on every refresh once the Board has been opened, and
-  a desktop notification goes out when an agent starts waiting for you.
+  a desktop notification goes out when an agent asks you something or
+  its turn ends.
   The first time, with no `board.json` yet, the open tasks of the older
   backlog files (`~/.onctl/backlog.json` and each project's) are copied in.
 - Settings (`,`, or `:settings`) shows where boxes are made and what runs on them: the

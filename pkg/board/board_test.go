@@ -30,13 +30,13 @@ func TestAddAndChange(t *testing.T) {
 		assert.Equal(t, 8, f.Add("o/c", "third", now).ID)
 		return nil
 	}))
-	require.NoError(t, Change(path, 1, func(t *Task) { t.State, t.Box = Working, "a-box" }))
+	require.NoError(t, Change(path, 1, func(t *Task) { t.State, t.Box = Doing, "a-box" }))
 	assert.Error(t, Change(path, 99, func(*Task) {}), "a task that isn't there")
 
 	f, err := Load(path)
 	require.NoError(t, err)
 	require.Len(t, f.Tasks, 3)
-	assert.Equal(t, Task{ID: 1, Repo: "o/a", Task: "first\n\nmore", State: Working, Box: "a-box", Created: now}, *f.Tasks[0])
+	assert.Equal(t, Task{ID: 1, Repo: "o/a", Task: "first\n\nmore", State: Doing, Box: "a-box", Created: now}, *f.Tasks[0])
 	assert.Equal(t, "first", f.Tasks[0].Title())
 	_, err = os.Stat(path + ".lock")
 	assert.True(t, os.IsNotExist(err), "the lock goes with the write")
@@ -56,4 +56,15 @@ func TestUpdateConcurrent(t *testing.T) {
 	f, err := Load(path)
 	require.NoError(t, err)
 	assert.Len(t, f.Tasks, 10)
+}
+
+// A file written before the task's state was called doing says working,
+// which is the agent's word now: its tasks must still be on a box, not
+// in a state nothing knows.
+func TestLoadReadsWorkingAsDoing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"tasks":[{"id":1,"repo":"o/r","task":"x","state":"working","box":"b"}]}`), 0o600))
+	f, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, Doing, f.Get(1).State)
 }
