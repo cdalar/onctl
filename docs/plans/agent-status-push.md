@@ -159,6 +159,7 @@ when a box says something new instead of waiting for its tick.
   would take a small Swift helper, or a `container` plugin, speaking XPC
   to `com.apple.container.apiserver`. Until then `statusStreams()` is nil
   on ac and the Board asks over ssh (`TestStatusStreamsOnlyOnFirecracker`).
+  The full check: [research/2026-12-27-agent-status-vsock-on-ac.md](../research/2026-12-27-agent-status-vsock-on-ac.md).
 
 ## Steps
 
