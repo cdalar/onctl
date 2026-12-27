@@ -138,7 +138,7 @@ func TestLLMClaudeSetup_PointsClaudeAtTheHostsModel(t *testing.T) {
 	for _, k := range []string{"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL"} {
 		assert.Equal(t, "gemma-x", settings.Env[k], k)
 	}
-	assert.Equal(t, "65536", settings.Env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "262144 over 4 slots")
+	assert.Equal(t, "262144", settings.Env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "/props' n_ctx is one slot's already: not divided by the 4 slots")
 
 	var state map[string]any
 	b, err = os.ReadFile(filepath.Join(home, ".claude.json"))
