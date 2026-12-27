@@ -1,7 +1,8 @@
 # Agent status: the box says it, onctl listens
 
 Status: step 1 and 1b built, 2026-12-17; the vsock stream for `-p fc`
-(below) built 2026-12-25; steps 2 and 3 to come for the other providers.
+(below) built 2026-12-25, and the same stream for `-p ac` 2026-12-27;
+steps 2 and 3 to come for the other providers.
 
 ## Problem
 
@@ -142,6 +143,21 @@ Board that has just started gets the status at once.
 box said last and asks over ssh only the boxes without a stream (made
 before this, rebooted since, or on another provider). The tui refreshes
 when a box says something new instead of waiting for its tick.
+
+### The same on `-p ac`
+
+An Apple container is a VM with a vsock device too, but `container`
+gives the host no way to dial a port on it. What it has is
+`--publish-socket`: a Unix socket in the container, published on the Mac
+over that vsock. So a new sandbox gets `/run/onctl/status.sock`
+published as `~/.onctl/ac/<name>.sock`; the box listens there (`socat`,
+the same `onctl-status-watch`) when its `/run/onctl` exists, which the
+sandbox's bootstrap makes; and onctl dials the path
+(`ProviderAC.DialStatus`). A sandbox made before this has no socket and
+is asked over ssh, as is one whose path is too long for a Unix socket.
+`container` removes the Mac's socket when the sandbox stops and makes it
+again when it starts; the box's own socket file outlives a stop, so the
+listener unlinks it first.
 
 ### Not now
 

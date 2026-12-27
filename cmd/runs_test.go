@@ -342,3 +342,20 @@ func TestRepoBoxPrefixAzureDevOps(t *testing.T) {
 	assert.Equal(t, "onctl", repoBoxPrefix("cdalar/onctl"))
 	assert.Equal(t, "app", repoBoxPrefix("https://ado.corp/DefaultCollection/Proj/_git/app"))
 }
+
+// An Apple container's status comes over the socket `container` publishes
+// of it, as a Firecracker box's over vsock: the Board must follow it there
+// rather than ask over ssh, and the box must listen on the very path the
+// provider publishes.
+func TestACBoxesHaveAStatusStream(t *testing.T) {
+	assert.Equal(t, cloud.ACStatusSocket, boxrun.StatusSocket, "the box listens where the provider publishes")
+	assert.Contains(t, boxrun.StatusListenScript, "UNIX-LISTEN:"+cloud.ACStatusSocket+",unlink-early", "a stopped box's old socket file is in the way otherwise")
+
+	withProvider(t, &cloud.ProviderAC{})
+	assert.Same(t, boxStatusStreams, statusStreams())
+	_, err := boxStatusStreams.Dial(t.Context(), "sb1")
+	assert.ErrorContains(t, err, "no status socket", "asked of the ac provider, which has none configured here")
+
+	withProvider(t, &cloud.ProviderHetzner{})
+	assert.Nil(t, statusStreams(), "a cloud VM is asked over ssh")
+}
