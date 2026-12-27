@@ -591,9 +591,10 @@ func (m *tuiModel) pushHelp() {
 	}
 	if v == boardView {
 		lines = append(lines, "", "Board",
-			"  The tasks in ~/.onctl/board.json (`onctl board`), one row each, and nothing else. STATE is the file's:",
-			"  todo (no box yet), working (a box is on it), done; on a working task, what its box says too:",
-			"  waiting for you, or box gone. Nothing starts on its own.",
+			"  The tasks in ~/.onctl/board.json (`onctl board`), one row each, and nothing else. STATE is the task's,",
+			"  from the file: todo (no box yet), doing (a box is on it), done (onctl board done). AGENT is what the",
+			"  box of a task that is doing says: working, asking you (a question, in the middle of its work), your",
+			"  turn (its turn ended: read, and answer or mark the task done), or box gone. Nothing starts on its own.",
 			"  enter takes you to the task's agent: attached to its box when that's there (herdr: ctrl-q",
 			"  detaches; the agent keeps working). On a task with no box it asks which image the new box is",
 			"  made from -- the default is Settings' Default image -- and starts the agent on it, with the task",
