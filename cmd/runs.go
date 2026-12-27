@@ -107,17 +107,21 @@ var runsSource = func() controlplane.Runs {
 	}
 }
 
-// fcStatusStreams are the status streams of this host's Firecracker
-// boxes, which say what they are doing over vsock (boxrun.StatusPort);
-// statusChanged is told when one says something new.
+// boxStatusStreams are the status streams of this host's own boxes,
+// which say what they are doing without ssh: a Firecracker box over its
+// vsock device (boxrun.StatusPort), an Apple container over the socket
+// `container` publishes of it (cloud.ACStatusSocket); statusChanged is
+// told when one says something new.
 var (
-	fcStatusStreams = &controlplane.Streams{
+	boxStatusStreams = &controlplane.Streams{
 		Dial: func(ctx context.Context, name string) (net.Conn, error) {
-			fc, ok := provider.(*cloud.ProviderFC)
-			if !ok {
-				return nil, errors.New("not a Firecracker box")
+			switch p := provider.(type) {
+			case *cloud.ProviderFC:
+				return p.DialGuest(ctx, name, boxrun.StatusPort)
+			case *cloud.ProviderAC:
+				return p.DialStatus(ctx, name)
 			}
-			return fc.DialGuest(ctx, name, boxrun.StatusPort)
+			return nil, errors.New("not a box with a status stream")
 		},
 		Changed: func() {
 			select {
@@ -130,12 +134,14 @@ var (
 )
 
 // statusStreams is where running boxes' statuses come from without ssh:
-// on -p fc, their vsock streams; elsewhere nil, and every box is asked.
+// on -p fc and -p ac, their streams; elsewhere nil, and every box is
+// asked.
 func statusStreams() *controlplane.Streams {
-	if _, ok := provider.(*cloud.ProviderFC); !ok {
-		return nil
+	switch provider.(type) {
+	case *cloud.ProviderFC, *cloud.ProviderAC:
+		return boxStatusStreams
 	}
-	return fcStatusStreams
+	return nil
 }
 
 // notifyDesktop shows a desktop notification. A variable for tests.

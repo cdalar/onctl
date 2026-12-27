@@ -26,6 +26,9 @@ const (
 	// ended by a StatusFrameEnd line. The Board reads it instead of asking
 	// over ssh. 1024 is boxctl-status's, the other way.
 	StatusPort = 1025
+	// StatusSocket is where a box whose host publishes a Unix socket of
+	// it (-p ac, cloud.ACStatusSocket) serves the same stream.
+	StatusSocket = "/run/onctl/status.sock"
 	// StatusFrameEnd ends one StatusScript output on that stream.
 	StatusFrameEnd = "--onctl-status-end--"
 	// agentStatusAllBin is StatusScript on the box, and agentStatusWatchBin
@@ -76,16 +79,26 @@ while :; do
 done
 `
 
-// StatusListenScript starts the listener on StatusPort, once, on a box
-// that has a vsock device (the virtio device 0x0013, as boxctl-status
-// checks) and socat; AgentStatusSetupScript has put what it runs there.
-// The ^ keeps pgrep from finding the shell running this, whose command
-// line holds these words too.
+// StatusListenScript starts the listeners of the status stream, each
+// once, on a box that has socat; AgentStatusSetupScript has put what they
+// run there. On StatusPort, where the box has a vsock device (the virtio
+// device 0x0013, as boxctl-status checks); on StatusSocket, where its
+// host made that socket's directory (-p ac), over a socket file a
+// stopped box left behind. The ^ keeps pgrep from finding the shell
+// running this, whose command line holds these words too.
 const StatusListenScript = `if command -v socat >/dev/null 2>&1 && grep -qsx 0x0013 /sys/bus/virtio/devices/*/device; then
   if ! pgrep -f '^socat VSOCK-LISTEN:1025' >/dev/null 2>&1; then
     setsid socat VSOCK-LISTEN:1025,fork EXEC:"$HOME/.boxctl/bin/onctl-status-watch" </dev/null >/dev/null 2>&1 &
   fi
+fi
+if command -v socat >/dev/null 2>&1 && [ -d "` + statusSocketDir + `" ]; then
+  if ! pgrep -f '^socat UNIX-LISTEN:` + StatusSocket + `' >/dev/null 2>&1; then
+    setsid socat UNIX-LISTEN:` + StatusSocket + `,unlink-early,fork EXEC:"$HOME/.boxctl/bin/onctl-status-watch" </dev/null >/dev/null 2>&1 &
+  fi
 fi`
+
+// statusSocketDir is StatusSocket's directory.
+const statusSocketDir = "/run/onctl"
 
 // claudeStatusHooks are the Claude Code hook events, with their matcher,
 // and the status each one means. A Notification is matched to its kind:
