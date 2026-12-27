@@ -23,8 +23,11 @@ func TestClaudeBoxName(t *testing.T) {
 	}
 }
 
-// TestProjectCheck runs the box-side project check for real.
+// TestProjectCheck runs the box-side project check for real. The mux
+// marker is pointed away too: on a box with a session of its own, the
+// check would otherwise report that box's multiplexer.
 func TestProjectCheck(t *testing.T) {
+	boxPaths(t)
 	root := t.TempDir()
 	marker := filepath.Join(root, "boxctl", "project")
 	proj := filepath.Join(root, "work", "my proj")
