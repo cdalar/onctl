@@ -605,7 +605,7 @@ onctl agent [flags] [-- agent-args...]
       --handoff string     continue this local Claude Code session (its ID) on the box
       --claude-auth string how Claude on the box logs in: auto, token, login or api-key
       --github string      GitHub credentials for the box: env, forward, store or off (default env)
-  -s, --size string        size of a box created for this (default medium)
+  -s, --size string        size of a box created for this (default Settings' Default size, else medium, or 2vcpu-8192mb on fc, ch and ac)
   -i, --image string       image of a box created for this (default claude-agent)
       --idle-ttl duration  pause the box after this long unused, 10m to 720h (default 24h)
       --mux string         herdr or tmux (default herdr, or $ONCTL_MUX)
@@ -637,6 +637,7 @@ agent:
   mux: tmux                       # --mux, ONCTL_MUX: herdr (the default) or tmux
   idlePause: 30m                  # pause idle sessions' boxes (fc, ch): 10m by default, or off
   acImage: ghcr.io/me/agent:latest # the image a new agent's box is made from on ac
+  fcSize: 4vcpu-16384mb           # the size a new agent's box is made in on fc
 ```
 
 The image is set per provider, as `<provider>Image` (`acImage`, `fcImage`,
@@ -650,6 +651,15 @@ default and "other…", a name typed in, above them; on a provider that can't
 list its images the name is typed. It is used as it is: a
 project with a `go.mod` no longer gets the `-go` image in its place. `--image`
 beats it, and boxes that exist keep the image they were made from.
+
+The size is set per provider the same way, as `<provider>Size` (`fcSize`,
+`boxesSize`, `hetznerSize`), since each names its sizes its own way: Settings'
+"Default size" row writes the one for the provider in use, typed in. On `fc`,
+`ch` and `ac` a size is vCPUs and memory, `<vcpus>vcpu-<MiB>mb`; on `boxes`
+it is `small`, `medium` or `large`; on a cloud it is a VM type (`onctl sizes`
+lists them). Unset, a new agent's box is `medium` on `boxes`, 2 vCPUs and
+8 GiB (`2vcpu-8192mb`) on `fc`, `ch` and `ac`, and the cloud's own default
+elsewhere. `--size` beats it, and boxes that exist keep their size.
 
 The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.
 

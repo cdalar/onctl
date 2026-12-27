@@ -51,6 +51,7 @@ actions:
 #   harness: pr-only                # the rules on the box: none, pr-only, a name or a directory (--harness)
 #   mux: tmux                       # what keeps a session running on its box: herdr (default) or tmux (--mux, ONCTL_MUX)
 #   acImage: ghcr.io/me/agent:latest # <provider>Image: the image a new agent's box is made from on that provider (--image)
+#   fcSize: 2vcpu-8192mb            # <provider>Size: the size a new agent's box is made in on that provider (--size); fc, ch, ac: <vcpus>vcpu-<MiB>mb
 #   idlePause: 10m                  # fc and ch: pause a session's box after it is idle this long, or off
 
 # ---- Hetzner Cloud ----

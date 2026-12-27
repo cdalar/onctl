@@ -192,6 +192,12 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   collections whose repositories the Board's `n` lists; the login row under it says where the
   login comes from, and `enter` there checks it
   (see [Azure DevOps access](./agent#azure-devops-access)).
+- Default image and Default size, in Settings, are what a new agent's box is
+  made from and how big it is, on the provider in use: `<provider>Image` and
+  `<provider>Size` in `agent:` (see
+  [Defaults in onctl.yaml](./agent#defaults-in-onctlyaml)). Unset, the size
+  is `medium` on `boxes` and 2 vCPUs with 8 GiB (`2vcpu-8192mb`) on `fc`,
+  `ch` and `ac`.
 - Pause idle sessions, in Settings, is for `fc` and `ch`: how long an AI
   session is idle before its box is paused, 10 minutes unless you change it,
   or `off` (see [Idle sessions](./agent#idle-sessions)).

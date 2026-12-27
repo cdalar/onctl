@@ -173,6 +173,61 @@ func TestTUISettingsAgentImage(t *testing.T) {
 	assert.Empty(t, agentFileSettings()["acImage"], "empty is the default")
 }
 
+// The size Settings names for a provider is what a new agent's box there
+// is made in, and it doesn't follow them to another provider, whose sizes
+// are named another way. With none a box is medium, a microVM on fc, ch
+// or ac 2 vCPUs and 8 GiB -- the 1 vCPU and 2 GiB `onctl create` makes
+// is too small for a coding agent -- and a cloud VM the provider's own
+// type. --size beats all of it.
+func TestBoxSizeFromSettings(t *testing.T) {
+	withAgentConfig(t)
+	withProvider(t, nil)
+	withCloudProvider(t, "fc")
+	assert.Equal(t, "2vcpu-8192mb", boxSize("", false), "fc's default")
+
+	require.NoError(t, saveAgentSetting(agentSizeKey("fc"), "4vcpu-16384mb"))
+	assert.Equal(t, "4vcpu-16384mb", boxSize("", false))
+	assert.Equal(t, "1vcpu-1024mb", boxSize("1vcpu-1024mb", true), "--size wins")
+
+	withCloudProvider(t, "hetzner")
+	assert.Empty(t, boxSize("", false), "fc's size isn't hetzner's, whose default is its own type")
+
+	withProvider(t, &cloud.ProviderBoxes{})
+	withCloudProvider(t, "boxes")
+	assert.Equal(t, claudeDefaultSize, boxSize("", false), "a box's default")
+}
+
+// Settings' Default size row writes the size for the provider in use;
+// empty goes back to the default. On fc the size has to be vCPUs and
+// memory, since fc would silently make its default of anything else.
+func TestTUISettingsAgentSize(t *testing.T) {
+	withAgentConfig(t)
+	withProvider(t, nil)
+	withCloudProvider(t, "fc")
+	m := listed(t, tuiFixture(), 160, 40)
+	v, from := agentSizeRow.value(&m)
+	assert.Contains(t, v, "2vcpu-8192mb")
+	assert.Equal(t, "default", from)
+
+	next, _ := m.saveSetting(sizeSetting, " 4vcpu-16384mb ")
+	assert.Equal(t, "4vcpu-16384mb", agentFileSettings()["fcSize"])
+	nm := next.(tuiModel)
+	v, from = agentSizeRow.value(&nm)
+	assert.Equal(t, "4vcpu-16384mb", v)
+	assert.Equal(t, "onctl.yaml", from)
+
+	next, _ = nm.saveSetting(sizeSetting, "large")
+	assert.True(t, next.(tuiModel).flashErr, next.(tuiModel).flash)
+	assert.Equal(t, "4vcpu-16384mb", agentFileSettings()["fcSize"], "a size fc can't parse isn't saved")
+
+	_, _ = nm.saveSetting(sizeSetting, "")
+	assert.Empty(t, agentFileSettings()["fcSize"], "empty is the default")
+
+	withCloudProvider(t, "hetzner")
+	_, _ = nm.saveSetting(sizeSetting, "cpx31")
+	assert.Equal(t, "cpx31", agentFileSettings()["hetznerSize"], "a cloud's type is taken as it is")
+}
+
 // enter on Settings' Agent image opens a pick of the provider's images,
 // so the name needn't be known or typed: enter on one saves it and goes
 // back to Settings. The pick also has the default, and a name typed in for
