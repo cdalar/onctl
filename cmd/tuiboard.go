@@ -438,7 +438,9 @@ func (m tuiModel) startTaskWith(image string) (tea.Model, tea.Cmd) {
 	if t == nil {
 		return m, m.fail("#%d isn't on the Board any more", m.imageFor)
 	}
-	if t.Box != "" {
+	// A box it got while the pick was open is gone to; one that was
+	// deleted is only a name in the file, and the pick is for its new one.
+	if howToOpen(t.Box, findRun(m.runs, t.Box), m.vm(t.Box) != nil) != openNewBox {
 		return m, m.fail("#%d has a box by now, %s: enter goes to it", t.ID, t.Box)
 	}
 	return m.startNewTask(*t, image)

@@ -901,3 +901,32 @@ func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
 	assert.Contains(t, m.flash, "running already")
 	assert.Equal(t, boardView, m.top().view)
 }
+
+// A task whose box was deleted still has the box's name in the file, and
+// enter on it starts a new one. Where the provider lists its images that
+// goes through the image pick, which must start it: refusing it for the
+// name of a box that is gone leaves the task with no way to start again.
+func TestTUIBoardOpenAfterItsBoxIsDeleted(t *testing.T) {
+	withAgentConfig(t)
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "r-gone-1234"})
+	withCloudProvider(t, "hetzner") // the fixture's: it lists images
+	reg := t.TempDir()
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
+	m := openBoard(t) // no runs, and no such VM: the box is gone
+
+	m.top().selected = "1"
+	m, cmd := press(t, m, "enter")
+	require.Equal(t, imagePickView, m.top().view)
+	m = deliver(t, m, cmd)
+
+	m, cmd = press(t, m, "enter") // the default image
+	require.Nil(t, m.dialog, "no error: the box it had is gone")
+	require.NotNil(t, cmd, "onctl agent, in the foreground")
+	assert.Equal(t, boardView, m.top().view)
+	got := loadTasks(t, path)[0]
+	assert.Equal(t, board.Doing, got.State)
+	assert.NotEqual(t, "r-gone-1234", got.Box, "a new box, not the deleted one's name")
+	assert.NotEmpty(t, got.Box)
+}
