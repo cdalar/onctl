@@ -120,6 +120,24 @@ func TestSettingsNeverWriteTheAPIKey(t *testing.T) {
 	}
 }
 
+// A Board task names no size of its own: the box it starts on is the size
+// Settings saved, so the row is the one place that decides it.
+func TestSettingsBoxSizeIsTheBoardsBoxSize(t *testing.T) {
+	withAgentConfig(t)
+	assert.NotContains(t, strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix it"), " "), "--size", "unset: onctl agent's own default")
+	m := listed(t, tuiFixture(), 160, 40)
+	_ = m.openView(settingsView)
+	assert.Regexp(t, `Box size\s+medium.*default`, m.View())
+	m.top().selected = "size"
+	m, _ = press(t, m, "enter")
+	require.True(t, m.tasking)
+	m = typeIn(t, m, "large")
+	m, _ = press(t, m, "enter")
+	assert.Equal(t, "large", agentFileSettings()["size"])
+	assert.Regexp(t, `Box size\s+large\s+onctl.yaml`, m.View())
+	assert.Contains(t, strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix it"), " "), "--size large")
+}
+
 // :settings shows each value and where it came from; enter changes it in
 // onctl.yaml, and says so when the shell's variable still wins.
 func TestTUISettings(t *testing.T) {
@@ -129,7 +147,7 @@ func TestTUISettings(t *testing.T) {
 	m = typeIn(t, m, "settings")
 	m, _ = press(t, m, "enter")
 	require.Equal(t, settingsView, m.top().view)
-	assert.Equal(t, "g:Boxes provider egress idlePause boot g:Agent name mux harness agentBin g:LLM llmBaseURL llmModel apiKey g:Repos reposFrom azureDevOps azureLogin g:Config file", keys(m.rows()))
+	assert.Equal(t, "g:Boxes provider egress size idlePause boot g:Agent name mux harness agentBin g:LLM llmBaseURL llmModel apiKey g:Repos reposFrom azureDevOps azureLogin g:Config file", keys(m.rows()))
 	assert.Equal(t, "provider", m.currentRow().key, "the cursor starts past the first heading")
 	assert.Contains(t, m.View(), path, "the file it writes is shown")
 
@@ -186,6 +204,7 @@ func TestTUISettingsBoxes(t *testing.T) {
 		{"l", "name", "right: the Agent box, beside Boxes"},
 		{"j", "mux", "down within the box"},
 		{"h", "egress", "left: Boxes, on the same line"},
+		{"j", "size", ""},
 		{"j", "idlePause", ""},
 		{"j", "boot", ""},
 		{"j", "llmBaseURL", "down past a box's end: the box below (LLM), not the one beside"},

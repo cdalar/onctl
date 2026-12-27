@@ -47,6 +47,7 @@ actions:
 #   llmBaseURL: http://host:8080    # your LLM server, in place of Anthropic's API (--llm-base-url, ONCTL_LLM_BASE_URL)
 #   llmModel: qwen3-coder           # one of the server's models (--llm-model, ONCTL_LLM_MODEL)
 #   egress: proxy                   # fc only: through the host's sandbox-proxy (--egress, ONCTL_EGRESS)
+#   size: large                     # the size of a box made for a session: medium by default, a VM provider's own (--size)
 #   agentBin: /opt/agent/claude     # the agent's binary, for boxes without internet (--agent-bin, ONCTL_AGENT_BIN)
 #   harness: pr-only                # the rules on the box: none, pr-only, a name or a directory (--harness)
 #   mux: tmux                       # what keeps a session running on its box: herdr (default) or tmux (--mux, ONCTL_MUX)

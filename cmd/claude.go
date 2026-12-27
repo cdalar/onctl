@@ -257,8 +257,9 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		// forwarding; whether the VM has them is settled once it's up
 		// (resolveVMGitHub). The flag defaults are box image and size
 		// names; a VM takes the provider's own defaults unless told
-		// otherwise -- except the image on ac, which runs a box's.
-		if !cmd.Flags().Changed("size") {
+		// otherwise -- by --size or the size setting -- except the image
+		// on ac, which runs a box's.
+		if v, _ := findAgentSetting("size").value(agentFileSettings()); !cmd.Flags().Changed("size") && v == "" {
 			claudeSize = ""
 		}
 		if !cmd.Flags().Changed("image") {

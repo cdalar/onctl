@@ -99,6 +99,8 @@ var settingGroups = []settingGroup{
 			}},
 		agentRow("egress", "Network", "direct",
 			chooseSetting("egress", "How does a box reach the internet?", "direct", egressProxy+" (fc: only through the host's sandbox-proxy)")),
+		agentRow("size", "Box size", claudeDefaultSize+" (a VM provider: its own default)",
+			askSetting("size", "The size of a box made for a session, as onctl sizes lists them (another provider: its VM type)")),
 		{key: idlePauseKey, label: "Pause idle sessions",
 			value: func(*tuiModel) (string, string) {
 				v, from := strings.TrimSpace(agentFileSettings()[idlePauseKey]), "onctl.yaml"

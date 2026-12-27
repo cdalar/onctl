@@ -632,6 +632,7 @@ agent:
   llmBaseURL: http://10.0.0.5:8080 # --llm-base-url, ONCTL_LLM_BASE_URL
   llmModel: qwen3-coder           # --llm-model, ONCTL_LLM_MODEL
   egress: proxy                   # --egress, ONCTL_EGRESS
+  size: large                     # --size: the size of a box made for a session
   agentBin: /opt/agent/opencode   # --agent-bin, ONCTL_AGENT_BIN
   harness: pr-only                # --harness
   mux: tmux                       # --mux, ONCTL_MUX: herdr (the default) or tmux

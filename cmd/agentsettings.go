@@ -32,6 +32,7 @@ var agentSettings = []agentSetting{
 	{"llmBaseURL", envTUILLM, "llm-base-url", &claudeLLMBaseURL},
 	{"llmModel", envTUILLMName, "llm-model", &claudeLLMModel},
 	{"egress", envTUIEgress, "egress", &claudeEgress},
+	{"size", "", "size", &claudeSize},
 	{"agentBin", envTUIAgBin, "agent-bin", &claudeAgentBin},
 	{"harness", "", "harness", &claudeHarnessArg},
 	{"mux", muxEnv, "mux", &muxArg},
