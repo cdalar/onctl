@@ -243,9 +243,11 @@ is given to another:
   onctl board restart 3 --agent claude-code --llm anthropic --model opus
   onctl board restart 3 --agent opencode --llm http://10.0.0.5:8080/v1
   onctl board restart 3 --size large --image claude-agent-go
+  onctl board restart 3 --harness pr-merge
 
-Each flag left out takes what Settings has now. The agent, LLM and model
-are written into the task, which keeps them when it is continued later,
+Each flag left out takes what Settings has now, except --harness, which
+leaves the task's own harness. The agent, LLM, model and harness are
+written into the task, which keeps them when it is continued later,
 whatever Settings say then.
 
 The box the task was on stays, with what its agent did there: onctl
@@ -281,7 +283,12 @@ destroy deletes it.`,
 // model, written into the task, and the size and image of its new box
 // ("" for the default of each). llm is the server's URL, "" or
 // board.Anthropic for Anthropic's API.
-type restartPick struct{ agent, llm, model, size, image string }
+// harness is the task's harness when harnessSet ("" for Settings'); not
+// set, the task keeps the one it has.
+type restartPick struct {
+	agent, llm, model, size, image, harness string
+	harnessSet                              bool
+}
 
 // restartFlags is what board restart's flags pick: Settings', with each
 // flag that was given in its place. Another LLM leaves Settings' model
@@ -300,6 +307,9 @@ func restartFlags(cmd *cobra.Command) restartPick {
 	}
 	if given("size") {
 		p.size = boardSize
+	}
+	if given("harness") {
+		p.harness, p.harnessSet = boardHarness, true
 	}
 	return p
 }
@@ -349,8 +359,12 @@ func restartingTask(id int, p restartPick) (old string, err error) {
 	return old, err
 }
 
-// onto writes p's agent, LLM and model into t.
+// onto writes p's agent, LLM and model into t, and its harness if p
+// picks one.
 func (p restartPick) onto(t *board.Task) {
+	if p.harnessSet {
+		t.Harness = strings.TrimSpace(p.harness)
+	}
 	t.Agent, t.LLM, t.Model = p.agent, p.llm, p.model
 	if t.LLM == "" {
 		t.LLM = board.Anthropic
@@ -431,6 +445,7 @@ func init() {
 	boardRestartCmd.Flags().StringVar(&boardAgent, "agent", "", "the coding agent for the task from here on: "+agentClaude+" or "+agentOpenCode+" (default: Settings' Agent)")
 	boardRestartCmd.Flags().StringVar(&boardLLM, "llm", "", "the task's LLM from here on: your LLM server's URL (http://host:port), or anthropic for Anthropic's API (default: Settings' LLM server)")
 	boardRestartCmd.Flags().StringVar(&boardModel, "model", "", "the model: the LLM server's, or with anthropic Claude's (opus, sonnet, a full name) (default: Settings')")
+	boardRestartCmd.Flags().StringVar(&boardHarness, "harness", "", "the harness for the task's agent: a name (pr-only, pr-merge, ...), a directory, or none (default: the task's own, else Settings' Harness)")
 	boardRestartCmd.Flags().StringVar(&boardSize, "size", "", "the size of the new box (default: Settings' Box size, else the provider's)")
 	boardCmd.AddCommand(boardLsCmd, boardAddCmd, boardStartCmd, boardOpenCmd, boardRestartCmd, boardDoneCmd)
 	rootCmd.AddCommand(boardCmd)

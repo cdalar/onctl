@@ -602,7 +602,7 @@ func (m *tuiModel) pushHelp() {
 			"  made from -- the default is Settings' Default image -- and starts the agent on it, with the task",
 			"  as its first message; you are not attached. r starts a task's agent at once, asking nothing, on",
 			"  the default image. ctrl-r starts a task again from the beginning, on a new box: a form asks",
-			"  for its agent, LLM (empty: Anthropic), model, and the box's size and image, filled in with",
+			"  for its agent, LLM (empty: Anthropic), model, the box's size and image, and harness, filled in with",
 			"  Settings'; enter restarts. The agent, LLM and model are the task's own from then on, whatever",
 			"  Settings say later; the box it was on stays, for :vms. n adds a task: pick its repo from the list, then type it, or",
 			"  leave it empty for a session with nothing asked of the agent yet. h gives a todo task a harness of",

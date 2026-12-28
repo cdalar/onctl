@@ -13,8 +13,9 @@ import (
 )
 
 // The Board's restart form (ctrl-r on a task): what the task's new
-// attempt runs on, as five fields filled in with what Settings has now --
-// the agent, its LLM and model, and the size and image of the new box.
+// attempt runs on, as six fields filled in with what Settings has now --
+// the agent, its LLM and model, the size and image of the new box, and the
+// harness for its agent.
 // Each is typed; left/right walks the agent through the two there are,
 // and the size and image through what the provider lists. Enter starts
 // the task again from the beginning on a new box (restartingTask); the
@@ -27,10 +28,11 @@ const (
 	restartModel
 	restartSize
 	restartImage
+	restartHarness
 	restartFields
 )
 
-var restartLabels = [restartFields]string{"Agent", "LLM", "Model", "Size", "Image"}
+var restartLabels = [restartFields]string{"Agent", "LLM", "Model", "Size", "Image", "Harness"}
 
 type tuiRestartForm struct {
 	id      int
@@ -43,8 +45,8 @@ type tuiRestartForm struct {
 
 func newTUIRestartForm(t board.Task, p restartPick) *tuiRestartForm {
 	f := &tuiRestartForm{id: t.ID, box: t.Box}
-	values := [restartFields]string{p.agent, p.llm, p.model, p.size, p.image}
-	holders := [restartFields]string{"", "Anthropic, on Claude's login", "the default there", "the default", "the provider's default"}
+	values := [restartFields]string{p.agent, p.llm, p.model, p.size, p.image, t.Harness}
+	holders := [restartFields]string{"", "Anthropic, on Claude's login", "the default there", "the default", "the provider's default", "Settings' Harness"}
 	for i := range f.in {
 		in := textinput.New()
 		in.Prompt = ""
@@ -105,7 +107,8 @@ func (f *tuiRestartForm) cycle(n int) {
 // pick is the form's fields.
 func (f *tuiRestartForm) pick() restartPick {
 	return restartPick{agent: f.in[restartAgent].Value(), llm: f.in[restartLLM].Value(), model: f.in[restartModel].Value(),
-		size: f.in[restartSize].Value(), image: f.in[restartImage].Value()}
+		size: f.in[restartSize].Value(), image: f.in[restartImage].Value(),
+		harness: f.in[restartHarness].Value(), harnessSet: true}
 }
 
 func (m tuiModel) handleRestartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -194,6 +197,8 @@ func (f *tuiRestartForm) hint(i int) string {
 			return "Claude's: opus, sonnet, or a full name"
 		}
 		return "the LLM server's"
+	case restartHarness:
+		return "none, pr-only, pr-merge, a name or a directory; empty: Settings'"
 	}
 	switch n := len(f.choices[i]); {
 	case !f.loaded:
