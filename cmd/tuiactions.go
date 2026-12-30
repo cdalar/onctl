@@ -608,7 +608,9 @@ func (m *tuiModel) pushHelp() {
 			"  a task off the Board (asking first; its box stays, for :vms). The boxes are polled on every",
 			"  refresh, and a desktop notification goes out when an agent starts waiting.",
 			"  v shows the tasks as cards, one each, with the whole title, the task's text, and its repo, pull",
-			"  request, box and harness; v again brings the rows back. On the cards the arrows move across too.")
+			"  request, box and harness; v again brings the rows back. On the cards the arrows move across too.",
+			"  1, 2 and 3 list only the tasks that are todo, doing or done; 4 only those whose agent waits for",
+			"  you (asking you, your turn). The same key again, 0 or esc lists them all. / narrows what is listed.")
 	}
 	if v == settingsView {
 		lines = append(lines, "", "Settings",

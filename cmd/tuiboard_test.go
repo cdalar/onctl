@@ -929,3 +929,60 @@ func TestTUIBoardOpenAfterItsBoxIsDeleted(t *testing.T) {
 	assert.NotEqual(t, "r-gone-1234", got.Box, "a new box, not the deleted one's name")
 	assert.NotEmpty(t, got.Box)
 }
+
+// The number keys list only the tasks in one state, so a long Board is
+// read a state at a time: 1 todo, 2 doing, 3 done -- the file's states, in
+// the order a task goes through them -- and 4 the tasks whose agent waits
+// for you, which no state of the file says. The title says which, the
+// same key again, 0 or esc lists them all, and / narrows what is listed.
+// It holds in the cards too.
+func TestTUIBoardNumberKeysFilterByState(t *testing.T) {
+	seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Todo},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump"},
+		&board.Task{ID: 3, Repo: "o/web", Task: "docs", State: board.Doing, Box: "web-docs"},
+		&board.Task{ID: 4, Repo: "o/r", Task: "old", State: board.Done},
+		&board.Task{ID: 5, Repo: "o/web", Task: "fix the docs build", State: board.Todo},
+	)
+	withRuns(t,
+		boxrun.Run{Box: "r-bump", Repo: "o/r", Status: "blocked"},
+		boxrun.Run{Box: "web-docs", Repo: "o/web", Status: "working"},
+	)
+	m := openBoard(t)
+	for _, k := range [][2]string{{"1", "1 5"}, {"2", "2 3"}, {"3", "4"}, {"4", "2"}, {"0", "1 2 3 4 5"}} {
+		m, _ = press(t, m, k[0])
+		assert.Equal(t, k[1], keys(m.rows()), k[0])
+	}
+
+	m, _ = press(t, m, "2")
+	assert.Contains(t, m.View(), "Board<doing>[2]", "the title says what is listed")
+	m, _ = press(t, m, "v")
+	assert.Contains(t, m.View(), "Board<doing>[2]", "in the cards too")
+	assert.NotContains(t, m.View(), "fix the bug")
+	m, _ = press(t, m, "v")
+	m, _ = press(t, m, "2")
+	assert.Equal(t, "1 2 3 4 5", keys(m.rows()), "the same key again lists them all")
+
+	m, _ = press(t, m, "1")
+	m.filter.SetValue("docs")
+	assert.Equal(t, "5", keys(m.rows()), "/ narrows the state's tasks")
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, "1 5", keys(m.rows()), "esc clears the / filter first")
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, "1 2 3 4 5", keys(m.rows()), "then the state")
+	assert.Equal(t, boardView, m.top().view)
+
+	m, _ = press(t, m, "4")
+	m, _ = press(t, m, "ctrl+d")
+	if assert.NotNil(t, m.dialog) {
+		assert.Equal(t, "Delete #2?", m.dialog.title, "a key acts on the task shown, not the row it would be unfiltered")
+	}
+	m, _ = press(t, m, "esc")
+
+	// An empty state says so, and how to get the rest back; an empty
+	// Board still says how to add a task.
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Todo})
+	m = openBoard(t)
+	m, _ = press(t, m, "3")
+	assert.Contains(t, m.View(), "No done tasks. 0 shows them all.")
+}
