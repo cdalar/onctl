@@ -49,6 +49,8 @@ type Run struct {
 	// git's reflog has them: Branch is back on main once the agent merged
 	// its pull request, and this still names the branch it was made from.
 	Branches []string
+	// TaskDone: the agent said its task is finished (TaskDoneBin).
+	TaskDone bool
 	// Title is what the agent's session is about, in the agent's own
 	// words; "" when it has none yet.
 	Title string
@@ -107,6 +109,7 @@ echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
 echo "branches=$(git -C "$d" reflog --format=%gs 2>/dev/null | sed -n 's/^checkout: moving from .* to //p' | awk '!seen[$0]++' | head -5 | tr '\n' ',')"
 echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"
 echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
+echo "taskdone=$(cat ` + TaskDoneFile + ` 2>/dev/null | tr -d '\n')"
 echo "title=$(` + sessionTitleScript + `)"
 echo "sessions=$(tmux ls 2>/dev/null | wc -l)"
 echo "tty=$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep -c '^sshd.*[@]pts/[0-9]')"`
@@ -175,6 +178,7 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		s.Said = agentSaid(kv["agent"])
 		s.Activity = agentActivity(kv["agent"])
 		s.Title = sessionTitle(kv["title"])
+		s.TaskDone = kv["taskdone"] != ""
 		if b := strings.Trim(kv["branches"], ","); b != "" {
 			s.Branches = strings.Split(b, ",")
 		}

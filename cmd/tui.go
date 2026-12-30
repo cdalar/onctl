@@ -787,10 +787,10 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotProjects(msg.projects)
 		case "runs":
 			m.gotRuns(msg.runs)
-			cmd = tea.Batch(cmd, m.recordReported(), m.followPRs())
+			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs())
 		case "board":
 			m.tasks, m.saved = msg.tasks, msg.saved
-			cmd = tea.Batch(cmd, m.recordReported(), m.followPRs())
+			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs())
 		}
 		// A describe/json page follows its VM.
 		for i := range m.pages {

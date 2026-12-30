@@ -20,6 +20,13 @@ const (
 	AgentStatusFile = "$HOME/.boxctl/agent-status.json"
 	// AgentStatusBin writes AgentStatusFile: onctl-status STATUS [ERROR].
 	AgentStatusBin = "$HOME/.boxctl/bin/onctl-status"
+	// TaskDoneBin is how the agent says its task is finished, which only
+	// it can know: its turn ending (done, above) is not that. A harness
+	// tells it when to run it (pr-merge: once merged). It writes
+	// TaskDoneFile, which StatusScript reports and the Board turns into
+	// the task's done. Your next prompt takes the file away again.
+	TaskDoneBin  = "$HOME/.boxctl/bin/onctl-task-done"
+	TaskDoneFile = "$HOME/.boxctl/task-done"
 	// StatusPort is the vsock port a box with a vsock device (-p fc)
 	// serves its status on, to its host: StatusScript's output now, and
 	// again when the agent's status changes, each
@@ -54,6 +61,8 @@ const agentStatusScript = `#!/bin/sh
 # doing, for onctl's Board. Claude Code's hooks and OpenCode's onctl-status
 # plugin call it. onctl-status tool reads a PreToolUse hook's JSON on stdin:
 # working, with the tool's name as the activity; AskUserQuestion is blocked.
+# onctl-status prompt is a prompt of yours: working, thinking, and the task
+# is no longer said to be done (onctl-task-done).
 f="$HOME/.boxctl/agent-status.json"
 s=$(printf %s "$1" | tr -cd 'a-z')
 e=$(printf %s "$2" | tr -d '"\\' | tr '\n\r\t' '   ' | cut -c1-300)
@@ -63,11 +72,23 @@ if [ "$s" = tool ]; then
   s=working
   if [ "$a" = AskUserQuestion ]; then s=blocked; a=; fi
 fi
+if [ "$s" = prompt ]; then rm -f "$HOME/.boxctl/task-done" 2>/dev/null; s=working; a=thinking; fi
 [ -n "$s" ] || exit 0
 mkdir -p "${f%/*}" 2>/dev/null
 if [ -z "$e" ] && grep -q "\"status\":\"$s\",\"error\":\"\",\"activity\":\"$a\"" "$f" 2>/dev/null; then exit 0; fi
 printf '{"status":"%s","error":"%s","activity":"%s","updated":"%s"}\n' "$s" "$e" "$a" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$f.tmp" 2>/dev/null && mv "$f.tmp" "$f" 2>/dev/null
 exit 0
+`
+
+// taskDoneScript is TaskDoneBin. It answers in a line, so the agent sees
+// that it worked.
+const taskDoneScript = `#!/bin/sh
+# onctl-task-done: the agent's word that its task is finished, for onctl's
+# Board, which shows the task as done once the agent's turn has ended.
+f="$HOME/.boxctl/task-done"
+mkdir -p "${f%/*}" 2>/dev/null
+date -u +%Y-%m-%dT%H:%M:%SZ >"$f.tmp" && mv "$f.tmp" "$f" || { echo "onctl-task-done: could not write $f" >&2; exit 1; }
+echo "Noted: the Board shows this task as done when your turn ends."
 `
 
 // agentStatusWatchScript is agentStatusWatchBin: one connection's stream.
@@ -125,7 +146,7 @@ const statusSocketDir = "/run/onctl"
 // racing over one tool). The other events leave it empty.
 var claudeStatusHooks = []struct{ event, matcher, status, activity string }{
 	{"SessionStart", "", "idle", ""},
-	{"UserPromptSubmit", "", "working", "thinking"},
+	{"UserPromptSubmit", "", "prompt", ""},                                  // working, thinking: and the task isn't done any more
 	{"PostToolUse", "", "working", "thinking"},                              // a permission given, or a question answered
 	{"PreToolUse", "", "tool", ""},                                          // a tool, or a question for you
 	{"Notification", "permission_prompt|elicitation_dialog", "blocked", ""}, // a permission for you
@@ -234,7 +255,10 @@ func AgentStatusSetupScript() string {
 		`chmod 0755 "` + AgentStatusBin + `"`,
 		`cat >"` + openCodeStatusPlugin + `/index.js" <<'ONCTL_PLUGIN_EOF'
 ` + openCodeStatusPluginJS + `ONCTL_PLUGIN_EOF`,
-		`rm -f "` + AgentStatusFile + `"`,
+		`cat >"` + TaskDoneBin + `" <<'ONCTL_STATUS_EOF'
+` + taskDoneScript + `ONCTL_STATUS_EOF`,
+		`chmod 0755 "` + TaskDoneBin + `"`,
+		`rm -f "` + AgentStatusFile + `" "` + TaskDoneFile + `"`,
 		`"` + AgentStatusBin + `" idle`,
 		`cat >"` + agentStatusAllBin + `" <<'ONCTL_STATUS_EOF'
 ` + StatusScript() + `
