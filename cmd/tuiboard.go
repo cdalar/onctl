@@ -43,6 +43,7 @@ var boardView = &tableView{
 	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
+		unasked := unaskedHarness()
 		for _, t := range m.tasks {
 			agent, colour := m.taskAgent(t)
 			if !boardShows(m.boardOnly, t, agent) {
@@ -54,7 +55,7 @@ var boardView = &tableView{
 			}
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, colours: colours, dim: t.State == board.Done, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
-				stateCell(t.State), orDash(agentCell(agent, colour)), orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness),
+				stateCell(t.State), orDash(agentCell(agent, colour)), orDash(t.Box), orDash(prLabel(t.PR)), orDash(taskHarness(t, unasked)),
 			}})
 		}
 		return rows
@@ -665,6 +666,37 @@ func sessionArgs(repo, box, first, rules string, extra ...string) []string {
 		args = append(args, "--harness", harness.PROnly)
 	}
 	return append(args, settings...)
+}
+
+// unaskedHarness is the harness a task without one of its own gets, as
+// sessionArgs has it: Settings' Harness, else your default harness
+// ("default", which the run picks up itself), else "" for none yet.
+func unaskedHarness() string {
+	if v, _ := findAgentSetting("harness").value(agentFileSettings()); v != "" {
+		return v
+	}
+	if hasDefaultHarness() {
+		return "default"
+	}
+	return ""
+}
+
+// taskHarness is the harness t's agent works under, for the Board's
+// HARNESS column: the task's own, else unasked (unaskedHarness), else
+// pr-only for a task with something asked of its agent; "" for a session
+// with no task and no rules. Worked out from today's Settings, as
+// sessionArgs would: a task started before Settings changed got what
+// they said then.
+func taskHarness(t *board.Task, unasked string) string {
+	switch {
+	case t.Harness != "":
+		return t.Harness
+	case unasked != "":
+		return unasked
+	case strings.TrimSpace(t.Task) != "":
+		return harness.PROnly
+	}
+	return ""
 }
 
 // hasDefaultHarness says whether ~/.onctl/harness/default is there: the

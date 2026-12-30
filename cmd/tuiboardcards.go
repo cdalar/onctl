@@ -78,11 +78,11 @@ func (m tuiModel) boardCardsView(w, inner int) (string, []string) {
 
 // taskCard is one task's card: a border around its id and state with
 // what its agent says, the title, what else the task says, the repo with
-// its pull request, and the box with the task's own harness, agent and
-// model. The border is in the agent's colour -- green at work, yellow
-// waiting for you, red gone -- so the cards that need you stand out
-// before a word is read; a done task's is grey, as its text is, and the
-// selected card's is aqua.
+// its pull request, and the box with the harness the agent works under
+// and the task's own agent and model. The border is in the agent's
+// colour -- green at work, yellow waiting for you, red gone -- so the
+// cards that need you stand out before a word is read; a done task's is
+// grey, as its text is, and the selected card's is aqua.
 func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
 	inner := boardCardW - 2
 	border := k9s.border
@@ -143,7 +143,7 @@ func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
 	case t.State == board.Todo:
 		details = []string{"no box yet"}
 	}
-	for _, d := range []string{t.Harness, t.Agent, t.Model} {
+	for _, d := range []string{taskHarness(t, unaskedHarness()), t.Agent, t.Model} {
 		if d != "" {
 			details = append(details, d)
 		}
