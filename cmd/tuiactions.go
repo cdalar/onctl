@@ -55,11 +55,8 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return next, tea.Batch(cmds...)
 	}
-	switch m.top().kind {
-	case pageText:
+	if m.top().kind == pageText {
 		return m.handleTextKey(msg)
-	case pageHome:
-		return m.handleHomeKey(msg)
 	}
 	return m.handleTableKey(msg)
 }
@@ -574,7 +571,7 @@ func (m *tuiModel) pushHelp() {
 		{"tab", "complete the command; again for the next (`:se` -> `:settings `)"},
 		{"/text", "filter the rows; esc clears"},
 		{"j/k ↑/↓", "move; ctrl-f/ctrl-b page; g/G top/bottom"},
-		{"esc", "back to the previous page, and from a view to Home"}, {"R", "refresh now (the VMs also every " + tuiRefreshEvery.String() + ")"},
+		{"esc", "back to the previous page, and from a view to the Board"}, {"R", "refresh now (the VMs also every " + tuiRefreshEvery.String() + ")"},
 		{"q", "quit (on a page: back)"},
 	}
 	for _, g := range general {
@@ -608,8 +605,10 @@ func (m *tuiModel) pushHelp() {
 			"  leave it empty for a session with nothing asked of the agent yet. h gives a todo task a harness of",
 			"  its own (`onctl harness ls`, or none) in place of Settings' Harness. o opens the pull",
 			"  request the agent opened, which its box reports and the Board writes into the task; ctrl-d takes",
-			"  a task off the Board (asking first; its box stays, for :vms). Once the Board has been opened the",
-			"  boxes are polled on every refresh, and a desktop notification goes out when an agent starts waiting.")
+			"  a task off the Board (asking first; its box stays, for :vms). The boxes are polled on every",
+			"  refresh, and a desktop notification goes out when an agent starts waiting.",
+			"  v shows the tasks as cards, one each, with the whole title, the task's text, and its repo, pull",
+			"  request, box and harness; v again brings the rows back. On the cards the arrows move across too.")
 	}
 	if v == settingsView {
 		lines = append(lines, "", "Settings",

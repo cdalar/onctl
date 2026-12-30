@@ -46,9 +46,9 @@ func runTUI() error {
 	}
 	var flash string
 	var flashErr bool
-	// Where it opens: Home; after a provider switch, on that
-	// provider's VMs (or, when the switch was the first pick, Home).
-	start := startHome
+	// Where it opens: the Board; after a provider switch, on that
+	// provider's VMs (or, when the switch was the first pick, the Board).
+	start := startBoard
 	for {
 		m := newTUI(provider)
 		switch {
@@ -57,8 +57,8 @@ func runTUI() error {
 			// on the providers list, and enter on one restarts it there.
 			m.picking = true
 			m.pages = []page{{kind: pageTable, view: providersView}}
-		case start == startHome:
-			m.goHome()
+		case start == startBoard:
+			m.goBoard()
 		}
 		m.startFlash, m.startFlashErr = flash, flashErr
 		startIdleWatch()
@@ -123,8 +123,8 @@ func switchProvider(name string) error {
 type tuiStartAt int
 
 const (
-	startHome tuiStartAt = iota // Home
-	startVMs                    // the VMs table, after a provider switch
+	startBoard tuiStartAt = iota // the Board
+	startVMs                     // the VMs table, after a provider switch
 )
 
 // userOnctlCloud is ONCTL_CLOUD as the shell set it, before -p or a
@@ -303,7 +303,6 @@ type pageKind int
 const (
 	pageTable pageKind = iota
 	pageText
-	pageHome // a side's tiles (tuihome.go); only ever the bottom page
 )
 
 // page is one level of the navigation stack: a table view with its own
@@ -313,7 +312,7 @@ type page struct {
 	view     *tableView // pageTable
 	cursor   int
 	selected string // the row key under the cursor, to find it again after a refresh
-	offset   int    // the first row shown (Home: of tiles); it moves only when the cursor leaves the window
+	offset   int    // the first row shown (the Board's cards: of card rows); it moves only when the cursor leaves the window
 
 	title  string   // pageText: the crumb
 	vm     string   // pageText: the VM it describes, "" when not about one
@@ -397,6 +396,7 @@ type tuiModel struct {
 	restartForm *tuiRestartForm   // the Board's restart form (tuiboardrestart.go)
 	pending     map[string]string // VM -> verb in flight
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
+	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
 	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
 	spin        bspinner.Model
 	spinning    bool
@@ -408,7 +408,7 @@ type tuiModel struct {
 	startFlash    string
 	startFlashErr bool
 	// hostProblems is what this host lacks to make a box on the
-	// provider, said on Home (tuihome.go).
+	// provider, said on the Board (tuiboard.go).
 	hostProblems []string
 	// switchTo is the provider `:provider` asked for; set, the tui
 	// quits and tuiCmd starts it again on that provider.
@@ -445,7 +445,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		listAgain:    map[string]bool{},
 		listErr:      map[string]error{},
 		listErrShown: map[string]string{},
-		pages:        []page{homePage(), {kind: pageTable, view: vmsView}},
+		pages:        []page{{kind: pageTable, view: boardView}, {kind: pageTable, view: vmsView}},
 		filter:       f,
 		command:      cmd,
 		task:         task,
@@ -468,7 +468,9 @@ var tuiSpinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦",
 func (m tuiModel) Init() tea.Cmd {
 	var cmds []tea.Cmd
 	if !m.picking {
-		cmds = append(cmds, m.list("vms"), m.tick(), m.spin.Tick)
+		// The Board is under every page, a view's esc away: listed from
+		// the start, wherever the tui opens.
+		cmds = append(cmds, m.list("vms"), m.list("board"), m.tick(), m.spin.Tick)
 	}
 	if m.startFlash != "" {
 		flash := tuiFlashMsg{text: m.startFlash, isErr: m.startFlashErr}
@@ -596,6 +598,7 @@ func (m *tuiModel) refreshAll() tea.Cmd {
 	if m.picking {
 		return nil
 	}
+	m.hostProblems = hostProblems() // as refresh does: R is how you say they're fixed
 	cmds := []tea.Cmd{m.list("vms")}
 	if t := m.top(); t.kind == pageTable && t.view.resource != "vms" {
 		cmds = append(cmds, m.list(t.view.resource))
@@ -1037,11 +1040,25 @@ func (m *tuiModel) moveTo(last bool) {
 	t.selected = rows[t.cursor].key
 }
 
-// openView makes v the only page over Home (k9s's `:resource`), listing
-// what it needs.
+// goBoard makes the Board the only page: where the tui opens.
+func (m *tuiModel) goBoard() {
+	m.clearFlash()
+	m.pages = []page{{kind: pageTable, view: boardView}}
+	m.filter.SetValue("")
+}
+
+// openView makes v the only page over the Board (k9s's `:resource`),
+// listing what it needs; the Board itself is the only page. Before a
+// provider is picked there is no Board to go back to.
 func (m *tuiModel) openView(v *tableView) tea.Cmd {
 	m.clearFlash()
-	m.pages = []page{homePage(), {kind: pageTable, view: v}}
+	m.pages = []page{{kind: pageTable, view: boardView}}
+	if m.picking {
+		m.pages = nil
+	}
+	if v != boardView || m.picking {
+		m.pages = append(m.pages, page{kind: pageTable, view: v})
+	}
 	m.filter.SetValue("")
 	clear(m.marked)
 	return tea.Batch(m.list(v.resource), m.spinIfBusy())

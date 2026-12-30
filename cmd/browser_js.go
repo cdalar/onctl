@@ -294,14 +294,14 @@ func runBrowserTUI(env map[string]string) error {
 			flash, flashErr = err.Error(), true
 		}
 	}
-	start := startHome
+	start := startBoard
 	for {
 		m := newTUI(provider)
 		if provider == nil {
 			m.picking = true
 			m.pages = []page{{kind: pageTable, view: providersView}}
-		} else if start == startHome {
-			m.goHome()
+		} else if start == startBoard {
+			m.goBoard()
 		}
 		m.startFlash, m.startFlashErr = flash, flashErr
 

@@ -247,10 +247,7 @@ func (m tuiModel) hotkeyBlock(width int) []string {
 		v = t.view
 	}
 	keys := v.hotkeys
-	switch t.kind {
-	case pageHome:
-		keys = append([]hotkey{}, homeHotkeys...)
-	case pageText:
+	if t.kind == pageText {
 		keys = []hotkey{{"j/k", "scroll"}, {"g/G", "top/bottom"}, {"y", "json"}, {"s", "shell"}, {"a", "agent"}}
 	}
 	keys = append(keys, commonHotkeys...)
@@ -310,8 +307,16 @@ func (m tuiModel) boxView() string {
 		lines = m.restartForm.lines(w)
 	case m.top().kind == pageText:
 		title, lines = m.textPage(w, inner)
-	case m.top().kind == pageHome:
-		title, lines = m.homeView(w, inner)
+	case m.top().view == boardView:
+		// What the host lacks goes under the tasks, which give it the room.
+		notice := m.hostNotice(w)
+		room := max(inner-len(notice), 2)
+		if m.boardCards {
+			title, lines = m.boardCardsView(w, room)
+		} else {
+			title, lines = m.table(w, room)
+		}
+		lines = append(lines, notice...)
 	case m.top().view == settingsView:
 		title, lines = m.settingsBoxes(w, inner)
 	default:
@@ -584,11 +589,8 @@ func dialogKeys(d *tuiDialog) string {
 // pageTitle is the top page's own title, for a dialog over it.
 func (m tuiModel) pageTitle() string {
 	t := m.top()
-	switch t.kind {
-	case pageText:
+	if t.kind == pageText {
 		return t.title
-	case pageHome:
-		return "Home"
 	}
 	return t.view.title
 }
@@ -640,6 +642,14 @@ func shortAgo(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dm ago", int(d.Minutes()))
 	}
+}
+
+// plural is "1 run", "3 images".
+func plural(n int, noun string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, noun)
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // padRight pads s with spaces to w cells (no-op when it's wider).

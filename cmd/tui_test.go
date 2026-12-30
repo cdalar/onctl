@@ -648,6 +648,8 @@ func TestTUIProviderSwitch(t *testing.T) {
 		t.Errorf("enter on azure: switchTo=%q cmd=%v", m.switchTo, cmd)
 	}
 	// The tui's next run says how it went.
+	useBoard(t) // Init lists the Board: not this machine's
+	withRuns(t)
 	m = newTUI(tuiFixture())
 	m.startFlash, m.startFlashErr = "switching to azure: no config", true
 	var flashed bool
@@ -1543,7 +1545,7 @@ func TestTUIFlashStays(t *testing.T) {
 	if m.flash != "second" {
 		t.Errorf("flash %q", m.flash)
 	}
-	m.push(page{kind: pageHome, title: "home"})
+	m.push(page{kind: pageText, title: "help"})
 	if m.flash != "" {
 		t.Errorf("flash %q after switching screen", m.flash)
 	}

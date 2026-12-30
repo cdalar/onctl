@@ -25,7 +25,7 @@ import (
 // collaborate on or reach through an organization, as `gh api user/repos`
 // lists them for the account gh is logged in as here, newest push first.
 // It opens with the filter ready, so typing narrows it and enter picks.
-// It is not a view of its own: there is no `:repos` and no tile on Home,
+// It is not a view of its own: there is no `:repos`,
 // as with the provider pick. The list is cached in ~/.onctl/repos.json,
 // since it hardly changes and a page of 100 repositories takes gh a few
 // seconds: opening the pick shows the cache at once, asks GitHub again

@@ -62,6 +62,7 @@ var rowKeys = map[string]string{
 	"o":      "open PR",
 	"h":      "harness", // Board only: a task's own
 	"r":      "start",   // Board only: a task's agent, without going to it
+	"v":      "cards",   // Board only: a card per task, or the rows again
 	"y":      "json",
 	"ctrl-r": "restart",
 	"ctrl-d": "delete",
@@ -69,7 +70,7 @@ var rowKeys = map[string]string{
 	"d":      "describe", // VMs only: enter is the shell there
 	"+":      "add to project",
 	"x":      "AI sessions", // VMs only: shows or hides them
-	"←↑↓→":   "move",        // Settings: across its boxes, as on Home
+	"←↑↓→":   "move",        // Settings: across its boxes
 }
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is
