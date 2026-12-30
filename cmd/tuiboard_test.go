@@ -690,8 +690,8 @@ func TestSessionArgsGiveATaskPROnly(t *testing.T) {
 	assert.Equal(t, "merge", harnessOf(""))
 }
 
-// h on a todo task asks for its rules and writes them into the file; a
-// task with a box has an agent that got its rules already.
+// h on a todo task asks for its rules and writes them into the file: it
+// starts under them. (A task that has started: conversation_test.go.)
 func TestBoardRulesKey(t *testing.T) {
 	path := seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo},
@@ -708,10 +708,6 @@ func TestBoardRulesKey(t *testing.T) {
 	m = deliver(t, m, cmd)
 	assert.Equal(t, "merge", loadTasks(t, path)[0].Harness)
 	assert.Equal(t, "merge", m.rows()[0].cells[7], "the Board says which harness a task has")
-
-	m, _ = press(t, m, "down")
-	m, _ = press(t, m, "h")
-	assert.False(t, m.tasking, "its agent started with its rules")
 }
 
 // A pull request's number is read from GitHub's URLs and Azure DevOps'.

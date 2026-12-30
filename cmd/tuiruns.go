@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cdalar/onctl/pkg/board"
-
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -105,14 +103,7 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if m.taskFor == taskForRules {
 			id, _ := strconv.Atoi(m.taskRepo)
-			return m, m.boardAct(id, "harness", func(f *board.File) error {
-				t := f.Get(id)
-				if t == nil {
-					return fmt.Errorf("no task #%d on the Board", id)
-				}
-				t.Harness = task
-				return nil
-			})
+			return m.setTaskHarness(id, task)
 		}
 		return m.addTask(m.taskRepo, task)
 	}
