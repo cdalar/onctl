@@ -1076,6 +1076,18 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	assert.Equal(t, "#1: Creating r-fix-1a2b on hetzner (debian-12, cx22)...", m.flash)
 	assert.Equal(t, "start", m.pending["#1"], "still starting")
 
+	// enter while it starts would run a second, attached start against
+	// the half-made box and take the terminal until it answers: the keys
+	// that act on the task wait for the start to end.
+	for _, key := range []string{"enter", "r", "ctrl+r", "h", "ctrl+d"} {
+		m, _ = press(t, m, key)
+		assert.Equal(t, "#1 is starting: wait for that to end", m.flash, key)
+		assert.False(t, m.flashErr, key)
+		assert.Equal(t, boardView, m.top().view, "%s opens nothing", key)
+		assert.Equal(t, map[string]string{"#1": "start"}, m.pending, "%s starts nothing more", key)
+		assert.Len(t, loadTasks(t, boardPath()), 1, "%s leaves the task on the Board", key)
+	}
+
 	next, more = m.Update(tuiClaudeDoneMsg{repo: "#1", box: "r-fix-1a2b", item: 1, err: errors.New("exit status 1"), stderr: "Creating r-fix-1a2b...\nError: no quota"})
 	m = deliver(t, next.(tuiModel), more)
 	assert.NotContains(t, m.pending, "#1", "the start is over")
