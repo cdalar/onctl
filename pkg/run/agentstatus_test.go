@@ -254,3 +254,57 @@ func TestStatusWatchSaysAChangeAtOnce(t *testing.T) {
 		t.Fatalf("after the agent was blocked: %q", raw)
 	}
 }
+
+// The agent's word that its task is finished is a thing apart from its
+// turn ending: onctl-task-done says it, the status script reports it, and
+// it holds across the agent's later tool calls and its turn's end -- until
+// you ask for something more, or a new session starts on the box.
+func TestTaskDoneIsSaidUntilYouAskForMore(t *testing.T) {
+	home, sh := statusBox(t)
+	if err := os.WriteFile(filepath.Join(home, ".boxctl", "project"), []byte(home), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	said := func() bool {
+		t.Helper()
+		cmd := exec.Command("sh", "-c", strings.ReplaceAll(StatusScript(), ProjectMarker, "$HOME/.boxctl/project"))
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, ok := ParseStatus("b", string(out))
+		if !ok {
+			t.Fatalf("no project in %s", out)
+		}
+		return r.TaskDone
+	}
+	if said() {
+		t.Fatal("a new box says its task is done")
+	}
+	cmd := exec.Command("sh", "-c", TaskDoneBin)
+	cmd.Env = append(os.Environ(), "HOME="+home)
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "Noted") {
+		t.Fatalf("onctl-task-done: %v: %q: the agent has to see that it worked", err, out)
+	}
+	sh(AgentStatusBin + ` working "" thinking`) // PostToolUse, after the command
+	sh(AgentStatusBin + ` done`)                // Stop
+	if !said() {
+		t.Fatal("the agent said so, and its turn ending took it back")
+	}
+	sh(AgentStatusBin + ` prompt`) // UserPromptSubmit: you asked for more
+	if said() {
+		t.Fatal("still done after your next prompt")
+	}
+	if v := readAgentStatus(t, home); v["status"] != "working" || v["activity"] != "thinking" {
+		t.Fatalf("a prompt is the agent at work, thinking: %v", v)
+	}
+	cmd = exec.Command("sh", "-c", TaskDoneBin)
+	cmd.Env = append(os.Environ(), "HOME="+home)
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	sh(AgentStatusSetupScript()) // a new session on a kept box
+	if said() {
+		t.Fatal("a new session starts with the last one's done")
+	}
+}

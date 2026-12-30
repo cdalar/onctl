@@ -1156,3 +1156,38 @@ func TestTUIBoardFollowsPR(t *testing.T) {
 	assert.Equal(t, "https://github.com/o/r/pull/9", tasks[4].PR)
 	assert.Equal(t, "✔ done", m.rows()[0].cells[3], "and the Board shows it without waiting for the next tick")
 }
+
+// A task is done when its agent says so and has ended its turn: no forge
+// is asked, so this is the way for Azure DevOps and for a task with no
+// pull request. Its turn merely ending is not that, and nor is the word
+// while it is still at work. Once it said so, a pull request that is
+// still open doesn't open the task again.
+func TestTUIBoardTaskDoneByItsAgent(t *testing.T) {
+	saved := githubPR
+	t.Cleanup(func() { githubPR = saved })
+	githubPR = func(context.Context, string, []string) (taskPR, error) {
+		return taskPR{url: "https://github.com/o/r/pull/3", last: true}, nil // open, not merged
+	}
+	ado := "https://dev.azure.com/acme/web/_git/web"
+	path := seedBoard(t,
+		&board.Task{ID: 1, Repo: ado, Task: "said done", State: board.Doing, Box: "r-a"},
+		&board.Task{ID: 2, Repo: ado, Task: "its turn ended, no more", State: board.Doing, Box: "r-b"},
+		&board.Task{ID: 3, Repo: ado, Task: "said done, still at work", State: board.Doing, Box: "r-c"},
+		&board.Task{ID: 4, Repo: "o/r", Task: "said done, pull request open", State: board.Doing, Box: "r-d", PR: "https://github.com/o/r/pull/2"})
+	m := openBoard(t)
+	next, more := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{
+		{Box: "r-a", Status: "done", TaskDone: true},
+		{Box: "r-b", Status: "done"},
+		{Box: "r-c", Status: "working", TaskDone: true},
+		{Box: "r-d", Status: "done", TaskDone: true, Branches: []string{"feat/d"}},
+	}})
+	m = deliver(t, next.(tuiModel), more)
+
+	tasks := loadTasks(t, path)
+	assert.Equal(t, board.Done, tasks[0].State, "its agent said so")
+	assert.Equal(t, board.Doing, tasks[1].State, "a turn that ended is your turn, not a finished task")
+	assert.Equal(t, board.Doing, tasks[2].State, "not before its turn ends")
+	assert.Equal(t, board.Done, tasks[3].State, "the agent's word counts for more than an open pull request")
+	assert.Equal(t, "https://github.com/o/r/pull/3", tasks[3].PR, "which the task still gets")
+	assert.Equal(t, "✔ done", m.rows()[0].cells[3])
+}

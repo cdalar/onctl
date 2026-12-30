@@ -71,8 +71,9 @@ var githubPR = func(ctx context.Context, repo string, branches []string) (taskPR
 // followPRs keeps each started task in step with its pull request on
 // GitHub: the task gets the newest pull request of its box's branches, is
 // done once the last branch's is merged and its agent has stopped working,
-// and is doing again when a done task's agent opened another. GitHub not
-// answering changes nothing: the next poll asks again.
+// and is doing again when a done task's agent opened another -- unless the
+// agent itself says the task is done (recordTaskDone), whose word counts
+// for more. GitHub not answering changes nothing: the next poll asks again.
 func (m *tuiModel) followPRs() tea.Cmd {
 	type check struct {
 		id       int
@@ -81,6 +82,7 @@ func (m *tuiModel) followPRs() tea.Cmd {
 		branches []string
 		state    board.State
 		atRest   bool
+		saidDone bool
 	}
 	if m.prChecked == nil {
 		m.prChecked = map[int]time.Time{}
@@ -93,7 +95,7 @@ func (m *tuiModel) followPRs() tea.Cmd {
 			continue
 		}
 		m.prChecked[t.ID] = time.Now()
-		todo = append(todo, check{id: t.ID, box: t.Box, pr: t.PR, repo: t.Repo, branches: r.Branches, state: t.State, atRest: r.Status != "working"})
+		todo = append(todo, check{id: t.ID, box: t.Box, pr: t.PR, repo: t.Repo, branches: r.Branches, state: t.State, atRest: r.Status != "working", saidDone: r.TaskDone})
 	}
 	if len(todo) == 0 {
 		return nil
@@ -111,7 +113,7 @@ func (m *tuiModel) followPRs() tea.Cmd {
 			switch {
 			case pr.merged && pr.last && c.atRest:
 				state = board.Done
-			case !pr.merged && pr.url != c.pr:
+			case !pr.merged && pr.url != c.pr && c.pr != "" && !c.saidDone:
 				state = board.Doing
 			}
 			if pr.url == c.pr && state == c.state {
@@ -131,5 +133,40 @@ func (m *tuiModel) followPRs() tea.Cmd {
 			return nil
 		}
 		return tuiListMsg{resource: "board", tasks: f.Tasks, saved: savedConversations(f.Tasks)} // show it now, not at the next tick
+	}
+}
+
+// recordTaskDone marks done each task that is doing and whose agent said
+// so (boxrun.TaskDoneBin: its harness tells it when) and has ended its
+// turn. It needs no forge, so it is also how a task on Azure DevOps, or
+// with no pull request at all, gets done by itself.
+func (m *tuiModel) recordTaskDone() tea.Cmd {
+	type said struct {
+		id  int
+		box string
+	}
+	var todo []said
+	for _, t := range m.tasks {
+		r := findRun(m.runs, t.Box)
+		if t.Box == "" || t.State != board.Doing || r == nil || !r.TaskDone || r.Status == "working" {
+			continue
+		}
+		t.State = board.Done // the Board's copy too, so the next poll doesn't write it again
+		todo = append(todo, said{t.ID, t.Box})
+	}
+	if len(todo) == 0 {
+		return nil
+	}
+	return func() tea.Msg {
+		for _, s := range todo {
+			if err := board.Change(boardPath(), s.id, func(t *board.Task) {
+				if t.Box == s.box && t.State == board.Doing {
+					t.State = board.Done
+				}
+			}); err != nil {
+				return tuiFlashMsg{text: fmt.Sprintf("marking #%d done on the Board: %v", s.id, err), isErr: true}
+			}
+		}
+		return nil
 	}
 }
