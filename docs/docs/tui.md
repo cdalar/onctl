@@ -147,7 +147,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   that is doing says: `working`, `asking you` (a question, in the middle
   of its work), `your turn` (its turn ended: read what it did, then
   answer it or mark the task done), `paused`, `stopped`, `not started`, `saved`, `box gone` or `unreachable`
-  (the box is there but can't be asked).
+  (the box is there but can't be asked). A task on its way to a box says
+  that instead, with how far it has got: `starting · Cloning owner/web...`.
+  Its keys wait until it is there.
 
   What matters of a task is its conversation, not the box it was had on.
   Each time a Claude Code agent's turn ends, and before `onctl` destroys a
