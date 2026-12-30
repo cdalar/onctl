@@ -600,6 +600,8 @@ func (m *tuiModel) pushHelp() {
 			"  enter carries on with it on a new box), box gone (nothing kept: enter starts over) or unreachable.",
 			"  A done task's AGENT says how long its box has left: box goes in 12m. The Board deletes the box 30",
 			"  minutes after the task got done, while the tui is open; its conversation is kept here first.",
+			"  d shows a task's details: the whole of its text, with its repo, state, agent, box, pull request,",
+			"  harness, what it was started with and when it was added; esc comes back. It follows the Board.",
 			"  l shows a task's log: its conversation as kept on this machine (you, the agent, the tools it used),",
 			"  for any task whose box was copied from -- there, at work or gone. A running box is copied again",
 			"  first. j/k scroll it, G is its end, where it opens. Nothing else starts on its own.",
