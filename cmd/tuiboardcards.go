@@ -36,6 +36,9 @@ func (m tuiModel) boardCardsView(w, inner int) (string, []string) {
 	}
 	t := m.top()
 	title := k9s.title.Render(t.view.title)
+	if m.boardOnly != "" {
+		title += k9s.title.Render("<" + m.boardOnly + ">")
+	}
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
 	}

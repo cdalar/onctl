@@ -63,6 +63,7 @@ var rowKeys = map[string]string{
 	"h":      "harness", // Board only: a task's own
 	"r":      "start",   // Board only: a task's agent, without going to it
 	"v":      "cards",   // Board only: a card per task, or the rows again
+	"0-4":    "state",   // Board only: only the tasks in one state (boardFilters)
 	"y":      "json",
 	"ctrl-r": "restart",
 	"ctrl-d": "delete",

@@ -396,6 +396,7 @@ type tuiModel struct {
 	restartForm *tuiRestartForm   // the Board's restart form (tuiboardrestart.go)
 	pending     map[string]string // VM -> verb in flight
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
+	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
 	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
 	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
 	spin        bspinner.Model

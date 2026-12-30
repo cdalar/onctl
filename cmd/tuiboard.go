@@ -40,11 +40,14 @@ var boardView = &tableView{
 	columns:  []string{"ID", "TASK", "REPO", "STATE", "AGENT", "BOX", "PR", "HARNESS"},
 	stateCol: 4,
 	empty:    "Nothing on the board. Press n to add a task.",
-	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}, {"v", "cards"}},
+	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		for _, t := range m.tasks {
 			agent, colour := m.taskAgent(t)
+			if !boardShows(m.boardOnly, t, agent) {
+				continue
+			}
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
 				string(t.State), orDash(agent), orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness),
@@ -52,6 +55,34 @@ var boardView = &tableView{
 		}
 		return rows
 	},
+}
+
+// boardFilters are the Board's number keys: each lists only the tasks in
+// one state, 0 lists them all again. The first three are the file's
+// states, in the order a task goes through them. The fourth isn't a state
+// of the file: it is the tasks whose agent waits for you, which is what
+// you most often open the Board to find.
+var boardFilters = map[string]string{
+	"0": "",
+	"1": string(board.Todo),
+	"2": string(board.Doing),
+	"3": string(board.Done),
+	"4": boardWaiting,
+}
+
+// boardWaiting is the filter for the tasks whose agent waits for you.
+const boardWaiting = "waiting"
+
+// boardShows says whether the Board filtered to only lists t, whose
+// AGENT cell is agent.
+func boardShows(only string, t *board.Task, agent string) bool {
+	switch only {
+	case "":
+		return true
+	case boardWaiting:
+		return agent == agentAsks || agent == agentYourTurn
+	}
+	return string(t.State) == only
 }
 
 // noTask is the TASK cell of a session started with nothing asked of the
@@ -224,6 +255,19 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		return next, cmd, true
 	case "v":
 		m.boardCards = !m.boardCards
+		return m, nil, true
+	case "esc":
+		// After the / filter, which esc clears first.
+		if m.filter.Value() == "" && m.boardOnly != "" {
+			m.boardOnly = ""
+			return m, nil, true
+		}
+	}
+	if only, ok := boardFilters[key]; ok {
+		if only == m.boardOnly {
+			only = "" // the same key again: all of them
+		}
+		m.boardOnly = only
 		return m, nil, true
 	}
 	if m.boardCards {

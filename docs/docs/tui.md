@@ -67,6 +67,7 @@ A key on a row means the same thing in every table, or nothing there:
 | `ctrl-d` | delete | take the task off the Board (asks; its box stays) | destroy (asks): the selected ones, else the cursor's |
 | `space` | select | | for `ctrl-d`; again unselects, `esc` unselects all |
 | `v` | cards | a card per task, or the rows again | |
+| `0`-`4` | state | only the tasks in one state | |
 
 `d` describes a VM (on VMs `enter` is the shell). Everywhere: `/` filters,
 `:` goes to a table, `?` is help, `R` refreshes, `esc` goes back, `q` quits.
@@ -185,6 +186,12 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   same order, under the same filter, and every key does on a card what it
   does on a row; the arrows also move across them. The layout is for this
   run of `onctl`: it opens on rows again.
+
+  The number keys list only some of the tasks: `1` those that are `todo`,
+  `2` `doing`, `3` `done`, and `4` those whose agent waits for you (`asking
+  you` or `your turn`). The table's title says which (`Board<doing>`). The
+  same key again, `0` or `esc` lists them all; `/` narrows what is listed.
+  It works in both layouts, and is for this run of `onctl`.
 
   The boxes are polled on every refresh, and
   a desktop notification goes out when an agent asks you something or

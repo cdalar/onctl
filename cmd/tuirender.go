@@ -351,6 +351,9 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	t := m.top()
 	rows := m.rows()
 	title := k9s.title.Render(t.view.title)
+	if t.view == boardView && m.boardOnly != "" {
+		title += k9s.title.Render("<" + m.boardOnly + ">")
+	}
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
 	}
@@ -374,6 +377,8 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			msg = "Loading…"
 		} else if m.filter.Value() != "" {
 			msg = "No rows match the filter."
+		} else if t.view == boardView && m.boardOnly != "" && len(m.tasks) > 0 {
+			msg = fmt.Sprintf("No %s tasks. 0 shows them all.", m.boardOnly)
 		}
 		return title, []string{"", " " + k9s.dim.Render(msg)}
 	}
