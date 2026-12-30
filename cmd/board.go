@@ -503,9 +503,10 @@ func boardList() error {
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "ID\tTASK\tREPO\tSTATE\tBOX\tPR\tHARNESS")
+	unasked := unaskedHarness()
 	for _, t := range f.Tasks {
 		_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, truncateLine(boardTitle(t), boardTaskWidth),
-			repoLabel(t.Repo), t.State, orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness))
+			repoLabel(t.Repo), t.State, orDash(t.Box), orDash(prLabel(t.PR)), orDash(taskHarness(t, unasked)))
 	}
 	return w.Flush()
 }

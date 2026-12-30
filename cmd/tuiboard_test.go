@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -99,6 +100,8 @@ func openBoard(t *testing.T) tuiModel {
 // columns straight from it. The one thing the file doesn't say is what
 // the task's box says: waiting for you, or gone.
 func TestTUIBoardShowsTheFile(t *testing.T) {
+	withAgentConfig(t)
+	t.Setenv("HOME", t.TempDir()) // no default harness: HARNESS is the pr-only a task gets
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug\nwith detail", State: board.Todo},
 		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump", PR: "https://github.com/o/r/pull/5"},
@@ -110,10 +113,10 @@ func TestTUIBoardShowsTheFile(t *testing.T) {
 
 	assert.Equal(t, "1 2 3 4", keys(m.rows()))
 	rows := m.rows()
-	assert.Equal(t, []string{"1", "fix the bug", "o/r", "○ todo", "-", "-", "-", "-"}, rows[0].cells, "the task's first line")
+	assert.Equal(t, []string{"1", "fix the bug", "o/r", "○ todo", "-", "-", "-", "pr-only"}, rows[0].cells, "the task's first line")
 	// STATE is the task's and AGENT its agent's: an agent that waits for
 	// you says nothing of whether the task is done.
-	assert.Equal(t, []string{"2", "bump Go", "o/r", "◐ doing", "▲ asking you", "r-bump", "#5", "-"}, rows[1].cells)
+	assert.Equal(t, []string{"2", "bump Go", "o/r", "◐ doing", "▲ asking you", "r-bump", "#5", "pr-only"}, rows[1].cells)
 	assert.Equal(t, []string{"◐ doing", "✘ box gone"}, rows[2].cells[3:5])
 	assert.Equal(t, []string{"✔ done", "-"}, rows[3].cells[3:5], "a done task's agent isn't the Board's business")
 	assert.NotContains(t, m.View(), "NEEDS YOU", "no groups")
@@ -740,6 +743,47 @@ func TestSessionArgsGiveATaskPROnly(t *testing.T) {
 	rules = "merge"
 	assert.Equal(t, "merge", harnessOf("fix the bug"))
 	assert.Equal(t, "merge", harnessOf(""))
+}
+
+// The HARNESS column says which harness a task's agent works under, not
+// only the one you picked for the task: a task left to Settings or to
+// pr-only used to show "-", as if its agent had no rules. The column is
+// what sessionArgs gives the run, with "default" where the run picks up
+// your default harness unasked.
+func TestBoardHarnessColumnIsWhatTheRunGets(t *testing.T) {
+	withAgentConfig(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	runGets := func(first, rules string) string {
+		args := sessionArgs("o/r", "r-fix-1a2b", first, rules)
+		if i := slices.Index(args, "--harness"); i >= 0 {
+			return args[i+1]
+		}
+		if hasDefaultHarness() {
+			return "default"
+		}
+		return ""
+	}
+	check := func(why string) {
+		t.Helper()
+		for _, task := range []board.Task{
+			{Task: "fix the bug"},
+			{Task: "fix the bug", Harness: "merge"},
+			{Task: ""}, // a session with nothing asked of the agent yet
+		} {
+			assert.Equal(t, runGets(task.Task, task.Harness), taskHarness(&task, unaskedHarness()), "%s: task %q, own harness %q", why, task.Task, task.Harness)
+		}
+	}
+	assert.Equal(t, harness.PROnly, taskHarness(&board.Task{Task: "fix the bug"}, unaskedHarness()))
+	check("nothing chosen: pr-only for a task, none for an empty session")
+
+	require.NoError(t, os.MkdirAll(filepath.Join(home, boxrun.CLI.Dir, "harness", "default"), 0o755))
+	check("your default harness")
+
+	require.NoError(t, saveAgentSetting("harness", harness.None))
+	check("none in Settings")
+	require.NoError(t, saveAgentSetting("harness", "pr-merge"))
+	check("a harness in Settings")
 }
 
 // h on a todo task opens the harness pick, whose other… row takes rules
