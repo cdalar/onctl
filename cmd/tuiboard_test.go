@@ -111,7 +111,7 @@ func TestTUIBoardShowsTheFile(t *testing.T) {
 	// STATE is the task's and AGENT its agent's: an agent that waits for
 	// you says nothing of whether the task is done.
 	assert.Equal(t, []string{"2", "bump Go", "o/r", "◐ doing", "▲ asking you", "r-bump", "#5", "-"}, rows[1].cells)
-	assert.Equal(t, []string{"◐ doing", "✘ box gone: enter starts a new one"}, rows[2].cells[3:5])
+	assert.Equal(t, []string{"◐ doing", "✘ box gone"}, rows[2].cells[3:5])
 	assert.Equal(t, []string{"✔ done", "-"}, rows[3].cells[3:5], "a done task's agent isn't the Board's business")
 	assert.NotContains(t, m.View(), "NEEDS YOU", "no groups")
 
@@ -326,7 +326,7 @@ func TestTUIBoardOpenNotStarted(t *testing.T) {
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Doing, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: boxrun.NotStarted})
 	m := openBoard(t)
-	assert.Equal(t, "✘ not started: enter starts it", m.rows()[0].cells[4])
+	assert.Equal(t, "✘ not started", m.rows()[0].cells[4])
 
 	m.top().selected = "1"
 	m, cmd := press(t, m, "enter")
@@ -763,7 +763,7 @@ func TestTUIBoardOpenPaused(t *testing.T) {
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Doing, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: boxrun.Paused})
 	m := openBoard(t)
-	assert.Equal(t, "‖ paused: enter continues", m.rows()[0].cells[4])
+	assert.Equal(t, "‖ paused", m.rows()[0].cells[4])
 	m.top().selected = "1"
 	m, cmd := press(t, m, "enter")
 	require.NotNil(t, cmd)

@@ -140,7 +140,8 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   `done` (you said so: `onctl board done`). AGENT is what the box of a task
   that is doing says: `working`, `asking you` (a question, in the middle
   of its work), `your turn` (its turn ended: read what it did, then
-  answer it or mark the task done), `paused`, `stopped` or `box gone`.
+  answer it or mark the task done), `paused`, `stopped`, `not started`, `box gone` or `unreachable` (the
+  box is there but can't be asked).
 
   `enter` takes you to the task's agent. When its box is there, it
   attaches; a paused box is resumed first, and an agent that has stopped is

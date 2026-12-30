@@ -170,7 +170,8 @@ const (
 )
 
 // taskAgent is t's AGENT cell and how it's coloured: what the box of a
-// task that is doing says of its agent, or of itself. STATE is the
+// task that is doing says of its agent, or of itself, in a word or two --
+// what enter then does is the header's and the help's to say. STATE is the
 // file's, and says nothing of the agent.
 func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
 	if t.State != board.Doing || t.Box == "" || !m.loaded["runs"] {
@@ -178,17 +179,17 @@ func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
 	}
 	switch r := findRun(m.runs, t.Box); {
 	case r == nil && m.vm(t.Box) != nil:
-		return "can't reach the box", "blocked"
+		return "unreachable", "blocked"
 	case r == nil:
-		return "box gone: enter starts a new one", "dead"
+		return "box gone", "dead"
 	case r.Err != "":
-		return "can't reach the box", "blocked"
+		return "unreachable", "blocked"
 	case r.Status == boxrun.NotStarted:
-		return "not started: enter starts it", "dead"
+		return "not started", "dead"
 	case r.Status == boxrun.Paused:
-		return "paused: enter continues", "paused"
+		return "paused", "paused"
 	case r.Status == boxrun.Dead, r.Status == boxrun.Stopped:
-		return "stopped: enter continues", "paused"
+		return "stopped", "paused"
 	case r.Status == "blocked":
 		return agentAsks, "blocked"
 	case r.Waiting():
