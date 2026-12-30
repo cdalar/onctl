@@ -1121,12 +1121,21 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	assert.Contains(t, m.View(), "starting #1")
 	assert.Equal(t, "starting #1...", m.flash)
 	assert.False(t, m.flashErr)
+	assert.Equal(t, "◌ starting", m.rows()[0].cells[4], "and the task's own row says so, before any progress")
 
 	next, more := m.Update(tuiChildLineMsg{name: "#1", line: "Creating r-fix-1a2b on hetzner (debian-12, cx22)...", next: func() tea.Msg { return nil }})
 	m = next.(tuiModel)
 	require.NotNil(t, more, "the next line is read")
 	assert.Equal(t, "#1: Creating r-fix-1a2b on hetzner (debian-12, cx22)...", m.flash)
 	assert.Equal(t, "start", m.pending["#1"], "still starting")
+	// The crumbs line is one line for the whole screen, and the next
+	// thing said takes it: the row and the card of the task keep how far
+	// its start has got, cut to what a row has room for.
+	assert.Equal(t, "◌ starting · Creating r-fix-1a2b on hetzner (debian-…", m.rows()[0].cells[4])
+	m, _ = press(t, m, "v")
+	assert.Contains(t, m.View(), "◌ starting")
+	assert.Contains(t, m.View(), "Creating r-fix-1a2b", "the card has it too")
+	m, _ = press(t, m, "v")
 
 	// enter while it starts would run a second, attached start against
 	// the half-made box and take the terminal until it answers: the keys
@@ -1143,6 +1152,7 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	next, more = m.Update(tuiClaudeDoneMsg{repo: "#1", box: "r-fix-1a2b", item: 1, err: errors.New("exit status 1"), stderr: "Creating r-fix-1a2b...\nError: no quota"})
 	m = deliver(t, next.(tuiModel), more)
 	assert.NotContains(t, m.pending, "#1", "the start is over")
+	assert.NotContains(t, m.rows()[0].cells[4], "starting", "and the row stops saying it")
 	assert.True(t, m.flashErr)
 	assert.Contains(t, m.flash, "no quota")
 }

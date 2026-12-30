@@ -54,7 +54,7 @@ var boardView = &tableView{
 			}
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, colours: colours, dim: t.State == board.Done, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
-				stateCell(t.State), orDash(agentCell(agent, colour)), orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness),
+				stateCell(t.State), orDash(m.agentWithProgress(t, agentCell(agent, colour))), orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness),
 			}})
 		}
 		return rows
@@ -84,6 +84,8 @@ func agentCell(agent, colour string) string {
 	switch {
 	case agent == "":
 		return ""
+	case colour == "pending":
+		icon = "◌"
 	case agent == agentAsks || agent == agentYourTurn:
 		icon = waitingIcon
 	case colour == "running":
@@ -94,6 +96,16 @@ func agentCell(agent, colour string) string {
 		icon = "✘"
 	}
 	return icon + " " + agent
+}
+
+// agentWithProgress is cell, a task's AGENT cell, with how far a start of
+// it has got after it: the box made, the repository cloned, the agent
+// set up.
+func (m *tuiModel) agentWithProgress(t *board.Task, cell string) string {
+	if _, progress, _ := m.taskPending(t); progress != "" {
+		return cell + " · " + truncateLine(progress, boardProgressWidth)
+	}
+	return cell
 }
 
 // boardTally is the Board's title after its count: how many tasks are in
@@ -173,11 +185,40 @@ const (
 // kept on this machine.
 const agentSaved = "saved"
 
+// pendingWords is the AGENT cell of a task on its way to a box, by what
+// is being done to it (m.pending): its old box looked at and deleted (h
+// on a started task, tuiboardharness.go), then its agent started.
+var pendingWords = map[string]string{"check": "checking its box", "move": "deleting its box", "start": "starting"}
+
+// taskPending is what is being done to t behind the screen, in a word or
+// two, and the last line of its progress ("" for none yet); busy is false
+// for a task nothing is being done to.
+func (m *tuiModel) taskPending(t *board.Task) (doing, progress string, busy bool) {
+	key := fmt.Sprintf("#%d", t.ID)
+	verb, busy := m.pending[key]
+	if !busy {
+		return "", "", false
+	}
+	if doing = pendingWords[verb]; doing == "" {
+		doing = "busy"
+	}
+	if verb == "start" {
+		progress = m.progress[key]
+	}
+	return doing, progress, true
+}
+
+// boardProgressWidth is the most of a start's progress a row shows.
+const boardProgressWidth = 40
+
 // taskAgent is t's AGENT cell and how it's coloured: what the box of a
 // task that is doing says of its agent, or of itself, in a word or two --
 // what enter then does is the header's and the help's to say. STATE is the
 // file's, and says nothing of the agent.
 func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
+	if doing, _, busy := m.taskPending(t); busy {
+		return doing, "pending"
+	}
 	if t.State != board.Doing || t.Box == "" || !m.loaded["runs"] {
 		return "", ""
 	}
@@ -376,11 +417,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	// A task that is on its way to a box is left alone until it is there:
 	// enter then would start a second agent on a box that is half made,
 	// and hand it the terminal until the box answers.
-	if verb, busy := m.pending[fmt.Sprintf("#%d", t.ID)]; busy && key != "o" {
-		doing := map[string]string{"start": "starting", "move": "moving to a new box", "check": "being looked at"}[verb]
-		if doing == "" {
-			doing = "busy"
-		}
+	if doing, _, busy := m.taskPending(t); busy && key != "o" {
 		return m, m.say("#%d is %s: wait for that to end", t.ID, doing), true
 	}
 	switch key {
@@ -549,6 +586,13 @@ func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 // the file before it is made. A start that ends with no box puts the task
 // back to todo (tuiClaudeDoneMsg).
 func (m tuiModel) startNewTask(t board.Task, image string, extra ...string) (tea.Model, tea.Cmd) {
+	return m.startNewTaskTold(t, image, "", extra...)
+}
+
+// startNewTaskTold is startNewTask for a task whose agent is told
+// something as it carries on with its kept conversation, in place of
+// waiting to be spoken to: told, "" for nothing.
+func (m tuiModel) startNewTaskTold(t board.Task, image, told string, extra ...string) (tea.Model, tea.Cmd) {
 	taken := map[string]bool{}
 	for _, vm := range m.vms {
 		taken[vm.Name] = true
@@ -574,16 +618,20 @@ func (m tuiModel) startNewTask(t board.Task, image string, extra ...string) (tea
 			return m, m.fail("#%d: its saved conversation: %v", t.ID, err)
 		}
 		m.saved[box] = m.saved[t.Box]
-		args = withConversation(args, conversationDir(box))
+		args = withConversation(args, conversationDir(box), told)
 	}
 	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, append(args, taskArgs(t)...))
 }
 
 // withConversation is sessionArgs' command line carrying on with the
-// conversation saved in dir, which takes the place of a first message.
-func withConversation(args []string, dir string) []string {
+// conversation saved in dir, which takes the place of a first message:
+// the agent is told told instead, or with "" waits to be spoken to.
+func withConversation(args []string, dir, told string) []string {
 	if i := slices.Index(args, "--prompt"); i >= 0 && i+1 < len(args) {
 		args = slices.Delete(args, i, i+2)
+	}
+	if told != "" {
+		args = append(args, "--prompt", told)
 	}
 	return append(args, "--conversation", dir)
 }

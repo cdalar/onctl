@@ -147,7 +147,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   that is doing says: `working`, `asking you` (a question, in the middle
   of its work), `your turn` (its turn ended: read what it did, then
   answer it or mark the task done), `paused`, `stopped`, `not started`, `saved`, `box gone` or `unreachable`
-  (the box is there but can't be asked).
+  (the box is there but can't be asked). A task on its way to a box says
+  that instead, with how far it has got: `starting · Cloning owner/web...`.
+  Its keys wait until it is there.
 
   What matters of a task is its conversation, not the box it was had on.
   Each time a Claude Code agent's turn ends, and before `onctl` destroys a
@@ -222,7 +224,8 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   started starts under it. An agent starts under its harness, so a task
   that has started gets a new one by moving: its conversation is copied to
   this machine, its box is deleted, and a new box is made under the new
-  harness, where the agent carries on with the conversation. Before
+  harness, where the agent carries on with the conversation: it is told
+  it was moved, and goes on with the task without waiting for you. Before
   anything is deleted the Board says what on the box isn't pushed -- that
   goes with the box -- and asks. A task whose conversation can't be kept
   (OpenCode's, or a box that can't be reached and was never copied from)

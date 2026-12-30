@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,10 +66,32 @@ func TestTUIBoardCarriesOnWithASavedConversation(t *testing.T) {
 	assert.Empty(t, savedConversation("r-old-1a2b"))
 
 	// The new box's agent resumes it: no first message to start over with.
-	line := strings.Join(withConversation(sessionArgs("o/r", box, "fix the flaky test", ""), conversationDir(box)), " ")
+	line := strings.Join(withConversation(sessionArgs("o/r", box, "fix the flaky test", ""), conversationDir(box), ""), " ")
 	assert.Contains(t, line, "--conversation "+conversationDir(box))
 	assert.NotContains(t, line, "--prompt")
 	assert.Contains(t, line, "--harness", "it still works under the task's harness")
+}
+
+// A task moved to a new box under another harness was cut off in the
+// middle of its agent's turn, and nobody is attached to say "go on": with
+// no message its agent sits at an empty prompt and the task stops (it
+// did, waiting for a pull request's checks that were never looked at
+// again). So the move tells the agent to carry on, in place of the task
+// said again from the start.
+func TestMovedTaskIsToldToCarryOn(t *testing.T) {
+	useOnctlHome(t)
+	told := movedTaskPrompt("pr-merge")
+	assert.Contains(t, told, "pr-merge", "which harness it works under now")
+	assert.Contains(t, told, "carry on")
+	assert.Contains(t, movedTaskPrompt(""), "Settings' harness")
+
+	args := withConversation(sessionArgs("o/r", "r-new-1a2b", "fix the flaky test", "pr-merge"), conversationDir("r-new-1a2b"), told)
+	i := slices.Index(args, "--prompt")
+	require.GreaterOrEqual(t, i, 0, "the agent is told something")
+	assert.Equal(t, told, args[i+1])
+	assert.Equal(t, 1, strings.Count(strings.Join(args, " "), "--prompt"))
+	assert.NotContains(t, strings.Join(args, " "), "fix the flaky test", "not the task from the start")
+	assert.Contains(t, args, "--conversation")
 }
 
 // The conversation is copied from a box whenever its agent stops for
@@ -98,7 +121,8 @@ func TestTUISavesTheConversationWhenATurnEnds(t *testing.T) {
 }
 
 // --conversation resumes what was saved, so it is refused with what
-// starts something else, and where nothing was saved.
+// starts something else, and where nothing was saved. A --prompt doesn't
+// start something else: it is what the agent is told as it carries on.
 func TestCheckConversation(t *testing.T) {
 	useOnctlHome(t)
 	prev, prevPrompt, prevAgent := claudeConversation, claudePrompt, claudeAgent
@@ -113,9 +137,14 @@ func TestCheckConversation(t *testing.T) {
 
 	keepConversation(t, "r-old-1a2b", "11111111-aaaa")
 	require.NoError(t, checkConversation())
-	claudePrompt = "start over"
-	assert.ErrorContains(t, checkConversation(), "--prompt")
+	claudePrompt = "carry on"
+	require.NoError(t, checkConversation())
 	claudePrompt = ""
+	prevContinue := claudeContinue
+	t.Cleanup(func() { claudeContinue = prevContinue })
+	claudeContinue = true
+	assert.ErrorContains(t, checkConversation(), "--continue")
+	claudeContinue = false
 	claudeAgent = boxrun.OpenCode
 	assert.ErrorContains(t, checkConversation(), "claude-code only")
 

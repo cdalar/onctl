@@ -118,11 +118,12 @@ func moveConversation(from, to string) error {
 
 // checkConversation refuses --conversation with what starts something
 // else, with an agent that can't resume it, and with nothing saved there.
+// --prompt goes with it: it is what the agent is told as it carries on.
 func checkConversation() error {
 	if claudeConversation == "" {
 		return nil
 	}
-	for flag, set := range map[string]bool{"--prompt": claudePrompt != "", "--handoff": claudeHandoff != "", "--continue": claudeContinue} {
+	for flag, set := range map[string]bool{"--handoff": claudeHandoff != "", "--continue": claudeContinue} {
 		if set {
 			return fmt.Errorf("--conversation carries on with a saved conversation, so it can't be combined with %s", flag)
 		}
