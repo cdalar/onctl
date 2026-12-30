@@ -433,6 +433,7 @@ func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea
 	if item != 0 && slices.Contains(args, "--detach") {
 		cmd.Stderr = tail
 		m.pending[what] = "start" // taskStartDone's tuiActionMsg takes it off
+		delete(m.progress, what)  // an earlier start's last line isn't this one's
 		return m, tea.Batch(childInBackground(cmd, what, done), m.spinIfBusy(), m.say("starting %s...", what))
 	}
 	cmd.Stderr = io.MultiWriter(os.Stderr, tail)

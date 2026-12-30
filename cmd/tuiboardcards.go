@@ -125,6 +125,12 @@ func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
 	if t.Session == "" {
 		_, rest, _ = strings.Cut(strings.TrimSpace(rest), "\n") // its first line is the title
 	}
+	// A task being started says how far that has got, where the rest of
+	// the task is otherwise: under a title kept short enough to leave room.
+	if _, progress, _ := m.taskPending(t); progress != "" {
+		rest = progress
+		text = text[:min(len(text), textLines-1)]
+	}
 	if rest = strings.Join(strings.Fields(plain(rest)), " "); rest != "" {
 		for _, l := range wrapLines(rest, inner-2) {
 			if len(text) == textLines {

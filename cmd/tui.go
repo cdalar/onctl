@@ -405,6 +405,7 @@ type tuiModel struct {
 	create      *tuiCreateForm
 	restartForm *tuiRestartForm   // the Board's restart form (tuiboardrestart.go)
 	pending     map[string]string // VM -> verb in flight
+	progress    map[string]string // of pending[...], the last line of what a start has got to (taskPending)
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
 	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
 	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
@@ -868,7 +869,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.refresh()
 
 	case tuiChildLineMsg:
-		// A start's progress, as far as it has got.
+		// A start's progress, as far as it has got: on the crumbs line,
+		// and kept for the task's own row and card.
+		if m.progress == nil {
+			m.progress = map[string]string{}
+		}
+		m.progress[msg.name] = msg.line
 		return m, tea.Batch(m.say("%s: %s", msg.name, msg.line), msg.next)
 
 	case tuiClaudeDoneMsg:
