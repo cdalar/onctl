@@ -12,13 +12,15 @@ import (
 )
 
 // statusBox is a home directory set up as a box's, by
-// AgentStatusSetupScript run under sh.
-func statusBox(t *testing.T) (home string, sh func(script string)) {
+// AgentStatusSetupScript run under sh. sh runs a script there, with stdin
+// on its standard input when given (a hook's JSON).
+func statusBox(t *testing.T) (home string, sh func(script string, stdin ...string)) {
 	t.Helper()
 	home = t.TempDir()
-	sh = func(script string) {
+	sh = func(script string, stdin ...string) {
 		t.Helper()
 		cmd := exec.Command("sh", "-c", script)
+		cmd.Stdin = strings.NewReader(strings.Join(stdin, ""))
 		cmd.Env = append(os.Environ(), "HOME="+home)
 		if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
 			t.Fatalf("%s: %v: %s", script, err, out)
@@ -42,8 +44,9 @@ func readAgentStatus(t *testing.T, home string) map[string]string {
 }
 
 // TestClaudeHooksSayWhatItDoes runs every hook command the box's Claude
-// gets, as Claude would: each leaves the status the Board groups it by,
-// and prints nothing (a hook's output can go into Claude's context).
+// gets, as Claude would, with the hook's JSON on stdin: each leaves the
+// status the Board groups it by and the activity its cards show, and
+// prints nothing (a hook's output can go into Claude's context).
 func TestClaudeHooksSayWhatItDoes(t *testing.T) {
 	home, sh := statusBox(t)
 	if got := readAgentStatus(t, home)["status"]; got != "idle" {
@@ -56,17 +59,23 @@ func TestClaudeHooksSayWhatItDoes(t *testing.T) {
 	if err := json.Unmarshal(ClaudeStatusHooks(), &hooks); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{
-		"SessionStart": "idle", "UserPromptSubmit": "working", "PostToolUse": "working",
-		"PreToolUse": "blocked", "Notification": "blocked", "Stop": "done", "SessionEnd": "ended",
-	}
-	for event, status := range want {
-		if len(hooks[event]) != 1 || len(hooks[event][0].Hooks) != 1 {
-			t.Fatalf("%s: %+v", event, hooks[event])
+	for _, c := range []struct{ event, stdin, status, activity string }{
+		{"SessionStart", `{"hook_event_name":"SessionStart"}`, "idle", ""},
+		{"UserPromptSubmit", `{"prompt":"fix the test"}`, "working", "thinking"},
+		{"PreToolUse", `{"tool_name":"Bash","tool_input":{"command":"go test"}}`, "working", "Bash"},
+		{"PreToolUse", `{"tool_name": "mcp__github__create_pr", "tool_input": {}}`, "working", "mcp__github__create_pr"},
+		{"PreToolUse", `{"tool_name":"AskUserQuestion","tool_input":{"questions":[]}}`, "blocked", ""},
+		{"PostToolUse", `{"tool_name":"Bash","tool_response":"ok"}`, "working", "thinking"},
+		{"Notification", `{"message":"Claude needs your permission to use Bash"}`, "blocked", ""},
+		{"Stop", `{"stop_hook_active":false}`, "done", ""},
+		{"SessionEnd", `{"reason":"exit"}`, "ended", ""},
+	} {
+		if len(hooks[c.event]) != 1 || len(hooks[c.event][0].Hooks) != 1 {
+			t.Fatalf("%s: %+v: one hook an event, or two race over one tool", c.event, hooks[c.event])
 		}
-		sh(hooks[event][0].Hooks[0].Command)
-		if got := readAgentStatus(t, home)["status"]; got != status {
-			t.Errorf("%s: %q, want %q", event, got, status)
+		sh(hooks[c.event][0].Hooks[0].Command, c.stdin)
+		if got := readAgentStatus(t, home); got["status"] != c.status || got["activity"] != c.activity {
+			t.Errorf("%s %s: %v, want %s %q", c.event, c.stdin, got, c.status, c.activity)
 		}
 	}
 	// A Notification for any other reason -- Claude idle a minute after
@@ -74,8 +83,8 @@ func TestClaudeHooksSayWhatItDoes(t *testing.T) {
 	if m := hooks["Notification"][0].Matcher; strings.Contains(m, "idle") || m == "" {
 		t.Errorf("Notification matcher %q", m)
 	}
-	if m := hooks["PreToolUse"][0].Matcher; m != "AskUserQuestion" {
-		t.Errorf("PreToolUse matcher %q: every other tool is work, not a question", m)
+	if m := hooks["PreToolUse"][0].Matcher; m != "" {
+		t.Errorf("PreToolUse matcher %q: every tool says what Claude is at", m)
 	}
 }
 
@@ -96,6 +105,15 @@ and \ left'`)
 	sh(AgentStatusBin + ` working`)
 	if after, _ := os.Stat(p); !after.ModTime().Equal(before.ModTime()) {
 		t.Error("the same status was written again")
+	}
+	// The same status at another activity is a change the cards show.
+	sh(AgentStatusBin + ` working "" Edit`)
+	if got := readAgentStatus(t, home)["activity"]; got != "Edit" {
+		t.Errorf("activity %q, want Edit", got)
+	}
+	sh(AgentStatusBin + ` working`)
+	if got := readAgentStatus(t, home)["activity"]; got != "" {
+		t.Errorf("activity %q: a call without one clears it", got)
 	}
 	sh(AgentStatusBin + ` 'bl;ocked$(;'`)
 	if got := readAgentStatus(t, home)["status"]; got != "blocked" {
@@ -163,6 +181,11 @@ func TestParseStatusAgentSays(t *testing.T) {
 	}
 	if !strings.Contains(StatusScript(), "agent=$(cat "+AgentStatusFile) {
 		t.Error("StatusScript doesn't read the agent's status")
+	}
+	// What the agent is at comes with its status, for the Board's cards.
+	got, _ := ParseStatus("b", "dir=/w\nmux=tmux\nagent="+`{"status":"working","error":"","activity":"Edit","updated":"x"}`)
+	if got.Activity != "Edit" || got.Status != "working" {
+		t.Errorf("activity %q, status %q, want Edit, working", got.Activity, got.Status)
 	}
 }
 

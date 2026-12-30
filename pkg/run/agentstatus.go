@@ -43,17 +43,30 @@ const (
 // agentStatusScript is AgentStatusBin. It writes only a change, at once
 // (a temporary file moved over the old), and never prints: some of
 // Claude's hooks add what they print to its context.
+//
+// Beside the status, the file says what the agent is at this moment, in
+// a word (the Board's cards show it): the ACTIVITY argument, or for
+// `onctl-status tool`, run by Claude's PreToolUse hook, the name of the
+// tool in the hook's JSON on stdin. A call without an activity clears it:
+// each call says the whole.
 const agentStatusScript = `#!/bin/sh
-# onctl-status STATUS [ERROR]: what the agent on this box is doing, for
-# onctl's Board. Claude Code's hooks and OpenCode's onctl-status plugin
-# call it.
+# onctl-status STATUS [ERROR] [ACTIVITY]: what the agent on this box is
+# doing, for onctl's Board. Claude Code's hooks and OpenCode's onctl-status
+# plugin call it. onctl-status tool reads a PreToolUse hook's JSON on stdin:
+# working, with the tool's name as the activity; AskUserQuestion is blocked.
 f="$HOME/.boxctl/agent-status.json"
 s=$(printf %s "$1" | tr -cd 'a-z')
 e=$(printf %s "$2" | tr -d '"\\' | tr '\n\r\t' '   ' | cut -c1-300)
+a=$(printf %s "$3" | tr -cd 'A-Za-z_' | cut -c1-40)
+if [ "$s" = tool ]; then
+  a=$(grep -o '"tool_name": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/' | tr -cd 'A-Za-z_' | cut -c1-40)
+  s=working
+  if [ "$a" = AskUserQuestion ]; then s=blocked; a=; fi
+fi
 [ -n "$s" ] || exit 0
 mkdir -p "${f%/*}" 2>/dev/null
-if [ -z "$e" ] && grep -q "\"status\":\"$s\"" "$f" 2>/dev/null; then exit 0; fi
-printf '{"status":"%s","error":"%s","updated":"%s"}\n' "$s" "$e" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$f.tmp" 2>/dev/null && mv "$f.tmp" "$f" 2>/dev/null
+if [ -z "$e" ] && grep -q "\"status\":\"$s\",\"error\":\"\",\"activity\":\"$a\"" "$f" 2>/dev/null; then exit 0; fi
+printf '{"status":"%s","error":"%s","activity":"%s","updated":"%s"}\n' "$s" "$e" "$a" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$f.tmp" 2>/dev/null && mv "$f.tmp" "$f" 2>/dev/null
 exit 0
 `
 
@@ -104,14 +117,20 @@ const statusSocketDir = "/run/onctl"
 // and the status each one means. A Notification is matched to its kind:
 // the one Claude sends after a minute waiting for a prompt would turn its
 // done into blocked.
-var claudeStatusHooks = []struct{ event, matcher, status string }{
-	{"SessionStart", "", "idle"},
-	{"UserPromptSubmit", "", "working"},
-	{"PostToolUse", "", "working"},                                      // a permission given, or a question answered
-	{"PreToolUse", "AskUserQuestion", "blocked"},                        // a question for you
-	{"Notification", "permission_prompt|elicitation_dialog", "blocked"}, // a permission for you
-	{"Stop", "", "done"},                                                // its turn ended: your move
-	{"SessionEnd", "", "ended"},
+//
+// The activity is the word for what the model is at just then: thinking
+// once your prompt is in and again when a tool is done, the tool while it
+// runs (PreToolUse's status is the script's "tool": the tool's name from
+// the hook's stdin, and blocked for AskUserQuestion -- one hook, not two
+// racing over one tool). The other events leave it empty.
+var claudeStatusHooks = []struct{ event, matcher, status, activity string }{
+	{"SessionStart", "", "idle", ""},
+	{"UserPromptSubmit", "", "working", "thinking"},
+	{"PostToolUse", "", "working", "thinking"},                              // a permission given, or a question answered
+	{"PreToolUse", "", "tool", ""},                                          // a tool, or a question for you
+	{"Notification", "permission_prompt|elicitation_dialog", "blocked", ""}, // a permission for you
+	{"Stop", "", "done", ""},                                                // its turn ended: your move
+	{"SessionEnd", "", "ended", ""},
 }
 
 // ClaudeStatusHooks is the "hooks" value of the settings.json a box's
@@ -119,9 +138,13 @@ var claudeStatusHooks = []struct{ event, matcher, status string }{
 func ClaudeStatusHooks() json.RawMessage {
 	hooks := map[string][]any{}
 	for _, h := range claudeStatusHooks {
+		args := h.status
+		if h.activity != "" {
+			args += ` "" ` + h.activity
+		}
 		entry := map[string]any{"hooks": []any{map[string]any{
 			"type":    "command",
-			"command": fmt.Sprintf(`%s %s >/dev/null 2>&1 || true`, AgentStatusBin, h.status),
+			"command": fmt.Sprintf(`%s %s >/dev/null 2>&1 || true`, AgentStatusBin, args),
 		}}}
 		if h.matcher != "" {
 			entry["matcher"] = h.matcher
@@ -210,6 +233,17 @@ func agentSaid(raw string) string {
 	}
 	_ = json.Unmarshal([]byte(raw), &v)
 	return v.Updated
+}
+
+// agentActivity is the activity in AgentStatusFile's content raw -- the
+// word the agent's hooks wrote for what it is at (agentStatusScript) --
+// "" for none.
+func agentActivity(raw string) string {
+	var v struct {
+		Activity string `json:"activity"`
+	}
+	_ = json.Unmarshal([]byte(raw), &v)
+	return v.Activity
 }
 
 // agentStatus is the status in AgentStatusFile's content raw, "" for none:

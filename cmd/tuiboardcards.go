@@ -105,6 +105,9 @@ func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
 	} else if hasAgent {
 		agent = agentStyle.Render(agent)
 	}
+	if a := m.taskActivity(t); a != "" {
+		agent += k9s.dim.Render(" · " + a)
+	}
 	titleStyle := k9s.infoVal
 	if done {
 		titleStyle = k9s.dim
@@ -150,6 +153,47 @@ func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
 	}
 	lines = append(lines, " "+k9s.dim.Render(fit(strings.Join(details, " · "), inner-2)))
 	return boxed(border, inner, lines)
+}
+
+// taskActivity is what t's agent is at this moment, in a word after its
+// AGENT cell: thinking, or the tool it is using, as the hooks on its box
+// say (pkg/run/agentstatus.go). "" when the box says nothing, or the
+// task has no agent on the Board.
+func (m *tuiModel) taskActivity(t *board.Task) string {
+	if agent, _ := m.taskAgent(t); agent == "" {
+		return ""
+	}
+	r := findRun(m.runs, t.Box)
+	if r == nil {
+		return ""
+	}
+	return activityWord(r.Activity)
+}
+
+// activityWord is the card's word for what the box's hooks wrote as the
+// agent's activity: a word of the hooks' own (thinking) as it is, a Claude
+// Code tool's name as what it does, an MCP tool's as its server's name,
+// and any other tool's name in lower case.
+func activityWord(activity string) string {
+	switch activity {
+	case "Read", "Glob", "Grep", "LS", "NotebookRead":
+		return "reading"
+	case "Edit", "Write", "MultiEdit", "NotebookEdit":
+		return "editing"
+	case "Bash", "BashOutput", "KillShell":
+		return "running"
+	case "WebSearch", "WebFetch":
+		return "browsing"
+	case "Agent", "Task":
+		return "delegating"
+	case "TodoWrite", "EnterPlanMode", "ExitPlanMode":
+		return "planning"
+	}
+	if server, ok := strings.CutPrefix(activity, "mcp__"); ok {
+		server, _, _ = strings.Cut(server, "__")
+		return strings.ToLower(server)
+	}
+	return strings.ToLower(activity)
 }
 
 // spread is left and right at the two ends of a line w wide; left gives

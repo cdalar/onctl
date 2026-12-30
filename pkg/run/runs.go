@@ -55,6 +55,10 @@ type Run struct {
 	// last changed what it says it is doing, as the box wrote it.
 	Attached, OthersBusy bool
 	Said                 string
+	// Activity is what the agent is at just now, as its hooks wrote it
+	// (agentstatus.go): "thinking", or the name of the tool it is using;
+	// "" when it says nothing.
+	Activity string
 }
 
 // Waiting reports whether Claude needs you: herdr's blocked (asking for
@@ -163,6 +167,7 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		s.Attached = kv["tty"] != "" && kv["tty"] != "0"
 		s.OthersBusy = othersBusy(s.Mux, kv["herdr"], kv["sessions"])
 		s.Said = agentSaid(kv["agent"])
+		s.Activity = agentActivity(kv["agent"])
 		s.Title = sessionTitle(kv["title"])
 	}()
 	s = Run{Box: box, Dir: kv["dir"], Branch: kv["branch"], Mux: kv["mux"], PR: kv["pr"], Repo: originRepo(kv["origin"])}
