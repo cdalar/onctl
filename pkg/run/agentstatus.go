@@ -159,7 +159,10 @@ func ClaudeStatusHooks() json.RawMessage {
 }
 
 // openCodeStatusPluginJS is the OpenCode plugin: it follows OpenCode's
-// event stream and runs AgentStatusBin as Claude's hooks do.
+// event stream and runs AgentStatusBin as Claude's hooks do. The
+// activity comes from OpenCode's tool hooks (ctx.tool.hook), the way
+// Claude's PreToolUse and PostToolUse hooks give it: the tool's name
+// while it runs, thinking once it is done.
 const openCodeStatusPluginJS = `// onctl-status: what OpenCode is doing on this box, for onctl's Board.
 // It runs ~/.boxctl/bin/onctl-status, as Claude Code's hooks do.
 import { execFile } from "node:child_process"
@@ -187,18 +190,35 @@ export function statusOf(type) {
   return ""
 }
 
+// say runs onctl-status: the status, and the activity -- thinking when the
+// model is at it, the tool's name while a tool runs, "" for none.
+function say(status, activity = "") {
+  if (status === "failed") execFile(bin, ["done", "the run failed"], () => {})
+  else if (status === "working") execFile(bin, [status, "", activity], () => {})
+  else if (status) execFile(bin, [status], () => {})
+}
+
 export default {
   id: "onctl-status",
   async setup(ctx) {
     const controller = new AbortController()
     ;(async () => {
       for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-        const status = statusOf(event.type)
-        if (status === "failed") execFile(bin, ["done", "the run failed"], () => {})
-        else if (status) execFile(bin, [status], () => {})
+        say(statusOf(event.type), "thinking")
       }
     })().catch(() => {})
-    return () => controller.abort()
+    // Tool hooks are newer than the event stream: an OpenCode without
+    // them still says its status, without what it is at.
+    const hooks = ctx.tool?.hook
+      ? await Promise.all([
+          ctx.tool.hook("execute.before", (e) => say("working", e.tool || "")),
+          ctx.tool.hook("execute.after", () => say("working", "thinking")),
+        ])
+      : []
+    return () => {
+      controller.abort()
+      for (const h of hooks) typeof h === "function" ? h() : h?.dispose?.()
+    }
   },
 }
 `

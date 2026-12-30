@@ -47,7 +47,8 @@ func TestTUIBoardCardsShowWhatARowCuts(t *testing.T) {
 // activityWord turns what the box's hooks wrote -- their own word, or a
 // tool's name -- into the one or two words a card has room for: a tool
 // as what it does, an MCP tool as its server, so the word means something
-// to someone who doesn't know Claude's tools by name.
+// to someone who doesn't know Claude's tools by name. OpenCode names the
+// same tools in lower case, and gets the same words.
 func TestActivityWord(t *testing.T) {
 	for raw, want := range map[string]string{
 		"":                       "",
@@ -62,6 +63,11 @@ func TestActivityWord(t *testing.T) {
 		"TodoWrite":              "planning",
 		"mcp__github__create_pr": "github",
 		"Skill":                  "skill",
+		"bash":                   "running", // OpenCode's
+		"edit":                   "editing",
+		"glob":                   "reading",
+		"webfetch":               "browsing",
+		"task":                   "delegating",
 	} {
 		assert.Equal(t, want, activityWord(raw), raw)
 	}
