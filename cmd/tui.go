@@ -866,6 +866,10 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.refresh()
 
+	case tuiChildLineMsg:
+		// A start's progress, as far as it has got.
+		return m, tea.Batch(m.say("%s: %s", msg.name, msg.line), msg.next)
+
 	case tuiClaudeDoneMsg:
 		if msg.item != 0 {
 			// A task's start: back to todo when its box never got made.

@@ -259,7 +259,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 
 	m.top().selected = "1"
 	m, cmd := press(t, m, "r")
-	require.NotNil(t, cmd, "onctl agent, in the foreground")
+	require.NotNil(t, cmd, "onctl agent, behind the screen")
 	assert.Equal(t, boardView, m.top().view, "r asks nothing")
 	assert.False(t, m.flashErr, m.flash)
 	task := loadTasks(t, path)[0]
@@ -877,7 +877,7 @@ func TestTUIBoardOpenAsksTheImage(t *testing.T) {
 
 	m.top().selected = "ubuntu-24.04"
 	m, cmd = press(t, m, "enter")
-	require.NotNil(t, cmd, "onctl agent, in the foreground")
+	require.NotNil(t, cmd, "onctl agent, behind the screen")
 	assert.Equal(t, boardView, m.top().view)
 	assert.Equal(t, board.Doing, loadTasks(t, path)[0].State)
 	assert.Equal(t, "debian-12", agentFileSettings()["hetznerImage"], "the default stays")
@@ -930,7 +930,7 @@ func TestTUIBoardOpenAfterItsBoxIsDeleted(t *testing.T) {
 
 	m, cmd = press(t, m, "enter") // the default image
 	require.Nil(t, m.dialog, "no error: the box it had is gone")
-	require.NotNil(t, cmd, "onctl agent, in the foreground")
+	require.NotNil(t, cmd, "onctl agent, behind the screen")
 	assert.Equal(t, boardView, m.top().view)
 	got := loadTasks(t, path)[0]
 	assert.Equal(t, board.Doing, got.State)
@@ -1046,4 +1046,54 @@ func TestTUIBoardMarksAndColours(t *testing.T) {
 	assert.Contains(t, m.taskCard(m.boardTask("3"), false)[0], in(working, "╭"))
 	assert.Contains(t, m.taskCard(m.boardTask("4"), false)[0], in(k9s.dim, "╭"))
 	assert.Contains(t, m.taskCard(m.boardTask("2"), true)[0], in(selectedBorder, "╭"), "the selected card's is the selection's")
+}
+
+// r starts a task's agent and leaves it, so there is nothing for the
+// terminal to show but progress: the tui stays on the screen, "starting
+// #N" turns in the header, each line of the start's progress shows on the
+// crumbs line as it comes, and the end of the start takes it all down.
+// (Attaching to an agent is different: that needs the terminal.)
+func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo})
+	withCloudProvider(t, "hetzner")
+	reg := t.TempDir()
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
+	m := openBoard(t)
+
+	m.top().selected = "1"
+	m, cmd := press(t, m, "r")
+	require.NotNil(t, cmd)
+	assert.Equal(t, "start", m.pending["#1"], "the header's spinner is for it")
+	assert.Contains(t, m.View(), "starting #1")
+	assert.Equal(t, "starting #1...", m.flash)
+	assert.False(t, m.flashErr)
+
+	next, more := m.Update(tuiChildLineMsg{name: "#1", line: "Creating r-fix-1a2b on hetzner (debian-12, cx22)...", next: func() tea.Msg { return nil }})
+	m = next.(tuiModel)
+	require.NotNil(t, more, "the next line is read")
+	assert.Equal(t, "#1: Creating r-fix-1a2b on hetzner (debian-12, cx22)...", m.flash)
+	assert.Equal(t, "start", m.pending["#1"], "still starting")
+
+	next, more = m.Update(tuiClaudeDoneMsg{repo: "#1", box: "r-fix-1a2b", item: 1, err: errors.New("exit status 1"), stderr: "Creating r-fix-1a2b...\nError: no quota"})
+	m = deliver(t, next.(tuiModel), more)
+	assert.NotContains(t, m.pending, "#1", "the start is over")
+	assert.True(t, m.flashErr)
+	assert.Contains(t, m.flash, "no quota")
+}
+
+// enter on a task whose agent is running attaches: that needs the
+// terminal, so the screen is left for it, and nothing is pending.
+func TestTUIBoardAttachLeavesTheScreen(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	fakeRunBox(t)
+	seedBoard(t, &board.Task{ID: 1, Repo: "acme/web", Task: "t", State: board.Doing, Box: "web"})
+	withRuns(t, boxrun.Run{Box: "web", Repo: "acme/web", Mux: "herdr"})
+	m := openBoard(t)
+	m.top().selected = "1"
+	m, cmd := press(t, m, "enter")
+	require.NotNil(t, cmd)
+	assert.Empty(t, m.pending)
+	assert.NotContains(t, m.View(), "starting")
 }
