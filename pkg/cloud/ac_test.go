@@ -565,9 +565,18 @@ func TestAC_StatusSocket(t *testing.T) {
 	f := &fakeACRunner{ipAfterLists: 1}
 	p := newTestAC(t, f)
 	p.Config.SocketDir = filepath.Join(dir, "ac")
+	// A socket a `container` that went down left at the path, which
+	// `container run` would refuse to publish over.
+	sock := filepath.Join(dir, "ac", "sb1.sock")
+	require.NoError(t, os.MkdirAll(filepath.Dir(sock), 0o700))
+	stale, err := net.Listen("unix", sock)
+	require.NoError(t, err)
+	stale.(*net.UnixListener).SetUnlinkOnClose(false)
+	require.NoError(t, stale.Close())
 	_, err = p.Deploy(Vm{Name: "sb1"})
 	require.NoError(t, err)
-	sock := filepath.Join(dir, "ac", "sb1.sock")
+	_, err = os.Lstat(sock)
+	assert.True(t, os.IsNotExist(err), "the stale socket is out of container's way")
 	args := f.callsTo("run")[0]
 	assert.Equal(t, sock+":"+ACStatusSocket, argAfter(args, "--publish-socket"))
 	assert.Equal(t, []string{"-c", acBootstrap}, args[len(args)-2:], "sh's arguments still come last")
