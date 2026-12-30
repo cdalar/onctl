@@ -48,13 +48,77 @@ var boardView = &tableView{
 			if !boardShows(m.boardOnly, t, agent) {
 				continue
 			}
-			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, cells: []string{
+			colours := map[int]string{3: string(t.State)}
+			if t.PR != "" {
+				colours[6] = "pr"
+			}
+			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, colours: colours, dim: t.State == board.Done, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
-				string(t.State), orDash(agent), orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness),
+				stateCell(t.State), orDash(agentCell(agent, colour)), orDash(t.Box), orDash(prLabel(t.PR)), orDash(t.Harness),
 			}})
 		}
 		return rows
 	},
+}
+
+// The Board is read by its marks and colours before its words: a mark
+// for where the task is, and one for what its agent is at. One mark, ▲,
+// is every agent that waits for you, whichever way.
+var stateIcons = map[board.State]string{board.Todo: "○", board.Doing: "◐", board.Done: "✔"}
+
+const waitingIcon = "▲"
+
+// stateCell is a task's STATE cell: its mark, then the word.
+func stateCell(s board.State) string {
+	if icon := stateIcons[s]; icon != "" {
+		return icon + " " + string(s)
+	}
+	return string(s)
+}
+
+// agentCell is the AGENT cell for taskAgent's words and colour: a mark
+// before them -- ● at work, ▲ waiting for you, ‖ paused or stopped, ✘
+// gone or never started, ! out of reach -- and "" for no agent.
+func agentCell(agent, colour string) string {
+	icon := "!"
+	switch {
+	case agent == "":
+		return ""
+	case agent == agentAsks || agent == agentYourTurn:
+		icon = waitingIcon
+	case colour == "running":
+		icon = "●"
+	case colour == "paused":
+		icon = "‖"
+	case colour == "dead":
+		icon = "✘"
+	}
+	return icon + " " + agent
+}
+
+// boardTally is the Board's title after its count: how many tasks are in
+// each state and how many agents wait for you, by their marks and in
+// their colours, whatever the filters show. The states with none are
+// left out.
+func (m *tuiModel) boardTally() string {
+	counts := map[board.State]int{}
+	waiting := 0
+	for _, t := range m.tasks {
+		counts[t.State]++
+		if agent, _ := m.taskAgent(t); agent == agentAsks || agent == agentYourTurn {
+			waiting++
+		}
+	}
+	var out string
+	for _, s := range []board.State{board.Todo, board.Doing, board.Done} {
+		if counts[s] > 0 {
+			out += " " + k9s.state[string(s)].Render(fmt.Sprintf("%s %d", stateIcons[s], counts[s]))
+		}
+	}
+	if waiting > 0 {
+		out += " " + k9s.state["blocked"].Render(fmt.Sprintf("%s %d", waitingIcon, waiting))
+	}
+	return out
 }
 
 // boardFilters are the Board's number keys: each lists only the tasks in
