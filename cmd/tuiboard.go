@@ -41,7 +41,7 @@ var boardView = &tableView{
 	columns:  []string{"ID", "TASK", "REPO", "STATE", "AGENT", "BOX", "PR", "HARNESS"},
 	stateCol: 4,
 	empty:    "Nothing on the board. Press n to add a task.",
-	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
+	hotkeys:  []hotkey{{"enter", "open"}, {"d", "describe"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		unasked := unaskedHarness()
@@ -418,7 +418,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		t = m.boardTask(r.key)
 	}
 	switch key {
-	case "enter", "r", "ctrl+r", "o", "h", "l", "ctrl+d":
+	case "enter", "d", "r", "ctrl+r", "o", "h", "l", "ctrl+d":
 		if t == nil {
 			return m, nil, true
 		}
@@ -428,12 +428,15 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	// A task that is on its way to a box is left alone until it is there:
 	// enter then would start a second agent on a box that is half made,
 	// and hand it the terminal until the box answers.
-	if doing, _, busy := m.taskPending(t); busy && key != "o" && key != "l" {
+	if doing, _, busy := m.taskPending(t); busy && key != "o" && key != "l" && key != "d" {
 		return m, m.say("#%d is %s: wait for that to end", t.ID, doing), true
 	}
 	switch key {
 	case "enter":
 		next, cmd = m.openTask(*t)
+		return next, cmd, true
+	case "d":
+		next, cmd = m.openTaskDetails(*t)
 		return next, cmd, true
 	case "r":
 		next, cmd = m.startTaskNow(*t)

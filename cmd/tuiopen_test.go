@@ -112,8 +112,8 @@ func TestTUINoCtrlT(t *testing.T) {
 // run on one table, retry on the next and resume on a third. Every
 // view's hotkeys -- the header and ? read them -- are held to rowKeys;
 // a new view giving an existing key another meaning fails here. enter
-// is each view's own; d (describe) is the VMs' only, where enter is the
-// shell.
+// is each view's own: the shell on VMs, the task's agent on the Board,
+// which is why both have d for a row's details.
 func TestTUIOneSetOfKeys(t *testing.T) {
 	for _, v := range append(tuiViews, providersView) {
 		seen := map[string]bool{}
@@ -122,8 +122,6 @@ func TestTUIOneSetOfKeys(t *testing.T) {
 			seen[h.key] = true
 			switch {
 			case h.key == "enter":
-			case h.key == "d" && v != vmsView:
-				t.Errorf("%s: d is the VMs' describe only; enter opens a row's details", v.name)
 			default:
 				want, ok := rowKeys[h.key]
 				if !ok {

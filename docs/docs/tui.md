@@ -1,3 +1,4 @@
+| `d` | describe | the task's details: the whole of its text, and what the Board knows of it | the VM |
 ---
 sidebar_position: 3
 ---
@@ -70,7 +71,8 @@ A key on a row means the same thing in every table, or nothing there:
 | `v` | cards | a card per task, or the rows again | |
 | `0`-`4` | state | only the tasks in one state | |
 
-`d` describes a VM (on VMs `enter` is the shell). Everywhere: `/` filters,
+`d` describes a row where `enter` does something else: the shell on VMs,
+the task's agent on the Board. Everywhere: `/` filters,
 `:` goes to a table, `?` is help, `R` refreshes, `esc` goes back, `q` quits.
 Settings can have an `fc` host restart its dead VMs whenever it boots.
 
@@ -196,6 +198,13 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   is still at work waits. A task done before onctl kept the time counts
   from when the Board first sees it. `enter` on the task afterwards makes
   a new box that carries on with the conversation.
+
+  `d` shows a task's details: the whole of its text, which a row cuts
+  off, with its repo, state (and when it got done), what its agent says,
+  its box, pull request, harness, the agent, LLM and model it was started
+  again with, when it was added, and whether its conversation is kept
+  here. The page follows the Board, so the agent's word changes as the
+  row's does; `esc` comes back.
 
   `l` shows a task's log: its conversation as kept on this machine, under
   `~/.onctl/conversations/<box>/` -- what you said, what the agent said,
