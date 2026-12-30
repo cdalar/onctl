@@ -159,5 +159,15 @@ func (m tuiModel) movedTask(msg tuiHarnessMovedMsg) (tea.Model, tea.Cmd) {
 		m.saved = map[string]string{}
 	}
 	m.saved[msg.box] = savedConversation(msg.box)
-	return m.startNewTask(*t, "")
+	return m.startNewTaskTold(*t, "", movedTaskPrompt(t.Harness))
+}
+
+// movedTaskPrompt is what the agent of a task moved under harness rules
+// is told on its new box. Without it the agent, cut off in the middle of
+// a turn, waits there to be spoken to, and the task stops.
+func movedTaskPrompt(rules string) string {
+	return "This task was moved to a new box, to work under another harness (" + harnessWord(rules) + "). " +
+		"Your rules may have changed with it: go by the ones you have now. " +
+		"The box you were on is deleted, so the commands that were running in the background there are gone, and so is what wasn't pushed. " +
+		"Look at where things stand, then carry on with the task from where you were."
 }
