@@ -322,6 +322,9 @@ type page struct {
 	vm     string   // pageText: the VM it describes, "" when not about one
 	lines  []string // pageText
 	scroll int
+	// tail: the page opens at its end and stays there as lines are added
+	// to it (a task's log).
+	tail bool
 	// refresh regenerates lines from the model's data after a refresh
 	// (describe/json pages); nil for fixed text.
 	refresh func(m *tuiModel) []string
@@ -411,6 +414,7 @@ type tuiModel struct {
 	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
 	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
 	prChecked   map[int]time.Time // of tasks, when GitHub was last asked for its pull request (tuiboardpr.go)
+	doneDeleted map[string]bool   // the boxes of done tasks deleted this run, or tried (tuiboarddone.go)
 	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
 	spin        bspinner.Model
 	spinning    bool
@@ -464,6 +468,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		command:      cmd,
 		task:         task,
 		pending:      map[string]string{},
+		doneDeleted:  map[string]bool{},
 		marked:       map[string]bool{},
 		spin:         sp,
 	}
@@ -789,20 +794,17 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotProjects(msg.projects)
 		case "runs":
 			m.gotRuns(msg.runs)
-			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs())
+			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs(), m.deleteDoneBoxes())
 		case "board":
 			m.tasks, m.saved = msg.tasks, msg.saved
-			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs())
+			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs(), m.deleteDoneBoxes())
 		}
-		// A describe/json page follows its VM.
-		for i := range m.pages {
-			if p := &m.pages[i]; p.kind == pageText && p.refresh != nil {
-				if lines := p.refresh(&m); lines != nil {
-					p.lines = lines
-				}
-			}
-		}
+		m.refreshPages()
 		return m, cmd
+
+	case tuiCopiedMsg:
+		m.refreshPages() // the log has what the box said since
+		return m, nil
 
 	case tuiActionMsg:
 		delete(m.pending, msg.name)
@@ -1155,4 +1157,26 @@ func pastTense(verb string) string {
 		return "destroyed"
 	}
 	return verb + "ed"
+}
+
+// refreshPages regenerates the text pages that follow something -- a VM
+// described, a task's log -- from the model's data after a refresh. A
+// page that is tailed stays at its end when lines are added to it.
+func (m *tuiModel) refreshPages() {
+	h := m.tableHeight()
+	for i := range m.pages {
+		p := &m.pages[i]
+		if p.kind != pageText || p.refresh == nil {
+			continue
+		}
+		lines := p.refresh(m)
+		if lines == nil {
+			continue
+		}
+		atEnd := p.scroll >= max(len(p.lines)-h, 0)
+		p.lines = lines
+		if p.tail && atEnd {
+			p.scroll = max(len(lines)-h, 0)
+		}
+	}
 }

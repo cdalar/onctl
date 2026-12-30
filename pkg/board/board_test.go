@@ -3,6 +3,7 @@ package board
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -67,4 +68,31 @@ func TestLoadReadsWorkingAsDoing(t *testing.T) {
 	f, err := Load(path)
 	require.NoError(t, err)
 	assert.Equal(t, Doing, f.Get(1).State)
+}
+
+// A task is done since a time, which is when its box's days are counted
+// from: Finish writes it, and the file keeps it. A done task opened
+// again (its agent asked for more, a restart) isn't done since anything,
+// so the write clears it, whichever way the state was changed.
+func TestDoneSince(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.json")
+	now := time.Date(2026, 12, 30, 18, 0, 0, 0, time.UTC)
+	require.NoError(t, Update(path, func(f *File) error {
+		f.Add("o/a", "a", now).Finish(now)
+		f.Add("o/b", "b", now)
+		return nil
+	}))
+	f, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, Done, f.Get(1).State)
+	assert.True(t, f.Get(1).Done.Equal(now), "done since Finish's time")
+	assert.True(t, f.Get(2).Done.IsZero())
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(data), `"done":`), "a task that isn't done has no done time in the file")
+
+	require.NoError(t, Change(path, 1, func(t *Task) { t.State = Doing }))
+	f, err = Load(path)
+	require.NoError(t, err)
+	assert.True(t, f.Get(1).Done.IsZero(), "opened again: the time is cleared")
 }

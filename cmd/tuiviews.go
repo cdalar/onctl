@@ -64,6 +64,7 @@ var rowKeys = map[string]string{
 	"u":      "use",
 	"p":      "pause/resume",
 	"o":      "open PR",
+	"l":      "log",     // Board only: a task's conversation, as kept here
 	"h":      "harness", // Board only: a task's own
 	"r":      "start",   // Board only: a task's agent, without going to it
 	"v":      "cards",   // Board only: a card per task, or the rows again

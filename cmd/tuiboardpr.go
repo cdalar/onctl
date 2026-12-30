@@ -122,6 +122,9 @@ func (m *tuiModel) followPRs() tea.Cmd {
 			if err := board.Change(boardPath(), c.id, func(t *board.Task) {
 				if t.Box == c.box && t.State == c.state { // not started again, or marked by hand, meanwhile
 					t.PR, t.State = pr.url, state
+					if state == board.Done {
+						t.Finish(time.Now())
+					}
 				}
 			}); err != nil {
 				return tuiFlashMsg{text: fmt.Sprintf("writing #%d's pull request on the Board: %v", c.id, err), isErr: true}
@@ -151,7 +154,7 @@ func (m *tuiModel) recordTaskDone() tea.Cmd {
 		if t.Box == "" || t.State != board.Doing || r == nil || !r.TaskDone || r.Status == "working" {
 			continue
 		}
-		t.State = board.Done // the Board's copy too, so the next poll doesn't write it again
+		t.Finish(time.Now()) // the Board's copy too, so the next poll doesn't write it again
 		todo = append(todo, said{t.ID, t.Box})
 	}
 	if len(todo) == 0 {
@@ -161,7 +164,7 @@ func (m *tuiModel) recordTaskDone() tea.Cmd {
 		for _, s := range todo {
 			if err := board.Change(boardPath(), s.id, func(t *board.Task) {
 				if t.Box == s.box && t.State == board.Doing {
-					t.State = board.Done
+					t.Finish(time.Now())
 				}
 			}); err != nil {
 				return tuiFlashMsg{text: fmt.Sprintf("marking #%d done on the Board: %v", s.id, err), isErr: true}

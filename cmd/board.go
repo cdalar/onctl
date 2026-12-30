@@ -407,14 +407,14 @@ func sizeArgs(size string) []string {
 
 var boardDoneCmd = &cobra.Command{
 	Use:   "done <id>",
-	Short: "Mark a task done (its box stays: onctl destroy deletes it)",
+	Short: "Mark a task done (the tui deletes its box 30 minutes later, its conversation kept)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := boardID(args[0])
 		if err != nil {
 			return err
 		}
-		if err := board.Change(boardPath(), id, func(t *board.Task) { t.State = board.Done }); err != nil {
+		if err := board.Change(boardPath(), id, func(t *board.Task) { t.Finish(time.Now()) }); err != nil {
 			return err
 		}
 		fmt.Printf("#%d is done.\n", id)
