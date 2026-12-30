@@ -45,6 +45,10 @@ type tableView struct {
 	// ownFilter: rows applies the / filter itself (:vms keeps a
 	// group's heading over the repositories that match).
 	ownFilter bool
+	// lastVaries: the last column is only shown when its cells differ
+	// from row to row (the Board's HARNESS: it tells the tasks apart, and
+	// says nothing when every task works under the same harness).
+	lastVaries bool
 }
 
 // commonHotkeys apply in every table view.

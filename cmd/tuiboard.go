@@ -35,13 +35,14 @@ import (
 const boardTaskWidth = 50
 
 var boardView = &tableView{
-	name:     "board",
-	title:    "Board",
-	resource: "board",
-	columns:  []string{"ID", "TASK", "REPO", "STATE", "AGENT", "BOX", "PR", "HARNESS"},
-	stateCol: 4,
-	empty:    "Nothing on the board. Press n to add a task.",
-	hotkeys:  []hotkey{{"enter", "open"}, {"d", "describe"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
+	name:       "board",
+	title:      "Board",
+	resource:   "board",
+	columns:    []string{"ID", "TASK", "REPO", "STATE", "AGENT", "BOX", "PR", "HARNESS"},
+	stateCol:   4,
+	lastVaries: true,
+	empty:      "Nothing on the board. Press n to add a task.",
+	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		unasked := unaskedHarness()
