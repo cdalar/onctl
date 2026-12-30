@@ -887,6 +887,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.say("claude on %s ended", msg.repo), m.refresh())
 
+	case tuiHarnessCheckMsg:
+		return m.askMoveTask(msg)
+
+	case tuiHarnessMovedMsg:
+		return m.movedTask(msg)
+
 	case tuiCatalogMsg:
 		if m.create != nil {
 			m.create.setCatalog(msg)

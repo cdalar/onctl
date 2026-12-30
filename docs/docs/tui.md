@@ -210,6 +210,18 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   ✔ 1 ▲ 1` -- whatever a filter hides, and on the cards the border is the
   agent's colour, so the ones that wait for you stand out.
 
+  `h` gives a task a harness of its own, in place of Settings' Harness,
+  picked from a list: yours, the harness repository's (`onctl harness ls`
+  lists them), `none`, or one typed in. A task that hasn't
+  started starts under it. An agent starts under its harness, so a task
+  that has started gets a new one by moving: its conversation is copied to
+  this machine, its box is deleted, and a new box is made under the new
+  harness, where the agent carries on with the conversation. Before
+  anything is deleted the Board says what on the box isn't pushed -- that
+  goes with the box -- and asks. A task whose conversation can't be kept
+  (OpenCode's, or a box that can't be reached and was never copied from)
+  isn't moved. The new box is made from the default image and size.
+
   The number keys list only some of the tasks: `1` those that are `todo`,
   `2` `doing`, `3` `done`, and `4` those whose agent waits for you (`asking
   you` or `your turn`). The table's title says which (`Board<doing>`). The

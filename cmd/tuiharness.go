@@ -2,20 +2,19 @@ package cmd
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"time"
 
-	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/harness"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 // The harness pick, where the harnesses are listed (`onctl harness ls`):
-// enter on Settings' Harness, which it sets, and h on a Board task with
-// no box (harnessFor), whose agent alone works under the one picked. The
-// default, none, a name typed in, then yours and the harness
-// repository's, the one in use marked; enter picks the row's.
+// enter on Settings' Harness, which it sets, and h on a Board task
+// (harnessFor), whose agent alone gets the one picked (setTaskHarness:
+// when it starts, or by moving to a new box). The default, none, a name
+// typed in, then yours and the harness repository's, the one in use
+// marked; enter picks the row's.
 
 // The harness pick's rows that aren't one of the listed harnesses.
 const (
@@ -102,8 +101,12 @@ func (m tuiModel) openHarnessPick(item int) (tea.Model, tea.Cmd) {
 	m.push(page{kind: pageTable, view: harnessPickView})
 	m.filter.SetValue("")
 	cmds := []tea.Cmd{m.list("harnesses"), m.spinIfBusy()}
-	if item != 0 {
-		cmds = append(cmds, m.say("which harness does #%d's agent work under? enter on default takes Settings'; esc cancels", item))
+	if t := m.boardTask(strconv.Itoa(item)); t != nil {
+		said := "which harness does #%d's agent work under? enter on default takes Settings'; esc cancels"
+		if t.Box != "" {
+			said = "which harness does #%d move to a new box under? enter on default takes Settings'; esc cancels"
+		}
+		cmds = append(cmds, m.say(said, item))
 	}
 	return m, tea.Batch(cmds...)
 }
@@ -137,7 +140,8 @@ func (m tuiModel) pickHarness(key string) (tea.Model, tea.Cmd) {
 		}
 	}
 	if forTask {
-		return m.saveTaskHarness(m.harnessFor, key)
+		m.closeHarnessPick()
+		return m.setTaskHarness(m.harnessFor, key)
 	}
 	return m.saveHarnessSetting(key)
 }
@@ -160,23 +164,13 @@ func (m tuiModel) askTaskHarness(item int) (tea.Model, tea.Cmd) {
 	if t == nil {
 		return m, m.fail("#%d isn't on the Board any more", item)
 	}
-	next, cmd := m.askText(taskForRules, strconv.Itoa(item), "The harness for this task's agent: none, pr-only, pr-merge, another's name or a directory (empty: Settings' Harness)")
+	ask := "The harness for this task's agent: none, pr-only, pr-merge, another's name or a directory (empty: Settings' Harness)"
+	if t.Box != "" {
+		ask += ". It has started, so it moves to a new box under it, with its conversation"
+	}
+	next, cmd := m.askText(taskForRules, strconv.Itoa(item), ask)
 	nm := next.(tuiModel)
 	nm.task.SetValue(t.Harness)
 	nm.task.CursorEnd()
 	return nm, cmd
-}
-
-// saveTaskHarness writes the Board task item's own harness into the
-// file: "" for Settings'.
-func (m tuiModel) saveTaskHarness(item int, value string) (tea.Model, tea.Cmd) {
-	m.closeHarnessPick()
-	return m, m.boardAct(item, "harness", func(f *board.File) error {
-		t := f.Get(item)
-		if t == nil {
-			return fmt.Errorf("no task #%d on the Board", item)
-		}
-		t.Harness = value
-		return nil
-	})
 }

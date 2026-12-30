@@ -387,9 +387,6 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		next, cmd = m.openRestart(*t)
 		return next, cmd, true
 	case "h":
-		if t.Box != "" {
-			return m, m.fail("#%d has its box already: its agent got its harness when it started", t.ID), true
-		}
 		next, cmd = m.openHarnessPick(t.ID)
 		return next, cmd, true
 	case "o":

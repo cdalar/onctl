@@ -103,7 +103,8 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if m.taskFor == taskForRules {
 			id, _ := strconv.Atoi(m.taskRepo)
-			return m.saveTaskHarness(id, task)
+			m.closeHarnessPick()
+			return m.setTaskHarness(id, task)
 		}
 		return m.addTask(m.taskRepo, task)
 	}
