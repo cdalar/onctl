@@ -109,3 +109,25 @@ func TestPolledRuns(t *testing.T) {
 		assert.NotEmpty(t, runs[1].Err)
 	}
 }
+
+// A box of ours that answers but holds no project -- onctl agent was cut
+// off while making it, before the clone -- is a run whose agent never
+// started, not nothing: left out, the Board would take it for a box with
+// a conversation to continue and start its agent with no task.
+func TestPolledRunsBoxWithNoProject(t *testing.T) {
+	bin := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\n[ \"$1\" = -O ] && exit 0\nexit 0\n"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+	connect, _ := connecting()
+	p := &Polled{
+		Boxes: func(context.Context) ([]run.BoxInfo, error) {
+			return []run.BoxInfo{{Name: "new", State: "running"}}, nil
+		},
+		Ours:    func(string) (string, bool) { return "acme/new", true },
+		Connect: connect,
+	}
+	runs, err := p.List(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []run.Run{{Box: "new", Repo: "acme/new", Status: run.NotStarted}}, runs)
+}
