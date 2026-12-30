@@ -387,10 +387,11 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		next, cmd = m.openRestart(*t)
 		return next, cmd, true
 	case "h":
+		ask := "The harness for this task's agent: none, pr-only, pr-merge, another's name or a directory (empty: Settings' Harness)"
 		if t.Box != "" {
-			return m, m.fail("#%d has its box already: its agent got its harness when it started", t.ID), true
+			ask += ". It has started, so it moves to a new box under it, with its conversation"
 		}
-		next, cmd = m.askText(taskForRules, strconv.Itoa(t.ID), "The harness for this task's agent: none, pr-only, pr-merge, another's name or a directory (empty: Settings' Harness)")
+		next, cmd = m.askText(taskForRules, strconv.Itoa(t.ID), ask)
 		nm := next.(tuiModel)
 		nm.task.SetValue(t.Harness)
 		nm.task.CursorEnd()
