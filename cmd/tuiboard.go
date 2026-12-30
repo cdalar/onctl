@@ -373,6 +373,16 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	default:
 		return m, nil, false
 	}
+	// A task that is on its way to a box is left alone until it is there:
+	// enter then would start a second agent on a box that is half made,
+	// and hand it the terminal until the box answers.
+	if verb, busy := m.pending[fmt.Sprintf("#%d", t.ID)]; busy && key != "o" {
+		doing := map[string]string{"start": "starting", "move": "moving to a new box", "check": "being looked at"}[verb]
+		if doing == "" {
+			doing = "busy"
+		}
+		return m, m.say("#%d is %s: wait for that to end", t.ID, doing), true
+	}
 	switch key {
 	case "enter":
 		next, cmd = m.openTask(*t)
