@@ -297,7 +297,7 @@ var settingGroups = []settingGroup{
 				return cloudProvider, providerSource()
 			},
 			change: func(m tuiModel) (tea.Model, tea.Cmd) {
-				// Over Settings, so esc comes back to them, not Home.
+				// Over Settings, so esc comes back to them, not the Board.
 				m.push(page{kind: pageTable, view: providersView})
 				return m, nil
 			}},
@@ -712,7 +712,7 @@ func (m *tuiModel) openSettings() tea.Cmd {
 	return m.list(settingsView.resource)
 }
 
-// Settings are drawn as Home's tiles are: a box per group, laid out in
+// Settings are drawn as the Board's cards are: a box per group, laid out in
 // columns as the width allows, the arrows moving across them.
 const (
 	settingsBoxMin = 80 // a box's narrowest, borders included: room for a value and where it is from

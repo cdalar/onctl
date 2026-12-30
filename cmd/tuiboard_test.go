@@ -111,7 +111,6 @@ func TestTUIBoardShowsTheFile(t *testing.T) {
 	assert.Equal(t, []string{"2", "bump Go", "o/r", "doing", "asking you", "r-bump", "#5", "-"}, rows[1].cells)
 	assert.Equal(t, []string{"doing", "box gone: enter starts a new one"}, rows[2].cells[3:5])
 	assert.Equal(t, []string{"done", "-"}, rows[3].cells[3:5], "a done task's agent isn't the Board's business")
-	assert.Equal(t, "3 tasks, 1 waiting", m.tileCount(homeTile{view: boardView}), "done isn't counted")
 	assert.NotContains(t, m.View(), "NEEDS YOU", "no groups")
 
 	m.filter.SetValue("docs")
@@ -182,7 +181,7 @@ func TestTUIBoardNew(t *testing.T) {
 	m = deliver(t, m, cmd)
 
 	assert.Equal(t, boardView, m.top().view, "back on the Board")
-	assert.Len(t, m.pages, 2, "the pick is gone: esc goes Home, not back to it")
+	assert.Len(t, m.pages, 1, "the pick is gone: esc stays on the Board, not back to it")
 	assert.Empty(t, m.filter.Value(), "the pick's filter doesn't filter the Board")
 	assert.Contains(t, m.flash, "added #1 on o/r")
 	tasks := loadTasks(t, path)

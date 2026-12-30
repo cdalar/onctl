@@ -1,0 +1,154 @@
+package cmd
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/cdalar/onctl/pkg/board"
+	"github.com/charmbracelet/lipgloss"
+)
+
+// The Board's other layout, which v switches to and back: a card per
+// task instead of a row, with room for what a row cuts off -- the whole
+// title, the task's text under it, its repo, pull request, box and
+// harness. The cards are the table's rows, in its order and under its
+// filter, so every key on a task does what it does on a row; the arrows
+// move across them as well as down.
+
+// Card geometry: boardCardW/boardCardH include the card's own border.
+const (
+	boardCardW   = 48
+	boardCardH   = 8
+	boardCardGap = 2
+)
+
+// boardCols is how many cards fit across the box (its borders and margin off).
+func (m tuiModel) boardCols() int {
+	return max(1, (max(m.width-2, 1)-1+boardCardGap)/(boardCardW+boardCardGap))
+}
+
+// boardCardsView renders the Board's tasks as cards, scrolled so the
+// selected one's row shows.
+func (m tuiModel) boardCardsView(w, inner int) (string, []string) {
+	rows := m.rows()
+	if len(rows) == 0 {
+		return m.table(w, inner) // why it is empty, as the rows say it
+	}
+	t := m.top()
+	title := k9s.title.Render(t.view.title)
+	if f := m.filter.Value(); f != "" {
+		title += k9s.title.Render("</" + f + ">")
+	}
+	title += k9s.count.Render(fmt.Sprintf("[%d]", len(rows)))
+
+	cols := m.boardCols()
+	rowsFit := max(1, (inner-1)/boardCardH)
+	// As in the table (tuirender.go): the window of card rows stays until
+	// the selected card leaves it.
+	rowsAll := (len(rows) + cols - 1) / cols
+	first := min(max(t.offset, 0), max(rowsAll-rowsFit, 0))
+	switch r := t.cursor / cols; {
+	case r < first:
+		first = r
+	case r >= first+rowsFit:
+		first = r - rowsFit + 1
+	}
+	t.offset = first
+	lines := []string{""}
+	for start := first * cols; start < len(rows) && len(lines)+boardCardH <= inner+1; start += cols {
+		var row [][]string
+		for i := start; i < min(start+cols, len(rows)); i++ {
+			if task := m.boardTask(rows[i].key); task != nil {
+				row = append(row, m.taskCard(task, i == t.cursor))
+			}
+		}
+		for l := 0; l < boardCardH; l++ {
+			var parts []string
+			for _, c := range row {
+				parts = append(parts, c[l])
+			}
+			lines = append(lines, " "+strings.Join(parts, strings.Repeat(" ", boardCardGap)))
+		}
+	}
+	return title, lines
+}
+
+// taskCard is one task's card: a border (aqua when selected) around its
+// id and state with what its agent says, the title, what else the task
+// says, the repo with its pull request, and the box with the task's own
+// harness, agent and model.
+func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
+	inner := boardCardW - 2
+	border := k9s.border
+	id := k9s.header.Render(fmt.Sprintf(" #%d ", t.ID))
+	if selected {
+		border = selectedBorder
+		id = k9s.selected.Render(fmt.Sprintf(" #%d ", t.ID))
+	}
+	agent, colour := m.taskAgent(t)
+	if _, ok := m.pending[fmt.Sprintf("#%d", t.ID)]; ok {
+		agent = k9s.title.Render(agent)
+	} else if st, ok := stateStyle(colour); ok {
+		agent = st.Render(agent)
+	}
+	lines := []string{spread(id+" "+string(t.State), agent, inner-1)}
+
+	// Three lines of text: the title, then what's left of the task.
+	const textLines = 3
+	text := wrapLines(boardTitle(t), inner-2)
+	text = text[:min(len(text), textLines)]
+	for i, l := range text {
+		text[i] = " " + k9s.infoVal.Render(l)
+	}
+	rest := t.Task
+	if t.Session == "" {
+		_, rest, _ = strings.Cut(strings.TrimSpace(rest), "\n") // its first line is the title
+	}
+	if rest = strings.Join(strings.Fields(plain(rest)), " "); rest != "" {
+		for _, l := range wrapLines(rest, inner-2) {
+			if len(text) == textLines {
+				break
+			}
+			text = append(text, " "+k9s.dim.Render(l))
+		}
+	}
+	for len(text) < textLines {
+		text = append(text, "")
+	}
+	lines = append(lines, text...)
+
+	lines = append(lines, spread(" "+orDash(repoLabel(t.Repo)), k9s.hotKey.Render(prLabel(t.PR)), inner-1))
+	details := []string{"no box yet"}
+	if t.Box != "" {
+		details = []string{t.Box}
+	}
+	for _, d := range []string{t.Harness, t.Agent, t.Model} {
+		if d != "" {
+			details = append(details, d)
+		}
+	}
+	lines = append(lines, " "+k9s.dim.Render(fit(strings.Join(details, " · "), inner-2)))
+	return boxed(border, inner, lines)
+}
+
+// spread is left and right at the two ends of a line w wide; left gives
+// way when both don't fit.
+func spread(left, right string, w int) string {
+	left = fit(left, max(w-lipgloss.Width(right)-1, 1))
+	return left + strings.Repeat(" ", max(w-lipgloss.Width(left)-lipgloss.Width(right), 1)) + right
+}
+
+// selectedBorder is a selected card's border: the title's aqua, not its
+// bold. A bold box-drawing character comes out narrower than its cell in
+// some fonts -- xterm.js on onctl.sh/play draws from the font -- and the
+// border breaks into dashes.
+var selectedBorder = k9s.title.UnsetBold()
+
+// boxed draws lines in a rounded border inner columns wide.
+func boxed(border lipgloss.Style, inner int, lines []string) []string {
+	out := []string{border.Render("╭" + strings.Repeat("─", inner) + "╮")}
+	for _, l := range lines {
+		out = append(out, border.Render("│")+padRight(fit(l, inner), inner)+border.Render("│"))
+	}
+	return append(out, border.Render("╰"+strings.Repeat("─", inner)+"╯"))
+}

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cdalar/onctl/internal/providerfc"
 	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/harness"
@@ -39,7 +40,7 @@ var boardView = &tableView{
 	columns:  []string{"ID", "TASK", "REPO", "STATE", "AGENT", "BOX", "PR", "HARNESS"},
 	stateCol: 4,
 	empty:    "Nothing on the board. Press n to add a task.",
-	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}},
+	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}, {"v", "cards"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		for _, t := range m.tasks {
@@ -111,28 +112,35 @@ func (m *tuiModel) boardTask(key string) *board.Task {
 	return nil
 }
 
-// boardCount is the Board tile's line: "5 tasks, 1 waiting".
-func (m tuiModel) boardCount() string {
-	if !m.loaded["board"] {
-		return "open to list"
+// hostProblems is what this host lacks to make a box on the current
+// provider, for the Board to say before a task is written rather than its
+// start after: fc's, which needs root, KVM, firecracker, a kernel and a
+// root filesystem, none of which onctl gets by itself. A variable for
+// tests.
+var hostProblems = func() []string {
+	if cloudProvider != "fc" || hostOS != "linux" {
+		return nil
 	}
-	open, waiting := 0, 0
-	for _, t := range m.tasks {
-		if t.State == board.Done {
-			continue
+	return providerfc.HostProblems(providerfc.GetConfig())
+}
+
+// hostNotice is the Board's lines under the tasks for hostProblems, none
+// when the host is ready.
+func (m tuiModel) hostNotice(w int) []string {
+	if len(m.hostProblems) == 0 {
+		return nil
+	}
+	lines := []string{"", " " + k9s.flashErr.Render(fmt.Sprintf("This host can't make %s boxes yet:", cloudProvider))}
+	for _, p := range m.hostProblems {
+		for i, l := range wrapLines(p, max(w-6, 20)) {
+			bullet := "   "
+			if i == 0 {
+				bullet = " - "
+			}
+			lines = append(lines, bullet+l)
 		}
-		open++
-		if s, _ := m.taskAgent(t); s == agentAsks || s == agentYourTurn {
-			waiting++
-		}
 	}
-	switch {
-	case open == 0:
-		return "empty"
-	case waiting > 0:
-		return fmt.Sprintf("%s, %d waiting", plural(open, "task"), waiting)
-	}
-	return plural(open, "task")
+	return lines
 }
 
 // listBoard lists what the Board shows: the file, and the agents' boxes.
@@ -210,9 +218,31 @@ func (m *tuiModel) recordReported() tea.Cmd {
 // handleBoardKey is the Board's own keys; ok is false for the keys every
 // table has.
 func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bool) {
-	if key == "n" {
+	switch key {
+	case "n":
 		next, cmd = m.pickRepo()
 		return next, cmd, true
+	case "v":
+		m.boardCards = !m.boardCards
+		return m, nil, true
+	}
+	if m.boardCards {
+		// The cards are a grid: the arrows move across it, and up and
+		// down by a row of cards. (h is the harness, so no h/l.)
+		switch key {
+		case "left":
+			m.move(-1)
+			return m, nil, true
+		case "right":
+			m.move(1)
+			return m, nil, true
+		case "up", "k":
+			m.move(-m.boardCols())
+			return m, nil, true
+		case "down", "j":
+			m.move(m.boardCols())
+			return m, nil, true
+		}
 	}
 	var t *board.Task
 	if r := m.currentRow(); r != nil {

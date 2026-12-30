@@ -9,26 +9,27 @@ current view's hotkeys, one table, and a crumbs line. It refreshes every 15
 seconds, and every action in it runs the matching `onctl` command.
 
 ```bash
-onctl                    # Home (the current provider: -p, the one last picked, or ONCTL_CLOUD; without one, pick from the providers list)
+onctl                    # the Board (the current provider: -p, the one last picked, or ONCTL_CLOUD; without one, pick from the providers list)
 onctl -p hetzner
 onctl --help             # the commands
 ```
 
-## Home
+## The Board first
 
-`onctl` opens on Home: a tile per view -- `:board` and `:vms` -- each with a live count. `enter` on a tile opens the
-view; `esc` from a view comes back to Home, and `esc` on Home stays there;
-`q` quits. The agents' boxes aren't polled until the Board is
-opened, so a session of the tui that only looks at VMs never connects to a box.
+`onctl` opens on the Board: your tasks, and the agents on them. The other
+view, `:vms`, opens over it; `esc` from a view comes back to the Board, and
+`esc` on the Board stays there; `q` quits. The agents' boxes are polled
+from the start, so the Board says which agent is waiting for you as soon as
+it opens.
 
-On `fc`, Home also says what the host still lacks to make a box, under
-the tiles, each with what to do about it: onctl not running as root, no
+On `fc`, the Board also says what the host still lacks to make a box, under
+the tasks, each with what to do about it: onctl not running as root, no
 `firecracker` binary, no `/dev/kvm`, no kernel, or no root filesystem at
 `fc.rootfsImage`. onctl gets none of these by itself, and a task's start
 would otherwise fail on them one at a time. The notice goes on the refresh
 after they are fixed.
 
-Settings isn't a tile: `,` opens it from anywhere (`:settings` too), over the
+Settings isn't a view to go to: `,` opens it from anywhere (`:settings` too), over the
 page you're on, and `esc` comes back to that page. The header shows the
 provider, the agent and its LLM (Anthropic, or the LLM server Settings name,
 which Claude Code uses too), so you see what's set without opening it.
@@ -65,6 +66,7 @@ A key on a row means the same thing in every table, or nothing there:
 | `ctrl-r` | restart | the task from the beginning, on a new box: a form asks for its agent, LLM, model, size and image (its box stays) | from its own disk, `fc` only: a dead VM at once, any other after asking |
 | `ctrl-d` | delete | take the task off the Board (asks; its box stays) | destroy (asks): the selected ones, else the cursor's |
 | `space` | select | | for `ctrl-d`; again unselects, `esc` unselects all |
+| `v` | cards | a card per task, or the rows again | |
 
 `d` describes a VM (on VMs `enter` is the shell). Everywhere: `/` filters,
 `:` goes to a table, `?` is help, `R` refreshes, `esc` goes back, `q` quits.
@@ -176,7 +178,15 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   other, and `enter` on it starts the agent on a new box, waiting for you.
   There is no `:repos` view: the list is only this pick.
 
-  The boxes are polled on every refresh once the Board has been opened, and
+  `v` shows the tasks as cards instead of rows, and `v` again brings the
+  rows back. A card has room for what a row cuts off: the whole title, the
+  task's text under it, the repo and its pull request, and the box with the
+  task's own harness, agent and model. The cards are the same tasks in the
+  same order, under the same filter, and every key does on a card what it
+  does on a row; the arrows also move across them. The layout is for this
+  run of `onctl`: it opens on rows again.
+
+  The boxes are polled on every refresh, and
   a desktop notification goes out when an agent asks you something or
   its turn ends.
   The first time, with no `board.json` yet, the open tasks of the older

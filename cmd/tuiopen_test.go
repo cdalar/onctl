@@ -1,70 +1,71 @@
 package cmd
 
 import (
-	"strings"
 	"testing"
 
+	"github.com/cdalar/onctl/pkg/board"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
 )
 
-// Bare onctl opens on Home: one place, a tile per view with what's going
-// on there -- no sides to pick first, nothing to switch between.
-func TestTUIHomeIsTheOnePlace(t *testing.T) {
+// Bare onctl opens on the Board: the tasks are what onctl is for, so
+// there is no page of tiles to go through first. The Board is under
+// every other view -- esc from one comes back to it, esc on it stays,
+// and q there quits.
+func TestTUIOpensOnTheBoard(t *testing.T) {
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Todo})
+	withRuns(t)
 	m := listed(t, tuiFixture(), 140, 40)
-	m.goHome() // as runTUI opens bare onctl
-	v := m.View()
-	for _, ht := range homeTiles {
-		assert.Contains(t, v, ":"+ht.view.name, "every view is a tile on Home")
-	}
-	assert.Contains(t, v, m.vmCounts(), "the VMs tile counts the listed VMs")
-	assert.NotContains(t, v, ":images")
-	assert.NotContains(t, v, ":sizes")
-	assert.NotContains(t, v, "ctrl-t")
-	assert.Equal(t, homeTiles[0].view, boardView, "the Board comes first: an agent's work starts from a task")
-	assert.NotContains(t, v, ":"+reposView.name, "the repos are the Board's n, not a view of their own")
+	m.goBoard()                 // as runTUI opens bare onctl
+	statusChanged <- struct{}{} // Init's tick comes back at once, not in 15 seconds
+	m = deliver(t, m, m.Init())
+	assert.Equal(t, boardView, m.top().view)
+	assert.Len(t, m.pages, 1)
+	assert.Contains(t, m.View(), "fix the bug", "the tasks are listed without a key pressed")
+	assert.NotContains(t, m.View(), "Home")
 
-	// Opening Home lists nothing over ssh: the runs are polled once
-	// the Board is opened.
-	assert.False(t, m.loading["runs"])
-}
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, boardView, m.top().view, "esc on the Board stays on the Board")
+	assert.Len(t, m.pages, 1)
 
-// Home opens its views, esc from a view comes back to it, esc on Home
-// stays there, and q there quits.
-func TestTUIHome(t *testing.T) {
-	m := listed(t, tuiFixture(), 140, 40)
-	m.goHome()
-	m, _ = press(t, m, "G") // the last tile: VMs
+	m, _ = press(t, m, ":")
+	m = typeIn(t, m, "vms")
 	m, _ = press(t, m, "enter")
 	assert.Equal(t, vmsView, m.top().view)
 	assert.Contains(t, m.View(), "web")
 	m, _ = press(t, m, "esc")
-	assert.Equal(t, pageHome, m.top().kind)
-	m, _ = press(t, m, "esc")
-	assert.Equal(t, pageHome, m.top().kind, "esc on Home stays on Home")
+	assert.Equal(t, boardView, m.top().view, "esc from any view reaches the Board in one step")
 	assert.Len(t, m.pages, 1)
 
 	m, _ = press(t, m, ":")
 	m = typeIn(t, m, "board")
 	m, _ = press(t, m, "enter")
-	assert.Equal(t, boardView, m.top().view)
-	m, _ = press(t, m, "esc")
-	assert.Equal(t, pageHome, m.top().kind, "esc from any table reaches Home in one step")
+	assert.Len(t, m.pages, 1, ":board on the Board opens no second one")
 
 	_, cmd := press(t, m, "q")
-	assert.NotNil(t, cmd, "q on Home quits")
+	assert.NotNil(t, cmd, "q on the Board quits")
 }
 
-// Settings isn't a place like the others: no tile on Home, and , opens
-// it over whatever page you're on -- Home, a view, a text page -- with
-// esc coming back to that page, not to Home. :settings does the same. The
-// header carries what it sets that you want to see everywhere.
+// Before a provider is picked there are no boxes to make, so the
+// provider pick has no Board under it to go back to.
+func TestTUINoBoardBeforeAProvider(t *testing.T) {
+	m := newTUI(nil)
+	m.picking = true
+	m.pages = []page{{kind: pageTable, view: providersView}}
+	m, _ = press(t, m, ":")
+	m = typeIn(t, m, "provider")
+	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, providersView, m.top().view)
+}
+
+// Settings isn't a place like the others: , opens it over whatever page
+// you're on -- the Board, a view, a text page -- with esc coming back to
+// that page. :settings does the same. The header carries what it sets
+// that you want to see everywhere.
 func TestTUISettingsOverThePage(t *testing.T) {
 	m := listed(t, tuiFixture(), 140, 40)
-	m.goHome()
-	for _, ht := range homeTiles {
-		assert.NotEqual(t, settingsView, ht.view, "no Settings tile")
-	}
+	m.goBoard()
 	assert.Regexp(t, `Agent:\s+claude-code`, m.View())
 	assert.Contains(t, m.View(), "<,>")
 
@@ -73,7 +74,7 @@ func TestTUISettingsOverThePage(t *testing.T) {
 	m, _ = press(t, m, ",")
 	assert.Len(t, m.pages, 2, ", on Settings opens no second one")
 	m, _ = press(t, m, "esc")
-	assert.Equal(t, pageHome, m.top().kind)
+	assert.Equal(t, boardView, m.top().view)
 
 	_ = m.openView(vmsView)
 	m, _ = press(t, m, ",")
@@ -89,7 +90,7 @@ func TestTUISettingsOverThePage(t *testing.T) {
 	assert.Equal(t, vmsView, m.top().view, ":settings is , too")
 }
 
-// ctrl-t did switch between the VMs and the agents; with one Home it
+// ctrl-t did switch between the VMs and the agents; with one Board it
 // does nothing, wherever you are.
 func TestTUINoCtrlT(t *testing.T) {
 	m := listed(t, tuiFixture(), 140, 40)
@@ -143,37 +144,12 @@ func TestTUIOneSetOfKeys(t *testing.T) {
 	}
 }
 
-// Home scrolls as the tables do: up from the last tile moves the
-// selection, and the tiles stay put while the selected one is on screen.
-func TestTUIHomeWindowStaysWhileTileFits(t *testing.T) {
-	// Three tiles, so that two rows fit and one is left to scroll to.
-	tiles := homeTiles
-	t.Cleanup(func() { homeTiles = tiles })
-	homeTiles = append([]homeTile{{settingsView, "Settings", "setting"}}, tiles...)
-	m := listed(t, tuiFixture(), 40, 40) // one tile across
-	m.goHome()
-	const inner = 1 + 2*homeTileH // two tile rows fit
-	shown := func() string {
-		_, lines := m.homeView(38, inner)
-		return strings.Join(lines, "\n")
-	}
-	m, _ = press(t, m, "G")
-	assert.Contains(t, shown(), ":"+vmsView.name)
-	assert.NotContains(t, shown(), ":"+settingsView.name)
-
-	m, _ = press(t, m, "k")
-	assert.Contains(t, shown(), ":"+vmsView.name, "the tiles must not move while the selected one is on screen")
-	assert.NotContains(t, shown(), ":"+settingsView.name)
-
-	m, _ = press(t, m, "k")
-	assert.Contains(t, shown(), ":"+settingsView.name, "past the top, Home scrolls")
-}
-
 // A new fc host failed a task's start one missing thing at a time, each
-// after the task was written. Home says all of them when the tui opens,
-// keeps them in view on a narrow screen by wrapping, and drops the notice
-// on the refresh after they are fixed. A host that is ready has none.
-func TestTUIHomeSaysWhatTheHostLacks(t *testing.T) {
+// after the task was written. The Board says all of them when the tui
+// opens, in either layout, keeps them in view on a narrow screen by
+// wrapping, and drops the notice on the refresh after they are fixed. A
+// host that is ready has none.
+func TestTUIBoardSaysWhatTheHostLacks(t *testing.T) {
 	old, oldProvider := hostProblems, cloudProvider
 	t.Cleanup(func() { hostProblems, cloudProvider = old, oldProvider })
 	cloudProvider = "fc"
@@ -182,14 +158,19 @@ func TestTUIHomeSaysWhatTheHostLacks(t *testing.T) {
 		"no kernel at /opt/fc/images/vmlinux: get boxctl-kernel and unpack it there, which is a long line that has to wrap",
 	}
 	hostProblems = func() []string { return problems }
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Todo})
+	withRuns(t)
 
 	m := listed(t, tuiFixture(), 80, 40)
-	m.goHome()
-	v := m.View()
-	assert.Contains(t, v, "This host can't make fc boxes yet:")
-	assert.Contains(t, v, "isn't running as root")
-	assert.Contains(t, v, "has to wrap", "a long line wraps instead of being cut off")
-	assert.Contains(t, v, ":"+boardView.name, "the tiles are still there")
+	m = deliver(t, m, m.openView(boardView))
+	for _, layout := range []string{"rows", "cards"} {
+		v := m.View()
+		assert.Contains(t, v, "This host can't make fc boxes yet:", layout)
+		assert.Contains(t, v, "isn't running as root", layout)
+		assert.Contains(t, v, "has to wrap", "%s: a long line wraps instead of being cut off", layout)
+		assert.Contains(t, v, "fix the bug", "%s: the tasks are still there", layout)
+		m, _ = press(t, m, "v")
+	}
 
 	problems = nil // fixed in another terminal
 	m, _ = press(t, m, "R")
