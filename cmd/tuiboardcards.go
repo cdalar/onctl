@@ -42,7 +42,7 @@ func (m tuiModel) boardCardsView(w, inner int) (string, []string) {
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
 	}
-	title += k9s.count.Render(fmt.Sprintf("[%d]", len(rows)))
+	title += k9s.count.Render(fmt.Sprintf("[%d]", len(rows))) + m.boardTally()
 
 	cols := m.boardCols()
 	rowsFit := max(1, (inner-1)/boardCardH)
@@ -76,32 +76,47 @@ func (m tuiModel) boardCardsView(w, inner int) (string, []string) {
 	return title, lines
 }
 
-// taskCard is one task's card: a border (aqua when selected) around its
-// id and state with what its agent says, the title, what else the task
-// says, the repo with its pull request, and the box with the task's own
-// harness, agent and model.
+// taskCard is one task's card: a border around its id and state with
+// what its agent says, the title, what else the task says, the repo with
+// its pull request, and the box with the task's own harness, agent and
+// model. The border is in the agent's colour -- green at work, yellow
+// waiting for you, red gone -- so the cards that need you stand out
+// before a word is read; a done task's is grey, as its text is, and the
+// selected card's is aqua.
 func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
 	inner := boardCardW - 2
 	border := k9s.border
 	id := k9s.header.Render(fmt.Sprintf(" #%d ", t.ID))
-	if selected {
+	agent, colour := m.taskAgent(t)
+	agentStyle, hasAgent := stateStyle(colour)
+	done := t.State == board.Done
+	switch {
+	case selected:
 		border = selectedBorder
 		id = k9s.selected.Render(fmt.Sprintf(" #%d ", t.ID))
+	case hasAgent:
+		border = agentStyle.UnsetBold() // as selectedBorder: not bold
+	case done:
+		border = k9s.dim
 	}
-	agent, colour := m.taskAgent(t)
+	agent = agentCell(agent, colour)
 	if _, ok := m.pending[fmt.Sprintf("#%d", t.ID)]; ok {
 		agent = k9s.title.Render(agent)
-	} else if st, ok := stateStyle(colour); ok {
-		agent = st.Render(agent)
+	} else if hasAgent {
+		agent = agentStyle.Render(agent)
 	}
-	lines := []string{spread(id+" "+string(t.State), agent, inner-1)}
+	titleStyle := k9s.infoVal
+	if done {
+		titleStyle = k9s.dim
+	}
+	lines := []string{spread(id+" "+k9s.state[string(t.State)].Render(stateCell(t.State)), agent, inner-1)}
 
 	// Three lines of text: the title, then what's left of the task.
 	const textLines = 3
 	text := wrapLines(boardTitle(t), inner-2)
 	text = text[:min(len(text), textLines)]
 	for i, l := range text {
-		text[i] = " " + k9s.infoVal.Render(l)
+		text[i] = " " + titleStyle.Render(l)
 	}
 	rest := t.Task
 	if t.Session == "" {
@@ -120,10 +135,13 @@ func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
 	}
 	lines = append(lines, text...)
 
-	lines = append(lines, spread(" "+orDash(repoLabel(t.Repo)), k9s.hotKey.Render(prLabel(t.PR)), inner-1))
-	details := []string{"no box yet"}
-	if t.Box != "" {
+	lines = append(lines, spread(" "+orDash(repoLabel(t.Repo)), k9s.state["pr"].Render(prLabel(t.PR)), inner-1))
+	details := []string{"no box"}
+	switch {
+	case t.Box != "":
 		details = []string{t.Box}
+	case t.State == board.Todo:
+		details = []string{"no box yet"}
 	}
 	for _, d := range []string{t.Harness, t.Agent, t.Model} {
 		if d != "" {

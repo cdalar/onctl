@@ -187,6 +187,15 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   does on a row; the arrows also move across them. The layout is for this
   run of `onctl`: it opens on rows again.
 
+  The Board is made to be seen before it is read. Each state has a mark
+  and a colour: `○ todo`, `◐ doing` (blue), `✔ done` (green, the rest of
+  the task greyed). So has the agent: `●` at work (green), `▲` waiting for
+  you, whether it asks or its turn ended (yellow), `‖` paused or stopped,
+  `✘` gone or not started (red), `!` out of reach. A pull request is blue.
+  The title tallies all the tasks by the same marks -- `Board[5] ○ 1 ◐ 3
+  ✔ 1 ▲ 1` -- whatever a filter hides, and on the cards the border is the
+  agent's colour, so the ones that wait for you stand out.
+
   The number keys list only some of the tasks: `1` those that are `todo`,
   `2` `doing`, `3` `done`, and `4` those whose agent waits for you (`asking
   you` or `your turn`). The table's title says which (`Board<doing>`). The

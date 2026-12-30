@@ -62,7 +62,12 @@ var k9s = struct {
 		// a session's state on the Board: green at work, yellow waiting for you.
 		"working": lipgloss.NewStyle().Foreground(lipgloss.Color("46")),
 		"blocked": lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Bold(true),
-		"done":    lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Bold(true),
+		// a task's state on the Board: white to do, blue under way, a
+		// quiet green once done; and the pull request it has.
+		"todo":  lipgloss.NewStyle().Foreground(lipgloss.Color("255")),
+		"doing": lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true),
+		"done":  lipgloss.NewStyle().Foreground(lipgloss.Color("71")),
+		"pr":    lipgloss.NewStyle().Foreground(lipgloss.Color("39")),
 	},
 }
 
@@ -364,6 +369,9 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 		}
 	}
 	title += k9s.count.Render(fmt.Sprintf("[%d]", count))
+	if t.view == boardView {
+		title += m.boardTally()
+	}
 	if t.view == vmsView {
 		if n := len(m.markedVMs()); n > 0 {
 			title += k9s.count.Render(fmt.Sprintf(" %d selected", n))
@@ -443,11 +451,24 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			lines = append(lines, k9s.selected.Render(padRight(fit(plain, w), w)))
 			continue
 		}
+		coloured := map[int]bool{}
 		if i := t.view.stateCol; i >= 0 && i < len(cells) {
 			if _, ok := m.pending[row.key]; ok {
-				cells[i] = k9s.title.Render(cells[i])
+				cells[i], coloured[i] = k9s.title.Render(cells[i]), true
 			} else if st, ok := stateStyle(row.state); ok {
-				cells[i] = st.Render(cells[i])
+				cells[i], coloured[i] = st.Render(cells[i]), true
+			}
+		}
+		for i, s := range row.colours {
+			if st, ok := stateStyle(s); ok && i < len(cells) && !coloured[i] {
+				cells[i], coloured[i] = st.Render(cells[i]), true
+			}
+		}
+		if row.dim {
+			for i := range cells {
+				if !coloured[i] {
+					cells[i] = k9s.dim.Render(cells[i])
+				}
 			}
 		}
 		if lead == "*" {

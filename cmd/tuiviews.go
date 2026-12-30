@@ -20,9 +20,13 @@ import (
 // an image or size name), cells are the columns, and state colours the
 // STATE column.
 type tableRow struct {
-	key     string
-	cells   []string
-	state   string
+	key   string
+	cells []string
+	state string
+	// colours are other cells coloured as the STATE column is: the column,
+	// and the status whose colour it takes (the Board's task state, its PR).
+	colours map[int]string
+	dim     bool // the cells with no colour of their own are greyed: a task that is done
 	heading bool // a group's title (Settings' AGENT, VMs' AI SESSIONS, ...): the cursor passes over it
 }
 

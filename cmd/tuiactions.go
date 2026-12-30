@@ -609,6 +609,9 @@ func (m *tuiModel) pushHelp() {
 			"  refresh, and a desktop notification goes out when an agent starts waiting.",
 			"  v shows the tasks as cards, one each, with the whole title, the task's text, and its repo, pull",
 			"  request, box and harness; v again brings the rows back. On the cards the arrows move across too.",
+			"  Each state has a mark and a colour: ○ todo, ◐ doing, ✔ done (greyed). So has the agent: ● at work",
+			"  (green), ▲ waiting for you (yellow), ‖ paused or stopped, ✘ gone or not started (red), ! out of",
+			"  reach. The title tallies the tasks by the same marks. A card's border is its agent's colour.",
 			"  1, 2 and 3 list only the tasks that are todo, doing or done; 4 only those whose agent waits for",
 			"  you (asking you, your turn). The same key again, 0 or esc lists them all. / narrows what is listed.")
 	}

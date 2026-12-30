@@ -17,6 +17,8 @@ import (
 	"github.com/cdalar/onctl/pkg/harness"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
@@ -105,12 +107,12 @@ func TestTUIBoardShowsTheFile(t *testing.T) {
 
 	assert.Equal(t, "1 2 3 4", keys(m.rows()))
 	rows := m.rows()
-	assert.Equal(t, []string{"1", "fix the bug", "o/r", "todo", "-", "-", "-", "-"}, rows[0].cells, "the task's first line")
+	assert.Equal(t, []string{"1", "fix the bug", "o/r", "○ todo", "-", "-", "-", "-"}, rows[0].cells, "the task's first line")
 	// STATE is the task's and AGENT its agent's: an agent that waits for
 	// you says nothing of whether the task is done.
-	assert.Equal(t, []string{"2", "bump Go", "o/r", "doing", "asking you", "r-bump", "#5", "-"}, rows[1].cells)
-	assert.Equal(t, []string{"doing", "box gone: enter starts a new one"}, rows[2].cells[3:5])
-	assert.Equal(t, []string{"done", "-"}, rows[3].cells[3:5], "a done task's agent isn't the Board's business")
+	assert.Equal(t, []string{"2", "bump Go", "o/r", "◐ doing", "▲ asking you", "r-bump", "#5", "-"}, rows[1].cells)
+	assert.Equal(t, []string{"◐ doing", "✘ box gone: enter starts a new one"}, rows[2].cells[3:5])
+	assert.Equal(t, []string{"✔ done", "-"}, rows[3].cells[3:5], "a done task's agent isn't the Board's business")
 	assert.NotContains(t, m.View(), "NEEDS YOU", "no groups")
 
 	m.filter.SetValue("docs")
@@ -133,18 +135,18 @@ func TestTUIBoardWaiting(t *testing.T) {
 	m.push(page{kind: pageTable, view: boardView})
 	m.tasks = loadTasks(t, boardPath())
 	m.loaded["board"] = true
-	assert.Equal(t, []string{"doing", "-"}, m.rows()[0].cells[3:5], "nothing of the agent until the boxes are listed")
+	assert.Equal(t, []string{"◐ doing", "-"}, m.rows()[0].cells[3:5], "nothing of the agent until the boxes are listed")
 
 	m = deliver(t, m, m.openView(boardView))
-	assert.Equal(t, []string{"doing", "working"}, m.rows()[0].cells[3:5])
+	assert.Equal(t, []string{"◐ doing", "● working"}, m.rows()[0].cells[3:5])
 	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "r-t", Status: "blocked"}}})
 	m = next.(tuiModel)
-	assert.Equal(t, "asking you", m.rows()[0].cells[4])
+	assert.Equal(t, "▲ asking you", m.rows()[0].cells[4])
 	// Its turn ending is not a question: the two are told apart, on the
 	// row and in the notification.
 	next, _ = m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "r-t", Status: "done"}}})
 	m = next.(tuiModel)
-	assert.Equal(t, []string{"doing", "your turn"}, m.rows()[0].cells[3:5], "the agent's done is not the task's")
+	assert.Equal(t, []string{"◐ doing", "▲ your turn"}, m.rows()[0].cells[3:5], "the agent's done is not the task's")
 	time.Sleep(20 * time.Millisecond) // notifications go out on their own goroutine
 	mu.Lock()
 	assert.ElementsMatch(t, []string{"The agent asks you: r-t", "The agent's turn ended: r-t"}, notified)
@@ -324,7 +326,7 @@ func TestTUIBoardOpenNotStarted(t *testing.T) {
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Doing, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: boxrun.NotStarted})
 	m := openBoard(t)
-	assert.Equal(t, "not started: enter starts it", m.rows()[0].cells[4])
+	assert.Equal(t, "✘ not started: enter starts it", m.rows()[0].cells[4])
 
 	m.top().selected = "1"
 	m, cmd := press(t, m, "enter")
@@ -761,7 +763,7 @@ func TestTUIBoardOpenPaused(t *testing.T) {
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Doing, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: boxrun.Paused})
 	m := openBoard(t)
-	assert.Equal(t, "paused: enter continues", m.rows()[0].cells[4])
+	assert.Equal(t, "‖ paused: enter continues", m.rows()[0].cells[4])
 	m.top().selected = "1"
 	m, cmd := press(t, m, "enter")
 	require.NotNil(t, cmd)
@@ -985,4 +987,57 @@ func TestTUIBoardNumberKeysFilterByState(t *testing.T) {
 	m = openBoard(t)
 	m, _ = press(t, m, "3")
 	assert.Contains(t, m.View(), "No done tasks. 0 shows them all.")
+}
+
+// The Board is seen before it is read: each task's state and its agent's
+// have a mark and a colour of their own, in the rows and on the cards, so
+// the tasks that wait for you stand out from those at work and those
+// done. The title tallies them by the same marks, whatever a filter
+// hides. A done task is greyed but for its mark; a card's border is its
+// agent's colour.
+func TestTUIBoardMarksAndColours(t *testing.T) {
+	prev := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256) // a test has no terminal: no colours to look at otherwise
+	t.Cleanup(func() { lipgloss.SetColorProfile(prev) })
+	seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Todo},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump", PR: "https://github.com/o/r/pull/5"},
+		&board.Task{ID: 3, Repo: "o/web", Task: "docs", State: board.Doing, Box: "web-docs"},
+		&board.Task{ID: 4, Repo: "o/r", Task: "old", State: board.Done},
+	)
+	withRuns(t,
+		boxrun.Run{Box: "r-bump", Repo: "o/r", Status: "blocked"},
+		boxrun.Run{Box: "web-docs", Repo: "o/web", Status: "working"},
+	)
+	m := openBoard(t)
+	// The cursor is on #1: the selected row is drawn in one colour, and none of #1 is looked at.
+
+	waiting, working := k9s.state["blocked"], k9s.state["running"]
+	assert.NotEqual(t, waiting.GetForeground(), working.GetForeground(), "waiting for you doesn't look like at work")
+	// in is text as style starts it: a cell is padded before it is coloured.
+	in := func(style lipgloss.Style, text string) string {
+		return strings.SplitN(style.Render("\x00"), "\x00", 2)[0] + text
+	}
+	for _, layout := range []string{"rows", "cards"} {
+		v := m.View()
+		assert.Contains(t, v, k9s.state["todo"].Render("○ 1")+" "+k9s.state["doing"].Render("◐ 2")+" "+
+			k9s.state["done"].Render("✔ 1")+" "+waiting.Render("▲ 1"), "%s: the title's tally", layout)
+		assert.Contains(t, v, in(waiting, "▲ asking you"), layout)
+		assert.Contains(t, v, in(working, "● working"), layout)
+		assert.Contains(t, v, in(k9s.state["pr"], "#5"), layout)
+		assert.Contains(t, v, in(k9s.state["done"], "✔ done"), "%s: done keeps its mark's colour", layout)
+		assert.Contains(t, v, in(k9s.dim, "old"), "%s: the rest of a done task is grey", layout)
+		m, _ = press(t, m, "v")
+	}
+
+	// A filter hides rows, not what the tally counts.
+	m, _ = press(t, m, "1")
+	assert.Contains(t, m.View(), waiting.Render("▲ 1"))
+	m, _ = press(t, m, "0")
+
+	// On the cards the border says it too.
+	assert.Contains(t, m.taskCard(m.boardTask("2"), false)[0], in(waiting.UnsetBold(), "╭"), "a waiting card's border is the waiting colour")
+	assert.Contains(t, m.taskCard(m.boardTask("3"), false)[0], in(working, "╭"))
+	assert.Contains(t, m.taskCard(m.boardTask("4"), false)[0], in(k9s.dim, "╭"))
+	assert.Contains(t, m.taskCard(m.boardTask("2"), true)[0], in(selectedBorder, "╭"), "the selected card's is the selection's")
 }
