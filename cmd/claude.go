@@ -64,20 +64,24 @@ const (
 )
 
 var (
-	claudeBox       string
-	claudeSize      string
-	claudeImage     string
-	claudePrompt    string
-	claudeContinue  bool
-	claudeDetach    bool
-	claudeGitHub    string
-	claudeIdle      time.Duration
-	claudeDir       string
-	claudeHandoff   string
-	claudeWorkspace string
-	claudeOwnBox    bool
-	claudeForce     bool
-	claudeAuth      string
+	claudeBox      string
+	claudeSize     string
+	claudeImage    string
+	claudePrompt   string
+	claudeContinue bool
+	claudeDetach   bool
+	claudeGitHub   string
+	claudeIdle     time.Duration
+	claudeDir      string
+	claudeHandoff  string
+	// claudeConversation is --conversation: a directory of conversations
+	// saved from a box (conversation.go), the newest of which the agent
+	// resumes on this run's box.
+	claudeConversation string
+	claudeWorkspace    string
+	claudeOwnBox       bool
+	claudeForce        bool
+	claudeAuth         string
 )
 
 var claudeCmd = &cobra.Command{
@@ -118,6 +122,7 @@ func init() {
 	claudeCmd.PersistentFlags().StringVar(&claudeDir, "dir", "", "project directory (default: the git repository, or directory, you're in)")
 	claudeCmd.Flags().BoolVar(&claudeContinue, "continue", false, "carry on with the last conversation on the box (--box, --keep or --repo names it): the box is resumed if it's paused, never made anew, and the agent started again if it isn't running")
 	claudeCmd.Flags().StringVar(&claudeHandoff, "handoff", "", "continue this local Claude Code session (its ID) on the box")
+	claudeCmd.Flags().StringVar(&claudeConversation, "conversation", "", "continue the conversation saved in this directory from a box that is gone (the Board does, from ~/.onctl/conversations/<box>)")
 	claudeCmd.PersistentFlags().StringVarP(&claudeWorkspace, "workspace", "w", "", "work in a workspace of its own, in parallel: a worktree (<dir>@<name>, branch <name>) and the agent on the box")
 	claudeCmd.PersistentFlags().BoolVar(&claudeOwnBox, "own-box", false, "with --workspace: give the workspace a box of its own (claude-<project>-<name>) instead of a worktree")
 	claudeCmd.Flags().StringVar(&claudeAuth, "claude-auth", claudeAuthAuto, "how Claude on the box logs in: auto (the token onctl agent login saved, else /login), token, login or api-key")
@@ -152,6 +157,9 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	case githubEnv, githubForward, githubStore, githubOff:
 	default:
 		return fmt.Errorf("--github must be %s, %s, %s or %s", githubEnv, githubForward, githubStore, githubOff)
+	}
+	if err := checkConversation(); err != nil {
+		return err
 	}
 	if err := checkContinue(); err != nil {
 		return err
@@ -280,6 +288,9 @@ func claudeOptions(cmd *cobra.Command, env, apiKey string, args []string) boxrun
 		Command: providerHint("onctl agent"), Destroy: providerHint("onctl destroy"),
 		AttachArgs: attachArgs(cmd),
 		Progress:   os.Stderr, Terminal: terminal,
+	}
+	if claudeConversation != "" {
+		o.Handoff, o.HandoffFrom = boxrun.LatestConversation(claudeConversation), claudeConversation
 	}
 	if o.GitHub == boxrun.GitHubEnv {
 		o.GitHubToken = hostGitHubToken // never asks: a run without one goes on

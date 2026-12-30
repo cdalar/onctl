@@ -268,6 +268,7 @@ type (
 		projects *projectCache
 		runs     []boxrun.Run
 		tasks    []*board.Task
+		saved    map[string]string // of tasks' boxes, the conversation kept for each
 		err      error
 	}
 	tuiActionMsg struct {
@@ -381,6 +382,9 @@ type tuiModel struct {
 	projectsAt time.Time
 
 	tasks []*board.Task // the Board's: board.json's (tuiboard.go)
+	// saved is, for a task's box, the conversation kept on this machine
+	// for it (conversation.go): a task whose box is gone carries on with it.
+	saved map[string]string
 
 	pages      []page // the navigation stack; the last is shown
 	filter     textinput.Model
@@ -773,7 +777,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotRuns(msg.runs)
 			cmd = tea.Batch(cmd, m.recordReported())
 		case "board":
-			m.tasks = msg.tasks
+			m.tasks, m.saved = msg.tasks, msg.saved
 			cmd = tea.Batch(cmd, m.recordReported())
 		}
 		// A describe/json page follows its VM.

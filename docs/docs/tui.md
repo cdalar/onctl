@@ -140,8 +140,21 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   `done` (you said so: `onctl board done`). AGENT is what the box of a task
   that is doing says: `working`, `asking you` (a question, in the middle
   of its work), `your turn` (its turn ended: read what it did, then
-  answer it or mark the task done), `paused`, `stopped`, `not started`, `box gone` or `unreachable` (the
-  box is there but can't be asked).
+  answer it or mark the task done), `paused`, `stopped`, `not started`, `saved`, `box gone` or `unreachable`
+  (the box is there but can't be asked).
+
+  What matters of a task is its conversation, not the box it was had on.
+  Each time a Claude Code agent's turn ends, and before `onctl` destroys a
+  task's box, the Board copies the conversation from the box to this
+  machine, under `~/.onctl/conversations/<box>/`. A task whose box is gone
+  then reads `saved`, and `enter` (or `r`) makes a new box, puts the
+  conversation back and the agent carries on with it, in place of the
+  task said again from the start (`onctl agent --conversation` is what it
+  runs). Only the conversation is kept: code the agent had not pushed
+  went with the box. It is copied while the tui is open; a box that goes
+  between two turns loses the turn it was in. `box gone` is a task with
+  nothing kept: `enter` starts it over. OpenCode's sessions aren't kept
+  yet.
 
   `enter` takes you to the task's agent. When its box is there, it
   attaches; a paused box is resumed first, and an agent that has stopped is

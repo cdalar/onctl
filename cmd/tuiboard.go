@@ -169,6 +169,10 @@ const (
 	agentYourTurn = "your turn"
 )
 
+// agentSaved is the AGENT cell of a task with no box and its conversation
+// kept on this machine.
+const agentSaved = "saved"
+
 // taskAgent is t's AGENT cell and how it's coloured: what the box of a
 // task that is doing says of its agent, or of itself, in a word or two --
 // what enter then does is the header's and the help's to say. STATE is the
@@ -180,6 +184,10 @@ func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
 	switch r := findRun(m.runs, t.Box); {
 	case r == nil && m.vm(t.Box) != nil:
 		return "unreachable", "blocked"
+	case r == nil && m.saved[t.Box] != "":
+		// The box is gone, the conversation isn't: enter carries on with
+		// it on a new box. Where it runs is onctl's business.
+		return agentSaved, "paused"
 	case r == nil:
 		return "box gone", "dead"
 	case r.Err != "":
@@ -255,7 +263,7 @@ func (m *tuiModel) listTasks() tea.Cmd {
 		if f, err := loadBoard(); err != nil {
 			msg.err = err
 		} else {
-			msg.tasks = f.Tasks
+			msg.tasks, msg.saved = f.Tasks, savedConversations(f.Tasks)
 		}
 		return msg
 	}
@@ -553,8 +561,26 @@ func (m tuiModel) startNewTask(t board.Task, image string, extra ...string) (tea
 	if mt := m.boardTask(strconv.Itoa(t.ID)); mt != nil {
 		mt.State, mt.Box = board.Doing, box // until the file is read again
 	}
-	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box,
-		append(sessionArgs(t.Repo, box, t.Task, t.Harness, append(imageArgs(image), extra...)...), taskArgs(t)...))
+	args := sessionArgs(t.Repo, box, t.Task, t.Harness, append(imageArgs(image), extra...)...)
+	// The box it was on is gone and its conversation is kept: the new box
+	// carries on with it, in place of the task said again from the start.
+	if m.saved[t.Box] != "" {
+		if err := moveConversation(t.Box, box); err != nil {
+			return m, m.fail("#%d: its saved conversation: %v", t.ID, err)
+		}
+		m.saved[box] = m.saved[t.Box]
+		args = withConversation(args, conversationDir(box))
+	}
+	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, append(args, taskArgs(t)...))
+}
+
+// withConversation is sessionArgs' command line carrying on with the
+// conversation saved in dir, which takes the place of a first message.
+func withConversation(args []string, dir string) []string {
+	if i := slices.Index(args, "--prompt"); i >= 0 && i+1 < len(args) {
+		args = slices.Delete(args, i, i+2)
+	}
+	return append(args, "--conversation", dir)
 }
 
 // imageArgs is `onctl agent`'s flags for a box made from image; none for

@@ -33,6 +33,14 @@ func (m *tuiModel) gotRuns(runs []boxrun.Run) {
 		}
 		go notifyDesktop(title, orDash(s.Repo))
 	}
+	// The conversation is copied here whenever an agent stops for you --
+	// the first time it is seen waiting too -- so it is there if the box
+	// isn't any more.
+	for _, s := range runs {
+		if (s.Waiting() || s.Status == "idle") && m.runStatuses[s.Box] != s.Status {
+			go saveConversationOf(s.Box)
+		}
+	}
 	m.runStatuses = map[string]string{}
 	for _, s := range runs {
 		m.runStatuses[s.Box] = s.Status

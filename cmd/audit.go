@@ -418,7 +418,17 @@ func newBoxClient(p cloud.CloudProviderInterface) *box.Client {
 var beforeDestroy func(name string)
 
 func init() {
-	beforeDestroy = func(name string) { auditBox(context.Background(), name) }
+	beforeDestroy = func(name string) {
+		auditBox(context.Background(), name)
+		// A task's conversation outlives its box (conversation.go). A box
+		// that isn't running is left as it is: its last turn was saved.
+		if !isTaskBox(name) {
+			return
+		}
+		if b, err := auditOpenBox(context.Background(), name); err == nil {
+			saveConversation(context.Background(), b)
+		}
+	}
 }
 
 // toolInput is a tool call's input: the argument people recognise

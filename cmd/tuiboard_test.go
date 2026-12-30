@@ -78,7 +78,10 @@ func withRuns(t *testing.T, runs ...boxrun.Run) {
 	runsSource = func() controlplane.Runs { return someRuns(runs) }
 	prevExists := boxExists
 	boxExists = func(name string) (bool, error) { return findRun(runs, name) != nil, nil }
-	t.Cleanup(func() { runsSource, boxExists = prev, prevExists })
+	// No box of a test's is there to copy a conversation from.
+	prevSave := saveConversationOf
+	saveConversationOf = func(string) {}
+	t.Cleanup(func() { runsSource, boxExists, saveConversationOf = prev, prevExists, prevSave })
 }
 
 // openBoard is a model on the Board, listed: the file, and the agents'

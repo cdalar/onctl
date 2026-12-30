@@ -113,6 +113,10 @@ type Options struct {
 	// Handoff is a session here to carry on with on the box: its
 	// transcript is copied, and the agent resumes it.
 	Handoff string
+	// HandoffFrom is where Handoff's transcript is, as SaveConversations
+	// left a box's: a conversation saved from a box that is gone. Empty
+	// is this machine's own ~/.claude/projects.
+	HandoffFrom string
 	// Prompt is a new session's first message; Args are the agent's own.
 	Prompt string
 	Args   []string
@@ -194,11 +198,16 @@ func Open(ctx context.Context, b Boxes, o Options) (*Session, error) {
 		s.Name = BoxName(s.Dir)
 	}
 	if o.Handoff != "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
+		from := o.HandoffFrom
+		if from == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, err
+			}
+			from = filepath.Join(home, ".claude", "projects")
 		}
-		if s.transcript, err = FindTranscript(filepath.Join(home, ".claude", "projects"), o.Handoff); err != nil {
+		var err error
+		if s.transcript, err = FindTranscript(from, o.Handoff); err != nil {
 			return nil, err
 		}
 	}
