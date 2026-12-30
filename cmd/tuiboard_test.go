@@ -690,28 +690,36 @@ func TestSessionArgsGiveATaskPROnly(t *testing.T) {
 	assert.Equal(t, "merge", harnessOf(""))
 }
 
-// h on a todo task asks for its rules and writes them into the file; a
-// task with a box has an agent that got its rules already.
+// h on a todo task asks for its rules -- the pick's other… row takes a
+// name typed in -- and writes them into the file; a task with a box has
+// an agent that got its rules already.
 func TestBoardRulesKey(t *testing.T) {
+	withHarnessRepo(t)
 	path := seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo},
 		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump"},
 	)
 	withRuns(t)
 	m := openBoard(t)
-	m, _ = press(t, m, "h")
+	m, cmd := press(t, m, "h")
+	require.Equal(t, harnessPickView, m.top().view)
+	m = deliver(t, m, cmd)
+	m.top().selected = harnessPickOther
+	m, _ = press(t, m, "enter")
 	require.True(t, m.tasking)
 	for _, r := range "merge" {
 		m, _ = press(t, m, string(r))
 	}
-	m, cmd := press(t, m, "enter")
+	m, cmd = press(t, m, "enter")
 	m = deliver(t, m, cmd)
+	assert.Equal(t, boardView, m.top().view, "typed: back on the Board")
 	assert.Equal(t, "merge", loadTasks(t, path)[0].Harness)
 	assert.Equal(t, "merge", m.rows()[0].cells[7], "the Board says which harness a task has")
 
-	m, _ = press(t, m, "down")
+	m.top().selected = "2"
 	m, _ = press(t, m, "h")
-	assert.False(t, m.tasking, "its agent started with its rules")
+	assert.Equal(t, boardView, m.top().view, "its agent started with its rules: no pick")
+	assert.Contains(t, m.flash, "already")
 }
 
 // A pull request's number is read from GitHub's URLs and Azure DevOps'.

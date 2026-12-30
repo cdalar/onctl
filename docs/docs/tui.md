@@ -230,7 +230,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   `onctl.yaml` on the File row (see
   [Defaults in onctl.yaml](./agent#defaults-in-onctlyaml)). `enter` changes a
   row and writes it to that file, its comments kept. On the Provider row it
-  opens the provider pick. On the File row it opens that file in your editor
+  opens the provider pick. On the Harness row it opens a pick of the harnesses
+  (`onctl harness ls`), with the default, `none` and one typed in; the one
+  in use is marked. On the File row it opens that file in your editor
   (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
   you quit it. The API key is never written. Repos from is `github` or
   `azure`, in `repos.from`. The Azure DevOps row is the
