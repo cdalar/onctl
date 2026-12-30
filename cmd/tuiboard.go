@@ -55,7 +55,7 @@ var boardView = &tableView{
 			}
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, colours: colours, dim: t.State == board.Done, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
-				stateCell(t.State), orDash(agentCell(agent, colour)), orDash(t.Box), orDash(prLabel(t.PR)), orDash(taskHarness(t, unasked)),
+				stateCell(t.State), orDash(m.agentWithProgress(t, agentCell(agent, colour))), orDash(t.Box), orDash(prLabel(t.PR)), orDash(taskHarness(t, unasked)),
 			}})
 		}
 		return rows
@@ -85,6 +85,8 @@ func agentCell(agent, colour string) string {
 	switch {
 	case agent == "":
 		return ""
+	case colour == "pending":
+		icon = "◌"
 	case agent == agentAsks || agent == agentYourTurn:
 		icon = waitingIcon
 	case colour == "running":
@@ -95,6 +97,16 @@ func agentCell(agent, colour string) string {
 		icon = "✘"
 	}
 	return icon + " " + agent
+}
+
+// agentWithProgress is cell, a task's AGENT cell, with how far a start of
+// it has got after it: the box made, the repository cloned, the agent
+// set up.
+func (m *tuiModel) agentWithProgress(t *board.Task, cell string) string {
+	if _, progress, _ := m.taskPending(t); progress != "" {
+		return cell + " · " + truncateLine(progress, boardProgressWidth)
+	}
+	return cell
 }
 
 // boardTally is the Board's title after its count: how many tasks are in
@@ -174,11 +186,40 @@ const (
 // kept on this machine.
 const agentSaved = "saved"
 
+// pendingWords is the AGENT cell of a task on its way to a box, by what
+// is being done to it (m.pending): its old box looked at and deleted (h
+// on a started task, tuiboardharness.go), then its agent started.
+var pendingWords = map[string]string{"check": "checking its box", "move": "deleting its box", "start": "starting"}
+
+// taskPending is what is being done to t behind the screen, in a word or
+// two, and the last line of its progress ("" for none yet); busy is false
+// for a task nothing is being done to.
+func (m *tuiModel) taskPending(t *board.Task) (doing, progress string, busy bool) {
+	key := fmt.Sprintf("#%d", t.ID)
+	verb, busy := m.pending[key]
+	if !busy {
+		return "", "", false
+	}
+	if doing = pendingWords[verb]; doing == "" {
+		doing = "busy"
+	}
+	if verb == "start" {
+		progress = m.progress[key]
+	}
+	return doing, progress, true
+}
+
+// boardProgressWidth is the most of a start's progress a row shows.
+const boardProgressWidth = 40
+
 // taskAgent is t's AGENT cell and how it's coloured: what the box of a
 // task that is doing says of its agent, or of itself, in a word or two --
 // what enter then does is the header's and the help's to say. STATE is the
 // file's, and says nothing of the agent.
 func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
+	if doing, _, busy := m.taskPending(t); busy {
+		return doing, "pending"
+	}
 	if t.State != board.Doing || t.Box == "" || !m.loaded["runs"] {
 		return "", ""
 	}
@@ -374,6 +415,12 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	default:
 		return m, nil, false
 	}
+	// A task that is on its way to a box is left alone until it is there:
+	// enter then would start a second agent on a box that is half made,
+	// and hand it the terminal until the box answers.
+	if doing, _, busy := m.taskPending(t); busy && key != "o" {
+		return m, m.say("#%d is %s: wait for that to end", t.ID, doing), true
+	}
 	switch key {
 	case "enter":
 		next, cmd = m.openTask(*t)
@@ -388,14 +435,8 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		next, cmd = m.openRestart(*t)
 		return next, cmd, true
 	case "h":
-		if t.Box != "" {
-			return m, m.fail("#%d has its box already: its agent got its harness when it started", t.ID), true
-		}
-		next, cmd = m.askText(taskForRules, strconv.Itoa(t.ID), "The harness for this task's agent: none, pr-only, pr-merge, another's name or a directory (empty: Settings' Harness)")
-		nm := next.(tuiModel)
-		nm.task.SetValue(t.Harness)
-		nm.task.CursorEnd()
-		return nm, cmd, true
+		next, cmd = m.openHarnessPick(t.ID)
+		return next, cmd, true
 	case "o":
 		if t.PR == "" {
 			return m, m.fail("#%d has no pull request yet", t.ID), true
@@ -463,6 +504,7 @@ func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
 		if err != nil {
 			msg.err = err
 		} else {
+			msg.added = t
 			msg.result = fmt.Sprintf("added #%d on %s: enter starts it", t.ID, repoLabel(t.Repo))
 		}
 		return msg
@@ -545,6 +587,13 @@ func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 // the file before it is made. A start that ends with no box puts the task
 // back to todo (tuiClaudeDoneMsg).
 func (m tuiModel) startNewTask(t board.Task, image string, extra ...string) (tea.Model, tea.Cmd) {
+	return m.startNewTaskTold(t, image, "", extra...)
+}
+
+// startNewTaskTold is startNewTask for a task whose agent is told
+// something as it carries on with its kept conversation, in place of
+// waiting to be spoken to: told, "" for nothing.
+func (m tuiModel) startNewTaskTold(t board.Task, image, told string, extra ...string) (tea.Model, tea.Cmd) {
 	taken := map[string]bool{}
 	for _, vm := range m.vms {
 		taken[vm.Name] = true
@@ -570,16 +619,20 @@ func (m tuiModel) startNewTask(t board.Task, image string, extra ...string) (tea
 			return m, m.fail("#%d: its saved conversation: %v", t.ID, err)
 		}
 		m.saved[box] = m.saved[t.Box]
-		args = withConversation(args, conversationDir(box))
+		args = withConversation(args, conversationDir(box), told)
 	}
 	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, append(args, taskArgs(t)...))
 }
 
 // withConversation is sessionArgs' command line carrying on with the
-// conversation saved in dir, which takes the place of a first message.
-func withConversation(args []string, dir string) []string {
+// conversation saved in dir, which takes the place of a first message:
+// the agent is told told instead, or with "" waits to be spoken to.
+func withConversation(args []string, dir, told string) []string {
 	if i := slices.Index(args, "--prompt"); i >= 0 && i+1 < len(args) {
 		args = slices.Delete(args, i, i+2)
+	}
+	if told != "" {
+		args = append(args, "--prompt", told)
 	}
 	return append(args, "--conversation", dir)
 }
@@ -734,4 +787,21 @@ func prOf(url string) int {
 		return 0
 	}
 	return n
+}
+
+// showAdded puts the task just added on the Board before the file is read
+// again, with the cursor on it, so that the enter the flash speaks of
+// starts it and a Board longer than the screen scrolls to it, at the end
+// of the file. A filter to one state hides a new task, which is todo, so
+// it is lifted (the / filter is the pick's, cleared already).
+func (m *tuiModel) showAdded(t *board.Task) {
+	if m.boardTask(strconv.Itoa(t.ID)) == nil {
+		m.tasks = append(m.tasks, t)
+	}
+	if m.boardOnly != "" && !boardShows(m.boardOnly, t, "") {
+		m.boardOnly = ""
+	}
+	if top := m.top(); top.view == boardView {
+		top.selected = strconv.Itoa(t.ID)
+	}
 }

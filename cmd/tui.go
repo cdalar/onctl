@@ -17,6 +17,7 @@ import (
 	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/cdalar/onctl/pkg/harness"
 	bspinner "github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -259,23 +260,25 @@ const tuiRefreshEvery = 15 * time.Second
 // Messages from the commands the model runs.
 type (
 	tuiListMsg struct {
-		resource string // vms, repos, projects, runs, board
-		vms      []cloud.Vm
-		agentVMs map[string]bool // of vms, those onctl agent ran on
-		images   []cloud.CloudImage
-		sizes    []cloud.CloudSize
-		repos    []ghRepo
-		projects *projectCache
-		runs     []boxrun.Run
-		tasks    []*board.Task
-		saved    map[string]string // of tasks' boxes, the conversation kept for each
-		err      error
+		resource  string // vms, repos, projects, runs, board
+		vms       []cloud.Vm
+		agentVMs  map[string]bool // of vms, those onctl agent ran on
+		images    []cloud.CloudImage
+		sizes     []cloud.CloudSize
+		harnesses []harness.Entry
+		repos     []ghRepo
+		projects  *projectCache
+		runs      []boxrun.Run
+		tasks     []*board.Task
+		saved     map[string]string // of tasks' boxes, the conversation kept for each
+		err       error
 	}
 	tuiActionMsg struct {
 		name, verb string
 		err        error
-		result     string // what to flash on success, "" for the default
-		relist     string // a resource to list again after it, success or not
+		result     string      // what to flash on success, "" for the default
+		relist     string      // a resource to list again after it, success or not
+		added      *board.Task // add: the task added, on the Board at once (showAdded)
 	}
 	tuiChildDoneMsg struct { // `onctl ssh`/`onctl create`/`onctl agent` exited
 		verb   string // ssh, create, claude
@@ -368,6 +371,10 @@ type tuiModel struct {
 	// imageFor is the Board task the image pick is open for: its new box
 	// is made from the image picked. 0 is Settings' Default image.
 	imageFor int
+	// harnessFor is the Board task the harness pick is open for
+	// (tuiharness.go). 0 is Settings' Harness.
+	harnessFor int
+	harnesses  []harness.Entry // the harness pick's rows
 
 	runs        []boxrun.Run      // the Board's sessions (tuiruns.go)
 	runStatuses map[string]string // each box's status at the last poll; nil before the first
@@ -399,9 +406,11 @@ type tuiModel struct {
 	create      *tuiCreateForm
 	restartForm *tuiRestartForm   // the Board's restart form (tuiboardrestart.go)
 	pending     map[string]string // VM -> verb in flight
+	progress    map[string]string // of pending[...], the last line of what a start has got to (taskPending)
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
 	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
 	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
+	prChecked   map[int]time.Time // of tasks, when GitHub was last asked for its pull request (tuiboardpr.go)
 	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
 	spin        bspinner.Model
 	spinning    bool
@@ -549,6 +558,8 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 			msg.images, msg.err = tuiListImages(c)
 		case "sizes":
 			msg.sizes, msg.err = tuiListSizes(c)
+		case "harnesses":
+			msg.harnesses, msg.err = tuiListHarnesses()
 		case "runs":
 			msg.runs, msg.err = pollRuns()
 		}
@@ -743,8 +754,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.listErr[msg.resource] = msg.err
 			// One of List/ListPaused failing still leaves the other's
 			// VMs worth showing, and fc's catalog failing (no internet) the
-			// images built here; the rest are all or nothing.
-			if len(msg.vms) == 0 && len(msg.images) == 0 {
+			// images built here, and the harness repository failing (no
+			// internet) your own harnesses; the rest are all or nothing.
+			if len(msg.vms) == 0 && len(msg.images) == 0 && len(msg.harnesses) == 0 {
 				return m, cmd
 			}
 		}
@@ -767,6 +779,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.images = msg.images
 		case "sizes":
 			m.sizes = msg.sizes
+		case "harnesses":
+			m.harnesses = msg.harnesses
 		case "repos":
 			m.repos = msg.repos
 			m.reposAt = time.Now()
@@ -775,10 +789,10 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotProjects(msg.projects)
 		case "runs":
 			m.gotRuns(msg.runs)
-			cmd = tea.Batch(cmd, m.recordReported())
+			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs())
 		case "board":
 			m.tasks, m.saved = msg.tasks, msg.saved
-			cmd = tea.Batch(cmd, m.recordReported())
+			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs())
 		}
 		// A describe/json page follows its VM.
 		for i := range m.pages {
@@ -792,6 +806,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tuiActionMsg:
 		delete(m.pending, msg.name)
+		if msg.added != nil && msg.err == nil {
+			m.showAdded(msg.added)
+		}
 		var relist tea.Cmd
 		if msg.relist != "" {
 			relist = m.listAfterAction(msg.relist)
@@ -855,6 +872,15 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.refresh()
 
+	case tuiChildLineMsg:
+		// A start's progress, as far as it has got: on the crumbs line,
+		// and kept for the task's own row and card.
+		if m.progress == nil {
+			m.progress = map[string]string{}
+		}
+		m.progress[msg.name] = msg.line
+		return m, tea.Batch(m.say("%s: %s", msg.name, msg.line), msg.next)
+
 	case tuiClaudeDoneMsg:
 		if msg.item != 0 {
 			// A task's start: back to todo when its box never got made.
@@ -875,6 +901,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.say("claude on %s ended (%s is kept)", msg.repo, msg.box), m.refresh())
 		}
 		return m, tea.Batch(m.say("claude on %s ended", msg.repo), m.refresh())
+
+	case tuiHarnessCheckMsg:
+		return m.askMoveTask(msg)
+
+	case tuiHarnessMovedMsg:
+		return m.movedTask(msg)
 
 	case tuiCatalogMsg:
 		if m.create != nil {

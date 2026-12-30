@@ -328,8 +328,8 @@ var settingGroups = []settingGroup{
 			chooseSetting("name", "Which coding agent runs on a box?", agentClaude, agentOpenCode)),
 		agentRow("mux", "Multiplexer", "herdr",
 			chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
-		agentRow("harness", "Harness", "default (~/.onctl/harness/default, else pr-only for a task)",
-			askSetting("harness", "What the agent works under on the box: none, pr-only, pr-merge, another harness's name or a directory")),
+		agentRow("harness", "Harness", "default ("+defaultHarnessDescription+")",
+			func(m tuiModel) (tea.Model, tea.Cmd) { return m.openHarnessPick(0) }),
 		agentRow("agentBin", "Agent binary", "- (installed on the box)",
 			askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
 		imageRow,
@@ -608,6 +608,9 @@ func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
 	}
 	if key == sizeSetting {
 		return m.saveSizeSetting(value)
+	}
+	if key == "harness" {
+		return m.saveHarnessSetting(value)
 	}
 	if strings.HasPrefix(value, egressProxy+" ") {
 		value = egressProxy

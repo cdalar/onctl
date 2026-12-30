@@ -313,8 +313,11 @@ Either way, the agent says what it is doing itself. onctl gives the box's
 Claude hooks, and OpenCode a plugin, that write `~/.boxctl/agent-status.json`
 on every change: working, blocked (a question for you), done
 (its turn ended). That is what `onctl agent ls` and the tui's Board show, so a
-session in tmux needs you on the Board too. Your own Claude hooks run programs
-on this machine and aren't copied to the box.
+session in tmux needs you on the Board too. The hooks and the plugin also say
+what the agent is at just then -- thinking, or the tool in its hand -- which
+the Board's cards (`v`) show in a word after the agent's state: reading,
+editing, running. Your own Claude hooks run programs on this machine and
+aren't copied to the box.
 
 ## Keeping a box
 
@@ -511,10 +514,12 @@ Without `--harness`:
 - Any other session gets no harness.
 
 A task can have a harness of its own, which wins over Settings': `h` on a todo
-task in the Board, or `onctl board add --harness <name>`. The Board's `HARNESS`
-column shows which harness each task's agent works under: the task's own, else
-Settings' or the one it falls back to. With `pr-merge` the agent merges its own
-pull request once the checks pass:
+task in the Board opens a pick of the harnesses -- yours, the harness
+repository's, `none`, or one typed in -- and `onctl board add --harness <name>`
+takes it on the command line. The Board's `HARNESS` column shows which harness
+each task's agent works under: the task's own, else Settings' or the one it
+falls back to. With `pr-merge` the agent merges its own pull request once the
+checks pass:
 
 ```bash
 onctl board add --repo owner/name --harness pr-merge "bump the linter"

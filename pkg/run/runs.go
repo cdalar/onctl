@@ -45,6 +45,12 @@ func PRInstructionFor(repo string) string {
 // it. (Not `run`: the package's tests have a run helper.)
 type Run struct {
 	Box, Repo, Dir, Branch, Mux, Status, PR, Err string
+	// Branches is the branches the project was on, the last one first, as
+	// git's reflog has them: Branch is back on main once the agent merged
+	// its pull request, and this still names the branch it was made from.
+	Branches []string
+	// TaskDone: the agent said its task is finished (TaskDoneBin).
+	TaskDone bool
 	// Title is what the agent's session is about, in the agent's own
 	// words; "" when it has none yet.
 	Title string
@@ -55,6 +61,10 @@ type Run struct {
 	// last changed what it says it is doing, as the box wrote it.
 	Attached, OthersBusy bool
 	Said                 string
+	// Activity is what the agent is at just now, as its hooks wrote it
+	// (agentstatus.go): "thinking", or the name of the tool it is using;
+	// "" when it says nothing.
+	Activity string
 }
 
 // Waiting reports whether Claude needs you: herdr's blocked (asking for
@@ -96,8 +106,10 @@ echo "mux=$(cat ` + MuxMarker + ` 2>/dev/null)"
 echo "origin=$(git -C "$d" remote get-url origin 2>/dev/null)"
 echo "branch=$(git -C "$d" branch --show-current 2>/dev/null)"
 echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
+echo "branches=$(git -C "$d" reflog --format=%gs 2>/dev/null | sed -n 's/^checkout: moving from .* to //p' | awk '!seen[$0]++' | head -5 | tr '\n' ',')"
 echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"
 echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
+echo "taskdone=$(cat ` + TaskDoneFile + ` 2>/dev/null | tr -d '\n')"
 echo "title=$(` + sessionTitleScript + `)"
 echo "sessions=$(tmux ls 2>/dev/null | wc -l)"
 echo "tty=$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep -c '^sshd.*[@]pts/[0-9]')"`
@@ -136,7 +148,8 @@ func sessionTitle(raw string) string {
 }
 
 // NotStarted is the status of a run whose agent never started: the box
-// holds the project but no multiplexer session -- nothing to attach to.
+// holds the project but no multiplexer session -- nothing to attach to --
+// or not even the project, when its making was cut off before the clone.
 const NotStarted = "not started"
 
 // The statuses of a run whose agent isn't running: Stopped, on a box that
@@ -163,7 +176,12 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		s.Attached = kv["tty"] != "" && kv["tty"] != "0"
 		s.OthersBusy = othersBusy(s.Mux, kv["herdr"], kv["sessions"])
 		s.Said = agentSaid(kv["agent"])
+		s.Activity = agentActivity(kv["agent"])
 		s.Title = sessionTitle(kv["title"])
+		s.TaskDone = kv["taskdone"] != ""
+		if b := strings.Trim(kv["branches"], ","); b != "" {
+			s.Branches = strings.Split(b, ",")
+		}
 	}()
 	s = Run{Box: box, Dir: kv["dir"], Branch: kv["branch"], Mux: kv["mux"], PR: kv["pr"], Repo: originRepo(kv["origin"])}
 	switch s.Mux {

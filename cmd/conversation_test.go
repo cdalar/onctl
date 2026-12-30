@@ -3,12 +3,14 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cdalar/onctl/pkg/board"
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -64,10 +66,32 @@ func TestTUIBoardCarriesOnWithASavedConversation(t *testing.T) {
 	assert.Empty(t, savedConversation("r-old-1a2b"))
 
 	// The new box's agent resumes it: no first message to start over with.
-	line := strings.Join(withConversation(sessionArgs("o/r", box, "fix the flaky test", ""), conversationDir(box)), " ")
+	line := strings.Join(withConversation(sessionArgs("o/r", box, "fix the flaky test", ""), conversationDir(box), ""), " ")
 	assert.Contains(t, line, "--conversation "+conversationDir(box))
 	assert.NotContains(t, line, "--prompt")
 	assert.Contains(t, line, "--harness", "it still works under the task's harness")
+}
+
+// A task moved to a new box under another harness was cut off in the
+// middle of its agent's turn, and nobody is attached to say "go on": with
+// no message its agent sits at an empty prompt and the task stops (it
+// did, waiting for a pull request's checks that were never looked at
+// again). So the move tells the agent to carry on, in place of the task
+// said again from the start.
+func TestMovedTaskIsToldToCarryOn(t *testing.T) {
+	useOnctlHome(t)
+	told := movedTaskPrompt("pr-merge")
+	assert.Contains(t, told, "pr-merge", "which harness it works under now")
+	assert.Contains(t, told, "carry on")
+	assert.Contains(t, movedTaskPrompt(""), "Settings' harness")
+
+	args := withConversation(sessionArgs("o/r", "r-new-1a2b", "fix the flaky test", "pr-merge"), conversationDir("r-new-1a2b"), told)
+	i := slices.Index(args, "--prompt")
+	require.GreaterOrEqual(t, i, 0, "the agent is told something")
+	assert.Equal(t, told, args[i+1])
+	assert.Equal(t, 1, strings.Count(strings.Join(args, " "), "--prompt"))
+	assert.NotContains(t, strings.Join(args, " "), "fix the flaky test", "not the task from the start")
+	assert.Contains(t, args, "--conversation")
 }
 
 // The conversation is copied from a box whenever its agent stops for
@@ -97,7 +121,8 @@ func TestTUISavesTheConversationWhenATurnEnds(t *testing.T) {
 }
 
 // --conversation resumes what was saved, so it is refused with what
-// starts something else, and where nothing was saved.
+// starts something else, and where nothing was saved. A --prompt doesn't
+// start something else: it is what the agent is told as it carries on.
 func TestCheckConversation(t *testing.T) {
 	useOnctlHome(t)
 	prev, prevPrompt, prevAgent := claudeConversation, claudePrompt, claudeAgent
@@ -112,11 +137,115 @@ func TestCheckConversation(t *testing.T) {
 
 	keepConversation(t, "r-old-1a2b", "11111111-aaaa")
 	require.NoError(t, checkConversation())
-	claudePrompt = "start over"
-	assert.ErrorContains(t, checkConversation(), "--prompt")
+	claudePrompt = "carry on"
+	require.NoError(t, checkConversation())
 	claudePrompt = ""
+	prevContinue := claudeContinue
+	t.Cleanup(func() { claudeContinue = prevContinue })
+	claudeContinue = true
+	assert.ErrorContains(t, checkConversation(), "--continue")
+	claudeContinue = false
 	claudeAgent = boxrun.OpenCode
 	assert.ErrorContains(t, checkConversation(), "claude-code only")
 
 	assert.Empty(t, conversationDir("../etc"), "a box's name is one path element")
+}
+
+// harnessTyped presses h on the task under the cursor, types rules on the
+// pick's other… row, and gives the model what looking at the task's box
+// found.
+func harnessTyped(t *testing.T, m tuiModel, rules string) tuiModel {
+	t.Helper()
+	m, _ = press(t, m, "h")
+	require.Equal(t, harnessPickView, m.top().view)
+	m.top().selected = harnessPickOther
+	m, _ = press(t, m, "enter")
+	require.True(t, m.tasking)
+	m = typeIn(t, m, rules)
+	m, cmd := press(t, m, "enter")
+	for _, msg := range runCmd(cmd) {
+		if check, ok := msg.(tuiHarnessCheckMsg); ok {
+			next, _ := m.Update(check)
+			m = next.(tuiModel)
+		}
+	}
+	return m
+}
+
+// An agent starts under its harness, so a task that has started gets
+// another by moving to a new box: its conversation is copied here, its
+// box deleted and a new one made that carries on with the conversation
+// under the new harness. Nothing is deleted before you are told what
+// isn't pushed and would go with the box, and say yes.
+func TestTUIBoardHarnessOnAStartedTaskMovesIt(t *testing.T) {
+	useOnctlHome(t)
+	withCloudProvider(t, "hetzner")
+	reg := t.TempDir()
+	prevReg, prevCheck, prevDestroy := boxrun.RegistryPath, checkTaskBox, beforeDestroy
+	t.Cleanup(func() { boxrun.RegistryPath, checkTaskBox, beforeDestroy = prevReg, prevCheck, prevDestroy })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
+	beforeDestroy = func(string) {}
+	// Looking at the box copies its conversation, and finds a commit that isn't pushed.
+	checkTaskBox = func(box, repo string) (string, error) {
+		keepConversation(t, box, "11111111-aaaa")
+		return "/root/r: 1 commit(s) on fix not pushed", nil
+	}
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "web"})
+	withRuns(t, boxrun.Run{Box: "web", Repo: "o/r", Status: "done"})
+	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
+
+	m = harnessTyped(t, m, "pr-merge")
+	require.NotNil(t, m.dialog, "it asks before it deletes a box")
+	assert.Equal(t, "Move #1 to a new box under pr-merge?", m.dialog.title)
+	body := strings.Join(m.dialog.body, "\n")
+	assert.Contains(t, body, "web is deleted")
+	assert.Contains(t, body, "1 commit(s) on fix not pushed", "what would be lost is said first")
+	assert.Empty(t, loadTasks(t, path)[0].Harness, "nothing changes until yes")
+	assert.NotContains(t, f.calls, "destroy web")
+
+	// No: the task is as it was.
+	m, _ = press(t, m, "n")
+	assert.Nil(t, m.dialog)
+	assert.Equal(t, "web", loadTasks(t, path)[0].Box)
+	assert.NotContains(t, f.calls, "destroy web")
+
+	// Yes: the harness is the task's, the box goes, a new one carries on.
+	m = harnessTyped(t, m, "pr-merge")
+	m, cmd := press(t, m, "y")
+	assert.Equal(t, "pr-merge", loadTasks(t, path)[0].Harness)
+	var started tea.Cmd
+	for _, msg := range runCmd(cmd) {
+		if moved, ok := msg.(tuiHarnessMovedMsg); ok {
+			next, c := m.Update(moved)
+			m, started = next.(tuiModel), c
+		}
+	}
+	assert.Contains(t, f.calls, "destroy web")
+	require.NotNil(t, started, "onctl agent, on the new box")
+	assert.False(t, m.flashErr, m.flash)
+	box := loadTasks(t, path)[0].Box
+	require.NotEqual(t, "web", box, "a new box")
+	assert.Equal(t, "11111111-aaaa", savedConversation(box), "which carries on with the conversation")
+}
+
+// A task whose conversation can't be kept is not moved: a new box would
+// start it over, which h doesn't say it does. Its box and its harness
+// stay as they are.
+func TestTUIBoardHarnessKeepsABoxItCantCarryOnFrom(t *testing.T) {
+	useOnctlHome(t)
+	withCloudProvider(t, "hetzner")
+	prevCheck := checkTaskBox
+	t.Cleanup(func() { checkTaskBox = prevCheck })
+	checkTaskBox = func(box, repo string) (string, error) { return "", nil } // an OpenCode box: nothing to copy
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "web"})
+	withRuns(t, boxrun.Run{Box: "web", Repo: "o/r", Status: "done"})
+	m := openBoard(t)
+
+	m = harnessTyped(t, m, "pr-merge")
+	require.NotNil(t, m.dialog)
+	assert.True(t, m.dialog.alert, "an error to read, not a question")
+	assert.Contains(t, m.flash, "conversation couldn't be kept")
+	assert.Equal(t, board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "web"}, *loadTasks(t, path)[0])
+	assert.NotContains(t, m.c.Provider().(*tuiFakeProvider).calls, "destroy web")
 }

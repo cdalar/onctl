@@ -137,11 +137,19 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   file's order, and nothing else (`onctl board` is the same file on the
   command line). A task is a repository and what to do there; STATE is the
   task's, from the file: `todo` (no box yet), `doing` (a box is on it) or
-  `done` (you said so: `onctl board done`). AGENT is what the box of a task
+  `done`. A task gets done in one of three ways: its agent said so and
+  ended its turn (it runs `~/.boxctl/bin/onctl-task-done` on the box when
+  its harness tells it to: `pr-merge` once the pull request is merged,
+  `pr-only` once it is open; this needs no forge); its pull request on
+  GitHub is merged and its agent has stopped, which the Board looks up once
+  a minute while it is open; or you said so: `onctl board done`. AGENT is
+  what the box of a task
   that is doing says: `working`, `asking you` (a question, in the middle
   of its work), `your turn` (its turn ended: read what it did, then
   answer it or mark the task done), `paused`, `stopped`, `not started`, `saved`, `box gone` or `unreachable`
-  (the box is there but can't be asked).
+  (the box is there but can't be asked). A task on its way to a box says
+  that instead, with how far it has got: `starting · Cloning owner/web...`.
+  Its keys wait until it is there.
 
   What matters of a task is its conversation, not the box it was had on.
   Each time a Claude Code agent's turn ends, and before `onctl` destroys a
@@ -210,6 +218,19 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   ✔ 1 ▲ 1` -- whatever a filter hides, and on the cards the border is the
   agent's colour, so the ones that wait for you stand out.
 
+  `h` gives a task a harness of its own, in place of Settings' Harness,
+  picked from a list: yours, the harness repository's (`onctl harness ls`
+  lists them), `none`, or one typed in. A task that hasn't
+  started starts under it. An agent starts under its harness, so a task
+  that has started gets a new one by moving: its conversation is copied to
+  this machine, its box is deleted, and a new box is made under the new
+  harness, where the agent carries on with the conversation: it is told
+  it was moved, and goes on with the task without waiting for you. Before
+  anything is deleted the Board says what on the box isn't pushed -- that
+  goes with the box -- and asks. A task whose conversation can't be kept
+  (OpenCode's, or a box that can't be reached and was never copied from)
+  isn't moved. The new box is made from the default image and size.
+
   The number keys list only some of the tasks: `1` those that are `todo`,
   `2` `doing`, `3` `done`, and `4` those whose agent waits for you (`asking
   you` or `your turn`). The table's title says which (`Board<doing>`). The
@@ -230,7 +251,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   `onctl.yaml` on the File row (see
   [Defaults in onctl.yaml](./agent#defaults-in-onctlyaml)). `enter` changes a
   row and writes it to that file, its comments kept. On the Provider row it
-  opens the provider pick. On the File row it opens that file in your editor
+  opens the provider pick. On the Harness row it opens a pick of the harnesses
+  (`onctl harness ls`), with the default, `none` and one typed in; the one
+  in use is marked. On the File row it opens that file in your editor
   (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
   you quit it. The API key is never written. Repos from is `github` or
   `azure`, in `repos.from`. The Azure DevOps row is the

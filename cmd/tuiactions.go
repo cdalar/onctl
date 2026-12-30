@@ -354,6 +354,8 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.switchProvider(r.key)
 		case t.view == imagePickView:
 			return m.pickImage(r.key)
+		case t.view == harnessPickView:
+			return m.pickHarness(r.key)
 		case t.view == vmsView:
 			// On a VM, enter opens its shell, as s does; d describes it.
 			return m.ssh(r.key)
@@ -605,8 +607,10 @@ func (m *tuiModel) pushHelp() {
 			"  for its agent, LLM (empty: Anthropic), model, and the box's size and image, filled in with",
 			"  Settings'; enter restarts. The agent, LLM and model are the task's own from then on, whatever",
 			"  Settings say later; the box it was on stays, for :vms. n adds a task: pick its repo from the list, then type it, or",
-			"  leave it empty for a session with nothing asked of the agent yet. h gives a todo task a harness of",
-			"  its own (`onctl harness ls`, or none) in place of Settings' Harness. o opens the pull",
+			"  leave it empty for a session with nothing asked of the agent yet. h gives a task a harness of",
+			"  its own in place of Settings' Harness, picked from the list (`onctl harness ls`), none, or one",
+			"  typed in. A task that has started moves to a new box under it, with its conversation; its old",
+			"  box is deleted, after saying what on it isn't pushed and asking. o opens the pull",
 			"  request the agent opened, which its box reports and the Board writes into the task; ctrl-d takes",
 			"  a task off the Board (asking first; its box stays, for :vms). The boxes are polled on every",
 			"  refresh, and a desktop notification goes out when an agent starts waiting.",

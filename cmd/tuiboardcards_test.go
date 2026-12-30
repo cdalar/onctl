@@ -11,18 +11,21 @@ import (
 
 // A row has one line for a task, so it cuts the title and leaves the
 // task's text out. v shows the same tasks as cards, which have the room:
-// the whole title, the text under it, and the repo, pull request, box
-// and harness. v again brings the rows back.
+// the whole title, the text under it, the repo, pull request, box and
+// harness, and what a working agent is at just now, in a word after its
+// state. v again brings the rows back.
 func TestTUIBoardCardsShowWhatARowCuts(t *testing.T) {
 	long := "make the login test wait for the session cookie instead of sleeping"
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: long + "\nit fails one run in ten on CI", State: board.Todo, Harness: "pr-merge"},
 		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump", PR: "https://github.com/o/r/pull/5", Session: "Bump Go to 1.25"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "fix lint", State: board.Doing, Box: "r-lint"},
 	)
-	withRuns(t, boxrun.Run{Box: "r-bump", Repo: "o/r", Status: "blocked"})
+	withRuns(t, boxrun.Run{Box: "r-bump", Repo: "o/r", Status: "blocked"}, boxrun.Run{Box: "r-lint", Repo: "o/r", Status: "working", Activity: "Edit"})
 	m := openBoard(t)
 	assert.NotContains(t, m.View(), "instead of sleeping", "the row cuts the title")
 	assert.NotContains(t, m.View(), "one run in ten")
+	assert.NotContains(t, m.View(), "editing", "the rows have no room for what the agent is at")
 
 	m, _ = press(t, m, "v")
 	v := m.View()
@@ -32,12 +35,42 @@ func TestTUIBoardCardsShowWhatARowCuts(t *testing.T) {
 		"no box yet", "pr-merge",
 		"Bump Go to 1.25", "bump Go", // #2: the session's title, and the task it came from
 		"asking you", "r-bump", "#5",
+		"working · editing", // #3: its agent, and the tool it has in hand
 	} {
 		assert.Contains(t, v, want)
 	}
 
 	m, _ = press(t, m, "v")
 	assert.Contains(t, m.View(), "HARNESS", "v again is the rows")
+}
+
+// activityWord turns what the box's hooks wrote -- their own word, or a
+// tool's name -- into the one or two words a card has room for: a tool
+// as what it does, an MCP tool as its server, so the word means something
+// to someone who doesn't know Claude's tools by name. OpenCode names the
+// same tools in lower case, and gets the same words.
+func TestActivityWord(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                       "",
+		"thinking":               "thinking",
+		"Read":                   "reading",
+		"Grep":                   "reading",
+		"Edit":                   "editing",
+		"Write":                  "editing",
+		"Bash":                   "running",
+		"WebFetch":               "browsing",
+		"Agent":                  "delegating",
+		"TodoWrite":              "planning",
+		"mcp__github__create_pr": "github",
+		"Skill":                  "skill",
+		"bash":                   "running", // OpenCode's
+		"edit":                   "editing",
+		"glob":                   "reading",
+		"webfetch":               "browsing",
+		"task":                   "delegating",
+	} {
+		assert.Equal(t, want, activityWord(raw), raw)
+	}
 }
 
 // The cards are the Board's rows drawn another way: a key on a card acts
