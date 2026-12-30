@@ -137,7 +137,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   file's order, and nothing else (`onctl board` is the same file on the
   command line). A task is a repository and what to do there; STATE is the
   task's, from the file: `todo` (no box yet), `doing` (a box is on it) or
-  `done` (you said so: `onctl board done`). AGENT is what the box of a task
+  `done` (its pull request on GitHub is merged and its agent has stopped,
+  which the Board looks up once a minute while it is open; or you said so:
+  `onctl board done`). AGENT is what the box of a task
   that is doing says: `working`, `asking you` (a question, in the middle
   of its work), `your turn` (its turn ended: read what it did, then
   answer it or mark the task done), `paused`, `stopped`, `not started`, `saved`, `box gone` or `unreachable`

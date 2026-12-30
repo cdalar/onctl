@@ -1097,3 +1097,62 @@ func TestTUIBoardAttachLeavesTheScreen(t *testing.T) {
 	assert.Empty(t, m.pending)
 	assert.NotContains(t, m.View(), "starting")
 }
+
+// A task is done when its pull request is merged, without anyone saying
+// so: the Board asks GitHub about the branches the box was on, since the
+// box's own gh has no login when the token is only in the agent's
+// environment, and its branch is main again after the merge. An agent
+// still at work keeps the task doing, and so does one that has moved on
+// to a newer branch; a done task whose agent opened another pull request
+// is doing again.
+func TestTUIBoardFollowsPR(t *testing.T) {
+	saved := githubPR
+	t.Cleanup(func() { githubPR = saved })
+	answer := map[string]taskPR{
+		"feat/a": {url: "https://github.com/o/r/pull/9", merged: true},
+		"feat/b": {url: "https://github.com/o/r/pull/10", merged: true},
+		"feat/c": {url: "https://github.com/o/r/pull/12"},
+	}
+	githubPR = func(_ context.Context, repo string, branches []string) (taskPR, error) {
+		assert.Equal(t, "o/r", repo)
+		work := 0
+		for _, b := range branches {
+			if b == "main" {
+				continue
+			}
+			work++
+			if pr, ok := answer[b]; ok {
+				pr.last = work == 1
+				return pr, nil
+			}
+		}
+		return taskPR{}, nil
+	}
+	path := seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "merged", State: board.Doing, Box: "r-a"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "merged, still at work", State: board.Doing, Box: "r-b"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "asked for more", State: board.Done, Box: "r-c", PR: "https://github.com/o/r/pull/11"},
+		&board.Task{ID: 4, Repo: "o/r", Task: "no pull request", State: board.Doing, Box: "r-d"},
+		&board.Task{ID: 5, Repo: "o/r", Task: "merged, then more on a new branch", State: board.Doing, Box: "r-e"})
+	m := openBoard(t)
+	next, more := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{
+		{Box: "r-a", Branch: "main", Status: "done", Branches: []string{"main", "feat/a"}},
+		{Box: "r-b", Branch: "main", Status: "working", Branches: []string{"main", "feat/b"}},
+		{Box: "r-c", Branch: "feat/c", Status: "done", Branches: []string{"feat/c", "main", "feat/old"}},
+		{Box: "r-d", Branch: "feat/d", Status: "done", Branches: []string{"feat/d", "main"}},
+		{Box: "r-e", Branch: "feat/more", Status: "done", Branches: []string{"feat/more", "main", "feat/a"}},
+	}})
+	m = deliver(t, next.(tuiModel), more)
+
+	tasks := loadTasks(t, path)
+	assert.Equal(t, board.Done, tasks[0].State, "merged and the agent stopped: done")
+	assert.Equal(t, "https://github.com/o/r/pull/9", tasks[0].PR)
+	assert.Equal(t, board.Doing, tasks[1].State, "merged, but the agent is at work on something")
+	assert.Equal(t, "https://github.com/o/r/pull/10", tasks[1].PR)
+	assert.Equal(t, board.Doing, tasks[2].State, "a new pull request, not merged: the task is open again")
+	assert.Equal(t, "https://github.com/o/r/pull/12", tasks[2].PR)
+	assert.Equal(t, board.Task{ID: 4, Repo: "o/r", Task: "no pull request", State: board.Doing, Box: "r-d"}, *tasks[3])
+	assert.Equal(t, board.Doing, tasks[4].State, "its merged pull request is of an earlier branch")
+	assert.Equal(t, "https://github.com/o/r/pull/9", tasks[4].PR)
+	assert.Equal(t, "✔ done", m.rows()[0].cells[3], "and the Board shows it without waiting for the next tick")
+}
