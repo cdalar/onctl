@@ -313,10 +313,11 @@ Either way, the agent says what it is doing itself. onctl gives the box's
 Claude hooks, and OpenCode a plugin, that write `~/.boxctl/agent-status.json`
 on every change: working, blocked (a question for you), done
 (its turn ended). That is what `onctl agent ls` and the tui's Board show, so a
-session in tmux needs you on the Board too. Claude's hooks also say what it is
-at just then -- thinking, or the tool in its hand -- which the Board's cards
-(`v`) show in a word after the agent's state: reading, editing, running. Your
-own Claude hooks run programs on this machine and aren't copied to the box.
+session in tmux needs you on the Board too. The hooks and the plugin also say
+what the agent is at just then -- thinking, or the tool in its hand -- which
+the Board's cards (`v`) show in a word after the agent's state: reading,
+editing, running. Your own Claude hooks run programs on this machine and
+aren't copied to the box.
 
 ## Keeping a box
 

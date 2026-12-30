@@ -171,22 +171,23 @@ func (m *tuiModel) taskActivity(t *board.Task) string {
 }
 
 // activityWord is the card's word for what the box's hooks wrote as the
-// agent's activity: a word of the hooks' own (thinking) as it is, a Claude
-// Code tool's name as what it does, an MCP tool's as its server's name,
-// and any other tool's name in lower case.
+// agent's activity: a word of the hooks' own (thinking) as it is, a tool's
+// name as what it does -- Claude Code's in CamelCase, OpenCode's in lower
+// case, the same tools -- an MCP tool's as its server's name, and any
+// other tool's name in lower case.
 func activityWord(activity string) string {
-	switch activity {
-	case "Read", "Glob", "Grep", "LS", "NotebookRead":
+	switch strings.ToLower(activity) {
+	case "read", "glob", "grep", "ls", "list", "notebookread", "todoread":
 		return "reading"
-	case "Edit", "Write", "MultiEdit", "NotebookEdit":
+	case "edit", "write", "multiedit", "notebookedit", "patch":
 		return "editing"
-	case "Bash", "BashOutput", "KillShell":
+	case "bash", "bashoutput", "killshell":
 		return "running"
-	case "WebSearch", "WebFetch":
+	case "websearch", "webfetch":
 		return "browsing"
-	case "Agent", "Task":
+	case "agent", "task":
 		return "delegating"
-	case "TodoWrite", "EnterPlanMode", "ExitPlanMode":
+	case "todowrite", "enterplanmode", "exitplanmode":
 		return "planning"
 	}
 	if server, ok := strings.CutPrefix(activity, "mcp__"); ok {

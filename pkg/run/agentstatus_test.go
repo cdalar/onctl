@@ -130,29 +130,40 @@ func TestOpenCodePluginSaysWhatItDoes(t *testing.T) {
 	}
 	home, _ := statusBox(t)
 	plugin := filepath.Join(home, ".config", "opencode", "plugins", "onctl-status", "index.js")
-	for event, want := range map[string]string{
-		"session.execution.started": "working",
-		"permission.asked":          "blocked",
-		"permission.replied":        "working",
-		"form.created":              "blocked",
-		"session.idle":              "done",
-		"session.execution.failed":  "done",
-		"message.updated":           "idle", // says nothing: the status stays
+	// Each case is one thing OpenCode does: an event on its stream, or a
+	// tool hook's call (execute.before with the tool's name, execute.after).
+	for _, c := range []struct{ kind, name, status, activity string }{
+		{"event", "session.execution.started", "working", "thinking"},
+		{"event", "permission.asked", "blocked", ""},
+		{"event", "permission.replied", "working", "thinking"},
+		{"event", "form.created", "blocked", ""},
+		{"event", "session.idle", "done", ""},
+		{"event", "session.execution.failed", "done", ""},
+		{"event", "message.updated", "idle", ""}, // says nothing: the status stays
+		{"before", "bash", "working", "bash"},
+		{"after", "bash", "working", "thinking"},
 	} {
 		script := `
 const { default: plugin } = await import(process.argv[1])
-const events = [{ type: process.argv[2] }]
-const stop = await plugin.setup({ event: { subscribe: async function* () { yield* events } } })
+const [kind, name] = process.argv.slice(2)
+const events = kind === "event" ? [{ type: name }] : []
+const hooks = {}
+const stop = await plugin.setup({
+  event: { subscribe: async function* () { yield* events } },
+  tool: { hook: async (on, fn) => { hooks[on] = fn; return { dispose() {} } } },
+})
+if (kind === "before") hooks["execute.before"]({ tool: name, input: {} })
+if (kind === "after") hooks["execute.after"]({ tool: name, status: "completed", result: {} })
 await new Promise((r) => setTimeout(r, 300))
 stop()
 `
-		cmd := exec.Command("node", "--input-type=module", "-e", script, plugin, event)
+		cmd := exec.Command("node", "--input-type=module", "-e", script, plugin, c.kind, c.name)
 		cmd.Env = append(os.Environ(), "HOME="+home)
 		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v: %s", event, err, out)
+			t.Fatalf("%s %s: %v: %s", c.kind, c.name, err, out)
 		}
-		if got := readAgentStatus(t, home)["status"]; got != want {
-			t.Errorf("%s: %q, want %q", event, got, want)
+		if got := readAgentStatus(t, home); got["status"] != c.status || got["activity"] != c.activity {
+			t.Errorf("%s %s: %v, want %s %q", c.kind, c.name, got, c.status, c.activity)
 		}
 		cmd = exec.Command("sh", "-c", AgentStatusBin+" idle")
 		cmd.Env = append(os.Environ(), "HOME="+home)
