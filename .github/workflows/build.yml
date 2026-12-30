@@ -103,6 +103,12 @@ jobs:
         if: ${{ inputs.skipTests }}
         run: go test -exec /bin/true ./...
 
+      - name: Install socat
+        # A box's status stream is served by socat; its end-to-end test
+        # (cmd, TestACBoxStatusStreamEndToEnd) skips without one.
+        if: ${{ !inputs.skipTests }}
+        run: command -v socat >/dev/null || sudo apt-get install -y -qq socat
+
       - name: Go Test
         if: ${{ !inputs.skipTests }}
         run: go test -v -count=1 -race -shuffle=on -coverprofile=coverage.txt ./...

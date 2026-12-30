@@ -473,6 +473,14 @@ func (p ProviderAC) Deploy(server Vm) (Vm, error) {
 		if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
 			return Vm{}, fmt.Errorf("failed to make the status socket's directory: %w", err)
 		}
+		// `container` refuses to publish over a socket file that is there.
+		// No sandbox of this name exists (above), so one is a leftover: a
+		// `container` that went down with it, where stopping removes it.
+		if fi, err := os.Lstat(sock); err == nil && fi.Mode()&os.ModeSocket != 0 {
+			if err := os.Remove(sock); err != nil {
+				return Vm{}, fmt.Errorf("failed to remove the stale status socket %s: %w", sock, err)
+			}
+		}
 		args = append(args, "--publish-socket", sock+":"+ACStatusSocket)
 	}
 	args = append(args, "--entrypoint", "/bin/sh", image, "-c", acBootstrap)

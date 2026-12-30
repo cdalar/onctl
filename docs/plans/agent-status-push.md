@@ -157,7 +157,21 @@ sandbox's bootstrap makes; and onctl dials the path
 is asked over ssh, as is one whose path is too long for a Unix socket.
 `container` removes the Mac's socket when the sandbox stops and makes it
 again when it starts; the box's own socket file outlives a stop, so the
-listener unlinks it first.
+listener unlinks it first. A socket file left on the Mac (a `container`
+that went down with the sandbox) would make `container run` refuse the
+path, so a new sandbox removes one first.
+
+Checked on Linux, 2026-12-30 (`TestACBoxStatusStreamEndToEnd`): the box's
+listener and `DialStatus` meet, with a symlink in place of `container`'s
+relay, and the Board gets idle and then blocked without a tick; a second
+session adds no listener, and a stopped box's socket file doesn't keep the
+next one off the path. Apple's relay (containerization's
+`UnixSocketRelay`, direction outOf) listens on the Mac's path and dials
+the guest's per connection, and removes the Mac's socket when the sandbox
+stops, as assumed. Still to check on a Mac with `container`: that a
+connection made while nothing in the box listens yet ends at once (the
+Board then asks over ssh, as `Streams` does on an ended stream), and the
+stream against a real sandbox.
 
 ### Not now
 
