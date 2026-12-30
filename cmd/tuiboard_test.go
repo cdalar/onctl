@@ -690,22 +690,29 @@ func TestSessionArgsGiveATaskPROnly(t *testing.T) {
 	assert.Equal(t, "merge", harnessOf(""))
 }
 
-// h on a todo task asks for its rules and writes them into the file: it
-// starts under them. (A task that has started: conversation_test.go.)
+// h on a todo task opens the harness pick, whose other… row takes rules
+// typed in, and writes them into the file: it starts under them. (A task
+// that has started: conversation_test.go.)
 func TestBoardRulesKey(t *testing.T) {
+	withHarnessRepo(t)
 	path := seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo},
 		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump"},
 	)
 	withRuns(t)
 	m := openBoard(t)
-	m, _ = press(t, m, "h")
+	m, cmd := press(t, m, "h")
+	require.Equal(t, harnessPickView, m.top().view)
+	m = deliver(t, m, cmd)
+	m.top().selected = harnessPickOther
+	m, _ = press(t, m, "enter")
 	require.True(t, m.tasking)
 	for _, r := range "merge" {
 		m, _ = press(t, m, string(r))
 	}
-	m, cmd := press(t, m, "enter")
+	m, cmd = press(t, m, "enter")
 	m = deliver(t, m, cmd)
+	assert.Equal(t, boardView, m.top().view, "typed: back on the Board")
 	assert.Equal(t, "merge", loadTasks(t, path)[0].Harness)
 	assert.Equal(t, "merge", m.rows()[0].cells[7], "the Board says which harness a task has")
 }

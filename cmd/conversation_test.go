@@ -122,11 +122,15 @@ func TestCheckConversation(t *testing.T) {
 	assert.Empty(t, conversationDir("../etc"), "a box's name is one path element")
 }
 
-// harnessTyped presses h on the task under the cursor, types rules, and
-// gives the model what looking at the task's box found.
+// harnessTyped presses h on the task under the cursor, types rules on the
+// pick's other… row, and gives the model what looking at the task's box
+// found.
 func harnessTyped(t *testing.T, m tuiModel, rules string) tuiModel {
 	t.Helper()
 	m, _ = press(t, m, "h")
+	require.Equal(t, harnessPickView, m.top().view)
+	m.top().selected = harnessPickOther
+	m, _ = press(t, m, "enter")
 	require.True(t, m.tasking)
 	m = typeIn(t, m, rules)
 	m, cmd := press(t, m, "enter")

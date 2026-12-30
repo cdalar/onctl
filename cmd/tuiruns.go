@@ -52,7 +52,7 @@ type taskKind int
 const (
 	taskForBoard   taskKind = iota // a new task on the Board, on the repository picked; empty is a session with no task
 	taskForSetting                 // an agent setting typed in (:settings); taskRepo is its key
-	taskForRules                   // a Board task's harness (h on the Board); taskRepo is its id
+	taskForRules                   // a Board task's harness, typed in (the harness pick's other…); taskRepo is its id
 	taskForImage                   // the image of a Board task's new box, typed in (the image pick's other…); taskRepo is its id
 )
 
@@ -103,6 +103,7 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if m.taskFor == taskForRules {
 			id, _ := strconv.Atoi(m.taskRepo)
+			m.closeHarnessPick()
 			return m.setTaskHarness(id, task)
 		}
 		return m.addTask(m.taskRepo, task)

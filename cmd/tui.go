@@ -17,6 +17,7 @@ import (
 	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/cdalar/onctl/pkg/harness"
 	bspinner "github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -259,17 +260,18 @@ const tuiRefreshEvery = 15 * time.Second
 // Messages from the commands the model runs.
 type (
 	tuiListMsg struct {
-		resource string // vms, repos, projects, runs, board
-		vms      []cloud.Vm
-		agentVMs map[string]bool // of vms, those onctl agent ran on
-		images   []cloud.CloudImage
-		sizes    []cloud.CloudSize
-		repos    []ghRepo
-		projects *projectCache
-		runs     []boxrun.Run
-		tasks    []*board.Task
-		saved    map[string]string // of tasks' boxes, the conversation kept for each
-		err      error
+		resource  string // vms, repos, projects, runs, board
+		vms       []cloud.Vm
+		agentVMs  map[string]bool // of vms, those onctl agent ran on
+		images    []cloud.CloudImage
+		sizes     []cloud.CloudSize
+		harnesses []harness.Entry
+		repos     []ghRepo
+		projects  *projectCache
+		runs      []boxrun.Run
+		tasks     []*board.Task
+		saved     map[string]string // of tasks' boxes, the conversation kept for each
+		err       error
 	}
 	tuiActionMsg struct {
 		name, verb string
@@ -368,6 +370,10 @@ type tuiModel struct {
 	// imageFor is the Board task the image pick is open for: its new box
 	// is made from the image picked. 0 is Settings' Default image.
 	imageFor int
+	// harnessFor is the Board task the harness pick is open for
+	// (tuiharness.go). 0 is Settings' Harness.
+	harnessFor int
+	harnesses  []harness.Entry // the harness pick's rows
 
 	runs        []boxrun.Run      // the Board's sessions (tuiruns.go)
 	runStatuses map[string]string // each box's status at the last poll; nil before the first
@@ -549,6 +555,8 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 			msg.images, msg.err = tuiListImages(c)
 		case "sizes":
 			msg.sizes, msg.err = tuiListSizes(c)
+		case "harnesses":
+			msg.harnesses, msg.err = tuiListHarnesses()
 		case "runs":
 			msg.runs, msg.err = pollRuns()
 		}
@@ -743,8 +751,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.listErr[msg.resource] = msg.err
 			// One of List/ListPaused failing still leaves the other's
 			// VMs worth showing, and fc's catalog failing (no internet) the
-			// images built here; the rest are all or nothing.
-			if len(msg.vms) == 0 && len(msg.images) == 0 {
+			// images built here, and the harness repository failing (no
+			// internet) your own harnesses; the rest are all or nothing.
+			if len(msg.vms) == 0 && len(msg.images) == 0 && len(msg.harnesses) == 0 {
 				return m, cmd
 			}
 		}
@@ -767,6 +776,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.images = msg.images
 		case "sizes":
 			m.sizes = msg.sizes
+		case "harnesses":
+			m.harnesses = msg.harnesses
 		case "repos":
 			m.repos = msg.repos
 			m.reposAt = time.Now()

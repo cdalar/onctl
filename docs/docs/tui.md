@@ -210,8 +210,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   ✔ 1 ▲ 1` -- whatever a filter hides, and on the cards the border is the
   agent's colour, so the ones that wait for you stand out.
 
-  `h` gives a task a harness of its own (`onctl harness ls` lists them;
-  `none` for none), in place of Settings' Harness. A task that hasn't
+  `h` gives a task a harness of its own, in place of Settings' Harness,
+  picked from a list: yours, the harness repository's (`onctl harness ls`
+  lists them), `none`, or one typed in. A task that hasn't
   started starts under it. An agent starts under its harness, so a task
   that has started gets a new one by moving: its conversation is copied to
   this machine, its box is deleted, and a new box is made under the new
@@ -241,7 +242,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   `onctl.yaml` on the File row (see
   [Defaults in onctl.yaml](./agent#defaults-in-onctlyaml)). `enter` changes a
   row and writes it to that file, its comments kept. On the Provider row it
-  opens the provider pick. On the File row it opens that file in your editor
+  opens the provider pick. On the Harness row it opens a pick of the harnesses
+  (`onctl harness ls`), with the default, `none` and one typed in; the one
+  in use is marked. On the File row it opens that file in your editor
   (`$VISUAL`, else `$EDITOR`, else `vi`); the rows show what you saved when
   you quit it. The API key is never written. Repos from is `github` or
   `azure`, in `repos.from`. The Azure DevOps row is the
