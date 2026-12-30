@@ -146,6 +146,18 @@ func TestRunStatusScriptOnABox(t *testing.T) {
 	assert.Equal(t, boxrun.Run{Box: "web", Repo: "acme/web", Dir: dir, Branch: "onctl/abc", Mux: "herdr",
 		Status: "blocked", PR: "https://github.com/acme/web/pull/1", OthersBusy: true}, s)
 
+	// Back on its first branch after work on another, as an agent is on
+	// main once it merged: the branch it left is still named, after the
+	// one it is on, so its pull request can be found.
+	for _, args := range [][]string{{"checkout", "-q", "-b", "feat/x"}, {"checkout", "-q", "onctl/abc"}} {
+		o, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		assert.NoError(t, err, "git %v: %s", args, o)
+	}
+	out, err = b.Output(context.Background(), boxrun.StatusScript())
+	assert.NoError(t, err)
+	s, _ = boxrun.ParseStatus("web", string(out))
+	assert.Equal(t, []string{"onctl/abc", "feat/x"}, s.Branches)
+
 	assert.NoError(t, os.Remove(filepath.Join(root, "boxctl", "project")))
 	out, err = b.Output(context.Background(), boxrun.StatusScript())
 	assert.NoError(t, err)

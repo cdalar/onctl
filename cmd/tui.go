@@ -408,6 +408,7 @@ type tuiModel struct {
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
 	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
 	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
+	prChecked   map[int]time.Time // of tasks, when GitHub was last asked for its pull request (tuiboardpr.go)
 	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
 	spin        bspinner.Model
 	spinning    bool
@@ -786,10 +787,10 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotProjects(msg.projects)
 		case "runs":
 			m.gotRuns(msg.runs)
-			cmd = tea.Batch(cmd, m.recordReported())
+			cmd = tea.Batch(cmd, m.recordReported(), m.followPRs())
 		case "board":
 			m.tasks, m.saved = msg.tasks, msg.saved
-			cmd = tea.Batch(cmd, m.recordReported())
+			cmd = tea.Batch(cmd, m.recordReported(), m.followPRs())
 		}
 		// A describe/json page follows its VM.
 		for i := range m.pages {

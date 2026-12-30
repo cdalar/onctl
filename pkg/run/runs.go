@@ -45,6 +45,10 @@ func PRInstructionFor(repo string) string {
 // it. (Not `run`: the package's tests have a run helper.)
 type Run struct {
 	Box, Repo, Dir, Branch, Mux, Status, PR, Err string
+	// Branches is the branches the project was on, the last one first, as
+	// git's reflog has them: Branch is back on main once the agent merged
+	// its pull request, and this still names the branch it was made from.
+	Branches []string
 	// Title is what the agent's session is about, in the agent's own
 	// words; "" when it has none yet.
 	Title string
@@ -100,6 +104,7 @@ echo "mux=$(cat ` + MuxMarker + ` 2>/dev/null)"
 echo "origin=$(git -C "$d" remote get-url origin 2>/dev/null)"
 echo "branch=$(git -C "$d" branch --show-current 2>/dev/null)"
 echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
+echo "branches=$(git -C "$d" reflog --format=%gs 2>/dev/null | sed -n 's/^checkout: moving from .* to //p' | awk '!seen[$0]++' | head -5 | tr '\n' ',')"
 echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"
 echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
 echo "title=$(` + sessionTitleScript + `)"
@@ -170,6 +175,9 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		s.Said = agentSaid(kv["agent"])
 		s.Activity = agentActivity(kv["agent"])
 		s.Title = sessionTitle(kv["title"])
+		if b := strings.Trim(kv["branches"], ","); b != "" {
+			s.Branches = strings.Split(b, ",")
+		}
 	}()
 	s = Run{Box: box, Dir: kv["dir"], Branch: kv["branch"], Mux: kv["mux"], PR: kv["pr"], Repo: originRepo(kv["origin"])}
 	switch s.Mux {
