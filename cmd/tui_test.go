@@ -1820,3 +1820,52 @@ func TestTUICreateFormLeavesOutKernels(t *testing.T) {
 		}
 	}
 }
+
+// The IMAGE column is the image's name, not the whole reference: a
+// registry path or a disk's directory would push the columns after it
+// off the screen, and the name is what tells the rows apart. For fc and
+// ch it's the base image, since every VM's own disk is rootfs.ext4.
+func TestTUIImageCell(t *testing.T) {
+	for _, tc := range []struct {
+		vm   cloud.Vm
+		want string
+	}{
+		{cloud.Vm{Image: "ubuntu-24.04"}, "ubuntu-24.04"},
+		{cloud.Vm{Image: "docker.io/library/ubuntu:24.04"}, "ubuntu:24.04"},
+		{cloud.Vm{Image: "ghcr.io/cdalar/onctl-agent:latest"}, "onctl-agent:latest"},
+		{cloud.Vm{Image: "/var/lib/onctl/fc/vms/web/rootfs.ext4", BaseImage: "/opt/fc/images/ubuntu-24.04.ext4"}, "ubuntu-24.04.ext4"},
+		{cloud.Vm{Image: "/var/lib/onctl/fc/vms/web/rootfs.ext4", BaseImage: "oci://ghcr.io/cdalar/agent:edge"}, "agent:edge"},
+		{cloud.Vm{}, "-"},
+	} {
+		if got := imageCell(tc.vm); got != tc.want {
+			t.Errorf("imageCell(%q, base %q) = %q, want %q", tc.vm.Image, tc.vm.BaseImage, got, tc.want)
+		}
+	}
+}
+
+// Every column of the VMs table is on the screen whatever the terminal's
+// width: a long cell is clipped with an ellipsis rather than pushing
+// LOCATION, AGE and COST/H past the right edge, where the box cut them off.
+func TestTUITableFitsWidth(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := tuiFixture()
+	f.vms[0].Name = "a-very-long-vm-name-that-goes-on-and-on-for-a-while"
+	f.vms[0].Image = "projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20241115"
+	m := listed(t, f, 80, 40)
+	view := m.View()
+	for _, want := range []string{"COST/H", "0.0084EUR", "fsn1", "…"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view at 80 columns lacks %q:\n%s", want, view)
+		}
+	}
+	// Only the widest columns give: the short ones stay whole. At a width
+	// that takes all of them, nothing is clipped.
+	for _, want := range []string{"1.2.3.4", "cpx21", "debian-12", "old-paused"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("a short cell was clipped, %q is gone:\n%s", want, view)
+		}
+	}
+	if view := listed(t, f, 200, 40).View(); strings.Contains(view, "…") || !strings.Contains(view, f.vms[0].Name) {
+		t.Errorf("view at 200 columns is clipped:\n%s", view)
+	}
+}

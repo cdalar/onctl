@@ -404,6 +404,9 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			}
 		}
 	}
+	// Every column stays on the screen: the widest give up cells, down to
+	// their titles' width, until the row fits (the lead, two between).
+	fitWidths(widths, t.view.columns, w-1-2*(len(widths)-1))
 	var header []string
 	for i, col := range t.view.columns {
 		header = append(header, k9s.header.Render(padRight(col, widths[i])))
@@ -440,7 +443,7 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			if i < len(row.cells) {
 				c = row.cells[i]
 			}
-			cells = append(cells, padRight(c, widths[i]))
+			cells = append(cells, padRight(clip(c, widths[i]), widths[i]))
 		}
 		lead := " "
 		if t.view == vmsView && m.marked[row.key] {
@@ -676,6 +679,37 @@ func plural(n int, noun string) string {
 		return fmt.Sprintf("%d %s", n, noun)
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// fitWidths narrows the columns to avail cells in all: the widest loses
+// a cell at a time, never to less than its title, until they fit or
+// none can give. A column that's cut shows its cells clipped.
+func fitWidths(widths []int, columns []string, avail int) {
+	total := 0
+	for _, w := range widths {
+		total += w
+	}
+	for total > avail {
+		widest := -1
+		for i, w := range widths {
+			if w > lipgloss.Width(columns[i]) && (widest < 0 || w > widths[widest]) {
+				widest = i
+			}
+		}
+		if widest < 0 {
+			return
+		}
+		widths[widest]--
+		total--
+	}
+}
+
+// clip cuts s to w cells, the last one an ellipsis when it's cut.
+func clip(s string, w int) string {
+	if w <= 0 || lipgloss.Width(s) <= w {
+		return s
+	}
+	return fit(s, w-1) + "…"
 }
 
 // padRight pads s with spaces to w cells (no-op when it's wider).
