@@ -126,7 +126,7 @@ var vmsView = &tableView{
 			row := tableRow{
 				key:   vm.Name,
 				state: vm.Status,
-				cells: []string{vm.Name, state, orDash(vm.IP), orDash(vm.Type), orDash(vm.Image), orDash(vm.Location), vmAge(vm.CreatedAt), costPerHour(*vm)},
+				cells: []string{vm.Name, state, orDash(vm.IP), orDash(vm.Type), imageCell(*vm), orDash(vm.Location), vmAge(vm.CreatedAt), costPerHour(*vm)},
 			}
 			if m.agentVMs[vm.Name] {
 				agents = append(agents, row)
@@ -154,6 +154,24 @@ var vmsView = &tableView{
 		}
 		return rows
 	},
+}
+
+// imageCell is the IMAGE column: the image's name alone, without the
+// registry, directory or scheme in front of it (ubuntu:24.04, not
+// docker.io/library/ubuntu:24.04), so a long reference doesn't push the
+// columns after it off the screen. For fc and ch it's the base image
+// the VM was cloned from: its own disk is <vm dir>/rootfs.ext4, the same
+// name on every row. d shows the whole of both.
+func imageCell(vm cloud.Vm) string {
+	img := vm.Image
+	if vm.BaseImage != "" {
+		img = vm.BaseImage
+	}
+	img = strings.TrimRight(img, "/")
+	if i := strings.LastIndex(img, "/"); i >= 0 {
+		img = img[i+1:]
+	}
+	return orDash(img)
 }
 
 // agentRegistry is the VMs onctl agent ran on from this machine. A
