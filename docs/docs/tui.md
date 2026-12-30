@@ -222,7 +222,8 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   started starts under it. An agent starts under its harness, so a task
   that has started gets a new one by moving: its conversation is copied to
   this machine, its box is deleted, and a new box is made under the new
-  harness, where the agent carries on with the conversation. Before
+  harness, where the agent carries on with the conversation: it is told
+  it was moved, and goes on with the task without waiting for you. Before
   anything is deleted the Board says what on the box isn't pushed -- that
   goes with the box -- and asks. A task whose conversation can't be kept
   (OpenCode's, or a box that can't be reached and was never copied from)

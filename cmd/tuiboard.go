@@ -548,6 +548,13 @@ func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 // the file before it is made. A start that ends with no box puts the task
 // back to todo (tuiClaudeDoneMsg).
 func (m tuiModel) startNewTask(t board.Task, image string, extra ...string) (tea.Model, tea.Cmd) {
+	return m.startNewTaskTold(t, image, "", extra...)
+}
+
+// startNewTaskTold is startNewTask for a task whose agent is told
+// something as it carries on with its kept conversation, in place of
+// waiting to be spoken to: told, "" for nothing.
+func (m tuiModel) startNewTaskTold(t board.Task, image, told string, extra ...string) (tea.Model, tea.Cmd) {
 	taken := map[string]bool{}
 	for _, vm := range m.vms {
 		taken[vm.Name] = true
@@ -573,16 +580,20 @@ func (m tuiModel) startNewTask(t board.Task, image string, extra ...string) (tea
 			return m, m.fail("#%d: its saved conversation: %v", t.ID, err)
 		}
 		m.saved[box] = m.saved[t.Box]
-		args = withConversation(args, conversationDir(box))
+		args = withConversation(args, conversationDir(box), told)
 	}
 	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, append(args, taskArgs(t)...))
 }
 
 // withConversation is sessionArgs' command line carrying on with the
-// conversation saved in dir, which takes the place of a first message.
-func withConversation(args []string, dir string) []string {
+// conversation saved in dir, which takes the place of a first message:
+// the agent is told told instead, or with "" waits to be spoken to.
+func withConversation(args []string, dir, told string) []string {
 	if i := slices.Index(args, "--prompt"); i >= 0 && i+1 < len(args) {
 		args = slices.Delete(args, i, i+2)
+	}
+	if told != "" {
+		args = append(args, "--prompt", told)
 	}
 	return append(args, "--conversation", dir)
 }
