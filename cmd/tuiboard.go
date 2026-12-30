@@ -466,6 +466,7 @@ func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
 		if err != nil {
 			msg.err = err
 		} else {
+			msg.added = t
 			msg.result = fmt.Sprintf("added #%d on %s: enter starts it", t.ID, repoLabel(t.Repo))
 		}
 		return msg
@@ -706,4 +707,21 @@ func prOf(url string) int {
 		return 0
 	}
 	return n
+}
+
+// showAdded puts the task just added on the Board before the file is read
+// again, with the cursor on it, so that the enter the flash speaks of
+// starts it and a Board longer than the screen scrolls to it, at the end
+// of the file. A filter to one state hides a new task, which is todo, so
+// it is lifted (the / filter is the pick's, cleared already).
+func (m *tuiModel) showAdded(t *board.Task) {
+	if m.boardTask(strconv.Itoa(t.ID)) == nil {
+		m.tasks = append(m.tasks, t)
+	}
+	if m.boardOnly != "" && !boardShows(m.boardOnly, t, "") {
+		m.boardOnly = ""
+	}
+	if top := m.top(); top.view == boardView {
+		top.selected = strconv.Itoa(t.ID)
+	}
 }

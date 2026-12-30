@@ -210,6 +210,58 @@ func TestTUIBoardNew(t *testing.T) {
 	assert.Len(t, loadTasks(t, path), 2)
 }
 
+// The task added is the one under the cursor, so enter starts it, as the
+// flash says, and the Board scrolls to it: a new task goes at the end of
+// the file, below the fold on a Board longer than the screen. And it is
+// shown: a Board filtered to one state the new task isn't in shows them
+// all again, rather than adding where you can't see.
+func TestTUIBoardNewIsShown(t *testing.T) {
+	var many []*board.Task
+	for i := 1; i <= 60; i++ {
+		many = append(many, &board.Task{ID: i, Repo: "o/r", Task: "older " + strconv.Itoa(i), State: board.Todo})
+	}
+	path := seedBoard(t, many...)
+	m := openBoard(t)
+	m.repos = []ghRepo{{FullName: "o/r"}}
+	m.loaded["repos"] = true
+	m.reposAt = time.Now()
+	require.NotContains(t, m.View(), "older 60", "a Board longer than the screen")
+	require.Equal(t, "1", m.top().selected)
+
+	m, _ = press(t, m, "n")
+	m, _ = press(t, m, "enter")
+	m = typeIn(t, m, "the new one")
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.Contains(t, m.flash, "added #61 on o/r: enter starts it")
+	assert.Contains(t, m.View(), "the new one", "scrolled to it")
+	assert.Equal(t, "61", m.top().selected, "the cursor is on the task added")
+	assert.Len(t, loadTasks(t, path), 61)
+
+	// Filtered to the doing tasks, which a new task isn't: the filter goes.
+	m, _ = press(t, m, "2")
+	require.Equal(t, string(board.Doing), m.boardOnly)
+	m, _ = press(t, m, "n")
+	m, _ = press(t, m, "enter")
+	m = typeIn(t, m, "another")
+	m, cmd = press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.Empty(t, m.boardOnly, "a filter that would hide the task added is lifted")
+	assert.Contains(t, m.View(), "another")
+	assert.Equal(t, "62", m.top().selected)
+
+	// The cards view scrolls to it too.
+	m, _ = press(t, m, "v")
+	require.True(t, m.boardCards)
+	m, _ = press(t, m, "n")
+	m, _ = press(t, m, "enter")
+	m = typeIn(t, m, "a third")
+	m, cmd = press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.Contains(t, m.View(), "a third")
+	assert.Equal(t, "63", m.top().selected)
+}
+
 // A task left empty is a session on the repo with nothing asked of the
 // agent: what a on a repo was, now a row of the Board like any other, so
 // no agent works where the Board doesn't show it. It starts on a new box

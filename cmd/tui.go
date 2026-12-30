@@ -276,8 +276,9 @@ type (
 	tuiActionMsg struct {
 		name, verb string
 		err        error
-		result     string // what to flash on success, "" for the default
-		relist     string // a resource to list again after it, success or not
+		result     string      // what to flash on success, "" for the default
+		relist     string      // a resource to list again after it, success or not
+		added      *board.Task // add: the task added, on the Board at once (showAdded)
 	}
 	tuiChildDoneMsg struct { // `onctl ssh`/`onctl create`/`onctl agent` exited
 		verb   string // ssh, create, claude
@@ -804,6 +805,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tuiActionMsg:
 		delete(m.pending, msg.name)
+		if msg.added != nil && msg.err == nil {
+			m.showAdded(msg.added)
+		}
 		var relist tea.Cmd
 		if msg.relist != "" {
 			relist = m.listAfterAction(msg.relist)
