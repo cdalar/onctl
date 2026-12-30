@@ -62,9 +62,10 @@ A key on a row means the same thing in every table, or nothing there:
 | `s` | shell | | `onctl ssh` |
 | `p` | pause / resume | | pause a running VM (asks), resume a paused one |
 | `o` | open PR | in the browser | |
+| `l` | log | the task's conversation, as kept on this machine | |
 | `y` | JSON | | raw |
 | `ctrl-r` | restart | the task from the beginning, on a new box: a form asks for its agent, LLM, model, size and image (its box stays) | from its own disk, `fc` only: a dead VM at once, any other after asking |
-| `ctrl-d` | delete | take the task off the Board (asks; its box stays) | destroy (asks): the selected ones, else the cursor's |
+| `ctrl-d` | delete | take the task off the Board (asks; its box stays, unless the task was done) | destroy (asks): the selected ones, else the cursor's |
 | `space` | select | | for `ctrl-d`; again unselects, `esc` unselects all |
 | `v` | cards | a card per task, or the rows again | |
 | `0`-`4` | state | only the tasks in one state | |
@@ -185,8 +186,27 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   when it is continued, whatever Settings say by then: this is how one
   task is given to another agent or model. Its pull request and title go
   from the task; the box it was on stays, for `:vms`. `ctrl-d` takes a task off the Board (asking first);
-  its box stays, for `:vms`. Nothing starts on its own, and nothing is
-  asked of GitHub.
+  its box stays, for `:vms`. Nothing else starts on its own, and nothing
+  is asked of GitHub but the pull request.
+
+  A done task's box isn't kept: 30 minutes after the task got done
+  (`done` in the file is when) the Board deletes it, while the tui is
+  open, its conversation copied here first. Until then the task's AGENT
+  says how long the box has left (`box goes in 12m`). A box whose agent
+  is still at work waits. A task done before onctl kept the time counts
+  from when the Board first sees it. `enter` on the task afterwards makes
+  a new box that carries on with the conversation.
+
+  `l` shows a task's log: its conversation as kept on this machine, under
+  `~/.onctl/conversations/<box>/` -- what you said, what the agent said,
+  and each tool it used with what it was given, a tool's result in one
+  line -- with the time of each, for any task whose box was copied from:
+  there, at work, or gone. It is read from the copy here, not from the
+  box; `l` on a running box copies it again first, and the page catches
+  up when that is done. It opens at its end, where the newest is, and
+  stays there as lines come in; `j`/`k` scroll, `g`/`G` jump, `esc`
+  comes back. A task that was never on a box has none, and OpenCode's
+  sessions aren't kept.
 
   `n` adds a task. It first asks which repository, in a list to pick from:
   type to narrow it, `enter` picks, `esc` goes back. The list is one forge's,

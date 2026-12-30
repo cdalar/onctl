@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cdalar/onctl/internal/providerfc"
 	"github.com/cdalar/onctl/pkg/board"
@@ -40,7 +41,7 @@ var boardView = &tableView{
 	columns:  []string{"ID", "TASK", "REPO", "STATE", "AGENT", "BOX", "PR", "HARNESS"},
 	stateCol: 4,
 	empty:    "Nothing on the board. Press n to add a task.",
-	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
+	hotkeys:  []hotkey{{"enter", "open"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		unasked := unaskedHarness()
@@ -85,6 +86,8 @@ func agentCell(agent, colour string) string {
 	switch {
 	case agent == "":
 		return ""
+	case colour == string(board.Done):
+		return agent // a done task's box, not its agent: no mark
 	case colour == "pending":
 		icon = "◌"
 	case agent == agentAsks || agent == agentYourTurn:
@@ -219,6 +222,13 @@ const boardProgressWidth = 40
 func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
 	if doing, _, busy := m.taskPending(t); busy {
 		return doing, "pending"
+	}
+	if t.State == board.Done {
+		// Not the agent but its box: how long it has left (tuiboarddone.go).
+		if t.Box != "" && m.loaded["vms"] && m.vm(t.Box) != nil {
+			return doneBoxWord(t.Done, time.Now()), string(board.Done)
+		}
+		return "", ""
 	}
 	if t.State != board.Doing || t.Box == "" || !m.loaded["runs"] {
 		return "", ""
@@ -408,7 +418,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		t = m.boardTask(r.key)
 	}
 	switch key {
-	case "enter", "r", "ctrl+r", "o", "h", "ctrl+d":
+	case "enter", "r", "ctrl+r", "o", "h", "l", "ctrl+d":
 		if t == nil {
 			return m, nil, true
 		}
@@ -418,7 +428,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	// A task that is on its way to a box is left alone until it is there:
 	// enter then would start a second agent on a box that is half made,
 	// and hand it the terminal until the box answers.
-	if doing, _, busy := m.taskPending(t); busy && key != "o" {
+	if doing, _, busy := m.taskPending(t); busy && key != "o" && key != "l" {
 		return m, m.say("#%d is %s: wait for that to end", t.ID, doing), true
 	}
 	switch key {
@@ -436,6 +446,9 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		return next, cmd, true
 	case "h":
 		next, cmd = m.openHarnessPick(t.ID)
+		return next, cmd, true
+	case "l":
+		next, cmd = m.openTaskLog(*t)
 		return next, cmd, true
 	case "o":
 		if t.PR == "" {

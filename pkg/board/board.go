@@ -50,7 +50,14 @@ type Task struct {
 	LLM     string    `json:"llm,omitempty"`
 	Model   string    `json:"model,omitempty"`
 	Created time.Time `json:"created"`
+	// Done is when the task got done; zero while it isn't. A done task's
+	// box is deleted some time after (the tui's Board), so this is when
+	// that time starts to run. Update clears it on a task opened again.
+	Done time.Time `json:"done,omitzero"`
 }
+
+// Finish marks t done, at now.
+func (t *Task) Finish(now time.Time) { t.State, t.Done = Done, now }
 
 // Title is the session's title once the agent gave one: what the work
 // became. Until then, the task's first line.
@@ -149,6 +156,11 @@ func Update(path string, fn func(f *File) error) error {
 	}
 	if err := fn(f); err != nil {
 		return err
+	}
+	for _, t := range f.Tasks {
+		if t.State != Done {
+			t.Done = time.Time{} // opened again: not done since anything
+		}
 	}
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
