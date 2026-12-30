@@ -140,7 +140,8 @@ func sessionTitle(raw string) string {
 }
 
 // NotStarted is the status of a run whose agent never started: the box
-// holds the project but no multiplexer session -- nothing to attach to.
+// holds the project but no multiplexer session -- nothing to attach to --
+// or not even the project, when its making was cut off before the clone.
 const NotStarted = "not started"
 
 // The statuses of a run whose agent isn't running: Stopped, on a box that
