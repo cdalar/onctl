@@ -390,8 +390,12 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 		}
 		return title, []string{"", " " + k9s.dim.Render(msg)}
 	}
-	widths := make([]int, len(t.view.columns))
-	for i, col := range t.view.columns {
+	columns := t.view.columns
+	if t.view.lastVaries && sameLastCell(rows, len(columns)-1) {
+		columns = columns[:len(columns)-1]
+	}
+	widths := make([]int, len(columns))
+	for i, col := range columns {
 		widths[i] = lipgloss.Width(col)
 	}
 	for _, r := range rows {
@@ -406,9 +410,9 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	}
 	// Every column stays on the screen: the widest give up cells, down to
 	// their titles' width, until the row fits (the lead, two between).
-	fitWidths(widths, t.view.columns, w-1-2*(len(widths)-1))
+	fitWidths(widths, columns, w-1-2*(len(widths)-1))
 	var header []string
-	for i, col := range t.view.columns {
+	for i, col := range columns {
 		header = append(header, k9s.header.Render(padRight(col, widths[i])))
 	}
 	lines := []string{" " + strings.Join(header, "  ")}
@@ -438,7 +442,7 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			continue
 		}
 		var cells []string
-		for i := range t.view.columns {
+		for i := range columns {
 			c := ""
 			if i < len(row.cells) {
 				c = row.cells[i]
@@ -679,6 +683,26 @@ func plural(n int, noun string) string {
 		return fmt.Sprintf("%d %s", n, noun)
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// sameLastCell says whether every row (headings aside) has the same cell
+// in column i: a column that says nothing, left out by lastVaries.
+func sameLastCell(rows []tableRow, i int) bool {
+	first, seen := "", false
+	for _, r := range rows {
+		if r.heading {
+			continue
+		}
+		c := ""
+		if i < len(r.cells) {
+			c = r.cells[i]
+		}
+		if seen && c != first {
+			return false
+		}
+		first, seen = c, true
+	}
+	return true
 }
 
 // fitWidths narrows the columns to avail cells in all: the widest loses

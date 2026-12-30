@@ -518,8 +518,9 @@ task in the Board opens a pick of the harnesses -- yours, the harness
 repository's, `none`, or one typed in -- and `onctl board add --harness <name>`
 takes it on the command line. The Board's `HARNESS` column shows which harness
 each task's agent works under: the task's own, else Settings' or the one it
-falls back to. With `pr-merge` the agent merges its own pull request once the
-checks pass:
+falls back to. It is only there while the tasks shown differ in it; the cards
+(`v`) and `onctl board ls` say every task's. With `pr-merge` the agent merges
+its own pull request once the checks pass:
 
 ```bash
 onctl board add --repo owner/name --harness pr-merge "bump the linter"

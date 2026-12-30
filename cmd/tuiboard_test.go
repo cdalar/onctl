@@ -786,6 +786,36 @@ func TestBoardHarnessColumnIsWhatTheRunGets(t *testing.T) {
 	check("a harness in Settings")
 }
 
+// The HARNESS column is on the screen only while it tells the tasks
+// apart: every task on a Board left to pr-only works under the same
+// harness, and a column of "pr-only" says nothing worth the room. The
+// row keeps its cell, so the column is back the moment one task's
+// harness differs from the others' shown.
+func TestBoardHarnessColumnOnlyWhenTasksDiffer(t *testing.T) {
+	withAgentConfig(t)
+	t.Setenv("HOME", t.TempDir())
+	seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Todo},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump", PR: "https://github.com/o/r/pull/5"},
+	)
+	withRuns(t)
+	m := openBoard(t)
+	v := m.View()
+	assert.NotContains(t, v, "HARNESS", "every task works under pr-only: the column says nothing")
+	assert.NotContains(t, v, "pr-only")
+	assert.Contains(t, v, "#5", "the columns before it stay")
+	assert.Equal(t, "pr-only", m.rows()[0].cells[7], "the row keeps what the agent works under")
+
+	m.tasks[0].Harness = "pr-merge"
+	v = m.View()
+	assert.Contains(t, v, "HARNESS", "one task's harness differs: the column tells them apart")
+	assert.Contains(t, v, "pr-merge")
+	assert.Contains(t, v, "pr-only")
+
+	m.filter.SetValue("bump")
+	assert.NotContains(t, m.View(), "HARNESS", "the rows shown are what counts: one task is under one harness")
+}
+
 // h on a todo task opens the harness pick, whose other… row takes rules
 // typed in, and writes them into the file: it starts under them. (A task
 // that has started: conversation_test.go.)
