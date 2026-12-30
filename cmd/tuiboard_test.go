@@ -949,9 +949,9 @@ func TestTUIBoardNumberKeysFilterByState(t *testing.T) {
 		boxrun.Run{Box: "web-docs", Repo: "o/web", Status: "working"},
 	)
 	m := openBoard(t)
-	for key, want := range map[string]string{"1": "1 5", "2": "2 3", "3": "4", "4": "2", "0": "1 2 3 4 5"} {
-		m, _ = press(t, m, key)
-		assert.Equal(t, want, keys(m.rows()), key)
+	for _, k := range [][2]string{{"1", "1 5"}, {"2", "2 3"}, {"3", "4"}, {"4", "2"}, {"0", "1 2 3 4 5"}} {
+		m, _ = press(t, m, k[0])
+		assert.Equal(t, k[1], keys(m.rows()), k[0])
 	}
 
 	m, _ = press(t, m, "2")
