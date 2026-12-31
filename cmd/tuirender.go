@@ -243,7 +243,7 @@ func (m tuiModel) infoBlock() []string {
 		kv("LLM", currentLLM()),
 		kv("VMs", vms),
 		kv("Refreshed", status),
-		kv("Rev", Version),
+		kv("Rev", Version) + m.updateNotice(),
 	}
 }
 

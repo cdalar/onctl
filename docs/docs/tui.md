@@ -137,7 +137,12 @@ Destroy asks first:
 goes to the next, and round (`shift-tab` back); the candidates show at the
 bottom right. `:board`, `:vms`, `:capacity` and `:settings` switch view; words after one filter it (`:vms web`).
 `:provider` opens the list of providers to switch to; `:provider hetzner`
-switches without it. `:help` and `:q` are the rest.
+switches without it. `:update` installs the latest onctl release, as `onctl
+update` does, after asking; when one is newer than the onctl you run, the
+header's `Rev` line says so from the start (the same once-a-day check as
+the command line's notice, which `ONCTL_NO_UPDATE_NOTIFIER=1` turns off).
+The tui keeps running the old onctl until you start it again. `:help` and
+`:q` are the rest.
 
 The provider's images and sizes, the ones `--image` and `--type` take, are
 `onctl images` and `onctl sizes`; the create form (`n`) offers them too.
