@@ -95,7 +95,10 @@ type Vm struct {
 	// "windows". Empty or 0 keeps the configuration's.
 	KernelImage string `json:",omitempty" yaml:"kernelImage,omitempty"`
 	DiskMiB     int64  `json:",omitempty" yaml:"diskMiB,omitempty"`
-	OS          string `json:",omitempty" yaml:"os,omitempty"`
+	// MinDiskMiB, for fc, is the least a new VM's rootfs is grown to when
+	// neither DiskMiB nor the config names a size. Read on Deploy only.
+	MinDiskMiB int64  `json:"-" yaml:"-"`
+	OS         string `json:",omitempty" yaml:"os,omitempty"`
 	// CPUSet pins an fc microVM to these host CPUs (taskset -c's list
 	// form, e.g. "0-3,8"); empty runs it on any.
 	CPUSet string `json:",omitempty" yaml:"cpuset,omitempty"`

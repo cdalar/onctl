@@ -63,11 +63,15 @@ var k9s = struct {
 		"working": lipgloss.NewStyle().Foreground(lipgloss.Color("46")),
 		"blocked": lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Bold(true),
 		// a task's state on the Board: white to do, blue under way, a
-		// quiet green once done; and the pull request it has.
-		"todo":   lipgloss.NewStyle().Foreground(lipgloss.Color("255")),
-		"active": lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true),
-		"done":   lipgloss.NewStyle().Foreground(lipgloss.Color("71")),
-		"pr":     lipgloss.NewStyle().Foreground(lipgloss.Color("39")),
+		// quiet green once done; and the pull request it has: green open,
+		// purple merged, red closed, blue until GitHub said which.
+		"todo":      lipgloss.NewStyle().Foreground(lipgloss.Color("255")),
+		"active":    lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true),
+		"done":      lipgloss.NewStyle().Foreground(lipgloss.Color("71")),
+		"pr":        lipgloss.NewStyle().Foreground(lipgloss.Color("39")),
+		"pr-open":   lipgloss.NewStyle().Foreground(lipgloss.Color("46")),
+		"pr-merged": lipgloss.NewStyle().Foreground(lipgloss.Color("141")),
+		"pr-closed": lipgloss.NewStyle().Foreground(lipgloss.Color("203")),
 	},
 }
 

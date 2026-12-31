@@ -521,7 +521,7 @@ func boardList() error {
 	unasked := unaskedHarness()
 	for _, t := range f.Tasks {
 		_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, truncateLine(boardTitle(t), boardTaskWidth),
-			repoLabel(t.Repo), t.State, orDash(t.Box), orDash(prLabel(t.PR)), orDash(taskHarness(t, unasked)))
+			repoLabel(t.Repo), t.State, orDash(t.Box), orDash(prCell(t)), orDash(taskHarness(t, unasked)))
 	}
 	return w.Flush()
 }

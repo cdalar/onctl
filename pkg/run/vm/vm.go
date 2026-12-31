@@ -43,6 +43,12 @@ type Boxes struct {
 // wait.
 var SSHPoll = 3 * time.Second
 
+// minDiskMiB is the least disk a new box gets where its image sets the
+// size (fc): the published agent images are 4 GiB, which a build or an
+// npm install fills. The disk is sparse, so the room costs the host
+// nothing until the box writes to it.
+const minDiskMiB = 16 << 10
+
 // hostOS is this machine's OS; tests set it.
 var hostOS = runtime.GOOS
 
@@ -185,6 +191,7 @@ func (v *Boxes) ensure(ctx context.Context, name string, spec run.BoxSpec, creat
 	if err != nil {
 		return cloud.Vm{}, false, err
 	}
+	want.MinDiskMiB = minDiskMiB
 	want.EgressProxy, want.EgressAllow, want.EgressSecrets = spec.EgressProxy, spec.EgressAllow, spec.EgressSecrets
 	if err := v.waitForRoom(ctx, want); err != nil {
 		return cloud.Vm{}, false, err

@@ -53,11 +53,11 @@ var boardView = &tableView{
 			}
 			colours := map[int]string{3: string(t.State)}
 			if t.PR != "" {
-				colours[6] = "pr"
+				colours[6] = prColour(t.PRState)
 			}
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, colours: colours, dim: t.State == board.Done, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
-				stateCell(t.State), orDash(m.agentWithProgress(t, agentCell(agent, colour))), orDash(t.Box), orDash(prLabel(t.PR)), orDash(taskHarness(t, unasked)),
+				stateCell(t.State), orDash(m.agentWithProgress(t, agentCell(agent, colour))), orDash(t.Box), orDash(prCell(t)), orDash(taskHarness(t, unasked)),
 			}})
 		}
 		return rows
@@ -77,6 +77,27 @@ func stateCell(s board.State) string {
 		return icon + " " + string(s)
 	}
 	return string(s)
+}
+
+// prIcons mark what became of a task's pull request: still open, merged,
+// or closed without being merged.
+var prIcons = map[board.PRState]string{board.PROpen: "○", board.PRMerged: "✔", board.PRClosed: "✘"}
+
+// prCell is a task's PR cell: its state's mark, then #N; "" for none.
+func prCell(t *board.Task) string {
+	if icon := prIcons[t.PRState]; icon != "" && t.PR != "" {
+		return icon + " " + prLabel(t.PR)
+	}
+	return prLabel(t.PR)
+}
+
+// prColour is how prCell is coloured: GitHub's colours for the state,
+// blue while it isn't known.
+func prColour(s board.PRState) string {
+	if s == "" {
+		return "pr"
+	}
+	return "pr-" + string(s)
 }
 
 // agentCell is the AGENT cell for taskAgent's words and colour: a mark

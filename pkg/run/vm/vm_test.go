@@ -134,6 +134,7 @@ func TestBoxesCreatesWithEgressProxy(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.True(t, fake.deployed.EgressProxy)
+	assert.EqualValues(t, 16<<10, fake.deployed.MinDiskMiB, "an agent box gets room to build in")
 	assert.Equal(t, spec.EgressAllow, fake.deployed.EgressAllow)
 	assert.Equal(t, spec.EgressSecrets, fake.deployed.EgressSecrets)
 }

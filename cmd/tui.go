@@ -423,6 +423,7 @@ type tuiModel struct {
 	vmOnly      string            // :vms lists only the VMs in this state (0-3, vmFilters); "" for all
 	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
 	prChecked   map[int]time.Time // of tasks, when GitHub was last asked for its pull request (tuiboardpr.go)
+	prRechecked map[int]time.Time // and, of those with no box, for the one they have
 	doneDeleted map[string]bool   // the boxes of done tasks deleted this run, or tried (tuiboarddone.go)
 	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
 	spin        bspinner.Model

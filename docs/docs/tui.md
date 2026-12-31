@@ -262,7 +262,10 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   and a colour: `○ todo`, `◐ active` (blue), `✔ done` (green, the rest of
   the task greyed). So has the agent: `●` at work (green), `▲` waiting for
   you, whether it asks or its turn ended (yellow), `‖` paused or stopped,
-  `✘` gone or not started (red), `!` out of reach. A pull request is blue.
+  `✘` gone or not started (red), `!` out of reach. A pull request is marked for what
+  became of it: `○` open (green), `✔` merged (purple), `✘` closed without
+  being merged (red). It is blue with no mark while GitHub hasn't been
+  asked, as for one on Azure DevOps.
   The title tallies all the tasks by the same marks -- `Board[5] ○ 1 ◐ 3
   ✔ 1 ▲ 1` -- whatever a filter hides, and on the cards the border is the
   agent's colour, so the ones that wait for you stand out.
