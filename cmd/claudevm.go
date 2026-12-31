@@ -6,6 +6,7 @@ import (
 	"fmt"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	"github.com/cdalar/onctl/pkg/run/vm"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -159,18 +160,24 @@ var repoHasGoMod = func(ctx context.Context, repo string) bool {
 // service with -p boxes, else the selected provider's VMs,
 // with the key pair onctl.yaml names (ssh.privateKey).
 func claudeBoxes() (boxrun.Boxes, error) {
+	// The tui has the terminal while it's up: a line written there, its
+	// own or ssh's, lands across the screen it draws.
+	var out io.Writer = os.Stderr
+	if tuiOnScreen.Load() {
+		out = nil
+	}
 	if onBoxes() {
 		self, err := os.Executable()
 		if err != nil {
 			return nil, err
 		}
 		return &boxrun.ServiceBoxes{Client: newClient(), Proxy: shellQuote(self) + " ssh-proxy -p boxes", ReadyTimeout: claudeReadyTimeout,
-			Where: providerWhere(), Progress: os.Stderr, Stderr: os.Stderr}, nil
+			Where: providerWhere(), Progress: out, Stderr: out}, nil
 	}
 	publicKeyFile, privateKeyFile := getSSHKeyFilePaths("")
 	return &vm.Boxes{Client: boxClient(), User: viper.GetString(cloudProvider + ".vm.username"),
 		PublicKey: publicKeyFile, PrivateKey: privateKeyFile, ReadyTimeout: claudeReadyTimeout,
-		Where: providerWhere(), Progress: os.Stderr, Stderr: os.Stderr}, nil
+		Where: providerWhere(), Progress: out, Stderr: out}, nil
 }
 
 // openBoxes is claudeBoxes for opening one: a VM needs the key pair it's
