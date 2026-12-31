@@ -20,6 +20,11 @@ import (
 // minFreeDiskMiB is the free disk a new VM waits for.
 const minFreeDiskMiB = 20 << 10
 
+// RoomWait starts the line a waiting VM says, before why it waits. The
+// Board reads a start's progress for it, to say the task waits rather
+// than starts.
+const RoomWait = "Waiting for room on this machine: "
+
 // RoomPoll is how often a waiting VM looks again. A variable so a test
 // needn't wait.
 var RoomPoll = 30 * time.Second
@@ -91,7 +96,7 @@ func (v *Boxes) waitForRoom(ctx context.Context, want cloud.Vm) error {
 			return nil
 		}
 		if why != said {
-			say(v.Progress, "Waiting for room on this machine: %s. Deleting or pausing a box makes room.", why)
+			say(v.Progress, RoomWait+"%s. Deleting or pausing a box makes room.", why)
 			said = why
 		}
 		select {

@@ -43,17 +43,17 @@ const (
 	microVMDefaultSize = "2vcpu-8192mb"
 	// acClaudeImage is what a sandbox for Claude boots from on the ac
 	// provider unless --image says otherwise: boxctl's claude-agent image
-	// (images/claude-agent in boxctl-io/boxctl-images), published to ghcr
+	// (images/claude-agent in cdalar/onctl-images), published to ghcr
 	// for Apple containers, with sshd, tmux, git, gh, the GitHub
 	// forwarding helpers and Claude Code baked in -- so a new sandbox
 	// starts in seconds instead of installing them all. Only ac: the other
 	// VM providers take their cloud's images, not OCI ones.
-	acClaudeImage = "ghcr.io/boxctl-io/claude-agent:latest"
+	acClaudeImage = "ghcr.io/cdalar/claude-agent:latest"
 	// claudeGoImage and acClaudeGoImage are claude-agent plus Go and gcc
 	// (images/claude-agent-go), for a project with a go.mod: Claude
 	// builds and tests it without installing Go first.
 	claudeGoImage   = "claude-agent-go"
-	acClaudeGoImage = "ghcr.io/boxctl-io/claude-agent-go:latest"
+	acClaudeGoImage = "ghcr.io/cdalar/claude-agent-go:latest"
 	// claudeReadyTimeout bounds waiting for a new or resumed box to boot.
 	claudeReadyTimeout = 3 * time.Minute
 	// claudeDefaultIdleTTL is the idle TTL of a box created for Claude.

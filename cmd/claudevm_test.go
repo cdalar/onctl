@@ -41,7 +41,7 @@ func TestVMClaudeImage(t *testing.T) {
 // image ("" or one asked for) has no Go counterpart and is kept.
 func TestGoImage(t *testing.T) {
 	assert.Equal(t, "claude-agent-go", goImage(claudeDefaultImage))
-	assert.Equal(t, "ghcr.io/boxctl-io/claude-agent-go:latest", goImage(acClaudeImage))
+	assert.Equal(t, "ghcr.io/cdalar/claude-agent-go:latest", goImage(acClaudeImage))
 	assert.Equal(t, "", goImage(""))
 	assert.Equal(t, "ubuntu-24.04", goImage("ubuntu-24.04"))
 }
