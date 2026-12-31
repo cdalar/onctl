@@ -177,8 +177,10 @@ func TestPrepareRestoresWorkAfterTheClone(t *testing.T) {
 			logged := sshLogging(t)
 			work := t.TempDir()
 			write(t, filepath.Join(work, "r.bundle"), "# v2 git bundle\n")
-			var progress strings.Builder
-			s := &Session{o: Options{GitHub: GitHubOff, Repos: []string{"o/r"}, Branch: "onctl/1a2b3c", Work: work, Progress: &progress},
+			// No Progress: Prepare's setup goroutines write to it at once,
+			// which a test's writer isn't for. What is said is RestoreWork's
+			// test's.
+			s := &Session{o: Options{GitHub: GitHubOff, Repos: []string{"o/r"}, Branch: "onctl/1a2b3c", Work: work},
 				boxes: &ServiceBoxes{}, Name: "b", Dir: "/root/r", RepoDirs: []string{"/root/r"}, NeedsCopy: tc.needsCopy, Box: NewSSH("b", "root@b"), Mux: Tmux{}}
 			require.NoError(t, s.Prepare(t.Context()))
 			lines := logged()
@@ -192,7 +194,6 @@ func TestPrepareRestoresWorkAfterTheClone(t *testing.T) {
 			require.GreaterOrEqual(t, clone, 0, "%v", lines)
 			assert.Greater(t, fetch, clone, "origin is fetched into the clone first: %v", lines)
 			assert.Greater(t, restore, fetch, "the work lands on the clone: %v", lines)
-			assert.Contains(t, progress.String(), "Put the work the last box had in /root/r back")
 		})
 	}
 }
