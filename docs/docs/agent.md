@@ -308,7 +308,8 @@ agent:
   idlePause: 30m # at least 1m, or off
 ```
 
-`--mux tmux` runs Claude in tmux instead (`Ctrl-b d` detaches).
+`--mux tmux` runs Claude in tmux instead (`Ctrl-q` detaches there too, and
+tmux's own `Ctrl-b d` still does).
 `ONCTL_MUX=tmux` makes it the default. A box keeps using the one its sessions
 were started in.
 

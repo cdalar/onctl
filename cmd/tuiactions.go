@@ -615,7 +615,7 @@ func (m *tuiModel) pushHelp() {
 			"  l shows a task's log: its conversation as kept on this machine (you, the agent, the tools it used),",
 			"  for any task whose box was copied from -- there, at work or gone. A running box is copied again",
 			"  first. j/k scroll it, G is its end, where it opens. Nothing else starts on its own.",
-			"  enter takes you to the task's agent: attached to its box when that's there (herdr: ctrl-q",
+			"  enter takes you to the task's agent: attached to its box when that's there (ctrl-q",
 			"  detaches; the agent keeps working). On a task with no box it asks which image the new box is",
 			"  made from -- the default is Settings' Default image -- and starts the agent on it, with the task",
 			"  as its first message; you are not attached. r starts a task's agent at once, asking nothing, on",

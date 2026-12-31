@@ -73,6 +73,39 @@ func TestHerdrSetupTurnsOffOnboardingAndBindsDetach(t *testing.T) {
 	assert.Equal(t, "onboarding = true\n\n# leave the box with one key, no prefix\n[keys]\ndetach = \"ctrl+q\"\n", string(got), "someone chose to have it")
 }
 
+// tmux detaches with the same one key as herdr: setup binds C-q at the
+// end of ~/.tmux.conf -- once, however many runs set the box up -- and
+// hands the binding to a server that is running already, which read the
+// file when it started. A conf that binds C-q itself, to whatever, is
+// someone's own, and stays as it is.
+func TestTmuxSetupBindsDetach(t *testing.T) {
+	bin := stubs(t)
+	log := filepath.Join(t.TempDir(), "calls")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\necho \"$*\" >>"+log+"\n"), 0o755))
+	home := t.TempDir()
+	tc := filepath.Join(home, ".tmux.conf")
+	require.NoError(t, os.WriteFile(tc, []byte("set -g mouse on\n"), 0o644))
+	for range 2 {
+		runScript(t, Tmux{}.Setup(), bin, home)
+	}
+	got, err := os.ReadFile(tc)
+	require.NoError(t, err)
+	assert.Equal(t, "set -g mouse on\n# leave the box with one key, no prefix\nbind-key -n C-q detach-client\n", string(got))
+	calls, _ := os.ReadFile(log)
+	assert.Equal(t, "bind-key -n C-q detach-client\n", string(calls), "a running server is given the binding, once")
+	assert.Equal(t, "Ctrl-q", Tmux{}.DetachKeys(), "the hints name the key the box binds")
+
+	for _, own := range []string{
+		"bind -n C-q kill-pane\n",
+		"bind-key C-q detach-client\n",
+	} {
+		require.NoError(t, os.WriteFile(tc, []byte(own), 0o644))
+		runScript(t, Tmux{}.Setup(), bin, home)
+		got, _ := os.ReadFile(tc)
+		assert.Equal(t, own, string(got))
+	}
+}
+
 // A config with keys of its own keeps them: a second [keys] table would
 // be a TOML parse error, and herdr would drop the whole file for its
 // defaults -- the first-run screen included. Any form of the table counts,
