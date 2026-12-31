@@ -86,7 +86,7 @@ var rowKeys = map[string]string{
 // tuiViews are the views `:name` opens. providersView isn't one: it is
 // the provider pick, which `:provider` opens; nor is reposView, the repo
 // pick, which n on the Board opens.
-var tuiViews = []*tableView{boardView, vmsView, settingsView}
+var tuiViews = []*tableView{boardView, vmsView, capacityView, settingsView}
 
 // findView is the view `:name` means, nil for none.
 func findView(name string) *tableView {
