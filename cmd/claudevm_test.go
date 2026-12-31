@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	"github.com/cdalar/onctl/pkg/run/vm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -276,4 +278,25 @@ func TestTUISettingsImagePick(t *testing.T) {
 	m, _ = press(t, m, "enter")
 	assert.True(t, m.tasking)
 	assert.Equal(t, settingsView, m.top().view)
+}
+
+// The tui opens boxes in its own process (the Board's polls): what that
+// says on stderr would be drawn over its screen.
+func TestClaudeBoxesSayNothingUnderTheTUI(t *testing.T) {
+	said := func() (io.Writer, io.Writer) {
+		boxes, err := claudeBoxes()
+		require.NoError(t, err)
+		vms, ok := boxes.(*vm.Boxes)
+		require.True(t, ok)
+		return vms.Progress, vms.Stderr
+	}
+	progress, stderr := said()
+	assert.NotNil(t, progress)
+	assert.NotNil(t, stderr)
+
+	tuiOnScreen.Store(true)
+	t.Cleanup(func() { tuiOnScreen.Store(false) })
+	progress, stderr = said()
+	assert.Nil(t, progress)
+	assert.Nil(t, stderr)
 }
