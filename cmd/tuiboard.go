@@ -568,7 +568,7 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	case openStart:
 		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(sessionArgs(t.Repo, t.Box, t.Task, t.Harness), taskArgs(t)...))
 	case openContinue:
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(continueArgs(t.Repo, t.Box), taskArgs(t)...))
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(continueArgs(t.Repo, t.Box, t.Harness), taskArgs(t)...))
 	}
 	if !box.ListsImages(cloudProvider) {
 		return m.startNewTask(t, "")
@@ -594,7 +594,7 @@ func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 	case openStart:
 		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(sessionArgs(t.Repo, t.Box, t.Task, t.Harness), taskArgs(t)...))
 	case openContinue:
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(append(continueArgs(t.Repo, t.Box), "--detach"), taskArgs(t)...))
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(append(continueArgs(t.Repo, t.Box, t.Harness), "--detach"), taskArgs(t)...))
 	}
 	return m.startNewTask(t, "")
 }
@@ -724,18 +724,24 @@ func sessionArgs(repo, box, first, rules string, extra ...string) []string {
 	if strings.TrimSpace(first) != "" {
 		args = append(args, "--prompt", first+boxrun.PRInstructionFor(repo))
 	}
-	settings := tuiAgentArgs()
-	set := slices.Index(settings, "--harness")
-	switch {
-	case rules != "":
-		if set >= 0 {
-			settings = slices.Delete(settings, set, set+2)
-		}
-		args = append(args, "--harness", rules)
-	case strings.TrimSpace(first) != "" && set < 0 && !hasDefaultHarness():
+	settings := agentArgsUnder(rules)
+	if strings.TrimSpace(first) != "" && !slices.Contains(settings, "--harness") && !hasDefaultHarness() {
 		args = append(args, "--harness", harness.PROnly)
 	}
 	return append(args, settings...)
+}
+
+// agentArgsUnder is tuiAgentArgs with a task's own harness, rules, in
+// place of Settings'; "" leaves Settings'.
+func agentArgsUnder(rules string) []string {
+	args := tuiAgentArgs()
+	if rules == "" {
+		return args
+	}
+	if set := slices.Index(args, "--harness"); set >= 0 {
+		args = slices.Delete(args, set, set+2)
+	}
+	return append(args, "--harness", rules)
 }
 
 // unaskedHarness is the harness a task without one of its own gets, as
@@ -781,9 +787,11 @@ func hasDefaultHarness() bool {
 }
 
 // continueArgs is the `onctl agent` command line that carries on with the
-// session on box, in the multiplexer the box has it in.
-func continueArgs(repo, box string) []string {
-	return append(tuiChildArgs("agent", "--repo", repo, "--box", box, "--continue"), tuiAgentArgs()...)
+// session on box, in the multiplexer the box has it in. rules is the
+// task's own harness: it is put on the box again as the session is
+// continued, so without it Settings' would take its place.
+func continueArgs(repo, box, rules string) []string {
+	return append(tuiChildArgs("agent", "--repo", repo, "--box", box, "--continue"), agentArgsUnder(rules)...)
 }
 
 // prNumber finds the number in a pull request's URL: GitHub's .../pull/N,
