@@ -43,7 +43,7 @@ var boardView = &tableView{
 	stateCol:   4,
 	lastVaries: true,
 	empty:      "Nothing on the board. Press n to add a task.",
-	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
+	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"space", "select"}, {"ctrl-a", "select all"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		unasked := unaskedHarness()
@@ -296,6 +296,78 @@ func (m *tuiModel) boardTask(key string) *board.Task {
 	return nil
 }
 
+// markedTaskList is the tasks space selected (markedTasks), in the file's
+// order, whether or not the filters show them.
+func (m *tuiModel) markedTaskList() []*board.Task {
+	var out []*board.Task
+	for _, t := range m.tasks {
+		if m.markedTasks[t.ID] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// pruneMarkedTasks drops from the selection the tasks that are off the
+// Board, once the file is read again: a later one of the same id mustn't
+// be selected.
+func (m *tuiModel) pruneMarkedTasks() {
+	on := map[int]bool{}
+	for _, t := range m.tasks {
+		on[t.ID] = true
+	}
+	for id := range m.markedTasks {
+		if !on[id] {
+			delete(m.markedTasks, id)
+		}
+	}
+}
+
+// selectListedTasks is ctrl-a: every task the Board lists, after the
+// state and / filters, is selected -- so 2, ctrl-a, ctrl-d deletes the
+// active ones. When they all are already, ctrl-a again unselects them.
+func (m *tuiModel) selectListedTasks() {
+	var ids []int
+	all := true
+	for _, r := range m.rows() {
+		if t := m.boardTask(r.key); t != nil {
+			ids = append(ids, t.ID)
+			all = all && m.markedTasks[t.ID]
+		}
+	}
+	for _, id := range ids {
+		if all {
+			delete(m.markedTasks, id)
+		} else {
+			m.markedTasks[id] = true
+		}
+	}
+}
+
+// selectedCount is how many rows of the top table are selected: VMs on
+// :vms, tasks on the Board, none anywhere else.
+func (m *tuiModel) selectedCount() int {
+	switch m.top().view {
+	case vmsView:
+		return len(m.markedVMs())
+	case boardView:
+		return len(m.markedTaskList())
+	}
+	return 0
+}
+
+// rowMarked says whether the top table's row with key key is selected.
+func (m *tuiModel) rowMarked(key string) bool {
+	switch m.top().view {
+	case vmsView:
+		return m.marked[key]
+	case boardView:
+		id, err := strconv.Atoi(key)
+		return err == nil && m.markedTasks[id]
+	}
+	return false
+}
+
 // hostProblems is what this host lacks to make a box on the current
 // provider, for the Board to say before a task is written rather than its
 // start after: fc's, which needs root, KVM, firecracker, a kernel and a
@@ -410,10 +482,38 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		m.boardCards = !m.boardCards
 		return m, nil, true
 	case "esc":
-		// After the / filter, which esc clears first.
+		// After the / filter, which esc clears first: the selection, then
+		// the state filter.
+		if m.filter.Value() == "" && len(m.markedTasks) > 0 {
+			clear(m.markedTasks)
+			return m, nil, true
+		}
 		if m.filter.Value() == "" && m.boardOnly != "" {
 			m.boardOnly = ""
 			return m, nil, true
+		}
+	case " ":
+		// Select the row's task, or not any more, and go on to the next.
+		if r := m.currentRow(); r != nil {
+			if t := m.boardTask(r.key); t != nil {
+				if m.markedTasks[t.ID] {
+					delete(m.markedTasks, t.ID)
+				} else {
+					m.markedTasks[t.ID] = true
+				}
+			}
+			m.move(1)
+		}
+		return m, nil, true
+	case "ctrl+a":
+		m.selectListedTasks()
+		return m, nil, true
+	case "ctrl+d":
+		// With tasks selected, ctrl-d is about those, wherever the cursor
+		// is and whether or not the filter shows them.
+		if marked := m.markedTaskList(); len(marked) > 0 {
+			next, cmd = m.askDeleteTasks(marked)
+			return next, cmd, true
 		}
 	}
 	if only, ok := boardFilters[key]; ok {
@@ -488,26 +588,97 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		openbrowser(t.PR)
 		return m, nil, true
 	case "ctrl+d":
-		if t.Box != "" && !m.loaded["vms"] {
-			return m, tea.Batch(m.list("vms"), m.say("listing the boxes first: ctrl-d again in a moment")), true
-		}
-		id, box := t.ID, t.Box
-		if m.vm(box) == nil {
-			box = "" // gone already: only the task goes
-		}
-		lines := []string{"Takes it off the Board."}
-		if box != "" {
-			lines = []string{"Takes it off the Board and deletes " + box + ", with whatever on it isn't pushed."}
-			if agent, _ := m.taskAgent(t); agent == "working" {
-				lines = append(lines, "Its agent is at work: what it is in the middle of is cut off.")
-			}
-		}
-		m.ask(fmt.Sprintf("Delete #%d?", id), lines, func(m tuiModel) (tea.Model, tea.Cmd) {
-			return m, m.deleteTask(id, box)
-		})
-		return m, nil, true
+		next, cmd = m.askDeleteTask(t)
+		return next, cmd, true
 	}
 	return m, nil, false
+}
+
+// askDeleteTask is ctrl-d on one task: the question, then deleteTask.
+func (m tuiModel) askDeleteTask(t *board.Task) (tea.Model, tea.Cmd) {
+	if t.Box != "" && !m.loaded["vms"] {
+		return m, tea.Batch(m.list("vms"), m.say("listing the boxes first: ctrl-d again in a moment"))
+	}
+	id, box := t.ID, t.Box
+	if m.vm(box) == nil {
+		box = "" // gone already: only the task goes
+	}
+	lines := []string{"Takes it off the Board."}
+	if box != "" {
+		lines = []string{"Takes it off the Board and deletes " + box + ", with whatever on it isn't pushed."}
+		if agent, _ := m.taskAgent(t); agent == "working" {
+			lines = append(lines, "Its agent is at work: what it is in the middle of is cut off.")
+		}
+	}
+	m.ask(fmt.Sprintf("Delete #%d?", id), lines, func(m tuiModel) (tea.Model, tea.Cmd) {
+		return m, m.deleteTask(id, box)
+	})
+	return m, nil
+}
+
+// askDeleteTasks is ctrl-d with tasks selected: one question about all of
+// them that nothing is being done to, naming them and the boxes that go
+// with them, then each is deleted as askDeleteTask would. One selected
+// task is asked about as the cursor's would be.
+func (m tuiModel) askDeleteTasks(marked []*board.Task) (tea.Model, tea.Cmd) {
+	var idle []*board.Task
+	for _, t := range marked {
+		if _, _, busy := m.taskPending(t); !busy {
+			idle = append(idle, t)
+		}
+	}
+	switch len(idle) {
+	case 0:
+		return m, m.say("the selected tasks are busy: wait for that to end")
+	case 1:
+		return m.askDeleteTask(idle[0])
+	}
+	boxes := false
+	for _, t := range idle {
+		boxes = boxes || t.Box != ""
+	}
+	if boxes && !m.loaded["vms"] {
+		return m, tea.Batch(m.list("vms"), m.say("listing the boxes first: ctrl-d again in a moment"))
+	}
+	var names, going []string
+	working := 0
+	for _, t := range idle {
+		names = append(names, fmt.Sprintf("#%d", t.ID))
+		if t.Box != "" && m.vm(t.Box) != nil {
+			going = append(going, t.Box)
+			if agent, _ := m.taskAgent(t); agent == "working" {
+				working++
+			}
+		}
+	}
+	listed := strings.Join(names[:min(len(names), destroyListed)], ", ")
+	if more := len(names) - destroyListed; more > 0 {
+		listed += fmt.Sprintf(" and %d more", more)
+	}
+	body := append(wrapLines(listed, m.alertWidth()), "", "Takes them off the Board.")
+	if len(going) > 0 {
+		body[len(body)-1] = fmt.Sprintf("Takes them off the Board and deletes %s, with whatever there isn't pushed:", plural(len(going), "box"))
+		body = append(body, wrapLines(strings.Join(going, ", "), m.alertWidth())...)
+	}
+	if working > 0 {
+		body = append(body, fmt.Sprintf("%s at work: what is in the middle of being done is cut off.", plural(working, "agent")))
+	}
+	m.ask(fmt.Sprintf("Delete %d tasks?", len(idle)), body, func(m tuiModel) (tea.Model, tea.Cmd) {
+		var cmds []tea.Cmd
+		for _, t := range idle {
+			now := m.boardTask(strconv.Itoa(t.ID))
+			if now == nil || m.pending[fmt.Sprintf("#%d", t.ID)] != "" {
+				continue // gone, or being worked on, since the question
+			}
+			box := now.Box
+			if m.vm(box) == nil {
+				box = "" // gone already: only the task goes
+			}
+			cmds = append(cmds, m.deleteTask(now.ID, box))
+		}
+		return m, tea.Batch(append(cmds, m.say("deleting %d tasks…", len(cmds)))...)
+	})
+	return m, nil
 }
 
 // deleteTask takes task id off the Board, its box deleted first ("" for
