@@ -186,7 +186,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   session has a title of its own (Claude Code gives it one, and changes it
   as the conversation moves on; `/rename` sets it); the Board then shows
   that, and writes it into the task as `title`. `ctrl-r` starts a task again
-  from the beginning, on a new box with the task as the first message. A
+  from the beginning, on a new box with the task as the first message. Its
+  conversation isn't carried over: to carry on with it, use `r` (or
+  `enter`) instead. A
   form asks what it runs on -- Agent, LLM (your server's URL; empty for
   Anthropic), Model, and the new box's Size and Image -- each filled in
   with what Settings has; `tab` moves, `←`/`→` walk the agent, and the
