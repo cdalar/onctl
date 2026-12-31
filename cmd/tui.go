@@ -412,6 +412,7 @@ type tuiModel struct {
 	progress    map[string]string // of pending[...], the last line of what a start has got to (taskPending)
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
 	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
+	vmOnly      string            // :vms lists only the VMs in this state (0-3, vmFilters); "" for all
 	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
 	prChecked   map[int]time.Time // of tasks, when GitHub was last asked for its pull request (tuiboardpr.go)
 	doneDeleted map[string]bool   // the boxes of done tasks deleted this run, or tried (tuiboarddone.go)
@@ -869,6 +870,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.verb == "create" {
 			// To :vms, wherever it was asked from, on the new VM.
 			list := m.openView(vmsView)
+			m.vmOnly = "" // a filter on another state would hide it
 			m.top().selected = msg.name
 			return m, tea.Batch(m.say("created %s", what), list, m.refresh())
 		}

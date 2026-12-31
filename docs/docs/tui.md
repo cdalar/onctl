@@ -83,6 +83,10 @@ Settings can have an `fc` host restart its dead VMs whenever it boots.
 
 ![Filtering the VMs view](/img/tui/filter.png)
 
+On `:vms` the number keys filter by state: `1` lists only the running VMs,
+`2` the paused ones, `3` the dead ones. `0`, the same number again or `esc`
+lists them all. The title says which state is showing.
+
 ## AI sessions and other VMs
 
 `:vms` lists the VMs `onctl agent` ran on under **AI SESSIONS**, and the rest,
@@ -91,7 +95,7 @@ moves to AI SESSIONS once you run an agent on it (`a`). With no AI sessions
 the list has no headings.
 
 The sessions are hidden at first: their heading says how many there are, and
-`x` shows them, or hides them again. `/` finds them either way.
+`x` shows them, or hides them again. `/` and `1`-`3` find them either way.
 
 On `boxes` the box's labels say which it is. On other providers it's the
 record `onctl agent` keeps on the machine it ran on (`~/.onctl/agents.json`),
@@ -111,6 +115,7 @@ With the cursor on a VM:
 | `ctrl-r` | restart it from its own disk (`onctl restart`, `fc` only): a dead VM at once, any other after asking |
 | `ctrl-d` | destroy it (`onctl destroy`), after asking |
 | `x` | show or hide the AI sessions |
+| `1` `2` `3` | list only the running, paused or dead VMs; `0` lists all |
 | `space` | select it and move to the next row; `space` again unselects it |
 
 With VMs selected (a `*` before the name, and the count in the title), `ctrl-d`
