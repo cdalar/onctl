@@ -198,6 +198,15 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   its box stays, for `:vms`. Nothing else starts on its own, and nothing
   is asked of GitHub but the pull request.
 
+  `r` on a done task that still has its box takes it up again: the task
+  is `active`, the box stays, and the conversation goes on (a paused or
+  stopped agent is started). A pull request merged before then, or the
+  agent's earlier word that it was done, doesn't mark it done again.
+  `enter` only looks: the task stays done and its box still goes.
+
+  So, to take a task further: `r` (or `enter`) keeps the conversation,
+  `ctrl-r` starts over without it.
+
   A done task's box isn't kept: 30 minutes after the task got done
   (`done` in the file is when) the Board deletes it, while the tui is
   open, its conversation copied here first. Until then the task's AGENT

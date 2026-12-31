@@ -582,14 +582,31 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 
 // startTaskNow is r on a task: its agent started, with nothing asked and
 // without going to it. A new box is made from the default image; a paused
-// or stopped session is continued. One that is running is left alone.
+// or stopped session is continued. One that is running is left alone. A
+// done task with a box is active again (reopenTask), which keeps the box.
 func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 	r := findRun(m.runs, t.Box)
 	if r == nil && !m.loaded["runs"] {
 		return m, tea.Batch(m.list("runs"), m.say("listing the agents' boxes first: r again in a moment"))
 	}
-	switch howToOpen(t.Box, r, m.vm(t.Box) != nil) {
+	how := howToOpen(t.Box, r, m.vm(t.Box) != nil)
+	reopened := t.State == board.Done && how != openNewBox
+	if reopened {
+		if _, going := m.pending[t.Box]; going {
+			return m, m.say("%s is being deleted: r again once it's gone", t.Box)
+		}
+		if err := reopenTask(&t); err != nil {
+			return m, m.fail("#%d: %v", t.ID, err)
+		}
+		if mt := m.boardTask(strconv.Itoa(t.ID)); mt != nil {
+			mt.Reopen(t.Reopened) // until the file is read again
+		}
+	}
+	switch how {
 	case openAttach:
+		if reopened {
+			return m, m.say("#%d is active again, %s stays: enter goes to it", t.ID, t.Box)
+		}
 		return m, m.say("#%d's agent is running already: enter goes to it", t.ID)
 	case openStart:
 		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(sessionArgs(t.Repo, t.Box, t.Task, t.Harness), taskArgs(t)...))

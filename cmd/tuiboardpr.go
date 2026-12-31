@@ -34,6 +34,8 @@ const prBranches = 3
 type taskPR struct {
 	url    string
 	merged bool
+	// mergedAt is when, zero for one that isn't.
+	mergedAt time.Time
 	// last: it is of the last branch the box worked on, not an earlier one.
 	last bool
 }
@@ -62,7 +64,11 @@ var githubPR = func(ctx context.Context, repo string, branches []string) (taskPR
 			return taskPR{}, err
 		}
 		if len(prs) > 0 {
-			return taskPR{url: prs[0].URL, merged: prs[0].Merged != nil, last: asked == 1}, nil
+			pr := taskPR{url: prs[0].URL, merged: prs[0].Merged != nil, last: asked == 1}
+			if pr.merged {
+				pr.mergedAt, _ = time.Parse(time.RFC3339, *prs[0].Merged)
+			}
+			return pr, nil
 		}
 	}
 	return taskPR{}, nil
@@ -73,7 +79,8 @@ var githubPR = func(ctx context.Context, repo string, branches []string) (taskPR
 // done once the last branch's is merged and its agent has stopped working,
 // and is active again when a done task's agent opened another -- unless the
 // agent itself says the task is done (recordTaskDone), whose word counts
-// for more. GitHub not answering changes nothing: the next poll asks again.
+// for more. A task you reopened (reopenTask) isn't done by what was
+// merged or said before that. GitHub not answering changes nothing: the next poll asks again.
 func (m *tuiModel) followPRs() tea.Cmd {
 	type check struct {
 		id       int
@@ -83,6 +90,7 @@ func (m *tuiModel) followPRs() tea.Cmd {
 		state    board.State
 		atRest   bool
 		saidDone bool
+		reopened time.Time
 	}
 	if m.prChecked == nil {
 		m.prChecked = map[int]time.Time{}
@@ -95,7 +103,7 @@ func (m *tuiModel) followPRs() tea.Cmd {
 			continue
 		}
 		m.prChecked[t.ID] = time.Now()
-		todo = append(todo, check{id: t.ID, box: t.Box, pr: t.PR, repo: t.Repo, branches: r.Branches, state: t.State, atRest: r.Status != "working", saidDone: r.TaskDone})
+		todo = append(todo, check{id: t.ID, box: t.Box, pr: t.PR, repo: t.Repo, branches: r.Branches, state: t.State, atRest: r.Status != "working", saidDone: r.TaskDone, reopened: t.Reopened})
 	}
 	if len(todo) == 0 {
 		return nil
@@ -111,7 +119,7 @@ func (m *tuiModel) followPRs() tea.Cmd {
 			}
 			state := c.state
 			switch {
-			case pr.merged && pr.last && c.atRest:
+			case pr.merged && pr.last && c.atRest && !pr.mergedAt.Before(c.reopened):
 				state = board.Done
 			case !pr.merged && pr.url != c.pr && c.pr != "" && !c.saidDone:
 				state = board.Active
@@ -120,7 +128,7 @@ func (m *tuiModel) followPRs() tea.Cmd {
 				continue
 			}
 			if err := board.Change(boardPath(), c.id, func(t *board.Task) {
-				if t.Box == c.box && t.State == c.state { // not started again, or marked by hand, meanwhile
+				if t.Box == c.box && t.State == c.state && t.Reopened.Equal(c.reopened) { // not started again, or marked by hand, meanwhile
 					t.PR, t.State = pr.url, state
 					if state == board.Done {
 						t.Finish(time.Now())
@@ -151,7 +159,7 @@ func (m *tuiModel) recordTaskDone() tea.Cmd {
 	var todo []said
 	for _, t := range m.tasks {
 		r := findRun(m.runs, t.Box)
-		if t.Box == "" || t.State != board.Active || r == nil || !r.TaskDone || r.Status == "working" {
+		if t.Box == "" || t.State != board.Active || r == nil || !r.TaskDone || r.Status == "working" || r.TaskDoneAt.Before(t.Reopened) {
 			continue
 		}
 		t.Finish(time.Now()) // the Board's copy too, so the next poll doesn't write it again

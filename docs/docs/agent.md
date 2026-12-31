@@ -107,6 +107,9 @@ onctl board restart 3                              # from the beginning, on a ne
 onctl board done 3
 ```
 
+`onctl board start <id>` (or `r`) on a done task whose box is still there
+makes it `active` again, which keeps the box, with its conversation.
+
 `onctl board restart <id>` (or `ctrl-r` on the task in the tui's Board, which
 asks the same in a form) starts a task again from the beginning: a new box,
 with the task as the agent's first message. It is how a task started with

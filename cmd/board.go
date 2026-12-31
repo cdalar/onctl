@@ -101,12 +101,18 @@ var boardAddCmd = &cobra.Command{
 
 var boardStartCmd = &cobra.Command{
 	Use:   "start <id>",
-	Short: "Start the task's agent without attaching: on a new box, or continued on its own",
+	Short: "Start the task's agent without attaching: on a new box, or continued on its own (a done task is active again)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		t, r, how, runs, err := boardOpening(args[0])
 		if err != nil {
 			return err
+		}
+		if t.State == board.Done && how != openNewBox {
+			if err := reopenTask(t); err != nil {
+				return err
+			}
+			fmt.Printf("#%d is active again: %s stays.\n", t.ID, t.Box)
 		}
 		if how == openAttach {
 			fmt.Printf("#%d's agent is running on %s (%s). onctl board open %d attaches.\n", t.ID, t.Box, r.Status, t.ID)
@@ -178,6 +184,14 @@ func boardOpening(arg string) (t *board.Task, r *boxrun.Run, how taskOpening, ru
 		}
 	}
 	return t, r, howToOpen(t.Box, r, exists), runs, nil
+}
+
+// reopenTask makes done task t active again, on the box it has, which is
+// then kept: nothing deletes the box of an active task.
+func reopenTask(t *board.Task) error {
+	now := time.Now()
+	t.Reopen(now)
+	return board.Change(boardPath(), t.ID, func(t *board.Task) { t.Reopen(now) })
 }
 
 // startBoardTask starts the agent of a task that has none running, as
