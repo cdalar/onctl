@@ -932,15 +932,35 @@ func UnpushedScript(dirs []string) string {
 	}
 	return `for d in ` + strings.Join(quoted, " ") + `; do
   [ -d "$d/.git" ] || continue
-  ( cd "$d" || exit
+` + unpushedIn + `
+done`
+}
+
+// unpushedIn is UnpushedScript's lines for the clone in $d.
+const unpushedIn = `  ( cd "$d" || exit
     [ -z "$(git status --porcelain)" ] || echo "$d: uncommitted changes"
     [ -z "$(git stash list)" ] || echo "$d: stashed changes"
     git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
       n=$(git rev-list --count "refs/heads/$b" --not --remotes=origin)
       [ "$n" = 0 ] || echo "$d: $n commit(s) on $b not pushed"
-    done )
-done`
-}
+    done )`
+
+// unpushedCountScript prints how many things in the project at $d -- a
+// clone, or a directory of clones -- are only on the box, as
+// UnpushedScript counts them. A project with no clone, or one git can't
+// read, counts as one: what it holds is nowhere else.
+const unpushedCountScript = `( p=$d; found=
+for d in "$p" "$p"/*/; do
+  [ -d "$d/.git" ] || continue
+  found=1
+  git -C "$d" rev-parse HEAD >/dev/null 2>&1 || { echo "$d: unreadable"; continue; }
+` + unpushedIn + `
+done
+[ -n "$found" ] || echo "$p: not a clone" ) 2>/dev/null | wc -l | tr -d ' '`
+
+// unpushedLine is StatusScript's line of it. The space after $( matters:
+// "$((" starts arithmetic.
+const unpushedLine = `echo "unpushed=$( ` + unpushedCountScript + ` )"`
 
 // discard deletes this run's box.
 func (s *Session) discard() {

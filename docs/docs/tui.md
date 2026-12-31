@@ -218,11 +218,12 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   So, to take a task further: `r` (or `enter`) keeps the conversation,
   `ctrl-r` starts over without it.
 
-  A done task's box isn't kept: 30 minutes after the task got done
-  (`done` in the file is when) the Board deletes it, while the tui is
-  open, its conversation copied here first. Until then the task's AGENT
-  says how long the box has left (`rm in 12m`). A box whose agent
-  is still at work waits. A task done before onctl kept the time counts
+  A done task's box isn't kept. One with nothing to lose -- all of its
+  work committed and pushed, no terminal open on it -- is deleted at
+  once. Any other goes 30 minutes after the task got done (`done` in the
+  file is when), and until then the task's AGENT says how long the box
+  has left (`rm in 12m`). The conversation is copied here first either
+  way. A box whose agent is still at work waits. A task done before onctl kept the time counts
   from when the Board first sees it. `enter` on the task afterwards makes
   a new box that carries on with the conversation.
 
