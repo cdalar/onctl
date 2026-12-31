@@ -825,6 +825,13 @@ func (p ProviderFC) Deploy(server Vm) (Vm, error) {
 	if server.DiskMiB > 0 {
 		rootfsSize = server.DiskMiB
 	}
+	// MinDiskMiB only stands in when no size was named, and an image
+	// already that big keeps its own.
+	if rootfsSize == 0 && server.MinDiskMiB > 0 {
+		if info, err := os.Stat(rootfsPath); err == nil && info.Size() < server.MinDiskMiB<<20 {
+			rootfsSize = server.MinDiskMiB
+		}
+	}
 	if rootfsSize > 0 {
 		resizer, ok := p.Rootfs.(RootfsResizer)
 		if !ok {

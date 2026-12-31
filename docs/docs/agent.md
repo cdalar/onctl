@@ -685,6 +685,11 @@ lists them). Unset, a new agent's box is `medium` on `boxes`, 2 vCPUs and
 8 GiB (`2vcpu-8192mb`) on `fc`, `ch` and `ac`, and the cloud's own default
 elsewhere. `--size` beats it, and boxes that exist keep their size.
 
+On `fc` a new agent's box also gets at least 16 GiB of disk, whatever size
+it is: its image's is 4 GiB for the published agent images. The disk is
+sparse, so it costs the host only what the box writes. `fc.rootfsSizeMib`
+in `onctl.yaml` sets another size, smaller ones too.
+
 The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.
 
 ## Subcommands
