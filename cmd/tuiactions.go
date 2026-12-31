@@ -607,7 +607,7 @@ func (m *tuiModel) pushHelp() {
 			"  turn (its turn ended: read, and answer or mark the task done), paused or stopped (enter continues),",
 			"  not started (enter starts it), saved (the box is gone, its conversation is kept on this machine:",
 			"  enter carries on with it on a new box), box gone (nothing kept: enter starts over) or unreachable.",
-			"  A done task's AGENT says how long its box has left: box goes in 12m. The Board deletes the box 30",
+			"  A done task's AGENT says how long its box has left: rm in 12m. The Board deletes the box 30",
 			"  minutes after the task got done, while the tui is open; its conversation is kept here first.",
 			"  d shows a task's details: the whole of its text, with its repo, state, agent, box, pull request,",
 			"  harness, what it was started with and when it was added; esc comes back. It follows the Board.",

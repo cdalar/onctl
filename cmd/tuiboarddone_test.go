@@ -44,8 +44,8 @@ func TestTUIBoardDeletesADoneTasksBox(t *testing.T) {
 	assert.Equal(t, []string{"destroy web"}, f.calls, "the one done for long enough, whose agent has stopped")
 	assert.Contains(t, m.flash, "deleted web: #1 has been done for 30 minutes")
 	assert.Contains(t, m.flash, "l shows it")
-	assert.Equal(t, "box goes in 25m", m.rows()[1].cells[4], "#2's box: how long it has left")
-	assert.Equal(t, "box goes in 30m", m.rows()[3].cells[4], "#4's: from now")
+	assert.Equal(t, "rm in 25m", m.rows()[1].cells[4], "#2's box: how long it has left")
+	assert.Equal(t, "rm in 30m", m.rows()[3].cells[4], "#4's: from now")
 	assert.Equal(t, "-", m.rows()[4].cells[4], "#5's box is gone: nothing to say")
 
 	tasks := loadTasks(t, path)
@@ -99,8 +99,8 @@ func TestDeleteDoneBoxesIdle(t *testing.T) {
 
 func TestDoneBoxWord(t *testing.T) {
 	now := time.Date(2026, 12, 30, 18, 0, 0, 0, time.UTC)
-	assert.Equal(t, "box goes in 30m", doneBoxWord(time.Time{}, now), "no time kept: from now")
-	assert.Equal(t, "box goes in 18m", doneBoxWord(now.Add(-12*time.Minute), now))
-	assert.Equal(t, "box goes in 1m", doneBoxWord(now.Add(-29*time.Minute-30*time.Second), now), "rounded up: it isn't gone yet")
+	assert.Equal(t, "rm in 30m", doneBoxWord(time.Time{}, now), "no time kept: from now")
+	assert.Equal(t, "rm in 18m", doneBoxWord(now.Add(-12*time.Minute), now))
+	assert.Equal(t, "rm in 1m", doneBoxWord(now.Add(-29*time.Minute-30*time.Second), now), "rounded up: it isn't gone yet")
 	assert.Equal(t, "box going", doneBoxWord(now.Add(-31*time.Minute), now))
 }
