@@ -968,10 +968,11 @@ func TestTUIRepos(t *testing.T) {
 	if m.loading["repos"] || fetched != 1 {
 		t.Errorf("the tick asked GitHub: loading=%v fetches=%d", m.loading, fetched)
 	}
-	// It opens with the filter ready: typing narrows the list.
-	if !m.filtering {
-		t.Fatal("the pick didn't open with its filter ready")
+	// It opens as a list, not in the filter: / narrows it.
+	if m.filtering {
+		t.Fatal("the pick opened in the filter")
 	}
+	m, _ = press(t, m, "/")
 	m = typeIn(t, m, "acme")
 	if got, want := keys(m.rows()), "acme/web acme/old"; got != want {
 		t.Errorf("filtered = %q, want %q", got, want)

@@ -190,7 +190,7 @@ var helpMeanings = map[*tableView]map[string]string{
 		"←↑↓→":  "move across the boxes",
 	},
 	reposView: {
-		"enter": "pick the repository the task is on (type to filter)",
+		"enter": "pick the repository the task is on (/ filters)",
 	},
 }
 

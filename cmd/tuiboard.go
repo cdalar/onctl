@@ -728,14 +728,14 @@ func (m *tuiModel) boardAct(id int, verb string, do func(f *board.File) error) t
 	}, m.spinIfBusy())
 }
 
-// pickRepo is n: the repo pick over the Board, its filter ready, so that
-// typing narrows the list and enter picks.
+// pickRepo is n: the repo pick over the Board, a plain list -- the arrows
+// move, enter picks, / filters when it is long -- not with its filter
+// open, so that the keys on the Board still are keys here.
 func (m tuiModel) pickRepo() (tea.Model, tea.Cmd) {
 	m.push(page{kind: pageTable, view: reposView})
 	m.filter.SetValue("")
-	m.filtering = true
-	return m, tea.Batch(m.filter.Focus(), m.list("repos"), m.spinIfBusy(),
-		m.say("which repo is the task on? type to filter, enter picks it, esc cancels"))
+	return m, tea.Batch(m.list("repos"), m.spinIfBusy(),
+		m.say("which repo is the task on? enter picks it, / filters, esc cancels"))
 }
 
 // askBoardTask asks for a task on repo, the one picked.
