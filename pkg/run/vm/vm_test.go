@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,7 +52,7 @@ func vmBoxes(id string, vms ...cloud.Vm) (*Boxes, *fakeVMProvider) {
 // ac box: "claude-onctl has no address to ssh to").
 func TestBoxesResumesAStoppedVMFromList(t *testing.T) {
 	v, fake := vmBoxes("ac", cloud.Vm{Name: "claude-onctl", Status: "stopped", Provider: "ac"})
-	vm, created, err := v.ensure("claude-onctl", run.BoxSpec{}, false)
+	vm, created, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{}, false)
 	require.NoError(t, err)
 	assert.False(t, created)
 	assert.Equal(t, "10.0.0.9", vm.IP, "the resumed VM's address, not the stopped record's")
@@ -60,7 +61,7 @@ func TestBoxesResumesAStoppedVMFromList(t *testing.T) {
 
 func TestBoxesUsesARunningVMAsIs(t *testing.T) {
 	v, fake := vmBoxes("ac", cloud.Vm{Name: "claude-onctl", Status: "running", IP: "192.168.65.4", Provider: "ac"})
-	vm, created, err := v.ensure("claude-onctl", run.BoxSpec{}, false)
+	vm, created, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{}, false)
 	require.NoError(t, err)
 	assert.False(t, created)
 	assert.Equal(t, "192.168.65.4", vm.IP)
@@ -73,7 +74,7 @@ func TestBoxesUsesARunningVMAsIs(t *testing.T) {
 func TestBoxesRecreatesADeadMicroVM(t *testing.T) {
 	withHostOS(t, "linux")
 	v, fake := vmBoxes("fc", cloud.Vm{Name: "claude-onctl", Status: "dead", Provider: "fc"})
-	_, created, err := v.ensure("claude-onctl", run.BoxSpec{}, true)
+	_, created, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{}, true)
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.Equal(t, []string{"sshkey", "deploy claude-onctl"}, fake.calls)
@@ -83,7 +84,7 @@ func TestBoxesRecreatesADeadMicroVM(t *testing.T) {
 // how to start one; nothing is made.
 func TestBoxesMissingIsErrNoBox(t *testing.T) {
 	v, fake := vmBoxes("hetzner")
-	_, _, err := v.ensure("claude-onctl", run.BoxSpec{}, false)
+	_, _, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{}, false)
 	assert.ErrorIs(t, err, run.ErrNoBox)
 	assert.Equal(t, []string{"sshkey"}, fake.calls)
 }
@@ -92,7 +93,7 @@ func TestBoxesMissingIsErrNoBox(t *testing.T) {
 // resume it, not hand back a box that has no running sandbox behind it.
 func TestBoxesResumesAPausedSandbox(t *testing.T) {
 	v, fake := vmBoxes("openshell", cloud.Vm{Name: "claude-onctl", Status: "paused", Provider: "openshell"})
-	vm, created, err := v.ensure("claude-onctl", run.BoxSpec{}, false)
+	vm, created, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{}, false)
 	require.NoError(t, err)
 	assert.False(t, created)
 	assert.Equal(t, "10.0.0.9", vm.IP)
@@ -104,7 +105,7 @@ func TestBoxesResumesAPausedSandbox(t *testing.T) {
 func TestBoxesSizeOnGCPGoesToItsConfigKey(t *testing.T) {
 	t.Cleanup(viper.Reset)
 	v, fake := vmBoxes("gcp")
-	_, created, err := v.ensure("claude-onctl", run.BoxSpec{Size: "e2-standard-4"}, true)
+	_, created, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{Size: "e2-standard-4"}, true)
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.Equal(t, "e2-standard-4", viper.GetString("gcp.type"))
@@ -116,7 +117,7 @@ func TestBoxesSizeOnGCPGoesToItsConfigKey(t *testing.T) {
 func TestBoxesImageOnGCPIsUnsupported(t *testing.T) {
 	t.Cleanup(viper.Reset)
 	v, fake := vmBoxes("gcp")
-	_, _, err := v.ensure("claude-onctl", run.BoxSpec{Image: "ubuntu-24.04"}, true)
+	_, _, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{Image: "ubuntu-24.04"}, true)
 	assert.ErrorIs(t, err, box.ErrUnsupported)
 	assert.ErrorContains(t, err, "ubuntu-24.04")
 	assert.NotContains(t, fake.calls, "deploy claude-onctl")
@@ -129,7 +130,7 @@ func TestBoxesCreatesWithEgressProxy(t *testing.T) {
 	spec := run.BoxSpec{EgressProxy: true,
 		EgressAllow:   []map[string]any{{"host": "api.anthropic.com"}},
 		EgressSecrets: map[string]string{"anthropic": "sk"}}
-	_, created, err := v.ensure("claude-onctl", spec, true)
+	_, created, err := v.ensure(context.Background(), "claude-onctl", spec, true)
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.True(t, fake.deployed.EgressProxy)
@@ -142,12 +143,12 @@ func TestBoxesCreatesWithEgressProxy(t *testing.T) {
 func TestBoxesRefusesUnconfinedVMForEgressProxy(t *testing.T) {
 	for _, status := range []string{"running", "paused"} {
 		v, fake := vmBoxes("openshell", cloud.Vm{Name: "claude-onctl", Status: status, IP: "10.0.0.9", Provider: "openshell"})
-		_, _, err := v.ensure("claude-onctl", run.BoxSpec{EgressProxy: true}, true)
+		_, _, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{EgressProxy: true}, true)
 		require.ErrorContains(t, err, "without the egress proxy", status)
 		assert.NotContains(t, fake.calls, "resume claude-onctl key=key-1", status)
 
 		v, _ = vmBoxes("openshell", cloud.Vm{Name: "claude-onctl", Status: status, IP: "10.0.0.9", Provider: "openshell", EgressProxy: true})
-		_, _, err = v.ensure("claude-onctl", run.BoxSpec{EgressProxy: true}, true)
+		_, _, err = v.ensure(context.Background(), "claude-onctl", run.BoxSpec{EgressProxy: true}, true)
 		require.NoError(t, err, status)
 	}
 }
@@ -158,7 +159,7 @@ func TestBoxesRefusesUnconfinedVMForEgressProxy(t *testing.T) {
 func TestBoxesWontCreateFCOffLinux(t *testing.T) {
 	withHostOS(t, "darwin")
 	v, fake := vmBoxes("fc")
-	_, _, err := v.ensure("claude-onctl", run.BoxSpec{}, true)
+	_, _, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{}, true)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Linux")
 	assert.NotContains(t, fake.calls, "deploy claude-onctl")
@@ -185,14 +186,14 @@ func TestBoxesRestartKeepsADeadVMsDisk(t *testing.T) {
 	dead := cloud.Vm{Name: "claude-onctl", Status: "dead", Provider: "fc"}
 	_, fake := vmBoxes("fc", dead)
 	v := &Boxes{Client: box.Wrap("fc", restartableProvider{fake}), PublicKey: "/dev/null"}
-	vm, created, err := v.ensure("claude-onctl", run.BoxSpec{Restart: true}, false)
+	vm, created, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{Restart: true}, false)
 	require.NoError(t, err)
 	assert.False(t, created)
 	assert.Equal(t, "10.0.0.9", vm.IP)
 	assert.Equal(t, []string{"restart claude-onctl"}, fake.calls)
 
 	v, fake = vmBoxes("ch", cloud.Vm{Name: "claude-onctl", Status: "dead", Provider: "ch"})
-	_, _, err = v.ensure("claude-onctl", run.BoxSpec{Restart: true}, true)
+	_, _, err = v.ensure(context.Background(), "claude-onctl", run.BoxSpec{Restart: true}, true)
 	assert.ErrorContains(t, err, "can't start it again")
 	assert.Empty(t, fake.calls)
 }

@@ -50,7 +50,7 @@ var hostOS = runtime.GOOS
 // answers.
 func (v *Boxes) Open(ctx context.Context, name string, spec run.BoxSpec, create bool) (*run.SSH, bool, error) {
 	id := v.Client.ID()
-	vm, created, err := v.ensure(name, spec, create)
+	vm, created, err := v.ensure(ctx, name, spec, create)
 	if err != nil {
 		return nil, false, err
 	}
@@ -131,7 +131,7 @@ func (v *Boxes) ssh(name, user, host string, port int) (*run.SSH, error) {
 // ensure returns the provider's VM named name: the existing one, a paused
 // one resumed, or -- when create is set -- a new one from spec, where it
 // says, else the provider's configured defaults.
-func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm, created bool, err error) {
+func (v *Boxes) ensure(ctx context.Context, name string, spec run.BoxSpec, create bool) (vm cloud.Vm, created bool, err error) {
 	// Stopped VMs some providers list with the running ones (by the
 	// statuses they declare) are in paused, beside Hetzner-style
 	// snapshots: they have no address until resumed.
@@ -186,6 +186,9 @@ func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm,
 		return cloud.Vm{}, false, err
 	}
 	want.EgressProxy, want.EgressAllow, want.EgressSecrets = spec.EgressProxy, spec.EgressAllow, spec.EgressSecrets
+	if err := v.waitForRoom(ctx, want); err != nil {
+		return cloud.Vm{}, false, err
+	}
 	say(v.Progress, "Creating %s %s...", name, v.Where)
 	vm, err = v.Client.Create(want)
 	if err != nil {
