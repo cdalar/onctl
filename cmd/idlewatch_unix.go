@@ -9,6 +9,9 @@ import (
 	"syscall"
 )
 
+// canWatch: the idle watch runs on this system.
+const canWatch = true
+
 // startDetached runs exe in a session of its own, with no terminal: it
 // goes on when this process ends.
 func startDetached(exe string, args ...string) error {

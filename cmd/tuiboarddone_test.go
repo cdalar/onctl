@@ -76,6 +76,18 @@ func TestTUIBoardDoneTimeIsWritten(t *testing.T) {
 	assert.WithinDuration(t, time.Now(), loadTasks(t, path)[0].Done, time.Minute)
 }
 
+// On this host's own microVMs the idle watch deletes done boxes, with
+// the tui open or not: two deleting the same box would have one fail.
+func TestTUIBoardLeavesDoneBoxesToTheWatch(t *testing.T) {
+	useOnctlHome(t)
+	withCloudProvider(t, "ac")
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "done a while ago", State: board.Done, Box: "web", Done: time.Now().Add(-31 * time.Minute)})
+	withRuns(t, boxrun.Run{Box: "web", Status: "done"})
+	m := openBoard(t)
+	assert.Empty(t, m.c.Provider().(*tuiFakeProvider).calls)
+	assert.Equal(t, "box going", m.rows()[0].cells[4], "the Board still says so")
+}
+
 // A tui.Cmd that has nothing to do is nil, so a Board with nothing
 // done costs nothing on each poll.
 func TestDeleteDoneBoxesIdle(t *testing.T) {
