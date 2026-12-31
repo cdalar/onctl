@@ -330,6 +330,8 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.filter.SetValue("")
 		case t.view == vmsView && len(m.markedVMs()) > 0:
 			clear(m.marked)
+		case t.view == vmsView && m.vmOnly != "":
+			m.vmOnly = ""
 		case len(m.pages) > 1:
 			m.pop()
 		}
@@ -363,6 +365,13 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if t.view == vmsView {
+		if only, ok := vmFilters[key]; ok {
+			if only == m.vmOnly {
+				only = "" // the same key again: all of them
+			}
+			m.vmOnly = only
+			return m, nil
+		}
 		switch key {
 		case "n":
 			return m.openCreate("", "")
@@ -643,6 +652,8 @@ func (m *tuiModel) pushHelp() {
 		lines = append(lines, "", "VMs",
 			"  The VMs `onctl agent` ran on are under AI SESSIONS, the rest under OTHER VMS (no headings without sessions).",
 			"  The sessions are hidden, only counted, until x shows them (x again hides them); / finds them either way.",
+			"  1 lists only the running VMs, 2 the paused, 3 the dead; 0, the same number again or esc lists them all.",
+			"  A number finds the hidden sessions too.",
 			"  Running first, newest first. enter and s run `onctl ssh <vm>`; d describes the VM;",
 			"  a runs `onctl agent --box <vm>` (a coding agent on the VM, with this directory's project;",
 			"  on an AI session, with --continue: back to its conversation, the box resumed if it's paused);",

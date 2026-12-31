@@ -73,6 +73,7 @@ var rowKeys = map[string]string{
 	"r":      "start",   // Board only: a task's agent, without going to it
 	"v":      "cards",   // Board only: a card per task, or the rows again
 	"0-4":    "state",   // Board only: only the tasks in one state (boardFilters)
+	"0-3":    "state",   // VMs only: only the VMs in one state (vmFilters)
 	"y":      "json",
 	"ctrl-r": "restart",
 	"ctrl-d": "delete",
@@ -111,7 +112,7 @@ var vmsView = &tableView{
 	hotkeys: []hotkey{
 		{"enter", "shell"}, {"n", "new"}, {"a", "agent"}, {"s", "shell"}, {"p", "pause/resume"},
 		{"d", "describe"}, {"y", "json"}, {"ctrl-r", "restart"}, {"space", "select"}, {"ctrl-d", "delete"},
-		{"x", "AI sessions"},
+		{"x", "AI sessions"}, {"0-3", "state"},
 	},
 	// A group's heading stays over its rows that match the / filter.
 	ownFilter: true,
@@ -122,8 +123,14 @@ var vmsView = &tableView{
 	// is in sortVMs' order: running first, newest first.
 	rows: func(m *tuiModel) []tableRow {
 		var agents, others []tableRow
+		sessions := false // there are some, whatever 1-3 leaves of them
 		for i := range m.vms {
 			vm := &m.vms[i]
+			isAgent := m.agentVMs[vm.Name]
+			sessions = sessions || isAgent
+			if m.vmOnly != "" && vmFilterState(vm.Status) != m.vmOnly {
+				continue
+			}
 			state := vm.Status
 			if v, ok := m.pending[vm.Name]; ok {
 				state = presentTense(v)
@@ -133,18 +140,18 @@ var vmsView = &tableView{
 				state: vm.Status,
 				cells: []string{vm.Name, state, orDash(vm.IP), orDash(vm.Type), imageCell(*vm), orDash(vm.Location), vmAge(vm.CreatedAt), costPerHour(*vm)},
 			}
-			if m.agentVMs[vm.Name] {
+			if isAgent {
 				agents = append(agents, row)
 			} else {
 				others = append(others, row)
 			}
 		}
 		filter := m.filter.Value()
-		if len(agents) == 0 {
+		if !sessions {
 			return filterRows(others, filter)
 		}
 		var rows []tableRow
-		if !m.showAgents && strings.TrimSpace(filter) == "" {
+		if !m.showAgents && m.vmOnly == "" && strings.TrimSpace(filter) == "" {
 			rows = append(rows, tableRow{key: "g:AI SESSIONS", heading: true, cells: []string{fmt.Sprintf("AI SESSIONS (%d) hidden, x shows them", len(agents))}})
 			agents = nil
 		}
@@ -159,6 +166,21 @@ var vmsView = &tableView{
 		}
 		return rows
 	},
+}
+
+// vmFilters are :vms's number keys, as the Board's are its own: each
+// lists only the VMs in one state, in the table's order, and 0 lists them
+// all again.
+var vmFilters = map[string]string{
+	"0": "",
+	"1": "running",
+	"2": "paused",
+	"3": "dead",
+}
+
+// vmFilterState is which of vmFilters lists a VM with this status.
+func vmFilterState(status string) string {
+	return vmFilters[strconv.Itoa(vmStateRank(status)+1)]
 }
 
 // imageCell is the IMAGE column: the image's name alone, without the
