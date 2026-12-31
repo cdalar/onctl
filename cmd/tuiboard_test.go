@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,7 +83,12 @@ func withRuns(t *testing.T, runs ...boxrun.Run) {
 	// No box of a test's is there to copy a conversation from.
 	prevSave := saveConversationOf
 	saveConversationOf = func(string) {}
-	t.Cleanup(func() { runsSource, boxExists, saveConversationOf = prev, prevExists, prevSave })
+	// Nor is GitHub asked about a task's pull request.
+	prevPRAt := githubPRAt
+	githubPRAt = func(context.Context, string, int) (taskPR, error) { return taskPR{}, nil }
+	t.Cleanup(func() {
+		runsSource, boxExists, saveConversationOf, githubPRAt = prev, prevExists, prevSave, prevPRAt
+	})
 }
 
 // openBoard is a model on the Board, listed: the file, and the agents'
@@ -1315,6 +1321,10 @@ func TestTUIBoardFollowsPR(t *testing.T) {
 	assert.Equal(t, board.Active, tasks[4].State, "its merged pull request is of an earlier branch")
 	assert.Equal(t, "https://github.com/o/r/pull/9", tasks[4].PR)
 	assert.Equal(t, "✔ done", m.rows()[0].cells[3], "and the Board shows it without waiting for the next tick")
+	assert.Equal(t, "✔ #9", m.rows()[0].cells[6], "a merged pull request is told apart")
+	assert.Equal(t, "pr-merged", m.rows()[0].colours[6])
+	assert.Equal(t, "○ #12", m.rows()[2].cells[6], "from one still open")
+	assert.Equal(t, "-", m.rows()[3].cells[6])
 }
 
 // A task is done when its agent says so and has ended its turn: no forge
@@ -1350,4 +1360,35 @@ func TestTUIBoardTaskDoneByItsAgent(t *testing.T) {
 	assert.Equal(t, board.Done, tasks[3].State, "the agent's word counts for more than an open pull request")
 	assert.Equal(t, "https://github.com/o/r/pull/3", tasks[3].PR, "which the task still gets")
 	assert.Equal(t, "✔ done", m.rows()[0].cells[3])
+}
+
+// A task's box is deleted some time after it is done, and its pull request
+// may be merged or closed after that: the Board goes on asking about it by
+// its number until it is merged, and leaves the task's state as it is.
+func TestTUIBoardFollowsPRWithNoBox(t *testing.T) {
+	withRuns(t) // before the stub below: it has one of its own
+	var asked []int
+	githubPRAt = func(_ context.Context, repo string, n int) (taskPR, error) {
+		assert.Equal(t, "o/r", repo)
+		asked = append(asked, n)
+		url := fmt.Sprintf("https://github.com/o/r/pull/%d", n)
+		return taskPR{url: url, merged: n == 1, closed: n == 2}, nil
+	}
+	done := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	pr := func(n int) string { return fmt.Sprintf("https://github.com/o/r/pull/%d", n) }
+	path := seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "merged since", State: board.Done, Done: done, PR: pr(1), PRState: board.PROpen},
+		&board.Task{ID: 2, Repo: "o/r", Task: "closed", State: board.Done, Done: done, PR: pr(2)},
+		&board.Task{ID: 3, Repo: "o/r", Task: "known merged", State: board.Done, Done: done, PR: pr(3), PRState: board.PRMerged})
+	m := openBoard(t)
+	next, more := m.Update(tuiListMsg{resource: "runs"})
+	m = deliver(t, next.(tuiModel), more)
+
+	assert.Equal(t, []int{1, 2}, asked, "a merge is final: not asked about again")
+	tasks := loadTasks(t, path)
+	assert.Equal(t, board.PRMerged, tasks[0].PRState)
+	assert.Equal(t, board.PRClosed, tasks[1].PRState)
+	assert.Equal(t, board.Done, tasks[1].State)
+	assert.True(t, tasks[0].Done.Equal(done), "done since when it was")
+	assert.Equal(t, "✘ #2", m.rows()[1].cells[6])
 }
