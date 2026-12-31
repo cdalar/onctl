@@ -422,6 +422,7 @@ type tuiModel struct {
 	attaching   string            // the box whose agent is being gone to, "" for none (attachRun)
 	progress    map[string]string // of pending[...], the last line of what a start has got to (taskPending)
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
+	markedTasks map[int]bool      // the Board's tasks space selected (ctrl-a: all listed), which ctrl-d deletes together
 	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
 	vmOnly      string            // :vms lists only the VMs in this state (0-3, vmFilters); "" for all
 	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
@@ -483,6 +484,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		pending:      map[string]string{},
 		doneDeleted:  map[string]bool{},
 		marked:       map[string]bool{},
+		markedTasks:  map[int]bool{},
 		spin:         sp,
 	}
 	m.hostProblems = hostProblems()
@@ -816,6 +818,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs(), m.deleteDoneBoxes())
 		case "board":
 			m.tasks, m.saved = msg.tasks, msg.saved
+			m.pruneMarkedTasks()
 			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs(), m.deleteDoneBoxes())
 		}
 		m.refreshPages()
@@ -1107,6 +1110,7 @@ func (m *tuiModel) goBoard() {
 	m.clearFlash()
 	m.pages = []page{{kind: pageTable, view: boardView}}
 	m.filter.SetValue("")
+	clear(m.markedTasks)
 }
 
 // openView makes v the only page over the Board (k9s's `:resource`),
@@ -1123,6 +1127,7 @@ func (m *tuiModel) openView(v *tableView) tea.Cmd {
 	}
 	m.filter.SetValue("")
 	clear(m.marked)
+	clear(m.markedTasks)
 	return tea.Batch(m.list(v.resource), m.spinIfBusy())
 }
 
