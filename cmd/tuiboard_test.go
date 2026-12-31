@@ -319,6 +319,71 @@ func TestTUIBoardNewWithNoTask(t *testing.T) {
 	assert.Contains(t, strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix it", ""), " "), "--prompt fix it")
 }
 
+// e on a todo task opens the task prompt with its text, to change: what
+// you typed in wrong, or want to say better, before an agent has it.
+// Once the task has started its agent was given the text, so a started or
+// done task keeps it -- also one started meanwhile, between the prompt
+// and enter, by another onctl. A task of several lines (onctl board
+// add -) is refused: the prompt is one line and would flatten it.
+func TestTUIBoardEdit(t *testing.T) {
+	path := seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky tset", State: board.Todo},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Active, Box: "r-bump"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "old", State: board.Done},
+		&board.Task{ID: 4, Repo: "o/r", Task: "fix the bug\nwith detail", State: board.Todo},
+	)
+	m := openBoard(t)
+
+	m, _ = press(t, m, "e")
+	require.True(t, m.tasking, "e on a todo task opens the prompt")
+	assert.Equal(t, taskForEdit, m.taskFor)
+	assert.Equal(t, "fix the flaky tset", m.task.Value(), "with the text as it is")
+	assert.Contains(t, m.View(), "Edit #1")
+	for range 3 {
+		m, _ = press(t, m, "backspace")
+	}
+	m = typeIn(t, m, "est")
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.False(t, m.flashErr, m.flash)
+	assert.Contains(t, m.flash, "edited #1")
+	assert.Equal(t, "fix the flaky test", loadTasks(t, path)[0].Task)
+	assert.Equal(t, "fix the flaky test", m.rows()[0].cells[1], "the Board shows the new text")
+
+	// esc leaves the text as it was.
+	m, _ = press(t, m, "e")
+	m = typeIn(t, m, " now")
+	m, _ = press(t, m, "esc")
+	assert.False(t, m.tasking)
+	assert.Equal(t, "fix the flaky test", loadTasks(t, path)[0].Task)
+
+	// Started between the prompt and enter: its agent has the old text.
+	m, _ = press(t, m, "e")
+	require.NoError(t, board.Change(path, 1, func(t *board.Task) { t.State, t.Box = board.Active, "r-fix" }))
+	m = typeIn(t, m, " now")
+	m, cmd = press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.True(t, m.flashErr, m.flash)
+	assert.Contains(t, m.flash, "active now")
+	assert.Equal(t, "fix the flaky test", loadTasks(t, path)[0].Task)
+	m = ack(t, m)
+
+	for _, c := range []struct{ id, says string }{
+		{"2", "#2 is active"},
+		{"3", "#3 is done"},
+		{"4", "more than one line"},
+	} {
+		m.top().selected = c.id
+		m, _ = press(t, m, "e")
+		assert.False(t, m.tasking, c.id)
+		assert.Contains(t, m.flash, c.says)
+		m = ack(t, m)
+	}
+	tasks := loadTasks(t, path)
+	assert.Equal(t, "bump Go", tasks[1].Task)
+	assert.Equal(t, "fix the bug\nwith detail", tasks[3].Task)
+}
+
 // enter on a task with no box: a new box named for the task, written
 // into the file -- working -- before it's made, and `onctl agent` on it
 // with the task as the first message. When that ends with no box, the

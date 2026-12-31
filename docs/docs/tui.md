@@ -59,6 +59,7 @@ A key on a row means the same thing in every table, or nothing there:
 |---|---|---|---|
 | `enter` | open | the task's agent: attach, or start one on a new box | shell, as `s` |
 | `n` | new | a task, on a repository you pick from a list | a VM (the create form) |
+| `e` | edit | the task's text, while it is still `todo` | |
 | `a` | agent | | on the VM |
 | `s` | shell | | `onctl ssh` |
 | `p` | pause / resume | | pause a running VM (asks), resume a paused one |
@@ -257,6 +258,11 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   with nothing asked of the agent yet: it is a row of the Board like any
   other, and `enter` on it starts the agent on a new box, waiting for you.
   There is no `:repos` view: the list is only this pick.
+
+  `e` changes the text of a task that is still `todo`, in the same prompt
+  with the text in it. A task that has started keeps its text: its agent
+  was given it already (`ctrl-r` starts the task again from the beginning);
+  so does a done one.
 
   `v` shows the tasks as cards instead of rows, and `v` again brings the
   rows back. A card has room for what a row cuts off: the whole title, the

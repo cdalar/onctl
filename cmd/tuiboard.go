@@ -23,7 +23,9 @@ import (
 // attached to its box when that's there, else a new box started with the
 // task as its first message, attached. n adds one: the repository is
 // picked from a list (tuirepos.go), then the task typed -- or left empty,
-// for a session on the repository with nothing asked of the agent yet.
+// for a session on the repository with nothing asked of the agent yet. e
+// changes the text of a task that is still todo: once it has started, its
+// agent has the text already.
 //
 // The one thing not in the file is whether a task's agent is waiting for
 // you: the agents' boxes are polled on every tick once the Board has been
@@ -43,7 +45,7 @@ var boardView = &tableView{
 	stateCol:   4,
 	lastVaries: true,
 	empty:      "Nothing on the board. Press n to add a task.",
-	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
+	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"e", "edit"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		unasked := unaskedHarness()
@@ -446,7 +448,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		t = m.boardTask(r.key)
 	}
 	switch key {
-	case "enter", "d", "r", "ctrl+r", "o", "h", "l", "ctrl+d":
+	case "enter", "d", "r", "ctrl+r", "o", "e", "h", "l", "ctrl+d":
 		if t == nil {
 			return m, nil, true
 		}
@@ -474,6 +476,9 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 			return m, m.fail("#%d has no box to start again from: r starts it", t.ID), true
 		}
 		next, cmd = m.openRestart(*t)
+		return next, cmd, true
+	case "e":
+		next, cmd = m.editTask(*t)
 		return next, cmd, true
 	case "h":
 		next, cmd = m.openHarnessPick(t.ID)
@@ -586,6 +591,42 @@ func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
 		}
 		return msg
 	}, m.spinIfBusy())
+}
+
+// editTask is e: the task prompt with t's text in it, to change. Only
+// while t is todo: a started task's agent was given the text already,
+// and a done one is the record of what was done (ctrl-r starts either
+// again, from the beginning). The prompt is one line, so a task of
+// several lines (onctl board add -) isn't flattened into it.
+func (m tuiModel) editTask(t board.Task) (tea.Model, tea.Cmd) {
+	if t.State != board.Todo {
+		return m, m.fail("#%d is %s: only a todo task's text can be changed", t.ID, t.State)
+	}
+	if strings.Contains(strings.TrimSpace(t.Task), "\n") {
+		return m, m.fail("#%d's task is more than one line: it can't be edited here", t.ID)
+	}
+	next, cmd := m.askText(taskForEdit, strconv.Itoa(t.ID), "what should the agent do on "+repoLabel(t.Repo)+"? (empty: a session with no task)")
+	nm := next.(tuiModel)
+	nm.task.SetValue(t.Task)
+	nm.task.CursorEnd()
+	return nm, cmd
+}
+
+// setTaskText writes text as task id's, unless the task was started
+// meanwhile -- by another onctl, or onctl board start -- in which case
+// its agent has the old text, and the task keeps it.
+func (m tuiModel) setTaskText(id int, text string) (tea.Model, tea.Cmd) {
+	return m, m.boardAct(id, "edit", func(f *board.File) error {
+		t := f.Get(id)
+		if t == nil {
+			return fmt.Errorf("no task #%d on the Board", id)
+		}
+		if t.State != board.Todo {
+			return fmt.Errorf("it is %s now: its agent has the task as it was", t.State)
+		}
+		t.Task = text
+		return nil
+	})
 }
 
 // taskOpening is what opening a task does.
