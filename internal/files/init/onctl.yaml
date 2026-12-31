@@ -175,7 +175,7 @@ ch:
 # memory not).
 ac:
   # onctl agent doesn't use this image: its sandboxes boot
-  # ghcr.io/boxctl-io/claude-agent (sshd, tmux, git, gh and Claude Code baked
+  # ghcr.io/cdalar/claude-agent (sshd, tmux, git, gh and Claude Code baked
   # in) unless --image says otherwise.
   image: docker.io/library/ubuntu:24.04  # OCI image to run (or --image)
   vcpuCount: 1

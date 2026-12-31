@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/cloud"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
@@ -49,6 +50,11 @@ type tableView struct {
 	// from row to row (the Board's HARNESS: it tells the tasks apart, and
 	// says nothing when every task works under the same harness).
 	lastVaries bool
+	// optionalCol: this column is left out when no row has anything in
+	// it (every cell is "-"): the VMs' TASK, which says nothing on a
+	// machine the Board isn't used on, and would crowd the others. 0 for
+	// none: the first column is never optional.
+	optionalCol int
 }
 
 // commonHotkeys apply in every table view.
@@ -105,10 +111,11 @@ var vmsView = &tableView{
 	title:    "VMs",
 	resource: "vms",
 	columns: []string{
-		"NAME", "STATE", "PUBLIC IP", "TYPE", "IMAGE", "LOCATION", "AGE", "COST/H",
+		"NAME", "TASK", "STATE", "PUBLIC IP", "TYPE", "IMAGE", "LOCATION", "AGE", "COST/H",
 	},
-	stateCol: 1,
-	empty:    "No VMs yet. Press n to create one.",
+	stateCol:    2,
+	optionalCol: 1,
+	empty:       "No VMs yet. Press n to create one.",
 	hotkeys: []hotkey{
 		{"enter", "shell"}, {"n", "new"}, {"a", "agent"}, {"s", "shell"}, {"p", "pause/resume"},
 		{"d", "describe"}, {"y", "json"}, {"ctrl-r", "restart"}, {"space", "select"}, {"ctrl-d", "delete"},
@@ -120,7 +127,9 @@ var vmsView = &tableView{
 	// no headings when there are no sessions to tell apart. The sessions'
 	// is only their count until x shows them, or a filter looks for one:
 	// they're running all the same, so never hidden without a word. m.vms
-	// is in sortVMs' order: running first, newest first.
+	// is in sortVMs' order: running first, newest first. TASK is the
+	// Board's task on the VM, coloured by its state as the Board's STATE
+	// is, so the / filter finds a VM by its task too.
 	rows: func(m *tuiModel) []tableRow {
 		var agents, others []tableRow
 		sessions := false // there are some, whatever 1-3 leaves of them
@@ -135,10 +144,14 @@ var vmsView = &tableView{
 			if v, ok := m.pending[vm.Name]; ok {
 				state = presentTense(v)
 			}
+			task := m.boxTask(vm.Name)
 			row := tableRow{
 				key:   vm.Name,
 				state: vm.Status,
-				cells: []string{vm.Name, state, orDash(vm.IP), orDash(vm.Type), imageCell(*vm), orDash(vm.Location), vmAge(vm.CreatedAt), costPerHour(*vm)},
+				cells: []string{vm.Name, orDash(vmTaskCell(task, vmTaskWidth)), state, orDash(vm.IP), orDash(vm.Type), imageCell(*vm), orDash(vm.Location), vmAge(vm.CreatedAt), costPerHour(*vm)},
+			}
+			if task != nil {
+				row.colours = map[int]string{1: string(task.State)}
 			}
 			if isAgent {
 				agents = append(agents, row)
@@ -181,6 +194,46 @@ var vmFilters = map[string]string{
 // vmFilterState is which of vmFilters lists a VM with this status.
 func vmFilterState(status string) string {
 	return vmFilters[strconv.Itoa(vmStateRank(status)+1)]
+}
+
+// vmTaskWidth is the most of a task's title the VMs' TASK column shows:
+// less than the Board's, the row has the VM's own columns to fit too.
+const vmTaskWidth = 30
+
+// boxTask is the Board's task on the box named name, nil when there is
+// none. Two tasks naming the same box (one done, the box taken up for
+// another) are told apart by their state: an open one wins over a done
+// one, and between two alike the later in the file.
+func (m *tuiModel) boxTask(name string) *board.Task {
+	var found *board.Task
+	for _, t := range m.tasks {
+		if t.Box != name {
+			continue
+		}
+		if found == nil || found.State == board.Done || t.State != board.Done {
+			found = t
+		}
+	}
+	return found
+}
+
+// vmTaskCell is a task as the VMs' TASK column shows it: its number and
+// title, the title cut to width; "" with no task.
+func vmTaskCell(t *board.Task, width int) string {
+	if t == nil {
+		return ""
+	}
+	return "#" + strconv.Itoa(t.ID) + " " + truncateLine(boardTitle(t), width)
+}
+
+// describeVMPage is a VM's d page: describeVM, and the Board's task on
+// it when there is one, its title whole.
+func (m *tuiModel) describeVMPage(vm cloud.Vm) []string {
+	lines := describeVM(vm)
+	if t := m.boxTask(vm.Name); t != nil {
+		lines = append(lines, "", fmt.Sprintf("%-16s#%d %s (%s)", "Task:", t.ID, boardTitle(t), t.State))
+	}
+	return lines
 }
 
 // imageCell is the IMAGE column: the image's name alone, without the

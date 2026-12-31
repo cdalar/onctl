@@ -681,10 +681,10 @@ func (m tuiModel) describe() (tea.Model, tea.Cmd) {
 		return m, nil // already there
 	}
 	name := vm.Name
-	m.push(page{kind: pageText, title: name, vm: name, lines: describeVM(*vm),
+	m.push(page{kind: pageText, title: name, vm: name, lines: m.describeVMPage(*vm),
 		refresh: func(m *tuiModel) []string {
 			if vm := m.vm(name); vm != nil {
-				return describeVM(*vm)
+				return m.describeVMPage(*vm)
 			}
 			return nil
 		}})

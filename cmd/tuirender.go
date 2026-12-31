@@ -399,9 +399,12 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 		}
 		return title, []string{"", " " + k9s.dim.Render(msg)}
 	}
-	columns := t.view.columns
+	columns, stateCol := t.view.columns, t.view.stateCol
 	if t.view.lastVaries && sameLastCell(rows, len(columns)-1) {
 		columns = columns[:len(columns)-1]
+	}
+	if i := t.view.optionalCol; i > 0 && allDash(rows, i) {
+		columns, rows, stateCol = withoutColumn(columns, rows, i, stateCol)
 	}
 	widths := make([]int, len(columns))
 	for i, col := range columns {
@@ -468,7 +471,7 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			continue
 		}
 		coloured := map[int]bool{}
-		if i := t.view.stateCol; i >= 0 && i < len(cells) {
+		if i := stateCol; i >= 0 && i < len(cells) {
 			if _, ok := m.pending[row.key]; ok {
 				cells[i], coloured[i] = k9s.title.Render(cells[i]), true
 			} else if st, ok := stateStyle(row.state); ok {
@@ -692,6 +695,47 @@ func plural(n int, noun string) string {
 		return fmt.Sprintf("%d %s", n, noun)
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// withoutColumn is the table without column i: the titles, the rows'
+// cells and colours, and the state column's index, all with i gone (a
+// view's optionalCol, when every cell in it is "-").
+func withoutColumn(columns []string, rows []tableRow, i, stateCol int) ([]string, []tableRow, int) {
+	columns = append(append([]string{}, columns[:i]...), columns[i+1:]...)
+	out := make([]tableRow, len(rows))
+	for r, row := range rows {
+		if !row.heading && i < len(row.cells) {
+			row.cells = append(append([]string{}, row.cells[:i]...), row.cells[i+1:]...)
+		}
+		if len(row.colours) > 0 {
+			colours := map[int]string{}
+			for c, s := range row.colours {
+				switch {
+				case c < i:
+					colours[c] = s
+				case c > i:
+					colours[c-1] = s
+				}
+			}
+			row.colours = colours
+		}
+		out[r] = row
+	}
+	if stateCol > i {
+		stateCol--
+	}
+	return columns, out, stateCol
+}
+
+// allDash says whether every row (headings aside) has "-" in column i:
+// a column with nothing in it, left out by optionalCol.
+func allDash(rows []tableRow, i int) bool {
+	for _, r := range rows {
+		if !r.heading && (i >= len(r.cells) || r.cells[i] != "-") {
+			return false
+		}
+	}
+	return true
 }
 
 // sameLastCell says whether every row (headings aside) has the same cell
