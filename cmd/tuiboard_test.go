@@ -185,9 +185,10 @@ func TestTUIBoardWaiting(t *testing.T) {
 	assert.True(t, m.loading["runs"], "polled on every tick, whichever view shows")
 }
 
-// n asks which repo -- a list to pick from, narrowed by typing, enter
-// picking at once -- then for the task, and comes back to the Board with
-// it added, todo. An Azure DevOps repository takes tasks too.
+// n asks which repo -- a list to pick from, not a filter prompt: / opens
+// one, and enter in it picks at once -- then for the task, and comes back
+// to the Board with it added, todo. An Azure DevOps repository takes
+// tasks too.
 func TestTUIBoardNew(t *testing.T) {
 	path := useBoard(t)
 	m := openBoard(t)
@@ -198,7 +199,8 @@ func TestTUIBoardNew(t *testing.T) {
 
 	m, _ = press(t, m, "n")
 	require.Equal(t, reposView, m.top().view)
-	require.True(t, m.filtering, "typing filters without a / first")
+	require.False(t, m.filtering, "the pick opens as a list, not in the filter")
+	m, _ = press(t, m, "/")
 	m = typeIn(t, m, "o/r")
 	assert.Equal(t, "o/r", keys(m.rows()))
 	m, _ = press(t, m, "enter")
@@ -228,7 +230,6 @@ func TestTUIBoardNew(t *testing.T) {
 
 	// esc on the pick is back on the Board, nothing added.
 	m, _ = press(t, m, "n")
-	m, _ = press(t, m, "esc")
 	m, _ = press(t, m, "esc")
 	assert.Equal(t, boardView, m.top().view)
 	assert.Len(t, loadTasks(t, path), 2)
