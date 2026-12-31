@@ -122,6 +122,8 @@ func TestTUIOneSetOfKeys(t *testing.T) {
 			seen[h.key] = true
 			switch {
 			case h.key == "enter":
+			case v == boardView && h.key == boardStartKey:
+				assert.Equal(t, "start", h.label)
 			default:
 				want, ok := rowKeys[h.key]
 				if !ok {

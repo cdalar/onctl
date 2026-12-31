@@ -313,9 +313,9 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 	m := openBoard(t)
 
 	m.top().selected = "1"
-	m, cmd := press(t, m, "r")
+	m, cmd := press(t, m, "s")
 	require.NotNil(t, cmd, "onctl agent, behind the screen")
-	assert.Equal(t, boardView, m.top().view, "r asks nothing")
+	assert.Equal(t, boardView, m.top().view, "s asks nothing")
 	assert.False(t, m.flashErr, m.flash)
 	task := loadTasks(t, path)[0]
 	assert.Equal(t, board.Doing, task.State)
@@ -332,7 +332,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 
 	// Made, then left: working, on its box.
 	m = ack(t, m)
-	m, _ = press(t, m, "r")
+	m, _ = press(t, m, "s")
 	task = loadTasks(t, path)[0]
 	withRuns(t, boxrun.Run{Box: task.Box, Repo: "o/r", Status: "working"})
 	next, more = m.Update(tuiClaudeDoneMsg{repo: "#1", box: task.Box, item: 1})
@@ -368,7 +368,7 @@ func TestTUIBoardOpenAttaches(t *testing.T) {
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
 	boxrun.RegistryPath = func() (string, error) { return "", errors.New("no home") }
 	m.top().selected = "3"
-	m, cmd = press(t, m, "r")
+	m, cmd = press(t, m, "s")
 	assert.True(t, m.flashErr)
 	assert.Contains(t, m.flash, "remembering web-new-")
 	assert.Nil(t, cmd, "no onctl agent ran")
@@ -543,7 +543,7 @@ func TestTUIBoardRestart(t *testing.T) {
 	assert.Nil(t, m.restartForm)
 	require.NotNil(t, m.dialog)
 	assert.True(t, m.dialog.alert, "said, not asked")
-	assert.Contains(t, m.View(), "r starts it")
+	assert.Contains(t, m.View(), "s starts it")
 	assert.Equal(t, board.Todo, loadTasks(t, path)[1].State)
 }
 
@@ -1030,7 +1030,7 @@ func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: "working"})
 	m := openBoard(t)
 	m.top().selected = "1"
-	m, _ = press(t, m, "r")
+	m, _ = press(t, m, "s")
 	assert.Contains(t, m.flash, "running already")
 	assert.Equal(t, boardView, m.top().view)
 }
@@ -1189,7 +1189,7 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	m := openBoard(t)
 
 	m.top().selected = "1"
-	m, cmd := press(t, m, "r")
+	m, cmd := press(t, m, "s")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "start", m.pending["#1"], "the header's spinner is for it")
 	assert.Contains(t, m.View(), "starting #1")

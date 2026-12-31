@@ -53,14 +53,15 @@ back a page; `q` or `ctrl-c` quits.
 
 ## One set of keys
 
-A key on a row means the same thing in every table, or nothing there:
+A key on a row means the same thing in every table, or nothing there. The one
+exception is `s`: the Board has no shell, so there it starts a task.
 
 | Key | Means | Board | VMs |
 |---|---|---|---|
 | `enter` | open | the task's agent: attach, or start one on a new box | shell, as `s` |
 | `n` | new | a task, on a repository you pick from a list | a VM (the create form) |
 | `a` | agent | | on the VM |
-| `s` | shell | | `onctl ssh` |
+| `s` | shell; on the Board, start | start the task's agent, without going to it | `onctl ssh` |
 | `p` | pause / resume | | pause a running VM (asks), resume a paused one |
 | `o` | open PR | in the browser | |
 | `l` | log | the task's conversation, as kept on this machine | |

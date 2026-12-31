@@ -60,6 +60,12 @@ func noRoom(h host, running []cloud.Vm, needMiB int64) string {
 	return ""
 }
 
+// Room is why this machine has no room for a new VM of type vmType beside
+// the running ones, "" when it has: what a new VM waits for.
+func Room(running []cloud.Vm, vmType string) string {
+	return noRoom(hostNow(), running, memMiB(vmType))
+}
+
 // waitForRoom returns once this machine has room for want, a VM the
 // provider is about to make here. Providers that make their VMs
 // elsewhere don't wait.

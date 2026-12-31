@@ -378,6 +378,9 @@ type tuiModel struct {
 	// (tuiharness.go). 0 is Settings' Harness.
 	harnessFor int
 	harnesses  []harness.Entry // the harness pick's rows
+	// autoStart is the tasks added here that start by themselves once this
+	// host has room, by number (tuiboardauto.go).
+	autoStart map[int]queuedStart
 
 	runs        []boxrun.Run      // the Board's sessions (tuiruns.go)
 	runStatuses map[string]string // each box's status at the last poll; nil before the first
@@ -469,6 +472,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		task:         task,
 		pending:      map[string]string{},
 		doneDeleted:  map[string]bool{},
+		autoStart:    map[int]queuedStart{},
 		marked:       map[string]bool{},
 		spin:         sp,
 	}
@@ -780,6 +784,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 			}
+			if msg.err == nil {
+				cmd = tea.Batch(cmd, m.startQueued())
+			}
 		case "images":
 			m.images = msg.images
 		case "sizes":
@@ -810,6 +817,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		delete(m.pending, msg.name)
 		if msg.added != nil && msg.err == nil {
 			m.showAdded(msg.added)
+			m.queueStart(msg.added)
 		}
 		var relist tea.Cmd
 		if msg.relist != "" {

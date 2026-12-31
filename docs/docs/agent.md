@@ -93,10 +93,16 @@ is what the tui shows; `onctl agent` doesn't follow it.
 
 Tasks are on the Board, one file on this machine, `~/.onctl/board.json`,
 whatever the project: a task names its repository. Nothing of it is read from
-or written to GitHub or Azure DevOps. `onctl board start <id>` (or `r` on a
+or written to GitHub or Azure DevOps. `onctl board start <id>` (or `s` on a
 todo task in the tui's Board; `enter` asks for the box's image first) starts the task's agent on a new box, with the
 task as its first message, and leaves it working. `onctl board open <id>` (or
 `enter` on a task that is doing) attaches to it.
+
+On `fc`, `ch` and `ac`, where boxes are made on this machine, a task added
+with `n` in the tui starts by itself once the machine has memory and disk for
+its box, and says `waiting for room` until then. This lasts while that tui is
+open. Tasks added with `onctl board add`, tasks already on the Board and ones
+whose start failed wait for you, as do all tasks on a cloud.
 
 ```bash
 onctl board                                        # the tasks
@@ -355,7 +361,7 @@ to. What differs is how it starts.
 | You do | What happens |
 |---|---|
 | `onctl agent --repo owner/name` | a session starts with no first message, and you are attached |
-| `onctl board start 3`, or `r` on a todo task in the tui's Board (`enter` asks for the image first) | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
+| `onctl board start 3`, or `s` on a todo task in the tui's Board (`enter` asks for the image first) | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
 | `onctl board open 3`, or `enter` on a task that is doing | you are attached to it |
 
 ```bash

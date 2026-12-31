@@ -42,7 +42,7 @@ var boardView = &tableView{
 	stateCol:   4,
 	lastVaries: true,
 	empty:      "Nothing on the board. Press n to add a task.",
-	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {"r", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
+	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {boardStartKey, "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		unasked := unaskedHarness()
@@ -230,6 +230,9 @@ func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
 			return doneBoxWord(t.Done, time.Now()), string(board.Done)
 		}
 		return "", ""
+	}
+	if m.waitsForRoom(t) {
+		return agentWaitsForRoom, "pending"
 	}
 	if t.State != board.Doing || t.Box == "" || !m.loaded["runs"] {
 		return "", ""
@@ -419,7 +422,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		t = m.boardTask(r.key)
 	}
 	switch key {
-	case "enter", "d", "r", "ctrl+r", "o", "h", "l", "ctrl+d":
+	case "enter", "d", "s", "ctrl+r", "o", "h", "l", "ctrl+d":
 		if t == nil {
 			return m, nil, true
 		}
@@ -439,12 +442,12 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 	case "d":
 		next, cmd = m.openTaskDetails(*t)
 		return next, cmd, true
-	case "r":
+	case "s":
 		next, cmd = m.startTaskNow(*t)
 		return next, cmd, true
 	case "ctrl+r":
 		if t.Box == "" {
-			return m, m.fail("#%d has no box to start again from: r starts it", t.ID), true
+			return m, m.fail("#%d has no box to start again from: s starts it", t.ID), true
 		}
 		next, cmd = m.openRestart(*t)
 		return next, cmd, true
@@ -467,6 +470,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 			lines = append(lines, t.Box+" stays: ctrl-d on :vms deletes it.")
 		}
 		m.ask(fmt.Sprintf("Delete #%d?", id), lines, func(m tuiModel) (tea.Model, tea.Cmd) {
+			delete(m.autoStart, id) // its number may be the next task's
 			return m, m.boardAct(id, "delete", func(f *board.File) error {
 				for i, t := range f.Tasks {
 					if t.ID == id {
@@ -515,6 +519,10 @@ func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
 	}
 	m.filter.SetValue("") // the pick's, not the Board's
 	m.pending["a task"] = "add"
+	next := "enter starts it"
+	if autoStarts() {
+		next = "it starts when this host has room"
+	}
 	return m, tea.Batch(func() tea.Msg {
 		msg := tuiActionMsg{name: "a task", verb: "add", relist: "board"}
 		t, err := addBoardTask(repo, text, "")
@@ -522,7 +530,7 @@ func (m tuiModel) addTask(repo, text string) (tea.Model, tea.Cmd) {
 			msg.err = err
 		} else {
 			msg.added = t
-			msg.result = fmt.Sprintf("added #%d on %s: enter starts it", t.ID, repoLabel(t.Repo))
+			msg.result = fmt.Sprintf("added #%d on %s: %s", t.ID, repoLabel(t.Repo), next)
 		}
 		return msg
 	}, m.spinIfBusy())
@@ -556,7 +564,7 @@ func howToOpen(box string, r *boxrun.Run, exists bool) taskOpening {
 // openTask is enter on a task, once the boxes are listed (howToOpen): to
 // its agent where one is running, else it is started. A task with no box
 // asks first which image the new one is made from, where the provider
-// lists its images (r starts it without asking).
+// lists its images (s starts it without asking).
 func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	r := findRun(m.runs, t.Box)
 	if r == nil && !m.loaded["runs"] {
@@ -580,13 +588,13 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 		m.say("which image is #%d's box made from? enter on default takes Settings'; esc cancels", t.ID))
 }
 
-// startTaskNow is r on a task: its agent started, with nothing asked and
+// startTaskNow is s on a task: its agent started, with nothing asked and
 // without going to it. A new box is made from the default image; a paused
 // or stopped session is continued. One that is running is left alone.
 func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 	r := findRun(m.runs, t.Box)
 	if r == nil && !m.loaded["runs"] {
-		return m, tea.Batch(m.list("runs"), m.say("listing the agents' boxes first: r again in a moment"))
+		return m, tea.Batch(m.list("runs"), m.say("listing the agents' boxes first: s again in a moment"))
 	}
 	switch howToOpen(t.Box, r, m.vm(t.Box) != nil) {
 	case openAttach:
@@ -622,6 +630,7 @@ func (m tuiModel) startNewTaskTold(t board.Task, image, told string, extra ...st
 	if err != nil {
 		return m, m.fail("#%d: %v", t.ID, err)
 	}
+	delete(m.autoStart, t.ID) // started, by you or by itself (tuiboardauto.go)
 	if err := startingTask(t.ID, box); err != nil {
 		return m, m.fail("#%d: %v", t.ID, err)
 	}

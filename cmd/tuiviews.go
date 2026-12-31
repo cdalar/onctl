@@ -70,7 +70,6 @@ var rowKeys = map[string]string{
 	"o":      "open PR",
 	"l":      "log",     // Board only: a task's conversation, as kept here
 	"h":      "harness", // Board only: a task's own
-	"r":      "start",   // Board only: a task's agent, without going to it
 	"v":      "cards",   // Board only: a card per task, or the rows again
 	"0-4":    "state",   // Board only: only the tasks in one state (boardFilters)
 	"y":      "json",
@@ -82,6 +81,11 @@ var rowKeys = map[string]string{
 	"x":      "AI sessions", // VMs only: shows or hides them
 	"←↑↓→":   "move",        // Settings: across its boxes
 }
+
+// boardStartKey is the one key with a second meaning: s is the shell on
+// VMs, and on the Board, which has no shell, it starts a task's agent
+// without going to it.
+const boardStartKey = "s"
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is
 // the provider pick, which `:provider` opens; nor is reposView, the repo
