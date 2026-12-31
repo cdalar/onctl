@@ -98,9 +98,6 @@ like those you made with `onctl create`, under **OTHER VMS**. A VM of your own
 moves to AI SESSIONS once you run an agent on it (`a`). With no AI sessions
 the list has no headings.
 
-The sessions are hidden at first: their heading says how many there are, and
-`x` shows them, or hides them again. `/` and `1`-`3` find them either way.
-
 On `boxes` the box's labels say which it is. On other providers it's the
 record `onctl agent` keeps on the machine it ran on (`~/.onctl/agents.json`),
 so a session started from another machine shows under OTHER VMS.
