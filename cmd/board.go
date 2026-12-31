@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -152,7 +153,7 @@ var boardOpenCmd = &cobra.Command{
 				return fmt.Errorf("#%d is started on %s, which doesn't answer yet: onctl board open %d tries again", t.ID, box, t.ID)
 			}
 		}
-		c, done, err := attachCommand(*r, os.Stderr)
+		c, done, err := attachCommand(context.Background(), *r, os.Stderr)
 		if err != nil {
 			return err
 		}

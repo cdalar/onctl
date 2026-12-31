@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -286,6 +287,12 @@ type (
 		err    error
 		stderr string
 	}
+	tuiAttachMsg struct { // the ssh that attaches to a box's agent is ready, or the box didn't answer (attachRun)
+		box  string
+		cmd  *exec.Cmd
+		done func()
+		err  error
+	}
 	tuiClaudeDoneMsg struct { // `onctl agent --repo` for a task of the Board ended
 		repo   string
 		box    string // the box it ran on; "" for the repo's own
@@ -409,6 +416,7 @@ type tuiModel struct {
 	create      *tuiCreateForm
 	restartForm *tuiRestartForm   // the Board's restart form (tuiboardrestart.go)
 	pending     map[string]string // VM -> verb in flight
+	attaching   string            // the box whose agent is being gone to, "" for none (attachRun)
 	progress    map[string]string // of pending[...], the last line of what a start has got to (taskPending)
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
 	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
@@ -906,6 +914,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.say("claude on %s ended (%s is kept)", msg.repo, msg.box), m.refresh())
 		}
 		return m, tea.Batch(m.say("claude on %s ended", msg.repo), m.refresh())
+
+	case tuiAttachMsg:
+		return m.gotAttach(msg)
 
 	case tuiHarnessCheckMsg:
 		return m.askMoveTask(msg)

@@ -233,7 +233,7 @@ func TestAttachCommandForwardsGitHub(t *testing.T) {
 	boxrun.GHToken = func(_ context.Context, host string) (string, error) { return "tok-" + host, nil }
 
 	var progress strings.Builder
-	c, done, err := attachCommand(boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
+	c, done, err := attachCommand(context.Background(), boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
 	require.NoError(t, err)
 
 	var local string

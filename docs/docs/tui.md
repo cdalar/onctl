@@ -172,10 +172,14 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   nothing kept: `enter` starts it over. OpenCode's sessions aren't kept
   yet.
 
-  `enter` takes you to the task's agent. When its box is there, it
-  attaches; a paused box is resumed first, and an agent that has stopped is
-  started again on the same conversation. Only when the box is gone it starts a new one with the task as the agent's
-  first message, writes the box into the file, and attaches. Detach
+  `enter` takes you to the task's agent. When its agent is running, it
+  attaches. Otherwise it starts it, as `r` does, and you stay on the
+  Board: a paused box is resumed, an agent that has stopped is started
+  again on the same conversation, and only when the box is gone a new one
+  is made, with the task as the agent's first message, and written into
+  the file. The row says `starting` meanwhile, and `enter` again goes to
+  the agent once it is there. Nothing you start takes the screen while a
+  box is slow to answer. Detach
   (`ctrl-q` in herdr) and the agent keeps working; `enter` again comes
   back. A start that ends with no box puts the task back to `todo`, with
   why. `o` opens the pull request the agent opened:

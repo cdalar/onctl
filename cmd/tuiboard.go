@@ -575,9 +575,10 @@ func howToOpen(box string, r *boxrun.Run, exists bool) taskOpening {
 }
 
 // openTask is enter on a task, once the boxes are listed (howToOpen): to
-// its agent where one is running, else it is started. A task with no box
-// asks first which image the new one is made from, where the provider
-// lists its images (r starts it without asking).
+// its agent where one is running, else it is started, behind the screen:
+// enter again goes to it once it is there. A task with no box asks first
+// which image the new one is made from, where the provider lists its
+// images (r starts it without asking).
 func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	r := findRun(m.runs, t.Box)
 	if r == nil && !m.loaded["runs"] {
@@ -589,7 +590,9 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	case openStart:
 		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(sessionArgs(t.Repo, t.Box, t.Task, t.Harness), taskArgs(t)...))
 	case openContinue:
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(continueArgs(t.Repo, t.Box, t.Harness), taskArgs(t)...))
+		// Behind the screen, as a new box is made: a box that doesn't
+		// answer would keep the terminal until ssh gives up on it.
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(append(continueArgs(t.Repo, t.Box, t.Harness), "--detach"), taskArgs(t)...))
 	}
 	if !box.ListsImages(cloudProvider) {
 		return m.startNewTask(t, "")
