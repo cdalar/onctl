@@ -59,6 +59,33 @@ func TestTUIBoardDeletesADoneTasksBox(t *testing.T) {
 	assert.Equal(t, []string{"destroy web"}, f.calls)
 }
 
+// The Board follows the same rule where it is the one that deletes: a
+// done task's box with all its work pushed goes at once, and says why;
+// one with work only on the box keeps its 30 minutes.
+func TestTUIBoardDeletesAPushedDoneBoxAtOnce(t *testing.T) {
+	useOnctlHome(t)
+	withCloudProvider(t, "hetzner")
+	reg := t.TempDir()
+	prevReg, prevDestroy := boxrun.RegistryPath, beforeDestroy
+	t.Cleanup(func() { boxrun.RegistryPath, beforeDestroy = prevReg, prevDestroy })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
+	beforeDestroy = func(string) {}
+	just := time.Now().Add(-time.Minute)
+	seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "done, pushed", State: board.Done, Box: "web", Done: just},
+		&board.Task{ID: 2, Repo: "o/r", Task: "done, not pushed", State: board.Done, Box: "db", Done: just},
+	)
+	withRuns(t,
+		boxrun.Run{Box: "web", Status: "done", Pushed: true},
+		boxrun.Run{Box: "db", Status: "done"},
+	)
+	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
+	assert.Contains(t, m.flash, "deleted web: #1 is done and all its work is pushed")
+	assert.Equal(t, "rm in 29m", m.rows()[1].cells[4], "#2's box keeps its time")
+}
+
 // The box's time starts when the task gets done, whichever way: the
 // agent's word, a merged pull request, or onctl board done.
 func TestTUIBoardDoneTimeIsWritten(t *testing.T) {
