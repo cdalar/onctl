@@ -572,6 +572,120 @@ func TestTUIBoardDelete(t *testing.T) {
 	assert.Equal(t, "1", keys(m.rows()))
 }
 
+// Several tasks go at once: space selects one, ctrl-a every task listed
+// -- after the state filter, so 2, ctrl-a, ctrl-d clears the active ones
+// and leaves the rest -- and ctrl-d asks once about the selected tasks,
+// naming them and the boxes that go, instead of the cursor's. The
+// selection is read on the screen (* before the id, the count in the
+// title), and esc drops it before it drops the state filter.
+func TestTUIBoardDeleteSelected(t *testing.T) {
+	prevDestroy := beforeDestroy
+	t.Cleanup(func() { beforeDestroy = prevDestroy })
+	beforeDestroy = func(string) {}
+	withRuns(t, boxrun.Run{Box: "web", Repo: "o/r", Status: "working"})
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo},
+		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Active, Box: "web"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "c", State: board.Active, Box: "r-gone"},
+		&board.Task{ID: 4, Repo: "o/r", Task: "d", State: board.Todo})
+	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
+
+	// space: the cursor's task, and on to the next; space again unselects.
+	m, _ = press(t, m, " ")
+	assert.Equal(t, map[int]bool{1: true}, m.markedTasks)
+	assert.Equal(t, "2", m.currentRow().key, "space moves on")
+	assert.Contains(t, m.View(), "*1 ")
+	assert.Contains(t, m.View(), "1 selected")
+	m, _ = press(t, m, "k")
+	m, _ = press(t, m, " ")
+	assert.Empty(t, m.markedTasks)
+
+	// 2 lists the active tasks; ctrl-a selects those and no other.
+	m, _ = press(t, m, "2")
+	assert.Equal(t, "2 3", keys(m.rows()))
+	m, _ = press(t, m, "ctrl+a")
+	assert.Equal(t, map[int]bool{2: true, 3: true}, m.markedTasks)
+	assert.Contains(t, m.View(), "2 selected")
+	m, _ = press(t, m, "ctrl+a")
+	assert.Empty(t, m.markedTasks, "ctrl-a with them all selected unselects them")
+	m, _ = press(t, m, "ctrl+a")
+
+	// esc: the selection first, the filter after.
+	m, _ = press(t, m, "esc")
+	assert.Empty(t, m.markedTasks)
+	assert.Equal(t, string(board.Active), m.boardOnly)
+	m, _ = press(t, m, "ctrl+a")
+	m, _ = press(t, m, "esc")
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, "", m.boardOnly)
+
+	// Selected tasks the filter hides go too, wherever the cursor is.
+	m, _ = press(t, m, "2")
+	m, _ = press(t, m, "ctrl+a")
+	m, _ = press(t, m, "1") // only the todo ones listed; #2 and #3 stay selected
+	m, _ = press(t, m, "g")
+	assert.Equal(t, "1", m.currentRow().key)
+	m, _ = press(t, m, "ctrl+d")
+	require.NotNil(t, m.dialog)
+	v := m.View()
+	assert.Contains(t, v, "Delete 2 tasks?")
+	assert.Contains(t, v, "#2, #3")
+	assert.Contains(t, v, "deletes 1 box, with whatever there isn't pushed")
+	assert.Contains(t, v, "web")
+	assert.NotContains(t, v, "r-gone", "a box the provider no longer lists isn't deleted")
+	assert.Contains(t, v, "1 agent at work")
+	m, _ = press(t, m, "n")
+	assert.Len(t, loadTasks(t, path), 4)
+	assert.Empty(t, f.calls, "nothing goes until y")
+	assert.Equal(t, map[int]bool{2: true, 3: true}, m.markedTasks, "n keeps the selection")
+
+	m, _ = press(t, m, "ctrl+d")
+	m, cmd := press(t, m, "y")
+	assert.Equal(t, "delete", m.pending["#2"])
+	assert.Equal(t, "delete", m.pending["#3"])
+	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
+	m, _ = press(t, m, "0")
+	assert.Equal(t, "1 4", keys(m.rows()))
+	assert.Empty(t, m.markedTasks, "the tasks that went aren't selected any more")
+	assert.NotContains(t, m.View(), "selected")
+
+	// One task selected: asked about as the cursor's would be.
+	m, _ = press(t, m, "G")
+	m, _ = press(t, m, " ") // #4
+	m, _ = press(t, m, "g")
+	m, _ = press(t, m, "ctrl+d")
+	require.NotNil(t, m.dialog)
+	assert.Contains(t, m.View(), "Delete #4?")
+	m, cmd = press(t, m, "y")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, "1", keys(m.rows()))
+}
+
+// Of several tasks deleted at once, one whose box can't be deleted stays
+// on the Board and stays selected: ctrl-d again tries again with just it.
+func TestTUIBoardDeleteSelectedKeepsTaskWhenBoxStays(t *testing.T) {
+	prevDestroy := beforeDestroy
+	t.Cleanup(func() { beforeDestroy = prevDestroy })
+	beforeDestroy = func(string) {}
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Active, Box: "web"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Todo})
+	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
+	f.destroyErr = errors.New("still booting")
+
+	m, _ = press(t, m, "ctrl+a")
+	m, _ = press(t, m, "ctrl+d")
+	m, cmd := press(t, m, "y")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
+	assert.Equal(t, "1", keys(m.rows()))
+	assert.Len(t, loadTasks(t, path), 1, "the task stays with its box")
+	assert.Equal(t, map[int]bool{1: true}, m.markedTasks)
+	m = ack(t, m) // the popup saying why web stays
+	assert.Contains(t, m.View(), "1 selected")
+}
+
 // A box that can't be deleted keeps its task: the Board says why, and
 // ctrl-d again tries again.
 func TestTUIBoardDeleteKeepsTaskWhenBoxStays(t *testing.T) {

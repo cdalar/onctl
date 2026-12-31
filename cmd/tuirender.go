@@ -379,10 +379,8 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	if t.view == boardView {
 		title += m.boardTally()
 	}
-	if t.view == vmsView {
-		if n := len(m.markedVMs()); n > 0 {
-			title += k9s.count.Render(fmt.Sprintf(" %d selected", n))
-		}
+	if n := m.selectedCount(); n > 0 {
+		title += k9s.count.Render(fmt.Sprintf(" %d selected", n))
 	}
 	if len(rows) == 0 {
 		msg, resource := t.view.empty, t.view.resource
@@ -462,7 +460,7 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			cells = append(cells, padRight(clip(c, widths[i]), widths[i]))
 		}
 		lead := " "
-		if t.view == vmsView && m.marked[row.key] {
+		if m.rowMarked(row.key) {
 			lead = "*"
 		}
 		plain := lead + strings.Join(cells, "  ")
