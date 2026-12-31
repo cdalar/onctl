@@ -51,6 +51,8 @@ type Run struct {
 	Branches []string
 	// TaskDone: the agent said its task is finished (TaskDoneBin).
 	TaskDone bool
+	// TaskDoneAt is when it said so, by the box's clock.
+	TaskDoneAt time.Time
 	// Title is what the agent's session is about, in the agent's own
 	// words; "" when it has none yet.
 	Title string
@@ -179,6 +181,7 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		s.Activity = agentActivity(kv["agent"])
 		s.Title = sessionTitle(kv["title"])
 		s.TaskDone = kv["taskdone"] != ""
+		s.TaskDoneAt, _ = time.Parse(time.RFC3339, kv["taskdone"])
 		if b := strings.Trim(kv["branches"], ","); b != "" {
 			s.Branches = strings.Split(b, ",")
 		}

@@ -54,10 +54,17 @@ type Task struct {
 	// box is deleted some time after (the tui's Board), so this is when
 	// that time starts to run. Update clears it on a task opened again.
 	Done time.Time `json:"done,omitzero"`
+	// Reopened is when a done task was last taken up again on its box: a
+	// pull request merged before then, or the agent's word from before
+	// then, doesn't make it done again.
+	Reopened time.Time `json:"reopened,omitzero"`
 }
 
 // Finish marks t done, at now.
 func (t *Task) Finish(now time.Time) { t.State, t.Done = Done, now }
+
+// Reopen makes a done t doing again, at now.
+func (t *Task) Reopen(now time.Time) { t.State, t.Done, t.Reopened = Doing, time.Time{}, now }
 
 // Title is the session's title once the agent gave one: what the work
 // became. Until then, the task's first line.
