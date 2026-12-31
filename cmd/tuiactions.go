@@ -602,8 +602,8 @@ func (m *tuiModel) pushHelp() {
 	if v == boardView {
 		lines = append(lines, "", "Board",
 			"  The tasks in ~/.onctl/board.json (`onctl board`), one row each, and nothing else. STATE is the task's,",
-			"  from the file: todo (no box yet), doing (a box is on it), done (onctl board done). AGENT is what the",
-			"  box of a task that is doing says: working, asking you (a question, in the middle of its work), your",
+			"  from the file: todo (no box yet), active (a box is on it), done (onctl board done). AGENT is what the",
+			"  box of an active task says: working, asking you (a question, in the middle of its work), your",
 			"  turn (its turn ended: read, and answer or mark the task done), paused or stopped (enter continues),",
 			"  not started (enter starts it), saved (the box is gone, its conversation is kept on this machine:",
 			"  enter carries on with it on a new box), box gone (nothing kept: enter starts over) or unreachable.",
@@ -631,10 +631,10 @@ func (m *tuiModel) pushHelp() {
 			"  refresh, and a desktop notification goes out when an agent starts waiting.",
 			"  v shows the tasks as cards, one each, with the whole title, the task's text, and its repo, pull",
 			"  request, box and harness; v again brings the rows back. On the cards the arrows move across too.",
-			"  Each state has a mark and a colour: ○ todo, ◐ doing, ✔ done (greyed). So has the agent: ● at work",
+			"  Each state has a mark and a colour: ○ todo, ◐ active, ✔ done (greyed). So has the agent: ● at work",
 			"  (green), ▲ waiting for you (yellow), ‖ paused or stopped, ✘ gone or not started (red), ! out of",
 			"  reach. The title tallies the tasks by the same marks. A card's border is its agent's colour.",
-			"  1, 2 and 3 list only the tasks that are todo, doing or done; 4 only those whose agent waits for",
+			"  1, 2 and 3 list only the tasks that are todo, active or done; 4 only those whose agent waits for",
 			"  you (asking you, your turn). The same key again, 0 or esc lists them all. / narrows what is listed.")
 	}
 	if v == settingsView {

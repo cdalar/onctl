@@ -144,7 +144,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
 - `:board` is the tasks in `~/.onctl/board.json`, one row each, in the
   file's order, and nothing else (`onctl board` is the same file on the
   command line). A task is a repository and what to do there; STATE is the
-  task's, from the file: `todo` (no box yet), `doing` (a box is on it) or
+  task's, from the file: `todo` (no box yet), `active` (a box is on it) or
   `done`. A task gets done in one of three ways: its agent said so and
   ended its turn (it runs `~/.boxctl/bin/onctl-task-done` on the box when
   its harness tells it to: `pr-merge` once the pull request is merged,
@@ -152,7 +152,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   GitHub is merged and its agent has stopped, which the Board looks up once
   a minute while it is open; or you said so: `onctl board done`. AGENT is
   what the box of a task
-  that is doing says: `working`, `asking you` (a question, in the middle
+  that is active says: `working`, `asking you` (a question, in the middle
   of its work), `your turn` (its turn ended: read what it did, then
   answer it or mark the task done), `paused`, `stopped`, `not started`, `saved`, `box gone` or `unreachable`
   (the box is there but can't be asked). A task on its way to a box says
@@ -246,7 +246,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   run of `onctl`: it opens on rows again.
 
   The Board is made to be seen before it is read. Each state has a mark
-  and a colour: `○ todo`, `◐ doing` (blue), `✔ done` (green, the rest of
+  and a colour: `○ todo`, `◐ active` (blue), `✔ done` (green, the rest of
   the task greyed). So has the agent: `●` at work (green), `▲` waiting for
   you, whether it asks or its turn ended (yellow), `‖` paused or stopped,
   `✘` gone or not started (red), `!` out of reach. A pull request is blue.
@@ -268,8 +268,8 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   isn't moved. The new box is made from the default image and size.
 
   The number keys list only some of the tasks: `1` those that are `todo`,
-  `2` `doing`, `3` `done`, and `4` those whose agent waits for you (`asking
-  you` or `your turn`). The table's title says which (`Board<doing>`). The
+  `2` `active`, `3` `done`, and `4` those whose agent waits for you (`asking
+  you` or `your turn`). The table's title says which (`Board<active>`). The
   same key again, `0` or `esc` lists them all; `/` narrows what is listed.
   It works in both layouts, and is for this run of `onctl`.
 

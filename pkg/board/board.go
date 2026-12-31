@@ -17,18 +17,21 @@ import (
 type State string
 
 const (
-	Todo  State = "todo"  // no box yet
-	Doing State = "doing" // a box is on it
-	Done  State = "done"  // finished, kept for the record
+	Todo   State = "todo"   // no box yet
+	Active State = "active" // a box is on it
+	Done   State = "done"   // finished, kept for the record
 )
 
 // Anthropic is a task's LLM that is Anthropic's API, not a server of
 // your own.
 const Anthropic = "anthropic"
 
-// working is what Doing was called in the file before: the word is the
-// agent's now (what it is doing), not the task's.
-const working State = "working"
+// doing and working are what Active was called in the file before: a
+// file written then still says one of them.
+const (
+	doing   State = "doing"
+	working State = "working"
+)
 
 // Task is one row of the Board.
 type Task struct {
@@ -111,8 +114,8 @@ func Load(path string) (*File, error) {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 	for _, t := range f.Tasks {
-		if t.State == working {
-			t.State = Doing
+		if t.State == doing || t.State == working {
+			t.State = Active
 		}
 	}
 	return &f, nil

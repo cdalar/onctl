@@ -96,7 +96,7 @@ whatever the project: a task names its repository. Nothing of it is read from
 or written to GitHub or Azure DevOps. `onctl board start <id>` (or `r` on a
 todo task in the tui's Board; `enter` asks for the box's image first) starts the task's agent on a new box, with the
 task as its first message, and leaves it working. `onctl board open <id>` (or
-`enter` on a task that is doing) attaches to it.
+`enter` on a task that is active) attaches to it.
 
 ```bash
 onctl board                                        # the tasks
@@ -356,7 +356,7 @@ to. What differs is how it starts.
 |---|---|
 | `onctl agent --repo owner/name` | a session starts with no first message, and you are attached |
 | `onctl board start 3`, or `r` on a todo task in the tui's Board (`enter` asks for the image first) | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
-| `onctl board open 3`, or `enter` on a task that is doing | you are attached to it |
+| `onctl board open 3`, or `enter` on a task that is active | you are attached to it |
 
 ```bash
 onctl board add --repo owner/name "fix the flaky auth test"

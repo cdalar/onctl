@@ -85,7 +85,7 @@ func TestTUIBoardLog(t *testing.T) {
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Done, Box: "r-gone"},
 		&board.Task{ID: 2, Repo: "o/r", Task: "not started", State: board.Todo},
-		&board.Task{ID: 3, Repo: "o/r", Task: "never copied", State: board.Doing, Box: "r-new"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "never copied", State: board.Active, Box: "r-new"},
 	)
 	withRuns(t, boxrun.Run{Box: "r-new", Status: "working"})
 	m := openBoard(t)

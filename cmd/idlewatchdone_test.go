@@ -75,7 +75,7 @@ func TestIdleWatchDeletesDoneTasksBoxes(t *testing.T) {
 		&board.Task{ID: 2, State: board.Done, Box: "fresh", Done: now.Add(-5 * time.Minute)},
 		&board.Task{ID: 3, State: board.Done, Box: "busy", Done: now.Add(-31 * time.Minute)},
 		&board.Task{ID: 4, State: board.Done, Box: "someone-elses", Done: now.Add(-31 * time.Minute)},
-		&board.Task{ID: 5, State: board.Doing, Box: "doing"},
+		&board.Task{ID: 5, State: board.Active, Box: "doing"},
 		&board.Task{ID: 6, State: board.Done, Box: "gone", Done: now.Add(-31 * time.Minute)},
 	)
 	w.runs = []boxrun.Run{{Box: "old", Status: "done"}, {Box: "busy", Status: "working"}}
@@ -92,7 +92,7 @@ func TestIdleWatchDeletesDoneTasksBoxes(t *testing.T) {
 // A task that gets done later is the watch's too, so it goes on while a
 // task has a box here, done or not -- and ends when none has.
 func TestIdleWatchGoesOnWhileATaskHasABox(t *testing.T) {
-	task := &board.Task{ID: 1, State: board.Doing, Box: "b"}
+	task := &board.Task{ID: 1, State: board.Active, Box: "b"}
 	w := watchDone([]string{"b"}, task)
 	assert.True(t, w.check(), "nothing is done yet, but it may get done")
 	assert.Empty(t, w.deleted)
