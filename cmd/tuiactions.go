@@ -175,7 +175,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	return m, m.fail("unknown command %q (try :board, :vms, :settings, :provider, :help, :q)", words[0])
+	return m, m.fail("unknown command %q (try :board, :vms, :capacity, :settings, :provider, :help, :q)", words[0])
 }
 
 // --- the / filter ---------------------------------------------------------
@@ -575,7 +575,7 @@ func (m *tuiModel) pushHelp() {
 	}
 	lines := []string{"General", ""}
 	general := [][2]string{
-		{":<view> [text]", "switch view: board, vms, settings (`:vms web` filters too)"},
+		{":<view> [text]", "switch view: board, vms, capacity, settings (`:vms web` filters too)"},
 		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
 		{":help", "this page"}, {":q", "quit (ctrl-c too)"},
 		{", (comma)", "Settings, over the page you're on; esc comes back to it (:settings too)"},

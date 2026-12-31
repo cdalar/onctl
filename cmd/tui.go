@@ -261,7 +261,7 @@ const tuiRefreshEvery = 15 * time.Second
 // Messages from the commands the model runs.
 type (
 	tuiListMsg struct {
-		resource  string // vms, repos, projects, runs, board
+		resource  string // vms, repos, projects, runs, board, capacity
 		vms       []cloud.Vm
 		agentVMs  map[string]bool // of vms, those onctl agent ran on
 		images    []cloud.CloudImage
@@ -271,6 +271,7 @@ type (
 		projects  *projectCache
 		runs      []boxrun.Run
 		tasks     []*board.Task
+		capacity  []capacitySection
 		saved     map[string]string // of tasks' boxes, the conversation kept for each
 		err       error
 	}
@@ -398,6 +399,8 @@ type tuiModel struct {
 	forge      string   // forgeGitHub or forgeAzure: whose repositories Repos and the Board show
 	projectsAt time.Time
 
+	capacity []capacitySection // :capacity's (capacity.go)
+
 	tasks []*board.Task // the Board's: board.json's (tuiboard.go)
 	// saved is, for a task's box, the conversation kept on this machine
 	// for it (conversation.go): a task whose box is gone carries on with it.
@@ -459,7 +462,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	f.CharLimit = 80
 	cmd := textinput.New()
 	cmd.Prompt = ""
-	cmd.Placeholder = "repos, board, vms, settings, provider, help, q"
+	cmd.Placeholder = "repos, board, vms, capacity, settings, provider, help, q"
 	cmd.CharLimit = 80
 	task := textinput.New()
 	task.Prompt = ""
@@ -577,6 +580,8 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 			msg.harnesses, msg.err = tuiListHarnesses()
 		case "runs":
 			msg.runs, msg.err = pollRuns()
+		case "capacity":
+			msg.capacity = capacityReport(c) // says its own failures
 		}
 		return msg
 	}
@@ -614,6 +619,8 @@ func (m *tuiModel) refresh() tea.Cmd {
 	var boardCmd tea.Cmd
 	if t := m.top(); t.kind == pageTable && t.view == boardView {
 		boardCmd = m.listTasks() // a file: cheap to read on every tick
+	} else if t.kind == pageTable && t.view == capacityView {
+		boardCmd = m.list("capacity") // load, memory and boxes move
 	}
 	if m.loaded["runs"] {
 		// Once the Board has been opened its sessions are polled in
@@ -776,6 +783,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		switch msg.resource {
+		case "capacity":
+			m.capacity = msg.capacity
 		case "vms":
 			m.vms, m.agentVMs = msg.vms, msg.agentVMs
 			sortVMs(m.vms)

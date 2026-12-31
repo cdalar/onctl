@@ -20,5 +20,6 @@ func readHost() host {
 	}
 	bsize := uint64(st.Bsize) //nolint:unconvert // int64 on linux, uint32 on darwin
 	h.diskFreeMiB = int64(uint64(st.Bavail) * bsize >> 20)
+	h.diskMiB = int64(uint64(st.Blocks) * bsize >> 20) //nolint:unconvert // as bsize
 	return h
 }

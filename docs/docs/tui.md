@@ -134,13 +134,20 @@ Destroy asks first:
 `:` opens a command prompt, with `tab` completion: `:se` becomes
 `:settings`; when several commands start with what you typed, `tab` again
 goes to the next, and round (`shift-tab` back); the candidates show at the
-bottom right. `:board`, `:vms` and `:settings` switch view; words after one filter it (`:vms web`).
+bottom right. `:board`, `:vms`, `:capacity` and `:settings` switch view; words after one filter it (`:vms web`).
 `:provider` opens the list of providers to switch to; `:provider hetzner`
 switches without it. `:help` and `:q` are the rest.
 
 The provider's images and sizes, the ones `--image` and `--type` take, are
 `onctl images` and `onctl sizes`; the create form (`n`) offers them too.
 
+- `:capacity` is how many agents this machine runs at once: how many boxes
+  in all and how many more right now, by box size, with the machine's CPU,
+  memory, swap and disk and the boxes running on it. `onctl capacity` prints
+  the same. It counts by the rule a new agent's box waits on: the boxes are
+  given no more memory than the machine has, and 20 GiB of disk is free.
+  vCPUs are shared, so they don't limit it. Only the selected provider's
+  boxes are counted.
 - `:board` is the tasks in `~/.onctl/board.json`, one row each, in the
   file's order, and nothing else (`onctl board` is the same file on the
   command line). A task is a repository and what to do there; STATE is the

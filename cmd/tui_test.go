@@ -723,7 +723,7 @@ func TestTUICommandComplete(t *testing.T) {
 	if m.flashErr || !strings.Contains(m.flash, "[board]") || !strings.Contains(m.flash, "settings") {
 		t.Errorf(":<tab> flash=%q, want the candidates, board marked", m.flash)
 	}
-	for _, want := range []string{"help ", "provider ", "q "} {
+	for _, want := range []string{"capacity ", "help ", "provider ", "q "} {
 		m, _ = press(t, m, "tab")
 		if got := m.command.Value(); got != want {
 			t.Errorf("tab again = %q, want %q", got, want)

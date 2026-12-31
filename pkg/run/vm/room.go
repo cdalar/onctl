@@ -27,7 +27,7 @@ var RoomPoll = 30 * time.Second
 // host is this machine's memory and the free space of the disk its
 // user's home is on. Zero is unknown, and is not waited for.
 type host struct {
-	memMiB, diskFreeMiB int64
+	memMiB, diskFreeMiB, diskMiB int64
 }
 
 // hostNow reads this machine; tests set it.
@@ -43,13 +43,19 @@ func memMiB(vmType string) int64 {
 	return mem
 }
 
-// noRoom is why h has no room for a VM of needMiB beside the running
-// ones, "" when it has.
-func noRoom(h host, running []cloud.Vm, needMiB int64) string {
+// GivenMiB is the memory the running VMs are given.
+func GivenMiB(running []cloud.Vm) int64 {
 	var given int64
 	for _, vm := range running {
 		given += memMiB(vm.Type)
 	}
+	return given
+}
+
+// noRoom is why h has no room for a VM of needMiB beside the running
+// ones, "" when it has.
+func noRoom(h host, running []cloud.Vm, needMiB int64) string {
+	given := GivenMiB(running)
 	if h.memMiB > 0 && given+needMiB > h.memMiB {
 		return fmt.Sprintf("its %d running boxes are given %d GB of its %d GB of memory, and the new one takes %d",
 			len(running), given>>10, h.memMiB>>10, needMiB>>10)
