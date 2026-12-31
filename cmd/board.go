@@ -40,7 +40,7 @@ on a new box, with the task as its first message, and writes the box into
 the file; the agent works without you. onctl board open <id> attaches to
 it, starting it first when it isn't running. Detach and it keeps working.
 
-A task is todo (no box yet), doing (a box is on it) or done. The tui's
+A task is todo (no box yet), active (a box is on it) or done. The tui's
 Board (:board) shows the same file.
 
   onctl board                                    # list the tasks
@@ -546,7 +546,7 @@ func newTaskBox(repo, text string, taken func(string) bool) (string, error) {
 // startingTask writes on task id that box works on it, before the box
 // is made: it is what a second open finds.
 func startingTask(id int, box string) error {
-	return board.Change(boardPath(), id, func(t *board.Task) { t.State, t.Box = board.Doing, box })
+	return board.Change(boardPath(), id, func(t *board.Task) { t.State, t.Box = board.Active, box })
 }
 
 // taskStartEnded is called once `onctl agent` returned on task id's new
@@ -624,7 +624,7 @@ func importBacklogs(path, dir string) error {
 			}
 			t := f.Add(it.Repo, it.Goal, created)
 			if n := len(it.Runs); n > 0 && it.Runs[n-1].Ended == nil && it.Runs[n-1].Box != "" {
-				t.State, t.Box = board.Doing, it.Runs[n-1].Box
+				t.State, t.Box = board.Active, it.Runs[n-1].Box
 			}
 			if it.PR != 0 {
 				if boxrun.IsAzureDevOps(it.Repo) {
