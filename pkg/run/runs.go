@@ -59,6 +59,10 @@ type Run struct {
 	TaskDone bool
 	// TaskDoneAt is when it said so, by the box's clock.
 	TaskDoneAt time.Time
+	// Pushed: nothing in the project is only on the box -- no uncommitted
+	// or stashed changes, no commit that isn't on a remote-tracking
+	// branch. False when the box couldn't tell.
+	Pushed bool
 	// Title is what the agent's session is about, in the agent's own
 	// words; "" when it has none yet.
 	Title string
@@ -117,6 +121,7 @@ echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
 echo "branches=$(git -C "$d" reflog --format=%gs 2>/dev/null | sed -n 's/^checkout: moving from .* to //p' | awk '!seen[$0]++' | head -5 | tr '\n' ',')"
 echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"
 echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
+` + unpushedLine + `
 echo "taskdone=$(cat ` + TaskDoneFile + ` 2>/dev/null | tr -d '\n')"
 echo "title=$(` + sessionTitleScript + `)"
 echo "sessions=$(tmux ls 2>/dev/null | wc -l)"
@@ -186,6 +191,7 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		s.Said = agentSaid(kv["agent"])
 		s.Activity = agentActivity(kv["agent"])
 		s.Title = sessionTitle(kv["title"])
+		s.Pushed = kv["unpushed"] == "0"
 		s.TaskDone = kv["taskdone"] != ""
 		s.TaskDoneAt, _ = time.Parse(time.RFC3339, kv["taskdone"])
 		if b := strings.Trim(kv["branches"], ","); b != "" {

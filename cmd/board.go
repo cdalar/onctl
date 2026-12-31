@@ -425,7 +425,7 @@ func sizeArgs(size string) []string {
 
 var boardDoneCmd = &cobra.Command{
 	Use:   "done <id>",
-	Short: "Mark a task done (the tui deletes its box 30 minutes later, its conversation kept)",
+	Short: "Mark a task done (its box is deleted, at once when all its work is pushed and 30 minutes later otherwise; its conversation is kept)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := boardID(args[0])

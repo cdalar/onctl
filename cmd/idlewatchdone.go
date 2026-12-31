@@ -10,8 +10,9 @@ import (
 // The idle watch also deletes the boxes of done tasks, where it runs: a
 // box on this host holds its memory and disk until it is deleted,
 // whether the tui is open or not, and enough of them fill both. The
-// rule is the Board's (tuiboarddone.go): a box goes doneBoxKeep after
-// its task got done, unless its agent is at work. Where the watch does
+// rule is the Board's (tuiboarddone.go): a box with nothing to lose goes
+// at once, another doneBoxKeep after its task got done, and neither
+// while its agent is at work. Where the watch does
 // it, the tui doesn't.
 
 // watches reports whether the idle watch runs for provider: on this
@@ -21,8 +22,7 @@ func watches(provider string) bool {
 	return err == nil && caps.Local() && canWatch
 }
 
-// deleteDone deletes the box of each task that has been done for
-// doneBoxKeep. It is true while a task on the Board has a box here: one
+// deleteDone deletes the box of each done task, by the Board's rule. It is true while a task on the Board has a box here: one
 // that gets done later is the watch's to delete too.
 func (w *idleWatcher) deleteDone() (more bool) {
 	if w.tasks == nil {
@@ -59,8 +59,8 @@ func (w *idleWatcher) deleteDone() (more bool) {
 			if err := w.doneNow(t.ID, now); err != nil {
 				w.say("writing when #%d got done on the Board: %v", t.ID, err)
 			}
-		case now.Sub(t.Done) >= doneBoxKeep:
-			due = append(due, t)
+		default:
+			due = append(due, t) // or not yet: its box says
 		}
 	}
 	if len(due) == 0 {
@@ -73,8 +73,16 @@ func (w *idleWatcher) deleteDone() (more bool) {
 	}
 	for _, t := range due {
 		// Its turn would be cut off and lost.
-		if r := findRun(runs, t.Box); r != nil && r.Status == "working" {
+		r := findRun(runs, t.Box)
+		if r != nil && r.Status == "working" {
 			continue
+		}
+		why := "has been done for " + now.Sub(t.Done).Round(time.Minute).String()
+		if now.Sub(t.Done) < doneBoxKeep {
+			if !nothingToLose(r) {
+				continue
+			}
+			why = "is done and all its work is pushed"
 		}
 		if err := w.destroy(t.Box); err != nil {
 			// Left alone until the watch is started again.
@@ -85,7 +93,7 @@ func (w *idleWatcher) deleteDone() (more bool) {
 			w.failed[t.Box] = true
 			continue
 		}
-		w.say("deleted %s: #%d has been done for %s", t.Box, t.ID, now.Sub(t.Done).Round(time.Minute))
+		w.say("deleted %s: #%d %s", t.Box, t.ID, why)
 	}
 	return true
 }
