@@ -66,6 +66,20 @@ func deliver(t *testing.T, m tuiModel, cmd tea.Cmd) tuiModel {
 	return m
 }
 
+// answered is m once the box enter went to (cmd is what enter returned)
+// has answered, or hasn't.
+func answered(t *testing.T, m tuiModel, cmd tea.Cmd) tuiModel {
+	t.Helper()
+	for _, msg := range runCmd(cmd) {
+		if a, ok := msg.(tuiAttachMsg); ok {
+			next, _ := m.Update(a)
+			return next.(tuiModel)
+		}
+	}
+	t.Fatal("enter didn't go to a box")
+	return m
+}
+
 // someRuns is a poll of the agents' boxes that finds runs: their poll is
 // ssh, so the tests say what it finds.
 type someRuns []boxrun.Run
@@ -360,7 +374,8 @@ func TestTUIBoardOpenAttaches(t *testing.T) {
 	_, cmd := press(t, m, "enter")
 	assert.NotNil(t, cmd, "ssh to the box")
 	m.top().selected = "2"
-	m, _ = press(t, m, "enter")
+	m, cmd = press(t, m, "enter")
+	m = answered(t, m, cmd)
 	assert.Equal(t, "can't reach gone", m.flash)
 	m = ack(t, m)
 
@@ -913,6 +928,7 @@ func TestTUIBoardOpenPaused(t *testing.T) {
 	require.NotNil(t, cmd)
 	assert.False(t, m.flashErr, m.flash)
 	assert.Equal(t, "r-t", loadTasks(t, path)[0].Box)
+	assert.Equal(t, "start", m.pending["#1"], "resumed behind the screen: a box that doesn't answer would keep the terminal until ssh gives up")
 
 	withRuns(t) // not answering any more
 	boxExists = func(string) (bool, error) { return true, nil }
@@ -920,6 +936,41 @@ func TestTUIBoardOpenPaused(t *testing.T) {
 	_ = deliver(t, next.(tuiModel), more)
 	assert.Equal(t, board.Active, loadTasks(t, path)[0].State)
 	assert.Equal(t, "r-t", loadTasks(t, path)[0].Box)
+}
+
+// Going to a task's agent is ssh to its box, and a box that doesn't answer
+// keeps ssh waiting. Enter mustn't do that between two keys: the tui
+// would take no key and draw nothing until ssh gave up.
+func TestTUIBoardEnterReachesTheBoxBehindTheScreen(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "u", State: board.Active, Box: "r-u"})
+	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: "working"}, boxrun.Run{Box: "r-u", Repo: "o/r", Status: "working"})
+	reached := 0
+	prev := agentConn
+	t.Cleanup(func() { agentConn = prev })
+	agentConn = func(context.Context, string) *boxSSH { reached++; return nil } // it doesn't answer
+	m := openBoard(t)
+
+	m.top().selected = "1"
+	m, cmd := press(t, m, "enter")
+	assert.Zero(t, reached, "the box is reached by the command enter returns, not by enter")
+	assert.Equal(t, "r-t", m.attaching)
+
+	// Enter on another task meanwhile waits for the first: two would
+	// each take the terminal when their box answers.
+	m.top().selected = "2"
+	m, second := press(t, m, "enter")
+	assert.Empty(t, runCmd(second))
+	assert.Equal(t, "r-t", m.attaching)
+	assert.Contains(t, m.flash, "r-t")
+
+	m = answered(t, m, cmd)
+	assert.Equal(t, 1, reached)
+	assert.Empty(t, m.attaching, "the next enter tries again")
+	assert.True(t, m.flashErr)
+	assert.Contains(t, m.flash, "can't reach r-t")
 }
 
 // pollsFail is a poll of the agents' boxes that mustn't happen.
