@@ -117,6 +117,10 @@ type Options struct {
 	// left a box's: a conversation saved from a box that is gone. Empty
 	// is this machine's own ~/.claude/projects.
 	HandoffFrom string
+	// Work is a directory of work saved from a box that is gone
+	// (SaveWork): put back on a project cloned for this run, so the agent
+	// finds the branch and the uncommitted changes it had there.
+	Work string
 	// Prompt is a new session's first message; Args are the agent's own.
 	Prompt string
 	Args   []string
@@ -395,7 +399,19 @@ func (s *Session) Prepare(ctx context.Context) error {
 		wg.Add(1)
 		go func() { defer wg.Done(); f() }()
 	}
+	cloned := s.NeedsCopy
 	err := s.putProject(ctx)
+	if err == nil && cloned && s.o.Work != "" {
+		// After the clone, so the work lands on it; a warning, not an
+		// error, as with the conversation: the agent goes on without it.
+		dirs := s.RepoDirs
+		if len(dirs) == 0 {
+			dirs = []string{s.Dir}
+		}
+		if werr := s.restoreWork(ctx, dirs); werr != nil {
+			say(s.o.Progress, "warning: couldn't put the last box's work back on %s, so the agent starts from the clone: %v", s.Name, werr)
+		}
+	}
 	if err == nil && s.Workspace.Name != "" {
 		if werr := s.Box.Run(ctx, WorktreeScript(s.Dir, s.Workspace.Name), nil); werr != nil {
 			err = fmt.Errorf("making the %s worktree on %s: %w", s.Workspace.Name, s.Name, werr)

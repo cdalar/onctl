@@ -17,8 +17,8 @@ import (
 // under ~/.claude/projects on the box, SaveConversations copies those to
 // this machine, and a new box gets them back through a handoff
 // (Options.Handoff with HandoffFrom, CopyTranscript), so the agent
-// resumes where it was. Only the conversation is kept: what the agent
-// hadn't pushed went with the box.
+// resumes where it was. The work the agent hadn't pushed is kept beside
+// it (work.go).
 
 // conversationsMax is the most a box's conversations may unpack to here:
 // a box decides what it sends.

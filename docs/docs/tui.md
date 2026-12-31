@@ -177,9 +177,15 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   then reads `saved`, and `enter` (or `r`) makes a new box, puts the
   conversation back and the agent carries on with it, in place of the
   task said again from the start (`onctl agent --conversation` is what it
-  runs). Only the conversation is kept: code the agent had not pushed
-  went with the box. It is copied while the tui is open; a box that goes
-  between two turns loses the turn it was in. `box gone` is a task with
+  runs). The agent's work goes with it: what in the task's clone wasn't
+  pushed -- its branch, the commits on it that aren't on origin, and its
+  uncommitted changes -- is kept beside the conversation, under
+  `~/.onctl/work/<box>/`, as a git bundle, and put back on the new box's
+  clone (`onctl agent --work`), so the agent finds the tree it left.
+  Stashes, and anything on the box outside the clone (packages it
+  installed, files elsewhere), aren't kept: the box's disk is on its
+  host. Both are copied while the tui is open; a box that goes between
+  two turns loses the turn it was in. `box gone` is a task with
   nothing kept: `enter` starts it over. OpenCode's sessions aren't kept
   yet.
 
@@ -298,8 +304,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   this machine, its box is deleted, and a new box is made under the new
   harness, where the agent carries on with the conversation: it is told
   it was moved, and goes on with the task without waiting for you. Before
-  anything is deleted the Board says what on the box isn't pushed -- that
-  goes with the box -- and asks. A task whose conversation can't be kept
+  anything is deleted the Board says what on the box isn't pushed, and
+  whether it is kept here to be put back on the new box -- it is, unless
+  it couldn't be copied -- and asks. A task whose conversation can't be kept
   (OpenCode's, or a box that can't be reached and was never copied from)
   isn't moved. The new box is made from the default image and size.
 
