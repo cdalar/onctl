@@ -629,7 +629,7 @@ func (m *tuiModel) pushHelp() {
 			"  typed in. A task that has started moves to a new box under it, with its conversation; its old",
 			"  box is deleted, after saying what on it isn't pushed and asking. o opens the pull",
 			"  request the agent opened, which its box reports and the Board writes into the task; ctrl-d takes",
-			"  a task off the Board (asking first; its box stays, for :vms, unless the task was done). The boxes are polled on every",
+			"  a task off the Board and deletes its box, with what on it isn't pushed (asking first). The boxes are polled on every",
 			"  refresh, and a desktop notification goes out when an agent starts waiting.",
 			"  v shows the tasks as cards, one each, with the whole title, the task's text, and its repo, pull",
 			"  request, box and harness; v again brings the rows back. On the cards the arrows move across too.",

@@ -464,25 +464,68 @@ func TestTUIBoardRecordsTitle(t *testing.T) {
 	assert.Equal(t, "Fix the flaky test and its docs", loadTasks(t, path)[0].Title())
 }
 
-// ctrl-d takes a task off the Board, asked first; its box stays.
+// ctrl-d takes a task off the Board, asked first, and deletes its box
+// with it: a task deleted from the Board must not leave a box behind
+// for :vms. The box goes first, so a box that couldn't be deleted keeps
+// its task, to try again. A task whose box is gone already goes alone.
 func TestTUIBoardDelete(t *testing.T) {
+	prevDestroy := beforeDestroy
+	t.Cleanup(func() { beforeDestroy = prevDestroy })
+	beforeDestroy = func(string) {} // the audit and the copy of the conversation: this box isn't real
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo},
-		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Active, Box: "r-b"})
+		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Active, Box: "web"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "c", State: board.Active, Box: "r-gone"})
 	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
 	m.top().selected = "2"
 
 	m, _ = press(t, m, "ctrl+d")
 	require.NotNil(t, m.dialog)
-	assert.Contains(t, m.View(), "r-b stays")
+	assert.Contains(t, m.View(), "deletes web, with whatever on it isn't pushed")
 	m, _ = press(t, m, "esc")
-	assert.Len(t, loadTasks(t, path), 2)
+	assert.Len(t, loadTasks(t, path), 3)
+	assert.Empty(t, f.calls, "nothing goes until y")
+
 	m, _ = press(t, m, "ctrl+d")
 	m, cmd := press(t, m, "y")
 	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
 	tasks := loadTasks(t, path)
-	require.Len(t, tasks, 1)
-	assert.Equal(t, 1, tasks[0].ID)
+	require.Len(t, tasks, 2)
+	assert.Equal(t, "1 3", keys(m.rows()))
+	assert.Equal(t, "deleted #2 and web", m.flash)
+
+	// A box the provider no longer lists: the task goes, nothing is destroyed.
+	m.top().selected = "3"
+	m, _ = press(t, m, "ctrl+d")
+	require.NotNil(t, m.dialog)
+	assert.NotContains(t, m.View(), "r-gone")
+	assert.Contains(t, m.View(), "Takes it off the Board.")
+	m, cmd = press(t, m, "y")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
 	assert.Equal(t, "1", keys(m.rows()))
+}
+
+// A box that can't be deleted keeps its task: the Board says why, and
+// ctrl-d again tries again.
+func TestTUIBoardDeleteKeepsTaskWhenBoxStays(t *testing.T) {
+	prevDestroy := beforeDestroy
+	t.Cleanup(func() { beforeDestroy = prevDestroy })
+	beforeDestroy = func(string) {} // the audit and the copy of the conversation: this box isn't real
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Active, Box: "web"})
+	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
+	f.destroyErr = errors.New("still booting")
+	m.top().selected = "1"
+
+	m, _ = press(t, m, "ctrl+d")
+	m, cmd := press(t, m, "y")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
+	assert.Len(t, loadTasks(t, path), 1, "the task stays with its box")
+	assert.Equal(t, "1", keys(m.rows()))
+	assert.Contains(t, m.flash, "web: still booting; the task stays")
 }
 
 // Nothing on the Board: the keys that act on a row do nothing.

@@ -215,7 +215,7 @@ const agentSaved = "saved"
 // pendingWords is the AGENT cell of a task on its way to a box, by what
 // is being done to it (m.pending): its old box looked at and deleted (h
 // on a started task, tuiboardharness.go), then its agent started.
-var pendingWords = map[string]string{"check": "checking its box", "move": "deleting its box", "start": "starting"}
+var pendingWords = map[string]string{"check": "checking its box", "move": "deleting its box", "delete": "deleting its box", "start": "starting"}
 
 // taskPending is what is being done to t behind the screen, in a word or
 // two, and the last line of its progress ("" for none yet); busy is false
@@ -488,25 +488,58 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		openbrowser(t.PR)
 		return m, nil, true
 	case "ctrl+d":
-		id := t.ID
+		if t.Box != "" && !m.loaded["vms"] {
+			return m, tea.Batch(m.list("vms"), m.say("listing the boxes first: ctrl-d again in a moment")), true
+		}
+		id, box := t.ID, t.Box
+		if m.vm(box) == nil {
+			box = "" // gone already: only the task goes
+		}
 		lines := []string{"Takes it off the Board."}
-		if t.Box != "" {
-			lines = append(lines, t.Box+" stays: ctrl-d on :vms deletes it.")
+		if box != "" {
+			lines = []string{"Takes it off the Board and deletes " + box + ", with whatever on it isn't pushed."}
+			if agent, _ := m.taskAgent(t); agent == "working" {
+				lines = append(lines, "Its agent is at work: what it is in the middle of is cut off.")
+			}
 		}
 		m.ask(fmt.Sprintf("Delete #%d?", id), lines, func(m tuiModel) (tea.Model, tea.Cmd) {
-			return m, m.boardAct(id, "delete", func(f *board.File) error {
-				for i, t := range f.Tasks {
-					if t.ID == id {
-						f.Tasks = append(f.Tasks[:i], f.Tasks[i+1:]...)
-						return nil
-					}
-				}
-				return fmt.Errorf("no task #%d on the Board", id)
-			})
+			return m, m.deleteTask(id, box)
 		})
 		return m, nil, true
 	}
 	return m, nil, false
+}
+
+// deleteTask takes task id off the Board, its box deleted first ("" for
+// a task whose box is gone already, or that never had one): a task off
+// the Board must not leave its box behind. A box that couldn't be
+// deleted keeps its task, to try again.
+func (m *tuiModel) deleteTask(id int, box string) tea.Cmd {
+	name := "#" + strconv.Itoa(id)
+	m.pending[name] = "delete"
+	c := m.c
+	return tea.Batch(func() tea.Msg {
+		if box != "" {
+			if err := c.Destroy(box); err != nil {
+				return tuiActionMsg{name: name, verb: "delete", relist: "board",
+					err: fmt.Errorf("%s: %v; the task stays", box, err)}
+			}
+		}
+		err := board.Update(boardPath(), func(f *board.File) error {
+			for i, t := range f.Tasks {
+				if t.ID == id {
+					f.Tasks = append(f.Tasks[:i], f.Tasks[i+1:]...)
+					return nil
+				}
+			}
+			return fmt.Errorf("no task #%d on the Board", id)
+		})
+		var result string
+		if box != "" && err == nil {
+			result = fmt.Sprintf("deleted %s and %s", name, box)
+		}
+		return tuiActionMsg{name: name, verb: "delete", relist: "board", err: err, result: result}
+	}, m.spinIfBusy())
 }
 
 // boardAct changes the file in the background, flashing that it did

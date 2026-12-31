@@ -25,10 +25,11 @@ import (
 // that records the calls the tui makes, so the tests check the tui
 // drives the provider exactly as the subcommands would.
 type tuiFakeProvider struct {
-	vms     []cloud.Vm // what List returns (a stopped one among them)
-	paused  []cloud.Vm // what ListPaused returns
-	listErr error      // what List fails with, when set
-	calls   []string
+	vms        []cloud.Vm // what List returns (a stopped one among them)
+	paused     []cloud.Vm // what ListPaused returns
+	listErr    error      // what List fails with, when set
+	destroyErr error      // what Destroy fails with, when set
+	calls      []string
 }
 
 func (f *tuiFakeProvider) Deploy(v cloud.Vm) (cloud.Vm, error) {
@@ -37,7 +38,7 @@ func (f *tuiFakeProvider) Deploy(v cloud.Vm) (cloud.Vm, error) {
 }
 func (f *tuiFakeProvider) Destroy(v cloud.Vm) error {
 	f.calls = append(f.calls, "destroy "+v.Name)
-	return nil
+	return f.destroyErr
 }
 func (f *tuiFakeProvider) Pause(v cloud.Vm, hot bool) error {
 	f.calls = append(f.calls, "pause "+v.Name)
