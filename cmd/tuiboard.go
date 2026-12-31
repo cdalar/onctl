@@ -14,6 +14,7 @@ import (
 	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/harness"
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	"github.com/cdalar/onctl/pkg/run/vm"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -230,6 +231,11 @@ func (m *tuiModel) taskPending(t *board.Task) (doing, progress string, busy bool
 	}
 	if verb == "start" {
 		progress = m.progress[key]
+		// A start that waits for memory or disk isn't starting, and may
+		// wait for hours: the cell says so, and the progress says why.
+		if why, waits := strings.CutPrefix(progress, vm.RoomWait); waits {
+			doing, progress = "waiting for room", why
+		}
 	}
 	return doing, progress, true
 }
