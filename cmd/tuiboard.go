@@ -53,11 +53,11 @@ var boardView = &tableView{
 			}
 			colours := map[int]string{3: string(t.State)}
 			if t.PR != "" {
-				colours[6] = "pr"
+				colours[6] = prColour(t.PRState)
 			}
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, colours: colours, dim: t.State == board.Done, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
-				stateCell(t.State), orDash(m.agentWithProgress(t, agentCell(agent, colour))), orDash(t.Box), orDash(prLabel(t.PR)), orDash(taskHarness(t, unasked)),
+				stateCell(t.State), orDash(m.agentWithProgress(t, agentCell(agent, colour))), orDash(t.Box), orDash(prCell(t)), orDash(taskHarness(t, unasked)),
 			}})
 		}
 		return rows
@@ -67,7 +67,7 @@ var boardView = &tableView{
 // The Board is read by its marks and colours before its words: a mark
 // for where the task is, and one for what its agent is at. One mark, ▲,
 // is every agent that waits for you, whichever way.
-var stateIcons = map[board.State]string{board.Todo: "○", board.Doing: "◐", board.Done: "✔"}
+var stateIcons = map[board.State]string{board.Todo: "○", board.Active: "◐", board.Done: "✔"}
 
 const waitingIcon = "▲"
 
@@ -77,6 +77,27 @@ func stateCell(s board.State) string {
 		return icon + " " + string(s)
 	}
 	return string(s)
+}
+
+// prIcons mark what became of a task's pull request: still open, merged,
+// or closed without being merged.
+var prIcons = map[board.PRState]string{board.PROpen: "○", board.PRMerged: "✔", board.PRClosed: "✘"}
+
+// prCell is a task's PR cell: its state's mark, then #N; "" for none.
+func prCell(t *board.Task) string {
+	if icon := prIcons[t.PRState]; icon != "" && t.PR != "" {
+		return icon + " " + prLabel(t.PR)
+	}
+	return prLabel(t.PR)
+}
+
+// prColour is how prCell is coloured: GitHub's colours for the state,
+// blue while it isn't known.
+func prColour(s board.PRState) string {
+	if s == "" {
+		return "pr"
+	}
+	return "pr-" + string(s)
 }
 
 // agentCell is the AGENT cell for taskAgent's words and colour: a mark
@@ -127,7 +148,7 @@ func (m *tuiModel) boardTally() string {
 		}
 	}
 	var out string
-	for _, s := range []board.State{board.Todo, board.Doing, board.Done} {
+	for _, s := range []board.State{board.Todo, board.Active, board.Done} {
 		if counts[s] > 0 {
 			out += " " + k9s.state[string(s)].Render(fmt.Sprintf("%s %d", stateIcons[s], counts[s]))
 		}
@@ -146,7 +167,7 @@ func (m *tuiModel) boardTally() string {
 var boardFilters = map[string]string{
 	"0": "",
 	"1": string(board.Todo),
-	"2": string(board.Doing),
+	"2": string(board.Active),
 	"3": string(board.Done),
 	"4": boardWaiting,
 }
@@ -217,7 +238,7 @@ func (m *tuiModel) taskPending(t *board.Task) (doing, progress string, busy bool
 const boardProgressWidth = 40
 
 // taskAgent is t's AGENT cell and how it's coloured: what the box of a
-// task that is doing says of its agent, or of itself, in a word or two --
+// active task says of its agent, or of itself, in a word or two --
 // what enter then does is the header's and the help's to say. STATE is the
 // file's, and says nothing of the agent.
 func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
@@ -231,7 +252,7 @@ func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
 		}
 		return "", ""
 	}
-	if t.State != board.Doing || t.Box == "" || !m.loaded["runs"] {
+	if t.State != board.Active || t.Box == "" || !m.loaded["runs"] {
 		return "", ""
 	}
 	switch r := findRun(m.runs, t.Box); {
@@ -554,9 +575,10 @@ func howToOpen(box string, r *boxrun.Run, exists bool) taskOpening {
 }
 
 // openTask is enter on a task, once the boxes are listed (howToOpen): to
-// its agent where one is running, else it is started. A task with no box
-// asks first which image the new one is made from, where the provider
-// lists its images (r starts it without asking).
+// its agent where one is running, else it is started, behind the screen:
+// enter again goes to it once it is there. A task with no box asks first
+// which image the new one is made from, where the provider lists its
+// images (r starts it without asking).
 func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	r := findRun(m.runs, t.Box)
 	if r == nil && !m.loaded["runs"] {
@@ -568,7 +590,9 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	case openStart:
 		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(sessionArgs(t.Repo, t.Box, t.Task, t.Harness), taskArgs(t)...))
 	case openContinue:
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(continueArgs(t.Repo, t.Box), taskArgs(t)...))
+		// Behind the screen, as a new box is made: a box that doesn't
+		// answer would keep the terminal until ssh gives up on it.
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(append(continueArgs(t.Repo, t.Box, t.Harness), "--detach"), taskArgs(t)...))
 	}
 	if !box.ListsImages(cloudProvider) {
 		return m.startNewTask(t, "")
@@ -582,19 +606,36 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 
 // startTaskNow is r on a task: its agent started, with nothing asked and
 // without going to it. A new box is made from the default image; a paused
-// or stopped session is continued. One that is running is left alone.
+// or stopped session is continued. One that is running is left alone. A
+// done task with a box is active again (reopenTask), which keeps the box.
 func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 	r := findRun(m.runs, t.Box)
 	if r == nil && !m.loaded["runs"] {
 		return m, tea.Batch(m.list("runs"), m.say("listing the agents' boxes first: r again in a moment"))
 	}
-	switch howToOpen(t.Box, r, m.vm(t.Box) != nil) {
+	how := howToOpen(t.Box, r, m.vm(t.Box) != nil)
+	reopened := t.State == board.Done && how != openNewBox
+	if reopened {
+		if _, going := m.pending[t.Box]; going {
+			return m, m.say("%s is being deleted: r again once it's gone", t.Box)
+		}
+		if err := reopenTask(&t); err != nil {
+			return m, m.fail("#%d: %v", t.ID, err)
+		}
+		if mt := m.boardTask(strconv.Itoa(t.ID)); mt != nil {
+			mt.Reopen(t.Reopened) // until the file is read again
+		}
+	}
+	switch how {
 	case openAttach:
+		if reopened {
+			return m, m.say("#%d is active again, %s stays: enter goes to it", t.ID, t.Box)
+		}
 		return m, m.say("#%d's agent is running already: enter goes to it", t.ID)
 	case openStart:
 		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(sessionArgs(t.Repo, t.Box, t.Task, t.Harness), taskArgs(t)...))
 	case openContinue:
-		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(append(continueArgs(t.Repo, t.Box), "--detach"), taskArgs(t)...))
+		return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), t.Box, append(append(continueArgs(t.Repo, t.Box, t.Harness), "--detach"), taskArgs(t)...))
 	}
 	return m.startNewTask(t, "")
 }
@@ -626,7 +667,7 @@ func (m tuiModel) startNewTaskTold(t board.Task, image, told string, extra ...st
 		return m, m.fail("#%d: %v", t.ID, err)
 	}
 	if mt := m.boardTask(strconv.Itoa(t.ID)); mt != nil {
-		mt.State, mt.Box = board.Doing, box // until the file is read again
+		mt.State, mt.Box = board.Active, box // until the file is read again
 	}
 	args := sessionArgs(t.Repo, box, t.Task, t.Harness, append(imageArgs(image), extra...)...)
 	// The box it was on is gone and its conversation is kept: the new box
@@ -724,18 +765,24 @@ func sessionArgs(repo, box, first, rules string, extra ...string) []string {
 	if strings.TrimSpace(first) != "" {
 		args = append(args, "--prompt", first+boxrun.PRInstructionFor(repo))
 	}
-	settings := tuiAgentArgs()
-	set := slices.Index(settings, "--harness")
-	switch {
-	case rules != "":
-		if set >= 0 {
-			settings = slices.Delete(settings, set, set+2)
-		}
-		args = append(args, "--harness", rules)
-	case strings.TrimSpace(first) != "" && set < 0 && !hasDefaultHarness():
+	settings := agentArgsUnder(rules)
+	if strings.TrimSpace(first) != "" && !slices.Contains(settings, "--harness") && !hasDefaultHarness() {
 		args = append(args, "--harness", harness.PROnly)
 	}
 	return append(args, settings...)
+}
+
+// agentArgsUnder is tuiAgentArgs with a task's own harness, rules, in
+// place of Settings'; "" leaves Settings'.
+func agentArgsUnder(rules string) []string {
+	args := tuiAgentArgs()
+	if rules == "" {
+		return args
+	}
+	if set := slices.Index(args, "--harness"); set >= 0 {
+		args = slices.Delete(args, set, set+2)
+	}
+	return append(args, "--harness", rules)
 }
 
 // unaskedHarness is the harness a task without one of its own gets, as
@@ -781,9 +828,11 @@ func hasDefaultHarness() bool {
 }
 
 // continueArgs is the `onctl agent` command line that carries on with the
-// session on box, in the multiplexer the box has it in.
-func continueArgs(repo, box string) []string {
-	return append(tuiChildArgs("agent", "--repo", repo, "--box", box, "--continue"), tuiAgentArgs()...)
+// session on box, in the multiplexer the box has it in. rules is the
+// task's own harness: it is put on the box again as the session is
+// continued, so without it Settings' would take its place.
+func continueArgs(repo, box, rules string) []string {
+	return append(tuiChildArgs("agent", "--repo", repo, "--box", box, "--continue"), agentArgsUnder(rules)...)
 }
 
 // prNumber finds the number in a pull request's URL: GitHub's .../pull/N,

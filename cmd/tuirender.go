@@ -63,11 +63,15 @@ var k9s = struct {
 		"working": lipgloss.NewStyle().Foreground(lipgloss.Color("46")),
 		"blocked": lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Bold(true),
 		// a task's state on the Board: white to do, blue under way, a
-		// quiet green once done; and the pull request it has.
-		"todo":  lipgloss.NewStyle().Foreground(lipgloss.Color("255")),
-		"doing": lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true),
-		"done":  lipgloss.NewStyle().Foreground(lipgloss.Color("71")),
-		"pr":    lipgloss.NewStyle().Foreground(lipgloss.Color("39")),
+		// quiet green once done; and the pull request it has: green open,
+		// purple merged, red closed, blue until GitHub said which.
+		"todo":      lipgloss.NewStyle().Foreground(lipgloss.Color("255")),
+		"active":    lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true),
+		"done":      lipgloss.NewStyle().Foreground(lipgloss.Color("71")),
+		"pr":        lipgloss.NewStyle().Foreground(lipgloss.Color("39")),
+		"pr-open":   lipgloss.NewStyle().Foreground(lipgloss.Color("46")),
+		"pr-merged": lipgloss.NewStyle().Foreground(lipgloss.Color("141")),
+		"pr-closed": lipgloss.NewStyle().Foreground(lipgloss.Color("203")),
 	},
 }
 
@@ -359,6 +363,9 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	if t.view == boardView && m.boardOnly != "" {
 		title += k9s.title.Render("<" + m.boardOnly + ">")
 	}
+	if t.view == vmsView && m.vmOnly != "" {
+		title += k9s.title.Render("<" + m.vmOnly + ">")
+	}
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
 	}
@@ -387,6 +394,8 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			msg = "No rows match the filter."
 		} else if t.view == boardView && m.boardOnly != "" && len(m.tasks) > 0 {
 			msg = fmt.Sprintf("No %s tasks. 0 shows them all.", m.boardOnly)
+		} else if t.view == vmsView && m.vmOnly != "" && len(m.vms) > 0 {
+			msg = fmt.Sprintf("No %s VMs. 0 shows them all.", m.vmOnly)
 		}
 		return title, []string{"", " " + k9s.dim.Render(msg)}
 	}

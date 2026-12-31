@@ -42,8 +42,8 @@ func keepConversation(t *testing.T, box, id string) {
 func TestTUIBoardCarriesOnWithASavedConversation(t *testing.T) {
 	useOnctlHome(t)
 	path := seedBoard(t,
-		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "r-old-1a2b"},
-		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-lost-3c4d"},
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Active, Box: "r-old-1a2b"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Active, Box: "r-lost-3c4d"},
 	)
 	keepConversation(t, "r-old-1a2b", "11111111-aaaa")
 	withCloudProvider(t, "hetzner")
@@ -190,7 +190,7 @@ func TestTUIBoardHarnessOnAStartedTaskMovesIt(t *testing.T) {
 		keepConversation(t, box, "11111111-aaaa")
 		return "/root/r: 1 commit(s) on fix not pushed", nil
 	}
-	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "web"})
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Active, Box: "web"})
 	withRuns(t, boxrun.Run{Box: "web", Repo: "o/r", Status: "done"})
 	m := openBoard(t)
 	f := m.c.Provider().(*tuiFakeProvider)
@@ -238,7 +238,7 @@ func TestTUIBoardHarnessKeepsABoxItCantCarryOnFrom(t *testing.T) {
 	prevCheck := checkTaskBox
 	t.Cleanup(func() { checkTaskBox = prevCheck })
 	checkTaskBox = func(box, repo string) (string, error) { return "", nil } // an OpenCode box: nothing to copy
-	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "web"})
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Active, Box: "web"})
 	withRuns(t, boxrun.Run{Box: "web", Repo: "o/r", Status: "done"})
 	m := openBoard(t)
 
@@ -246,6 +246,6 @@ func TestTUIBoardHarnessKeepsABoxItCantCarryOnFrom(t *testing.T) {
 	require.NotNil(t, m.dialog)
 	assert.True(t, m.dialog.alert, "an error to read, not a question")
 	assert.Contains(t, m.flash, "conversation couldn't be kept")
-	assert.Equal(t, board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "web"}, *loadTasks(t, path)[0])
+	assert.Equal(t, board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Active, Box: "web"}, *loadTasks(t, path)[0])
 	assert.NotContains(t, m.c.Provider().(*tuiFakeProvider).calls, "destroy web")
 }

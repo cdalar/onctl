@@ -83,6 +83,10 @@ Settings can have an `fc` host restart its dead VMs whenever it boots.
 
 ![Filtering the VMs view](/img/tui/filter.png)
 
+On `:vms` the number keys filter by state: `1` lists only the running VMs,
+`2` the paused ones, `3` the dead ones. `0`, the same number again or `esc`
+lists them all. The title says which state is showing.
+
 ## AI sessions and other VMs
 
 `:vms` lists the VMs `onctl agent` ran on under **AI SESSIONS**, and the rest,
@@ -91,7 +95,7 @@ moves to AI SESSIONS once you run an agent on it (`a`). With no AI sessions
 the list has no headings.
 
 The sessions are hidden at first: their heading says how many there are, and
-`x` shows them, or hides them again. `/` finds them either way.
+`x` shows them, or hides them again. `/` and `1`-`3` find them either way.
 
 On `boxes` the box's labels say which it is. On other providers it's the
 record `onctl agent` keeps on the machine it ran on (`~/.onctl/agents.json`),
@@ -111,6 +115,7 @@ With the cursor on a VM:
 | `ctrl-r` | restart it from its own disk (`onctl restart`, `fc` only): a dead VM at once, any other after asking |
 | `ctrl-d` | destroy it (`onctl destroy`), after asking |
 | `x` | show or hide the AI sessions |
+| `1` `2` `3` | list only the running, paused or dead VMs; `0` lists all |
 | `space` | select it and move to the next row; `space` again unselects it |
 
 With VMs selected (a `*` before the name, and the count in the title), `ctrl-d`
@@ -146,7 +151,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
 - `:board` is the tasks in `~/.onctl/board.json`, one row each, in the
   file's order, and nothing else (`onctl board` is the same file on the
   command line). A task is a repository and what to do there; STATE is the
-  task's, from the file: `todo` (no box yet), `doing` (a box is on it) or
+  task's, from the file: `todo` (no box yet), `active` (a box is on it) or
   `done`. A task gets done in one of three ways: its agent said so and
   ended its turn (it runs `~/.boxctl/bin/onctl-task-done` on the box when
   its harness tells it to: `pr-merge` once the pull request is merged,
@@ -154,7 +159,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   GitHub is merged and its agent has stopped, which the Board looks up once
   a minute while it is open; or you said so: `onctl board done`. AGENT is
   what the box of a task
-  that is doing says: `working`, `asking you` (a question, in the middle
+  that is active says: `working`, `asking you` (a question, in the middle
   of its work), `your turn` (its turn ended: read what it did, then
   answer it or mark the task done), `paused`, `stopped`, `not started`, `saved`, `box gone` or `unreachable`
   (the box is there but can't be asked). A task on its way to a box says
@@ -174,10 +179,14 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   nothing kept: `enter` starts it over. OpenCode's sessions aren't kept
   yet.
 
-  `enter` takes you to the task's agent. When its box is there, it
-  attaches; a paused box is resumed first, and an agent that has stopped is
-  started again on the same conversation. Only when the box is gone it starts a new one with the task as the agent's
-  first message, writes the box into the file, and attaches. Detach
+  `enter` takes you to the task's agent. When its agent is running, it
+  attaches. Otherwise it starts it, as `r` does, and you stay on the
+  Board: a paused box is resumed, an agent that has stopped is started
+  again on the same conversation, and only when the box is gone a new one
+  is made, with the task as the agent's first message, and written into
+  the file. The row says `starting` meanwhile, and `enter` again goes to
+  the agent once it is there. Nothing you start takes the screen while a
+  box is slow to answer. Detach
   (`ctrl-q` in herdr) and the agent keeps working; `enter` again comes
   back. A start that ends with no box puts the task back to `todo`, with
   why. `o` opens the pull request the agent opened:
@@ -200,10 +209,19 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   its box stays, for `:vms`. Nothing else starts on its own, and nothing
   is asked of GitHub but the pull request.
 
+  `r` on a done task that still has its box takes it up again: the task
+  is `active`, the box stays, and the conversation goes on (a paused or
+  stopped agent is started). A pull request merged before then, or the
+  agent's earlier word that it was done, doesn't mark it done again.
+  `enter` only looks: the task stays done and its box still goes.
+
+  So, to take a task further: `r` (or `enter`) keeps the conversation,
+  `ctrl-r` starts over without it.
+
   A done task's box isn't kept: 30 minutes after the task got done
   (`done` in the file is when) the Board deletes it, while the tui is
   open, its conversation copied here first. Until then the task's AGENT
-  says how long the box has left (`box goes in 12m`). A box whose agent
+  says how long the box has left (`rm in 12m`). A box whose agent
   is still at work waits. A task done before onctl kept the time counts
   from when the Board first sees it. `enter` on the task afterwards makes
   a new box that carries on with the conversation.
@@ -248,10 +266,13 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   run of `onctl`: it opens on rows again.
 
   The Board is made to be seen before it is read. Each state has a mark
-  and a colour: `○ todo`, `◐ doing` (blue), `✔ done` (green, the rest of
+  and a colour: `○ todo`, `◐ active` (blue), `✔ done` (green, the rest of
   the task greyed). So has the agent: `●` at work (green), `▲` waiting for
   you, whether it asks or its turn ended (yellow), `‖` paused or stopped,
-  `✘` gone or not started (red), `!` out of reach. A pull request is blue.
+  `✘` gone or not started (red), `!` out of reach. A pull request is marked for what
+  became of it: `○` open (green), `✔` merged (purple), `✘` closed without
+  being merged (red). It is blue with no mark while GitHub hasn't been
+  asked, as for one on Azure DevOps.
   The title tallies all the tasks by the same marks -- `Board[5] ○ 1 ◐ 3
   ✔ 1 ▲ 1` -- whatever a filter hides, and on the cards the border is the
   agent's colour, so the ones that wait for you stand out.
@@ -270,8 +291,8 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   isn't moved. The new box is made from the default image and size.
 
   The number keys list only some of the tasks: `1` those that are `todo`,
-  `2` `doing`, `3` `done`, and `4` those whose agent waits for you (`asking
-  you` or `your turn`). The table's title says which (`Board<doing>`). The
+  `2` `active`, `3` `done`, and `4` those whose agent waits for you (`asking
+  you` or `your turn`). The table's title says which (`Board<active>`). The
   same key again, `0` or `esc` lists them all; `/` narrows what is listed.
   It works in both layouts, and is for this run of `onctl`.
 

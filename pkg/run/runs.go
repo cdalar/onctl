@@ -27,7 +27,13 @@ const ProjectMarker = "/root/.boxctl/project"
 
 // PRInstruction is added to every task's description: making the PR
 // is the point of the run, and writing its title and body is Claude's to do.
-const PRInstruction = "\n\nWhen the task is done: commit your work on the current branch, push it to origin, and open a pull request with `gh pr create`, with a clear title and a body that says what changed and why. Then reply with the pull request's URL."
+// Where the task ends is the harness's to say (pr-merge goes on to merge),
+// so the message, which the agent would follow over its rules, must not
+// end it at the pull request.
+const PRInstruction = "\n\nWhen the task is done: commit your work on the current branch, push it to origin, and open a pull request with `gh pr create`, with a clear title and a body that says what changed and why." + afterPR + "Reply with the pull request's URL when you're finished."
+
+// afterPR hands what follows the pull request to the box's rules.
+const afterPR = " If your rules on this box say what comes next, such as waiting for its checks and merging it, carry on and do that: opening it doesn't end the task. "
 
 // PRInstructionFor is PRInstruction for repo: GitHub's, or for an Azure
 // DevOps repository, which has no gh, how to open the pull request over
@@ -38,7 +44,7 @@ func PRInstructionFor(repo string) string {
 		return PRInstruction
 	}
 	api := AzureDevOpsAPI(repo)
-	return "\n\nWhen the task is done: commit your work on the current branch and push it to origin. Then open a pull request with Azure DevOps' REST API (there is no gh for it; curl on this box sends the login already): get the default branch with `curl -fsS '" + api + "?api-version=7.0'` (its defaultBranch), then POST to '" + api + "/pullrequests?api-version=7.0' with Content-Type: application/json and a body of sourceRefName (refs/heads/<your branch>), targetRefName (the default branch), title, and description (what changed and why, at most 4000 characters). Then reply with the pull request's URL: " + repo + "/pullrequest/<the pullRequestId in the answer>."
+	return "\n\nWhen the task is done: commit your work on the current branch and push it to origin. Then open a pull request with Azure DevOps' REST API (there is no gh for it; curl on this box sends the login already): get the default branch with `curl -fsS '" + api + "?api-version=7.0'` (its defaultBranch), then POST to '" + api + "/pullrequests?api-version=7.0' with Content-Type: application/json and a body of sourceRefName (refs/heads/<your branch>), targetRefName (the default branch), title, and description (what changed and why, at most 4000 characters)." + afterPR + "Reply with the pull request's URL when you're finished: " + repo + "/pullrequest/<the pullRequestId in the answer>."
 }
 
 // Run is a run: a box with a Claude project on it, as the list shows
@@ -51,6 +57,8 @@ type Run struct {
 	Branches []string
 	// TaskDone: the agent said its task is finished (TaskDoneBin).
 	TaskDone bool
+	// TaskDoneAt is when it said so, by the box's clock.
+	TaskDoneAt time.Time
 	// Title is what the agent's session is about, in the agent's own
 	// words; "" when it has none yet.
 	Title string
@@ -179,6 +187,7 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		s.Activity = agentActivity(kv["agent"])
 		s.Title = sessionTitle(kv["title"])
 		s.TaskDone = kv["taskdone"] != ""
+		s.TaskDoneAt, _ = time.Parse(time.RFC3339, kv["taskdone"])
 		if b := strings.Trim(kv["branches"], ","); b != "" {
 			s.Branches = strings.Split(b, ",")
 		}

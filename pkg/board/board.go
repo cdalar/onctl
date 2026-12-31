@@ -17,28 +17,42 @@ import (
 type State string
 
 const (
-	Todo  State = "todo"  // no box yet
-	Doing State = "doing" // a box is on it
-	Done  State = "done"  // finished, kept for the record
+	Todo   State = "todo"   // no box yet
+	Active State = "active" // a box is on it
+	Done   State = "done"   // finished, kept for the record
+)
+
+// PRState is what became of a task's pull request.
+type PRState string
+
+const (
+	PROpen   PRState = "open"
+	PRMerged PRState = "merged"
+	PRClosed PRState = "closed" // without being merged
 )
 
 // Anthropic is a task's LLM that is Anthropic's API, not a server of
 // your own.
 const Anthropic = "anthropic"
 
-// working is what Doing was called in the file before: the word is the
-// agent's now (what it is doing), not the task's.
-const working State = "working"
+// doing and working are what Active was called in the file before: a
+// file written then still says one of them.
+const (
+	doing   State = "doing"
+	working State = "working"
+)
 
 // Task is one row of the Board.
 type Task struct {
-	ID      int    `json:"id"`
-	Repo    string `json:"repo"`
-	Task    string `json:"task"`
-	State   State  `json:"state"`
-	Box     string `json:"box,omitempty"`
-	PR      string `json:"pr,omitempty"`    // the pull request's URL, once the agent opened one
-	Session string `json:"title,omitempty"` // what the agent's session is about, as the agent titles it
+	ID    int    `json:"id"`
+	Repo  string `json:"repo"`
+	Task  string `json:"task"`
+	State State  `json:"state"`
+	Box   string `json:"box,omitempty"`
+	PR    string `json:"pr,omitempty"` // the pull request's URL, once the agent opened one
+	// PRState is how GitHub last had PR; "" when it wasn't asked.
+	PRState PRState `json:"pr_state,omitempty"`
+	Session string  `json:"title,omitempty"` // what the agent's session is about, as the agent titles it
 	// Harness is the rules the task's agent gets, as --harness takes
 	// them (a name, a directory, none); "" leaves it to Settings.
 	Harness string `json:"harness,omitempty"`
@@ -54,10 +68,17 @@ type Task struct {
 	// box is deleted some time after (the tui's Board), so this is when
 	// that time starts to run. Update clears it on a task opened again.
 	Done time.Time `json:"done,omitzero"`
+	// Reopened is when a done task was last taken up again on its box: a
+	// pull request merged before then, or the agent's word from before
+	// then, doesn't make it done again.
+	Reopened time.Time `json:"reopened,omitzero"`
 }
 
 // Finish marks t done, at now.
 func (t *Task) Finish(now time.Time) { t.State, t.Done = Done, now }
+
+// Reopen makes a done t active again, at now.
+func (t *Task) Reopen(now time.Time) { t.State, t.Done, t.Reopened = Active, time.Time{}, now }
 
 // Title is the session's title once the agent gave one: what the work
 // became. Until then, the task's first line.
@@ -111,8 +132,8 @@ func Load(path string) (*File, error) {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 	for _, t := range f.Tasks {
-		if t.State == working {
-			t.State = Doing
+		if t.State == doing || t.State == working {
+			t.State = Active
 		}
 	}
 	return &f, nil
@@ -160,6 +181,9 @@ func Update(path string, fn func(f *File) error) error {
 	for _, t := range f.Tasks {
 		if t.State != Done {
 			t.Done = time.Time{} // opened again: not done since anything
+		}
+		if t.PR == "" {
+			t.PRState = "" // it went with its pull request
 		}
 	}
 	data, err := json.MarshalIndent(f, "", "  ")

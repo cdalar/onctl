@@ -22,7 +22,7 @@ func TestTUIBoardDescribe(t *testing.T) {
 	long := "fix the bug in the parser that drops the last line of a file without a newline at its end\n\nIt shows on `onctl board ls`.\nSee #12."
 	done := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	seedBoard(t,
-		&board.Task{ID: 1, Repo: "o/r", Task: long, State: board.Doing, Box: "r-work", PR: "https://github.com/o/r/pull/7", Harness: "strict", Model: "claude-fable-5-1", Created: done.Add(-time.Hour)},
+		&board.Task{ID: 1, Repo: "o/r", Task: long, State: board.Active, Box: "r-work", PR: "https://github.com/o/r/pull/7", Harness: "strict", Model: "claude-fable-5-1", Created: done.Add(-time.Hour)},
 		&board.Task{ID: 2, Repo: "o/r", Task: "not started", State: board.Todo},
 		&board.Task{ID: 3, Repo: "o/r", Task: "", State: board.Done, Box: "r-gone", Done: done},
 	)
@@ -40,7 +40,7 @@ func TestTUIBoardDescribe(t *testing.T) {
 	assert.Equal(t, "#1", top.title)
 	text := strings.Join(top.lines, "\n")
 	assert.Contains(t, text, "Repo:     o/r")
-	assert.Contains(t, text, "State:    ◐ doing")
+	assert.Contains(t, text, "State:    ◐ active")
 	assert.Contains(t, text, "Agent:    ● working · editing")
 	assert.Contains(t, text, "Box:      r-work")
 	assert.Contains(t, text, "PR:       https://github.com/o/r/pull/7", "the whole URL, not the row's label")

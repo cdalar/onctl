@@ -33,7 +33,7 @@ func TestTUIBoardDeletesADoneTasksBox(t *testing.T) {
 		&board.Task{ID: 3, Repo: "o/r", Task: "done, agent still at it", State: board.Done, Box: "booting", Done: now.Add(-31 * time.Minute)},
 		&board.Task{ID: 4, Repo: "o/r", Task: "done before the time was kept", State: board.Done, Box: "powered-off"},
 		&board.Task{ID: 5, Repo: "o/r", Task: "done, box gone", State: board.Done, Box: "gone", Done: now.Add(-31 * time.Minute)},
-		&board.Task{ID: 6, Repo: "o/r", Task: "doing", State: board.Doing, Box: "old-paused"},
+		&board.Task{ID: 6, Repo: "o/r", Task: "doing", State: board.Active, Box: "old-paused"},
 	)
 	withRuns(t,
 		boxrun.Run{Box: "web", Status: "done"},
@@ -44,8 +44,8 @@ func TestTUIBoardDeletesADoneTasksBox(t *testing.T) {
 	assert.Equal(t, []string{"destroy web"}, f.calls, "the one done for long enough, whose agent has stopped")
 	assert.Contains(t, m.flash, "deleted web: #1 has been done for 30 minutes")
 	assert.Contains(t, m.flash, "l shows it")
-	assert.Equal(t, "box goes in 25m", m.rows()[1].cells[4], "#2's box: how long it has left")
-	assert.Equal(t, "box goes in 30m", m.rows()[3].cells[4], "#4's: from now")
+	assert.Equal(t, "rm in 25m", m.rows()[1].cells[4], "#2's box: how long it has left")
+	assert.Equal(t, "rm in 30m", m.rows()[3].cells[4], "#4's: from now")
 	assert.Equal(t, "-", m.rows()[4].cells[4], "#5's box is gone: nothing to say")
 
 	tasks := loadTasks(t, path)
@@ -63,7 +63,7 @@ func TestTUIBoardDeletesADoneTasksBox(t *testing.T) {
 // agent's word, a merged pull request, or onctl board done.
 func TestTUIBoardDoneTimeIsWritten(t *testing.T) {
 	path := seedBoard(t,
-		&board.Task{ID: 1, Repo: "o/r", Task: "said done", State: board.Doing, Box: "r-a"},
+		&board.Task{ID: 1, Repo: "o/r", Task: "said done", State: board.Active, Box: "r-a"},
 	)
 	m := openBoard(t)
 	next, more := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "r-a", Status: "done", TaskDone: true}}})
@@ -91,7 +91,7 @@ func TestTUIBoardLeavesDoneBoxesToTheWatch(t *testing.T) {
 // A tui.Cmd that has nothing to do is nil, so a Board with nothing
 // done costs nothing on each poll.
 func TestDeleteDoneBoxesIdle(t *testing.T) {
-	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "x", State: board.Doing, Box: "web"})
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "x", State: board.Active, Box: "web"})
 	m := openBoard(t)
 	var cmd tea.Cmd = m.deleteDoneBoxes()
 	assert.Nil(t, cmd)
@@ -99,8 +99,8 @@ func TestDeleteDoneBoxesIdle(t *testing.T) {
 
 func TestDoneBoxWord(t *testing.T) {
 	now := time.Date(2026, 12, 30, 18, 0, 0, 0, time.UTC)
-	assert.Equal(t, "box goes in 30m", doneBoxWord(time.Time{}, now), "no time kept: from now")
-	assert.Equal(t, "box goes in 18m", doneBoxWord(now.Add(-12*time.Minute), now))
-	assert.Equal(t, "box goes in 1m", doneBoxWord(now.Add(-29*time.Minute-30*time.Second), now), "rounded up: it isn't gone yet")
+	assert.Equal(t, "rm in 30m", doneBoxWord(time.Time{}, now), "no time kept: from now")
+	assert.Equal(t, "rm in 18m", doneBoxWord(now.Add(-12*time.Minute), now))
+	assert.Equal(t, "rm in 1m", doneBoxWord(now.Add(-29*time.Minute-30*time.Second), now), "rounded up: it isn't gone yet")
 	assert.Equal(t, "box going", doneBoxWord(now.Add(-31*time.Minute), now))
 }

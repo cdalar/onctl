@@ -153,11 +153,43 @@ func TestTUIRowsOrderAndFilter(t *testing.T) {
 		}
 	}
 	m.filter.SetValue("")
-	for _, key := range []string{"N", "A", "C", "0", "1", "2"} {
+	for _, key := range []string{"N", "A", "C", "0"} {
 		m, _ = press(t, m, key)
 		if got, want := keys(m.rows()), "booting db web powered-off old-paused"; got != want {
 			t.Errorf("after %s: rows = %q, want the fixed order %q", key, got, want)
 		}
+	}
+}
+
+// 1-3 list only the VMs in one state, so the paused ones or the dead ones
+// are found without reading the table. The hidden sessions are looked
+// through too: a paused one still costs, and mustn't look like it isn't.
+func TestTUIVMsStateFilter(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := tuiFixture()
+	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
+	m := listed(t, f, 140, 40)
+	all := keys(m.rows())
+	for key, want := range map[string]string{
+		"1": "g:AI SESSIONS db g:OTHER VMS booting web",
+		"2": "g:OTHER VMS powered-off old-paused",
+		"3": "",
+	} {
+		one, _ := press(t, m, key)
+		if got := keys(one.rows()); got != want {
+			t.Errorf("%s: rows = %q, want %q", key, got, want)
+		}
+		for _, back := range []string{key, "0", "esc"} {
+			two, _ := press(t, one, back)
+			if got := keys(two.rows()); got != all || two.top().view != vmsView {
+				t.Errorf("%s then %s: rows = %q, want %q", key, back, got, all)
+			}
+		}
+	}
+
+	m, _ = press(t, m, "3")
+	if v := m.View(); !strings.Contains(v, "VMs<dead>[0]") || !strings.Contains(v, "No dead VMs. 0 shows them all.") {
+		t.Errorf("view:\n%s", v)
 	}
 }
 

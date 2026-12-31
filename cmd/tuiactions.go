@@ -330,6 +330,8 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.filter.SetValue("")
 		case t.view == vmsView && len(m.markedVMs()) > 0:
 			clear(m.marked)
+		case t.view == vmsView && m.vmOnly != "":
+			m.vmOnly = ""
 		case len(m.pages) > 1:
 			m.pop()
 		}
@@ -363,6 +365,13 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if t.view == vmsView {
+		if only, ok := vmFilters[key]; ok {
+			if only == m.vmOnly {
+				only = "" // the same key again: all of them
+			}
+			m.vmOnly = only
+			return m, nil
+		}
 		switch key {
 		case "n":
 			return m.openCreate("", "")
@@ -593,12 +602,12 @@ func (m *tuiModel) pushHelp() {
 	if v == boardView {
 		lines = append(lines, "", "Board",
 			"  The tasks in ~/.onctl/board.json (`onctl board`), one row each, and nothing else. STATE is the task's,",
-			"  from the file: todo (no box yet), doing (a box is on it), done (onctl board done). AGENT is what the",
-			"  box of a task that is doing says: working, asking you (a question, in the middle of its work), your",
+			"  from the file: todo (no box yet), active (a box is on it), done (onctl board done). AGENT is what the",
+			"  box of an active task says: working, asking you (a question, in the middle of its work), your",
 			"  turn (its turn ended: read, and answer or mark the task done), paused or stopped (enter continues),",
 			"  not started (enter starts it), saved (the box is gone, its conversation is kept on this machine:",
 			"  enter carries on with it on a new box), box gone (nothing kept: enter starts over) or unreachable.",
-			"  A done task's AGENT says how long its box has left: box goes in 12m. The Board deletes the box 30",
+			"  A done task's AGENT says how long its box has left: rm in 12m. The Board deletes the box 30",
 			"  minutes after the task got done, while the tui is open; its conversation is kept here first.",
 			"  d shows a task's details: the whole of its text, with its repo, state, agent, box, pull request,",
 			"  harness, what it was started with and when it was added; esc comes back. It follows the Board.",
@@ -609,7 +618,8 @@ func (m *tuiModel) pushHelp() {
 			"  detaches; the agent keeps working). On a task with no box it asks which image the new box is",
 			"  made from -- the default is Settings' Default image -- and starts the agent on it, with the task",
 			"  as its first message; you are not attached. r starts a task's agent at once, asking nothing, on",
-			"  the default image. ctrl-r starts a task again from the beginning, on a new box: a form asks",
+			"  the default image. On a done task that still has its box, r makes it active again: the box",
+			"  stays and the conversation goes on; enter only looks, and the box still goes. ctrl-r starts a task again from the beginning, on a new box: a form asks",
 			"  for its agent, LLM (empty: Anthropic), model, and the box's size and image, filled in with",
 			"  Settings'; enter restarts. The agent, LLM and model are the task's own from then on, whatever",
 			"  Settings say later; the box it was on stays, for :vms. n adds a task: pick its repo from the list, then type it, or",
@@ -622,10 +632,10 @@ func (m *tuiModel) pushHelp() {
 			"  refresh, and a desktop notification goes out when an agent starts waiting.",
 			"  v shows the tasks as cards, one each, with the whole title, the task's text, and its repo, pull",
 			"  request, box and harness; v again brings the rows back. On the cards the arrows move across too.",
-			"  Each state has a mark and a colour: ○ todo, ◐ doing, ✔ done (greyed). So has the agent: ● at work",
+			"  Each state has a mark and a colour: ○ todo, ◐ active, ✔ done (greyed). So has the agent: ● at work",
 			"  (green), ▲ waiting for you (yellow), ‖ paused or stopped, ✘ gone or not started (red), ! out of",
 			"  reach. The title tallies the tasks by the same marks. A card's border is its agent's colour.",
-			"  1, 2 and 3 list only the tasks that are todo, doing or done; 4 only those whose agent waits for",
+			"  1, 2 and 3 list only the tasks that are todo, active or done; 4 only those whose agent waits for",
 			"  you (asking you, your turn). The same key again, 0 or esc lists them all. / narrows what is listed.")
 	}
 	if v == settingsView {
@@ -643,6 +653,8 @@ func (m *tuiModel) pushHelp() {
 		lines = append(lines, "", "VMs",
 			"  The VMs `onctl agent` ran on are under AI SESSIONS, the rest under OTHER VMS (no headings without sessions).",
 			"  The sessions are hidden, only counted, until x shows them (x again hides them); / finds them either way.",
+			"  1 lists only the running VMs, 2 the paused, 3 the dead; 0, the same number again or esc lists them all.",
+			"  A number finds the hidden sessions too.",
 			"  Running first, newest first. enter and s run `onctl ssh <vm>`; d describes the VM;",
 			"  a runs `onctl agent --box <vm>` (a coding agent on the VM, with this directory's project;",
 			"  on an AI session, with --continue: back to its conversation, the box resumed if it's paused);",

@@ -32,7 +32,7 @@ func doneBoxWord(since, now time.Time) string {
 	if left <= 0 {
 		return "box going"
 	}
-	return fmt.Sprintf("box goes in %dm", int((left+time.Minute-1)/time.Minute))
+	return fmt.Sprintf("rm in %dm", int((left+time.Minute-1)/time.Minute))
 }
 
 // deleteDoneBoxes deletes the box of each task that has been done for

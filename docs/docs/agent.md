@@ -96,7 +96,7 @@ whatever the project: a task names its repository. Nothing of it is read from
 or written to GitHub or Azure DevOps. `onctl board start <id>` (or `r` on a
 todo task in the tui's Board; `enter` asks for the box's image first) starts the task's agent on a new box, with the
 task as its first message, and leaves it working. `onctl board open <id>` (or
-`enter` on a task that is doing) attaches to it.
+`enter` on a task that is active) attaches to it.
 
 ```bash
 onctl board                                        # the tasks
@@ -106,6 +106,9 @@ onctl board open 3                                 # attach (started first if ne
 onctl board restart 3                              # from the beginning, on a new box
 onctl board done 3
 ```
+
+`onctl board start <id>` (or `r`) on a done task whose box is still there
+makes it `active` again, which keeps the box, with its conversation.
 
 `onctl board restart <id>` (or `ctrl-r` on the task in the tui's Board, which
 asks the same in a form) starts a task again from the beginning: a new box,
@@ -356,7 +359,7 @@ to. What differs is how it starts.
 |---|---|
 | `onctl agent --repo owner/name` | a session starts with no first message, and you are attached |
 | `onctl board start 3`, or `r` on a todo task in the tui's Board (`enter` asks for the image first) | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
-| `onctl board open 3`, or `enter` on a task that is doing | you are attached to it |
+| `onctl board open 3`, or `enter` on a task that is active | you are attached to it |
 
 ```bash
 onctl board add --repo owner/name "fix the flaky auth test"
@@ -520,7 +523,9 @@ takes it on the command line. The Board's `HARNESS` column shows which harness
 each task's agent works under: the task's own, else Settings' or the one it
 falls back to. It is only there while the tasks shown differ in it; the cards
 (`v`) and `onctl board ls` say every task's. With `pr-merge` the agent merges
-its own pull request once the checks pass:
+its own pull request once the checks pass. The task's first message asks for a
+pull request and leaves what comes after it to the harness, and a continued
+session keeps the task's harness:
 
 ```bash
 onctl board add --repo owner/name --harness pr-merge "bump the linter"
@@ -679,6 +684,11 @@ it is `small`, `medium` or `large`; on a cloud it is a VM type (`onctl sizes`
 lists them). Unset, a new agent's box is `medium` on `boxes`, 2 vCPUs and
 8 GiB (`2vcpu-8192mb`) on `fc`, `ch` and `ac`, and the cloud's own default
 elsewhere. `--size` beats it, and boxes that exist keep their size.
+
+On `fc` a new agent's box also gets at least 16 GiB of disk, whatever size
+it is: its image's is 4 GiB for the published agent images. The disk is
+sparse, so it costs the host only what the box writes. `fc.rootfsSizeMib`
+in `onctl.yaml` sets another size, smaller ones too.
 
 The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.
 

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -287,6 +288,12 @@ type (
 		err    error
 		stderr string
 	}
+	tuiAttachMsg struct { // the ssh that attaches to a box's agent is ready, or the box didn't answer (attachRun)
+		box  string
+		cmd  *exec.Cmd
+		done func()
+		err  error
+	}
 	tuiClaudeDoneMsg struct { // `onctl agent --repo` for a task of the Board ended
 		repo   string
 		box    string // the box it ran on; "" for the repo's own
@@ -412,11 +419,14 @@ type tuiModel struct {
 	create      *tuiCreateForm
 	restartForm *tuiRestartForm   // the Board's restart form (tuiboardrestart.go)
 	pending     map[string]string // VM -> verb in flight
+	attaching   string            // the box whose agent is being gone to, "" for none (attachRun)
 	progress    map[string]string // of pending[...], the last line of what a start has got to (taskPending)
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
 	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
+	vmOnly      string            // :vms lists only the VMs in this state (0-3, vmFilters); "" for all
 	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
 	prChecked   map[int]time.Time // of tasks, when GitHub was last asked for its pull request (tuiboardpr.go)
+	prRechecked map[int]time.Time // and, of those with no box, for the one they have
 	doneDeleted map[string]bool   // the boxes of done tasks deleted this run, or tried (tuiboarddone.go)
 	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
 	spin        bspinner.Model
@@ -878,6 +888,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.verb == "create" {
 			// To :vms, wherever it was asked from, on the new VM.
 			list := m.openView(vmsView)
+			m.vmOnly = "" // a filter on another state would hide it
 			m.top().selected = msg.name
 			return m, tea.Batch(m.say("created %s", what), list, m.refresh())
 		}
@@ -912,6 +923,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.say("claude on %s ended (%s is kept)", msg.repo, msg.box), m.refresh())
 		}
 		return m, tea.Batch(m.say("claude on %s ended", msg.repo), m.refresh())
+
+	case tuiAttachMsg:
+		return m.gotAttach(msg)
 
 	case tuiHarnessCheckMsg:
 		return m.askMoveTask(msg)
