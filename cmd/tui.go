@@ -617,8 +617,8 @@ func (m *tuiModel) refresh() tea.Cmd {
 	}
 	m.hostProblems = hostProblems() // a few stats: the notice goes once they're fixed
 	var boardCmd tea.Cmd
-	if t := m.top(); t.kind == pageTable && t.view == boardView {
-		boardCmd = m.listTasks() // a file: cheap to read on every tick
+	if t := m.top(); t.kind == pageTable && (t.view == boardView || t.view == vmsView) {
+		boardCmd = m.listTasks() // a file: cheap to read on every tick; :vms shows each VM's task
 	} else if t.kind == pageTable && t.view == capacityView {
 		boardCmd = m.list("capacity") // load, memory and boxes move
 	}
