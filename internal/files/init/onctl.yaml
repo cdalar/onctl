@@ -46,6 +46,7 @@ actions:
 #   name: claude-code               # or opencode (--agent, ONCTL_AGENT)
 #   llmBaseURL: http://host:8080    # your LLM server, in place of Anthropic's API (--llm-base-url, ONCTL_LLM_BASE_URL)
 #   llmModel: qwen3-coder           # one of the server's models (--llm-model, ONCTL_LLM_MODEL)
+#   llm: anthropic                  # or server: which the agent talks to; anthropic keeps llmBaseURL for later (Settings' LLM row)
 #   egress: proxy                   # fc only: through the host's sandbox-proxy (--egress, ONCTL_EGRESS)
 #   agentBin: /opt/agent/claude     # the agent's binary, for boxes without internet (--agent-bin, ONCTL_AGENT_BIN)
 #   harness: pr-only                # the rules on the box: none, pr-only, a name or a directory (--harness)

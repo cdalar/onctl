@@ -324,7 +324,10 @@ func restartFlags(cmd *cobra.Command) restartPick {
 func settingsPick() restartPick {
 	file := agentFileSettings()
 	p := restartPick{agent: currentAgent(), size: strings.TrimSpace(file["size"]), image: agentImageSetting()}
-	if p.llm, _ = findAgentSetting("llmBaseURL").value(file); p.llm != "" {
+	if p.llm, _ = findAgentSetting("llmBaseURL").value(file); llmPickedAnthropic(file) {
+		p.llm = "" // the server is kept, not used
+	}
+	if p.llm != "" {
 		p.model, _ = findAgentSetting("llmModel").value(file)
 	} else if p.model = strings.TrimSpace(os.Getenv(envClaudeModel)); p.model == "" {
 		p.model = strings.TrimSpace(viper.GetString("claude.model"))
