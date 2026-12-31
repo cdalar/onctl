@@ -13,7 +13,9 @@ import (
 // box goes (conversation.go), and its pull request. The Board deletes
 // the box of a task that has been done for doneBoxKeep, while the tui is
 // open -- it is what polls the boxes -- and says how long the box has
-// left in the task's AGENT cell meanwhile. The log (l, tuiboardlog.go)
+// left in the task's AGENT cell meanwhile. On this host's own microVMs
+// the idle watch deletes it instead, with the tui open or not
+// (idlewatchdone.go). The log (l, tuiboardlog.go)
 // still shows the conversation, and enter on the task makes a new box
 // that carries on with it.
 
@@ -42,6 +44,9 @@ func doneBoxWord(since, now time.Time) string {
 func (m *tuiModel) deleteDoneBoxes() tea.Cmd {
 	if !m.loaded["vms"] || !m.loaded["runs"] {
 		return nil
+	}
+	if watches(m.c.ID()) {
+		return nil // the idle watch deletes them, with the tui open or not (idlewatchdone.go)
 	}
 	now := time.Now()
 	var cmds []tea.Cmd
