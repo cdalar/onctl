@@ -450,6 +450,12 @@ type tuiModel struct {
 	// initThen is the provider to switch to once the `onctl init` the tui
 	// ran has finished.
 	initThen string
+	// newRelease is a release newer than this build, as the start's check
+	// found (tuiupdate.go); "" when none is known. updatedTo is the release
+	// :update installed over this binary, which runs the old one until it
+	// is started again.
+	newRelease string
+	updatedTo  string
 
 	width, height int
 	refreshedAt   time.Time
@@ -509,6 +515,7 @@ func (m tuiModel) Init() tea.Cmd {
 		flash := tuiFlashMsg{text: m.startFlash, isErr: m.startFlashErr}
 		cmds = append(cmds, func() tea.Msg { return flash })
 	}
+	cmds = append(cmds, m.checkUpdate())
 	return tea.Batch(cmds...)
 }
 
@@ -928,6 +935,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tuiAttachMsg:
 		return m.gotAttach(msg)
+
+	case tuiUpdateCheckMsg:
+		return m.gotUpdateCheck(msg)
+
+	case tuiUpdatedMsg:
+		return m.updated(msg)
 
 	case tuiHarnessCheckMsg:
 		return m.askMoveTask(msg)

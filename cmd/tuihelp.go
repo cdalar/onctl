@@ -238,6 +238,7 @@ func (m *tuiModel) pushHelp() {
 		{":vms text", "a view, filtered"},
 		{":provider", "switch cloud provider; a name, or a list to pick from"},
 		{":settings  ,", "Settings over this page; esc comes back"},
+		{":update", "install the latest onctl release; Rev in the header says when one is out"},
 		{"tab", "complete the command; again for the next"},
 		{":help  ?", "this page"},
 		{":q  ctrl-c", "quit"},

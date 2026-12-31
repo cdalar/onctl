@@ -88,7 +88,7 @@ func (m tuiModel) handleCommandKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // tuiCommands is what tab completes at the `:` prompt: the views' names
 // and the other commands.
 func tuiCommands() []string {
-	names := []string{"help", "provider", "q"}
+	names := []string{"help", "provider", "q", "update"}
 	for _, v := range tuiViews {
 		names = append(names, v.name)
 	}
@@ -140,7 +140,7 @@ func (m tuiModel) completeCommand(step int) (tea.Model, tea.Cmd) {
 }
 
 // runCommand is a `:` command: a view's name (words after it filter
-// it), provider [name], help or q.
+// it), provider [name], update, help or q.
 func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 	words := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), ":"))
 	if len(words) == 0 {
@@ -148,7 +148,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 	}
 	if m.picking {
 		switch words[0] {
-		case "q", "quit", "help", "provider":
+		case "q", "quit", "help", "provider", "update":
 		default:
 			return m, m.fail("pick a provider first (enter on one)")
 		}
@@ -164,6 +164,8 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 			return m.switchProvider(words[1])
 		}
 		return m, m.openView(providersView)
+	case "update":
+		return m.askUpdate()
 	}
 	if v := findView(words[0]); v == settingsView {
 		return m, m.openSettings()

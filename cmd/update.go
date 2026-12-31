@@ -39,8 +39,9 @@ build from the mirror (with ONCTL_UPDATE_IMAGE set):
 
   onctl update --edge=a09b30c
 
-Once a day onctl also checks for a newer release and says so on stderr.
-Set ONCTL_NO_UPDATE_NOTIFIER=1 to turn that off.
+Once a day onctl also checks for a newer release and says so on stderr;
+the tui says so in its header, and its :update command runs this. Set
+ONCTL_NO_UPDATE_NOTIFIER=1 to turn the check off.
 
 Without access to GitHub, set ONCTL_UPDATE_IMAGE to the image that carries
 the releases, cdalar/onctl on Docker Hub, as your own registry mirrors it:
@@ -162,14 +163,30 @@ func printInstalledVersion(ctx context.Context, out io.Writer, exe string) {
 	_, _ = fmt.Fprintf(out, "\n%s", version)
 }
 
+// updateCheckWanted says whether this onctl checks for a newer release at
+// all -- a release build, not in CI, not told off with
+// ONCTL_NO_UPDATE_NOTIFIER -- and, when it does, its release version and
+// the file the daily check keeps its answer in, which the command line's
+// notice and the tui's share.
+func updateCheckWanted() (current, stateFile string, ok bool) {
+	current, ok = update.ReleaseVersion(Version)
+	if !ok || os.Getenv("ONCTL_NO_UPDATE_NOTIFIER") != "" || os.Getenv("CI") != "" {
+		return "", "", false
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", "", false
+	}
+	return current, filepath.Join(cache, "onctl", "update.json"), true
+}
+
 // startUpdateNotice checks for a newer release while the command runs,
 // for a person at a terminal on a release build. The returned func prints
 // the notice, if any, once the command is done.
 func startUpdateNotice(args []string) func(io.Writer) {
 	none := func(io.Writer) {}
-	current, ok := update.ReleaseVersion(Version)
-	if !ok || os.Getenv("ONCTL_NO_UPDATE_NOTIFIER") != "" || os.Getenv("CI") != "" ||
-		!term.IsTerminal(int(os.Stderr.Fd())) {
+	current, stateFile, ok := updateCheckWanted()
+	if !ok || !term.IsTerminal(int(os.Stderr.Fd())) {
 		return none
 	}
 	if c, _, err := rootCmd.Find(args); err == nil {
@@ -178,11 +195,6 @@ func startUpdateNotice(args []string) func(io.Writer) {
 			return none
 		}
 	}
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return none
-	}
-	stateFile := filepath.Join(cache, "onctl", "update.json")
 	result := make(chan string, 1)
 	go func() {
 		latest, _ := update.Check(context.Background(), &http.Client{Timeout: 3 * time.Second}, stateFile, current, time.Now())
