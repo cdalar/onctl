@@ -18,6 +18,7 @@ import (
 	"github.com/cdalar/onctl/pkg/controlplane"
 	"github.com/cdalar/onctl/pkg/harness"
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	"github.com/cdalar/onctl/pkg/run/vm"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
@@ -1298,6 +1299,31 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	assert.NotContains(t, m.rows()[0].cells[4], "starting", "and the row stops saying it")
 	assert.True(t, m.flashErr)
 	assert.Contains(t, m.flash, "no quota")
+}
+
+// A start on a machine with no memory left for the box waits, for hours
+// when nobody deletes one: a row that says "starting" all that time reads
+// as stuck. It says the task waits for room, and why.
+func TestTUIBoardStartWaitingForRoom(t *testing.T) {
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo})
+	withCloudProvider(t, "hetzner")
+	reg := t.TempDir()
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
+	m := openBoard(t)
+	m.top().selected = "1"
+	m, _ = press(t, m, "r")
+
+	line := vm.RoomWait + "its 11 running boxes are given 88 GB of its 32 GB of memory, and the new one takes 8. Deleting or pausing a box makes room."
+	next, _ := m.Update(tuiChildLineMsg{name: "#1", line: line, next: func() tea.Msg { return nil }})
+	m = next.(tuiModel)
+	assert.Equal(t, "◌ waiting for room · its 11 running boxes are given 88 GB of…", m.rows()[0].cells[4])
+
+	// Room is made, and the start goes on: the row follows it.
+	next, _ = m.Update(tuiChildLineMsg{name: "#1", line: "Creating r-fix-1a2b...", next: func() tea.Msg { return nil }})
+	m = next.(tuiModel)
+	assert.Equal(t, "◌ starting · Creating r-fix-1a2b...", m.rows()[0].cells[4])
 }
 
 // enter on a task whose agent is running attaches: that needs the
