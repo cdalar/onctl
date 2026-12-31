@@ -24,8 +24,13 @@ import (
 // the agent has since moved on to a newer branch: then it was asked for
 // more.
 
-// prCheckEvery is how often GitHub is asked about one task.
-const prCheckEvery = time.Minute
+// prCheckEvery is how often GitHub is asked about one task, and
+// prRecheckEvery about one with no box to say its branches: only its pull
+// request's state can change, and a Board keeps many such tasks.
+const (
+	prCheckEvery   = time.Minute
+	prRecheckEvery = 10 * time.Minute
+)
 
 // prBranches is the most branches of a box GitHub is asked about.
 const prBranches = 3
@@ -34,10 +39,51 @@ const prBranches = 3
 type taskPR struct {
 	url    string
 	merged bool
+	// closed: without being merged.
+	closed bool
 	// mergedAt is when, zero for one that isn't.
 	mergedAt time.Time
 	// last: it is of the last branch the box worked on, not an earlier one.
 	last bool
+}
+
+// ghPull is what is read of a pull request in GitHub's answer.
+type ghPull struct {
+	URL    string  `json:"html_url"`
+	State  string  `json:"state"`
+	Merged *string `json:"merged_at"`
+}
+
+func (p ghPull) task() taskPR {
+	pr := taskPR{url: p.URL, merged: p.Merged != nil, closed: p.Merged == nil && p.State == "closed"}
+	if pr.merged {
+		pr.mergedAt, _ = time.Parse(time.RFC3339, *p.Merged)
+	}
+	return pr
+}
+
+func (p taskPR) state() board.PRState {
+	switch {
+	case p.merged:
+		return board.PRMerged
+	case p.closed:
+		return board.PRClosed
+	}
+	return board.PROpen
+}
+
+// githubPRAt is the pull request at url, one of repo's (owner/name). A
+// variable for tests.
+var githubPRAt = func(ctx context.Context, repo string, n int) (taskPR, error) {
+	out, err := ghAPI(ctx, fmt.Sprintf("repos/%s/pulls/%d", repo, n))
+	if err != nil {
+		return taskPR{}, err
+	}
+	var p ghPull
+	if err := json.Unmarshal(out, &p); err != nil {
+		return taskPR{}, err
+	}
+	return p.task(), nil
 }
 
 // githubPR is the newest pull request of repo (owner/name) from the first
@@ -56,18 +102,13 @@ var githubPR = func(ctx context.Context, repo string, branches []string) (taskPR
 		if err != nil {
 			return taskPR{}, err
 		}
-		var prs []struct {
-			URL    string  `json:"html_url"`
-			Merged *string `json:"merged_at"`
-		}
+		var prs []ghPull
 		if err := json.Unmarshal(out, &prs); err != nil {
 			return taskPR{}, err
 		}
 		if len(prs) > 0 {
-			pr := taskPR{url: prs[0].URL, merged: prs[0].Merged != nil, last: asked == 1}
-			if pr.merged {
-				pr.mergedAt, _ = time.Parse(time.RFC3339, *prs[0].Merged)
-			}
+			pr := prs[0].task()
+			pr.last = asked == 1
 			return pr, nil
 		}
 	}
@@ -81,29 +122,52 @@ var githubPR = func(ctx context.Context, repo string, branches []string) (taskPR
 // agent itself says the task is done (recordTaskDone), whose word counts
 // for more. A task you reopened (reopenTask) isn't done by what was
 // merged or said before that. GitHub not answering changes nothing: the next poll asks again.
+//
+// It also keeps the pull request's state, for the Board to show. A task
+// with no box to ask about is followed by the pull request it has, until
+// that is merged.
 func (m *tuiModel) followPRs() tea.Cmd {
 	type check struct {
 		id       int
 		box, pr  string
 		repo     string
 		branches []string
+		number   int // of pr, asked by it when there are no branches
+		prState  board.PRState
 		state    board.State
 		atRest   bool
 		saidDone bool
 		reopened time.Time
 	}
 	if m.prChecked == nil {
-		m.prChecked = map[int]time.Time{}
+		m.prChecked, m.prRechecked = map[int]time.Time{}, map[int]time.Time{}
 	}
 	var todo []check
 	for _, t := range m.tasks {
-		r := findRun(m.runs, t.Box)
-		if t.Box == "" || t.State == board.Todo || r == nil || len(r.Branches) == 0 ||
-			boxrun.IsAzureDevOps(t.Repo) || strings.Count(t.Repo, "/") != 1 || time.Since(m.prChecked[t.ID]) < prCheckEvery {
+		if boxrun.IsAzureDevOps(t.Repo) || strings.Count(t.Repo, "/") != 1 {
 			continue
 		}
-		m.prChecked[t.ID] = time.Now()
-		todo = append(todo, check{id: t.ID, box: t.Box, pr: t.PR, repo: t.Repo, branches: r.Branches, state: t.State, atRest: r.Status != "working", saidDone: r.TaskDone, reopened: t.Reopened})
+		c := check{id: t.ID, box: t.Box, pr: t.PR, prState: t.PRState, repo: t.Repo, state: t.State, reopened: t.Reopened}
+		// Each way of asking has its own clock: a box whose branches show up
+		// later isn't kept waiting by a look at its pull request before.
+		every, asked := prCheckEvery, m.prChecked
+		if r := findRun(m.runs, t.Box); t.Box != "" && t.State != board.Todo && r != nil && len(r.Branches) > 0 {
+			c.branches, c.atRest, c.saidDone = r.Branches, r.Status != "working", r.TaskDone
+		} else if !m.loaded["runs"] {
+			continue // not known yet whether it has a box to ask about
+		} else {
+			// Only a pull request of the task's own repository has a number
+			// that means anything there.
+			c.number, every, asked = prOf(t.PR), prRecheckEvery, m.prRechecked
+			if t.PRState == board.PRMerged || !strings.HasPrefix(t.PR, "https://github.com/"+t.Repo+"/pull/") {
+				continue
+			}
+		}
+		if c.number == 0 && c.branches == nil || time.Since(asked[t.ID]) < every {
+			continue
+		}
+		asked[t.ID] = time.Now()
+		todo = append(todo, c)
 	}
 	if len(todo) == 0 {
 		return nil
@@ -112,25 +176,32 @@ func (m *tuiModel) followPRs() tea.Cmd {
 		changed := false
 		for _, c := range todo {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			pr, err := githubPR(ctx, c.repo, c.branches)
+			var pr taskPR
+			var err error
+			if c.branches != nil {
+				pr, err = githubPR(ctx, c.repo, c.branches)
+			} else {
+				pr, err = githubPRAt(ctx, c.repo, c.number) // no box to ask about
+			}
 			cancel()
 			if err != nil || pr.url == "" {
 				continue
 			}
 			state := c.state
 			switch {
+			case c.branches == nil: // no box: the task stays where it is
 			case pr.merged && pr.last && c.atRest && !pr.mergedAt.Before(c.reopened):
 				state = board.Done
 			case !pr.merged && pr.url != c.pr && c.pr != "" && !c.saidDone:
 				state = board.Active
 			}
-			if pr.url == c.pr && state == c.state {
+			if pr.url == c.pr && state == c.state && pr.state() == c.prState {
 				continue
 			}
 			if err := board.Change(boardPath(), c.id, func(t *board.Task) {
 				if t.Box == c.box && t.State == c.state && t.Reopened.Equal(c.reopened) { // not started again, or marked by hand, meanwhile
-					t.PR, t.State = pr.url, state
-					if state == board.Done {
+					t.PR, t.PRState, t.State = pr.url, pr.state(), state
+					if state == board.Done && c.state != board.Done {
 						t.Finish(time.Now())
 					}
 				}

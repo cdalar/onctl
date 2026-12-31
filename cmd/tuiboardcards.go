@@ -144,7 +144,7 @@ func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
 	}
 	lines = append(lines, text...)
 
-	lines = append(lines, spread(" "+orDash(repoLabel(t.Repo)), k9s.state["pr"].Render(prLabel(t.PR)), inner-1))
+	lines = append(lines, spread(" "+orDash(repoLabel(t.Repo)), k9s.state[prColour(t.PRState)].Render(prCell(t)), inner-1))
 	details := []string{"no box"}
 	switch {
 	case t.Box != "":
