@@ -1443,3 +1443,48 @@ func TestTUIBoardFollowsPRWithNoBox(t *testing.T) {
 	assert.True(t, tasks[0].Done.Equal(done), "done since when it was")
 	assert.Equal(t, "✘ #2", m.rows()[1].cells[6])
 }
+
+// :vms says which task of the Board a VM is for, so a box is told from
+// the others without going to the Board: the task's number and title in
+// a TASK column, which the / filter looks through too, and on the VM's d
+// page. A done task's box taken up again for another is the open task's.
+// The file is read again on every tick while :vms shows, as on the
+// Board, so a task started elsewhere shows up on its box.
+func TestTUIVMsShowTheirTask(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug in the login form, which is long enough to be cut", State: board.Active, Box: "db"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "old work", State: board.Done, Box: "web"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "new work", State: board.Active, Box: "web"},
+		&board.Task{ID: 4, Repo: "o/r", Task: "not started", State: board.Todo},
+	)
+	m := listed(t, tuiFixture(), 160, 40)
+	assert.NotContains(t, m.View(), "TASK", "no VM has a task: the column would only crowd the others")
+	m.tasks = loadTasks(t, boardPath())
+	assert.Contains(t, m.View(), "TASK")
+
+	byName := map[string]tableRow{}
+	for _, r := range m.rows() {
+		byName[r.key] = r
+	}
+	assert.Equal(t, "#1 fix the bug in the login form…", byName["db"].cells[1], "the task's number and title, cut to the column")
+	assert.Equal(t, map[int]string{1: "active"}, byName["db"].colours, "coloured by the task's state, as the Board's STATE is")
+	assert.Equal(t, "#3 new work", byName["web"].cells[1], "the open task, not the done one the box had before")
+	assert.Equal(t, "-", byName["booting"].cells[1], "no task on it")
+	assert.Nil(t, byName["booting"].colours)
+	assert.Equal(t, "running", byName["db"].cells[2], "STATE is still the VM's own")
+
+	m.filter.SetValue("login")
+	assert.Equal(t, "db", keys(m.rows()), "the filter finds a VM by its task")
+	m.filter.SetValue("")
+
+	m.top().selected = "db"
+	m, _ = press(t, m, "d")
+	require.Equal(t, pageText, m.top().kind)
+	assert.Contains(t, m.View(), "Task:           #1 fix the bug in the login form, which is long enough to be cut (active)")
+	m, _ = press(t, m, "esc")
+
+	delete(m.loading, "board")
+	m.refresh()
+	assert.True(t, m.loading["board"], "the Board's file is read on every tick while :vms shows")
+}
