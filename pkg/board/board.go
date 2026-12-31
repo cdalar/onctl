@@ -17,18 +17,21 @@ import (
 type State string
 
 const (
-	Todo  State = "todo"  // no box yet
-	Doing State = "doing" // a box is on it
-	Done  State = "done"  // finished, kept for the record
+	Todo   State = "todo"   // no box yet
+	Active State = "active" // a box is on it
+	Done   State = "done"   // finished, kept for the record
 )
 
 // Anthropic is a task's LLM that is Anthropic's API, not a server of
 // your own.
 const Anthropic = "anthropic"
 
-// working is what Doing was called in the file before: the word is the
-// agent's now (what it is doing), not the task's.
-const working State = "working"
+// doing and working are what Active was called in the file before: a
+// file written then still says one of them.
+const (
+	doing   State = "doing"
+	working State = "working"
+)
 
 // Task is one row of the Board.
 type Task struct {
@@ -63,8 +66,8 @@ type Task struct {
 // Finish marks t done, at now.
 func (t *Task) Finish(now time.Time) { t.State, t.Done = Done, now }
 
-// Reopen makes a done t doing again, at now.
-func (t *Task) Reopen(now time.Time) { t.State, t.Done, t.Reopened = Doing, time.Time{}, now }
+// Reopen makes a done t active again, at now.
+func (t *Task) Reopen(now time.Time) { t.State, t.Done, t.Reopened = Active, time.Time{}, now }
 
 // Title is the session's title once the agent gave one: what the work
 // became. Until then, the task's first line.
@@ -118,8 +121,8 @@ func Load(path string) (*File, error) {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 	for _, t := range f.Tasks {
-		if t.State == working {
-			t.State = Doing
+		if t.State == doing || t.State == working {
+			t.State = Active
 		}
 	}
 	return &f, nil

@@ -36,10 +36,10 @@ func TestTUIBoardReopensADoneTask(t *testing.T) {
 
 	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
 	m = deliver(t, next.(tuiModel), cmd)
-	assert.Contains(t, m.flash, "#1 is doing again, web stays")
+	assert.Contains(t, m.flash, "#1 is active again, web stays")
 	poll()
 	task := loadTasks(t, path)[0]
-	require.Equal(t, board.Doing, task.State, "the old merge and the old word don't count")
+	require.Equal(t, board.Active, task.State, "the old merge and the old word don't count")
 	assert.True(t, task.Done.IsZero())
 
 	run.TaskDoneAt = time.Now().Add(time.Minute)

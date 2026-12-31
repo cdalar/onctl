@@ -40,7 +40,7 @@ on a new box, with the task as its first message, and writes the box into
 the file; the agent works without you. onctl board open <id> attaches to
 it, starting it first when it isn't running. Detach and it keeps working.
 
-A task is todo (no box yet), doing (a box is on it) or done. The tui's
+A task is todo (no box yet), active (a box is on it) or done. The tui's
 Board (:board) shows the same file.
 
   onctl board                                    # list the tasks
@@ -101,7 +101,7 @@ var boardAddCmd = &cobra.Command{
 
 var boardStartCmd = &cobra.Command{
 	Use:   "start <id>",
-	Short: "Start the task's agent without attaching: on a new box, or continued on its own (a done task is doing again)",
+	Short: "Start the task's agent without attaching: on a new box, or continued on its own (a done task is active again)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		t, r, how, runs, err := boardOpening(args[0])
@@ -112,7 +112,7 @@ var boardStartCmd = &cobra.Command{
 			if err := reopenTask(t); err != nil {
 				return err
 			}
-			fmt.Printf("#%d is doing again: %s stays.\n", t.ID, t.Box)
+			fmt.Printf("#%d is active again: %s stays.\n", t.ID, t.Box)
 		}
 		if how == openAttach {
 			fmt.Printf("#%d's agent is running on %s (%s). onctl board open %d attaches.\n", t.ID, t.Box, r.Status, t.ID)
@@ -186,8 +186,8 @@ func boardOpening(arg string) (t *board.Task, r *boxrun.Run, how taskOpening, ru
 	return t, r, howToOpen(t.Box, r, exists), runs, nil
 }
 
-// reopenTask makes done task t doing again, on the box it has, which is
-// then kept: nothing deletes the box of a task that is doing.
+// reopenTask makes done task t active again, on the box it has, which is
+// then kept: nothing deletes the box of an active task.
 func reopenTask(t *board.Task) error {
 	now := time.Now()
 	t.Reopen(now)
@@ -560,7 +560,7 @@ func newTaskBox(repo, text string, taken func(string) bool) (string, error) {
 // startingTask writes on task id that box works on it, before the box
 // is made: it is what a second open finds.
 func startingTask(id int, box string) error {
-	return board.Change(boardPath(), id, func(t *board.Task) { t.State, t.Box = board.Doing, box })
+	return board.Change(boardPath(), id, func(t *board.Task) { t.State, t.Box = board.Active, box })
 }
 
 // taskStartEnded is called once `onctl agent` returned on task id's new
@@ -638,7 +638,7 @@ func importBacklogs(path, dir string) error {
 			}
 			t := f.Add(it.Repo, it.Goal, created)
 			if n := len(it.Runs); n > 0 && it.Runs[n-1].Ended == nil && it.Runs[n-1].Box != "" {
-				t.State, t.Box = board.Doing, it.Runs[n-1].Box
+				t.State, t.Box = board.Active, it.Runs[n-1].Box
 			}
 			if it.PR != 0 {
 				if boxrun.IsAzureDevOps(it.Repo) {

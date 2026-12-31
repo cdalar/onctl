@@ -67,7 +67,7 @@ var boardView = &tableView{
 // The Board is read by its marks and colours before its words: a mark
 // for where the task is, and one for what its agent is at. One mark, ▲,
 // is every agent that waits for you, whichever way.
-var stateIcons = map[board.State]string{board.Todo: "○", board.Doing: "◐", board.Done: "✔"}
+var stateIcons = map[board.State]string{board.Todo: "○", board.Active: "◐", board.Done: "✔"}
 
 const waitingIcon = "▲"
 
@@ -127,7 +127,7 @@ func (m *tuiModel) boardTally() string {
 		}
 	}
 	var out string
-	for _, s := range []board.State{board.Todo, board.Doing, board.Done} {
+	for _, s := range []board.State{board.Todo, board.Active, board.Done} {
 		if counts[s] > 0 {
 			out += " " + k9s.state[string(s)].Render(fmt.Sprintf("%s %d", stateIcons[s], counts[s]))
 		}
@@ -146,7 +146,7 @@ func (m *tuiModel) boardTally() string {
 var boardFilters = map[string]string{
 	"0": "",
 	"1": string(board.Todo),
-	"2": string(board.Doing),
+	"2": string(board.Active),
 	"3": string(board.Done),
 	"4": boardWaiting,
 }
@@ -217,7 +217,7 @@ func (m *tuiModel) taskPending(t *board.Task) (doing, progress string, busy bool
 const boardProgressWidth = 40
 
 // taskAgent is t's AGENT cell and how it's coloured: what the box of a
-// task that is doing says of its agent, or of itself, in a word or two --
+// active task says of its agent, or of itself, in a word or two --
 // what enter then does is the header's and the help's to say. STATE is the
 // file's, and says nothing of the agent.
 func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
@@ -231,7 +231,7 @@ func (m *tuiModel) taskAgent(t *board.Task) (agent, colour string) {
 		}
 		return "", ""
 	}
-	if t.State != board.Doing || t.Box == "" || !m.loaded["runs"] {
+	if t.State != board.Active || t.Box == "" || !m.loaded["runs"] {
 		return "", ""
 	}
 	switch r := findRun(m.runs, t.Box); {
@@ -583,7 +583,7 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 // startTaskNow is r on a task: its agent started, with nothing asked and
 // without going to it. A new box is made from the default image; a paused
 // or stopped session is continued. One that is running is left alone. A
-// done task with a box is doing again (reopenTask), which keeps the box.
+// done task with a box is active again (reopenTask), which keeps the box.
 func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 	r := findRun(m.runs, t.Box)
 	if r == nil && !m.loaded["runs"] {
@@ -605,7 +605,7 @@ func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 	switch how {
 	case openAttach:
 		if reopened {
-			return m, m.say("#%d is doing again, %s stays: enter goes to it", t.ID, t.Box)
+			return m, m.say("#%d is active again, %s stays: enter goes to it", t.ID, t.Box)
 		}
 		return m, m.say("#%d's agent is running already: enter goes to it", t.ID)
 	case openStart:
@@ -643,7 +643,7 @@ func (m tuiModel) startNewTaskTold(t board.Task, image, told string, extra ...st
 		return m, m.fail("#%d: %v", t.ID, err)
 	}
 	if mt := m.boardTask(strconv.Itoa(t.ID)); mt != nil {
-		mt.State, mt.Box = board.Doing, box // until the file is read again
+		mt.State, mt.Box = board.Active, box // until the file is read again
 	}
 	args := sessionArgs(t.Repo, box, t.Task, t.Harness, append(imageArgs(image), extra...)...)
 	// The box it was on is gone and its conversation is kept: the new box
