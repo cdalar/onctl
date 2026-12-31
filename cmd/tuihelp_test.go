@@ -75,7 +75,7 @@ func TestTUIHelpIsTheViewsOwn(t *testing.T) {
 	page := strings.Join(lines, "\n")
 	assert.NotContains(t, page, "Legend")
 	assert.Contains(t, page, "Keys on the VMs")
-	assert.Contains(t, page, "show or hide the AI sessions", "x, said in a line")
+	assert.Contains(t, page, "only the running (1), paused (2) or dead (3) boxes", "1-3, said in a line")
 	for _, h := range vmsView.hotkeys {
 		assert.Contains(t, page, h.key, "the VMs' key %s", h.key)
 	}

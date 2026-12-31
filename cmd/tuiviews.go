@@ -88,8 +88,7 @@ var rowKeys = map[string]string{
 	"ctrl-a": "select all", // Board only: every task listed
 	"d":      "describe",   // a VM, or a task's details: enter is the shell or the agent there
 	"+":      "add to project",
-	"x":      "AI sessions", // VMs only: shows or hides them
-	"←↑↓→":   "move",        // Settings: across its boxes
+	"←↑↓→":   "move", // Settings: across its boxes
 }
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is
@@ -121,15 +120,13 @@ var vmsView = &tableView{
 	hotkeys: []hotkey{
 		{"enter", "shell"}, {"n", "new"}, {"a", "agent"}, {"s", "shell"}, {"p", "pause/resume"},
 		{"d", "describe"}, {"y", "json"}, {"ctrl-r", "restart"}, {"space", "select"}, {"ctrl-d", "delete"},
-		{"x", "AI sessions"}, {"0-3", "state"},
+		{"0-3", "state"},
 	},
 	// A group's heading stays over its rows that match the / filter.
 	ownFilter: true,
 	// The VMs onctl agent ran on, then the others, each under a heading;
-	// no headings when there are no sessions to tell apart. The sessions'
-	// is only their count until x shows them, or a filter looks for one:
-	// they're running all the same, so never hidden without a word. m.vms
-	// is in sortVMs' order: running first, newest first. TASK is the
+	// no headings when there are no sessions to tell apart. m.vms is in
+	// sortVMs' order: running first, newest first. TASK is the
 	// Board's task on the VM, coloured by its state as the Board's STATE
 	// is, so the / filter finds a VM by its task too.
 	rows: func(m *tuiModel) []tableRow {
@@ -166,10 +163,6 @@ var vmsView = &tableView{
 			return filterRows(others, filter)
 		}
 		var rows []tableRow
-		if !m.showAgents && m.vmOnly == "" && strings.TrimSpace(filter) == "" {
-			rows = append(rows, tableRow{key: "g:AI SESSIONS", heading: true, cells: []string{fmt.Sprintf("AI SESSIONS (%d) hidden, x shows them", len(agents))}})
-			agents = nil
-		}
 		for _, g := range []struct {
 			title string
 			rows  []tableRow

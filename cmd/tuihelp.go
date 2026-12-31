@@ -183,7 +183,6 @@ var helpMeanings = map[*tableView]map[string]string{
 		"ctrl-r": "restart the box from its own disk: a dead one at once, any other after asking",
 		"space":  "select the box for ctrl-d; again unselects, esc unselects all",
 		"ctrl-d": "delete the box (asks): the selected ones, else the one under the cursor",
-		"x":      "show or hide the AI sessions: the boxes agents ran on",
 		"0-3":    "only the running (1), paused (2) or dead (3) boxes; 0 for all",
 	},
 	settingsView: {
@@ -288,7 +287,7 @@ func (m *tuiModel) pushHelp() {
 	box := helpBox{title: "Keys on the " + v.title, keys: keys}
 	switch v {
 	case vmsView:
-		box.text = []string{"The boxes agents ran on are AI sessions, counted under their own heading and shown with x; the rest are other VMs. Running first, newest first."}
+		box.text = []string{"The boxes agents ran on are AI sessions, listed under their own heading; the rest are other VMs. Running first, newest first."}
 	case settingsView:
 		box.text = []string{"FROM says where each value comes from: a flag beats the environment, which beats the file. The API key is only ever read from the environment, never written down."}
 	case reposView:
