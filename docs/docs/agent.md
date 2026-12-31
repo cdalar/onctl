@@ -265,7 +265,13 @@ the server's REST API.
 Claude runs in [herdr](https://herdr.dev), so it keeps going when you detach
 (`Ctrl-q`, one key, no prefix) or the connection drops. herdr is a terminal workspace manager
 for coding agents: it shows every run on the box in one window, each marked
-working, blocked or idle. The message on detaching says how to come back:
+working, blocked or idle. The key is on the screen the whole time you're
+attached, at the right of herdr's tab bar (in tmux, of the status line):
+`Ctrl-q leaves; the agent keeps running`.
+
+![Attached to a session in herdr: the key is at the right of the tab bar](/img/agent/herdr-detach-hint.png)
+
+The message on detaching says how to come back:
 
 ```bash
 onctl agent --box <name>
@@ -312,6 +318,8 @@ agent:
 tmux's own `Ctrl-b d` still does).
 `ONCTL_MUX=tmux` makes it the default. A box keeps using the one its sessions
 were started in.
+
+![Attached to a session in tmux: the key is at the right of the status line](/img/agent/tmux-detach-hint.png)
 
 Either way, the agent says what it is doing itself. onctl gives the box's
 Claude hooks, and OpenCode a plugin, that write `~/.boxctl/agent-status.json`

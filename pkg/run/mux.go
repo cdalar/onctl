@@ -66,6 +66,11 @@ func MuxMarkScript(name string) string {
 
 // --- tmux -----------------------------------------------------------------
 
+// DetachHint is the line the multiplexer shows while you're attached
+// (herdr: the tab bar's right; tmux: the status line's right), for someone
+// who doesn't know DetachKeys: that it leaves, and what stays.
+func DetachHint(m Multiplexer) string { return m.DetachKeys() + " leaves; the agent keeps running" }
+
 type Tmux struct{}
 
 func (Tmux) Name() string { return "tmux" }
@@ -79,14 +84,21 @@ func (Tmux) DetachKeys() string { return "Ctrl-q" }
 // (Agent.SetupScript installs it with git and curl, in one apt run).
 // It also binds detach to DetachKeys, a line at the end of ~/.tmux.conf,
 // unless the file binds C-q already (to anything: someone's own binding
-// stays). A server already running read the file when it started, so
-// it's given the binding itself; with no server, that fails quietly.
-func (Tmux) Setup() string {
+// stays), and puts DetachHint on the status line's right, where the clock
+// was, unless the file sets status-right itself. A server already running
+// read the file when it started, so it's given both itself; with no
+// server, that fails quietly.
+func (m Tmux) Setup() string {
+	hint := DetachHint(m)
 	return `command -v tmux >/dev/null || { echo "Installing tmux..." >&2; apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tmux >/dev/null; }
 tc="$HOME/.tmux.conf"
 if ! grep -qsE '^[[:space:]]*bind(-key)?[[:space:]](.*[[:space:]])?C-q([[:space:]]|$)' "$tc"; then
   printf '%s\n' '# leave the box with one key, no prefix' 'bind-key -n C-q detach-client' >>"$tc"
   tmux bind-key -n C-q detach-client >/dev/null 2>&1 || true
+fi
+if ! grep -qsE '^[[:space:]]*set(-option)?[[:space:]](.*[[:space:]])?status-right([[:space:]]|$)' "$tc"; then
+  printf '%s\n' '# and say so on the screen' ` + ShellQuote(`set -g status-right "`+hint+`"`) + ` >>"$tc"
+  tmux set -g status-right ` + ShellQuote(hint) + ` >/dev/null 2>&1 || true
 fi`
 }
 
@@ -153,11 +165,14 @@ func (Herdr) DetachKeys() string { return "Ctrl-q" }
 // herdr's first-run screen (a welcome and an integrations picker over
 // every attach until someone dismisses it -- Start installs the agent's
 // integration itself) is turned off, `onboarding = false` at the top,
-// unless the file says either way; and detach is bound to DetachKeys, a
+// unless the file says either way; detach is bound to DetachKeys, a
 // [keys] table at the end, unless the file has a keys table of its own
 // (a second would be a parse error, and herdr would drop the whole file
-// for its defaults). A server already running is told to reload it.
-func (Herdr) Setup() string {
+// for its defaults); and DetachHint goes at the right of the tab bar, a
+// [ui] table, unless the file has one of those. A server already running
+// is told to reload it.
+func (m Herdr) Setup() string {
+	hint := DetachHint(m)
 	return `command -v herdr >/dev/null || { echo "Installing herdr..." >&2; curl -fsSL https://herdr.dev/install.sh | HERDR_INSTALL_DIR=/usr/local/bin sh >&2; }
 hc="$HOME/.config/herdr/config.toml"
 changed=
@@ -169,6 +184,11 @@ fi
 if ! grep -qsE '^[[:space:]]*\[\[?keys[].]' "$hc"; then
   mkdir -p "$(dirname "$hc")"
   printf '%s\n' '' '# leave the box with one key, no prefix' '[keys]' 'detach = "ctrl+q"' >>"$hc"
+  changed=1
+fi
+if ! grep -qsE '^[[:space:]]*\[\[?ui[].]' "$hc"; then
+  mkdir -p "$(dirname "$hc")"
+  printf '%s\n' '' '# and say so on the screen' '[ui]' ` + ShellQuote(`tab_bar_right = [{ type = "text", text = "`+hint+`" }]`) + ` >>"$hc"
   changed=1
 fi
 [ -z "$changed" ] || herdr server reload-config >/dev/null 2>&1 || true`
