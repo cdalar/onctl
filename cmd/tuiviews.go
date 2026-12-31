@@ -83,8 +83,9 @@ var rowKeys = map[string]string{
 	"y":      "json",
 	"ctrl-r": "restart",
 	"ctrl-d": "delete",
-	"space":  "select",   // VMs only: ctrl-d then takes all the selected
-	"d":      "describe", // a VM, or a task's details: enter is the shell or the agent there
+	"space":  "select",     // a VM or a task: ctrl-d then takes all the selected
+	"ctrl-a": "select all", // Board only: every task listed
+	"d":      "describe",   // a VM, or a task's details: enter is the shell or the agent there
 	"+":      "add to project",
 	"x":      "AI sessions", // VMs only: shows or hides them
 	"←↑↓→":   "move",        // Settings: across its boxes

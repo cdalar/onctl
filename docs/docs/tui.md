@@ -66,8 +66,9 @@ A key on a row means the same thing in every table, or nothing there:
 | `l` | log | the task's conversation, as kept on this machine | |
 | `y` | JSON | | raw |
 | `ctrl-r` | restart | the task from the beginning, on a new box: a form asks for its agent, LLM, model, size and image (its box stays) | from its own disk, `fc` only: a dead VM at once, any other after asking |
-| `ctrl-d` | delete | take the task off the Board and delete its box, with what on it isn't pushed (asks) | destroy (asks): the selected ones, else the cursor's |
-| `space` | select | | for `ctrl-d`; again unselects, `esc` unselects all |
+| `ctrl-d` | delete | take the task off the Board and delete its box, with what on it isn't pushed (asks): the selected ones, else the cursor's | destroy (asks): the selected ones, else the cursor's |
+| `space` | select | a task, for `ctrl-d`; again unselects, `esc` unselects all | a VM, for `ctrl-d`; again unselects, `esc` unselects all |
+| `ctrl-a` | select all | the tasks listed (after the state and `/` filters); again unselects them | |
 | `v` | cards | a card per task, or the rows again | |
 | `0`-`4` | state | only the tasks in one state | |
 
@@ -212,7 +213,10 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   when it is continued, whatever Settings say by then: this is how one
   task is given to another agent or model. Its pull request and title go
   from the task; the box it was on stays, for `:vms`. `ctrl-d` takes a task off the Board and deletes its box (asking first,
-  saying what on it isn't pushed is lost). Nothing else starts on its own, and nothing
+  saying what on it isn't pushed is lost). `space` selects a task (a `*` before its id, and the count in the title),
+  `ctrl-a` selects every task listed -- after the state and `/` filters, so `2`, `ctrl-a`, `ctrl-d` clears the
+  active ones -- and `ctrl-d` then deletes the selected tasks, asking once with their ids and the boxes that go;
+  one whose box can't be deleted stays selected. `esc` unselects them all. Nothing else starts on its own, and nothing
   is asked of GitHub but the pull request.
 
   `r` on a done task that still has its box takes it up again: the task

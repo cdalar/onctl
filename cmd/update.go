@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -22,7 +23,8 @@ var updateCmd = &cobra.Command{
 github.com/cdalar/onctl/releases, when that is newer.
 
 The download is verified against the release's checksums.txt, as the
-installer (onctl.sh/get.sh) does. Prereleases, the edge build included,
+installer (onctl.sh/get.sh) does. After an update it prints the new
+binary's 'onctl version', which lists the latest commits in that build. Prereleases, the edge build included,
 are never installed: an edge build stays as it is until the release it
 leads up to is published.
 
@@ -89,6 +91,7 @@ func runUpdate(ctx context.Context, out io.Writer, client *http.Client, version,
 		return fmt.Errorf("could not update %s: %w", exe, err)
 	}
 	_, _ = fmt.Fprintf(out, "Updated %s to %s\n", exe, latest)
+	printInstalledVersion(ctx, out, exe)
 	return nil
 }
 
@@ -117,6 +120,7 @@ func runUpdateEdge(ctx context.Context, out io.Writer, client *http.Client, vers
 		return fmt.Errorf("could not update %s: %w", exe, err)
 	}
 	_, _ = fmt.Fprintf(out, "Updated %s to the edge build of main @ %s\n", exe, short)
+	printInstalledVersion(ctx, out, exe)
 	return nil
 }
 
@@ -141,7 +145,21 @@ func runUpdateEdgeCommit(ctx context.Context, out io.Writer, client *http.Client
 		return fmt.Errorf("could not update %s: %w", exe, err)
 	}
 	_, _ = fmt.Fprintf(out, "Updated %s to the edge build of main @ %s\n", exe, short)
+	printInstalledVersion(ctx, out, exe)
 	return nil
+}
+
+// printInstalledVersion prints `onctl version` of the binary just installed
+// at exe, so an update ends with what it brought: the new version and its
+// latest commits. This process is still the old binary, so it runs the new
+// one. The update is done either way; a binary that won't run is only noted.
+func printInstalledVersion(ctx context.Context, out io.Writer, exe string) {
+	version, err := exec.CommandContext(ctx, exe, "version").Output()
+	if err != nil {
+		_, _ = fmt.Fprintf(out, "Could not run '%s version' to show what is new: %v\n", exe, err)
+		return
+	}
+	_, _ = fmt.Fprintf(out, "\n%s", version)
 }
 
 // startUpdateNotice checks for a newer release while the command runs,
