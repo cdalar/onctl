@@ -302,8 +302,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   The first time, with no `board.json` yet, the open tasks of the older
   backlog files (`~/.onctl/backlog.json` and each project's) are copied in.
 - Settings (`,`, or `:settings`) shows where boxes are made and what runs on them: the
-  provider, the agent (Claude Code or OpenCode), your own LLM server and
-  model, whether the API key (`ONCTL_LLM_API_KEY`) is set, the network
+  provider, the agent (Claude Code or OpenCode), its LLM (Anthropic, or
+  your own LLM server, whose URL and model stay in the file while Anthropic
+  is picked), whether the API key (`ONCTL_LLM_API_KEY`) is set, the network
   (direct, or `proxy` through the host's sandbox-proxy), the agent's binary
   and the rules (harness). Each row says where its value comes from: a
   flag beats an environment variable, which beats the `agent:` section of the

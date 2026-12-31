@@ -655,6 +655,7 @@ agent:
   name: opencode                  # --agent, ONCTL_AGENT
   llmBaseURL: http://10.0.0.5:8080 # --llm-base-url, ONCTL_LLM_BASE_URL
   llmModel: qwen3-coder           # --llm-model, ONCTL_LLM_MODEL
+  llm: anthropic                  # Settings' LLM row: anthropic keeps llmBaseURL in the file but out of the run; server (the default with one set) uses it
   egress: proxy                   # --egress, ONCTL_EGRESS
   agentBin: /opt/agent/opencode   # --agent-bin, ONCTL_AGENT_BIN
   harness: pr-only                # --harness
