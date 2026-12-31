@@ -267,3 +267,41 @@ func TestRunUpdateEdge_CommitAlreadyInstalled(t *testing.T) {
 	assert.Equal(t, "old binary", readFile(t, exe))
 	assert.Contains(t, out.String(), "already")
 }
+
+// An update ends with the new binary's own `onctl version`, so what changed
+// is on screen without a second command. It must come from the binary just
+// installed: this process is still the old one and knows only its own commits.
+func TestRunUpdate_PrintsInstalledVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in binary is a shell script")
+	}
+	script := "#!/bin/sh\necho \"new binary ran: $*\"\n"
+
+	releases := newFakeReleases(t)
+	releases.publish(t, "v0.1.37", script, "")
+	exe := installedOnctl(t)
+	var out bytes.Buffer
+	require.NoError(t, runUpdate(context.Background(), &out, http.DefaultClient, "v0.1.36-1348e0b", exe))
+	assert.Contains(t, out.String(), "Updated "+exe+" to v0.1.37\n\nnew binary ran: version\n")
+
+	releases.publish(t, "edge", script, "")
+	releases.edge = edgeSHA
+	exe = installedOnctl(t)
+	out.Reset()
+	require.NoError(t, runUpdateEdge(context.Background(), &out, http.DefaultClient, "v0.1.44-1348e0b", exe, "latest"))
+	assert.Contains(t, out.String(), "main @ a09b30c\n\nnew binary ran: version\n")
+}
+
+// A new binary that won't run is worth a note, but the update itself is
+// done: failing here would report a finished install as an error.
+func TestRunUpdate_NewBinaryThatWontRun(t *testing.T) {
+	releases := newFakeReleases(t)
+	releases.publish(t, "v0.1.37", "not a program", "")
+	exe := installedOnctl(t)
+
+	var out bytes.Buffer
+	require.NoError(t, runUpdate(context.Background(), &out, http.DefaultClient, "v0.1.36-1348e0b", exe))
+
+	assert.Equal(t, "not a program", readFile(t, exe))
+	assert.Contains(t, out.String(), "Could not run")
+}
