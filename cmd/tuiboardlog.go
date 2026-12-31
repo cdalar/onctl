@@ -15,12 +15,14 @@ import (
 	"github.com/cdalar/onctl/pkg/board"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // l on a task: its log, which is the conversation kept on this machine
 // for its box (conversation.go) -- what you said, what the agent said,
-// and the tools it used -- so it can be read for any task, whether its
-// box is there, at work, or gone. It is read from the copy here, not
+// and the tools it used -- drawn as the agent's own screen draws it, so
+// it can be read for any task, whether its box is there, at work, or
+// gone. It is read from the copy here, not
 // from the box: the Board copies at the end of each turn, and l has a
 // running box copied again, so the page catches up as soon as that is
 // done. A done task's box goes (tuiboarddone.go); its log stays.
@@ -29,17 +31,20 @@ import (
 // a longer one is left out.
 const logLineMax = 16 << 20
 
-// logResultWidth is the most of a tool's result the log shows.
+// logResultWidth is the most of a line of a tool's result the log shows.
 const logResultWidth = 120
 
-// logByWidth is the width of the log's column saying who spoke.
-const logByWidth = 9
+// logResultLines is the most lines of a tool's result the log shows: its
+// first ones, and how many more there are, as the agent's screen shows
+// a result folded.
+const logResultLines = 3
 
 // said is one thing said in a conversation, as the log shows it.
 type said struct {
 	at   time.Time
 	by   string // "you", "agent", the tool's name, or "" for a tool's result
 	text string
+	err  bool // a tool's result: the tool failed
 }
 
 // tuiCopiedMsg is a running box's conversation copied here for its log
@@ -132,7 +137,7 @@ func saidIn(line []byte) []said {
 		case "tool_use":
 			out = append(out, said{at: at, by: b.Name, text: toolInput(b.Input)})
 		case "tool_result":
-			out = append(out, said{at: at, text: resultLine(b.Content, b.IsError)})
+			out = append(out, said{at: at, text: resultText(b.Content), err: b.IsError})
 		}
 	}
 	return out
@@ -148,9 +153,10 @@ func spoken(at time.Time, by, text string) []said {
 	return []said{{at: at, by: by, text: text}}
 }
 
-// resultLine is a tool's result in one line: its first line, cut to
-// logResultWidth, and how many more there are.
-func resultLine(content json.RawMessage, isError bool) string {
+// resultText is a tool's result as the log shows it: its first
+// logResultLines lines that say anything, each cut to logResultWidth,
+// and how many more there are.
+func resultText(content json.RawMessage) string {
 	var text string
 	if json.Unmarshal(content, &text) != nil {
 		var blocks []struct {
@@ -161,65 +167,99 @@ func resultLine(content json.RawMessage, isError bool) string {
 			text += b.Text + "\n"
 		}
 	}
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	first := ""
-	for _, l := range lines {
-		if first = strings.TrimSpace(l); first != "" {
-			break
+	var kept []string
+	more := 0
+	for _, l := range strings.Split(text, "\n") {
+		if l = truncateLine(l, logResultWidth); l == "" {
+			continue
+		}
+		if len(kept) < logResultLines {
+			kept = append(kept, l)
+		} else {
+			more++
 		}
 	}
-	out := truncateLine(first, logResultWidth)
-	if more := len(lines) - 1; more > 0 {
-		out += fmt.Sprintf(" (+%d lines)", more)
+	if more > 0 {
+		kept = append(kept, fmt.Sprintf("… +%d lines", more))
 	}
-	if isError {
-		return strings.TrimSpace("error: " + out)
-	}
-	if out == "" {
+	if len(kept) == 0 {
 		return "(nothing)"
 	}
-	return out
+	return strings.Join(kept, "\n")
 }
 
-// logLines is the log's lines for what was said, wrapped to width: the
-// day when it changes, then the time, who, and the words.
+// logLines is the log's lines for what was said, wrapped to width, as
+// the agent's own screen draws them: what you said after ">", greyed;
+// what the agent said after "⏺"; each tool as "⏺ Name(input)", the dot
+// green when the tool's result came back, red when it failed, grey
+// while it is still running; and a result folded under "⎿". The day is
+// said when it changes.
 func logLines(saids []said, width int) []string {
 	var lines []string
-	indent := strings.Repeat(" ", 6+logByWidth)
-	textWidth := max(width-len(indent), 20)
 	var day string
-	for _, s := range saids {
+	for i, s := range saids {
 		if d := s.at.Local().Format("Mon 2 Jan 2006"); !s.at.IsZero() && d != day {
-			if day != "" {
+			if n := len(lines); n > 0 && lines[n-1] != "" {
 				lines = append(lines, "")
 			}
-			lines = append(lines, "── "+d+" ──")
+			lines = append(lines, k9s.dim.Render("── "+d+" ──"), "")
 			day = d
 		}
-		by, when := s.by, "     "
-		if by == "" {
-			by = "↳"
-		}
-		if !s.at.IsZero() {
-			when = s.at.Local().Format("15:04")
-		}
-		prefix := when + " " + padRight(truncateLine(by, logByWidth), logByWidth)
-		first := true
-		for _, para := range strings.Split(s.text, "\n") {
-			if strings.TrimSpace(para) == "" {
-				continue
+		switch s.by {
+		case "": // a tool's result, under its tool
+			style := k9s.dim
+			if s.err {
+				style = k9s.state["failed"]
 			}
-			for _, l := range wrapLines(para, textWidth) {
-				if first {
-					lines = append(lines, prefix+l)
-					first = false
-				} else {
-					lines = append(lines, indent+l)
+			lines = append(lines, logBlock(style.Render("  ⎿  "), s.text, width, style)...)
+		case "you":
+			lines = append(lines, logBlock(k9s.dim.Render("> "), s.text, width, k9s.dim)...)
+		case "agent":
+			lines = append(lines, logBlock("⏺ ", s.text, width, k9s.text)...)
+		default: // a tool
+			dot := k9s.dim
+			if i+1 < len(saids) && saids[i+1].by == "" {
+				dot = k9s.state["running"]
+				if saids[i+1].err {
+					dot = k9s.state["failed"]
 				}
+			}
+			input := truncateLine(s.text, max(width-lipgloss.Width(s.by)-4, 10))
+			lines = append(lines, dot.Render("⏺")+" "+k9s.header.Render(s.by)+"("+input+")")
+		}
+		if next := i + 1; next == len(saids) || saids[next].by != "" || s.by == "" {
+			lines = append(lines, "") // a blank line after each, but a tool keeps its result with it
+		}
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
+
+// logBlock is text under lead -- "> ", "⏺ ", "  ⎿  " -- wrapped to
+// width, the lines after the first indented under it, each in style; a
+// blank line in it stays one.
+func logBlock(lead, text string, width int, style lipgloss.Style) []string {
+	indent := strings.Repeat(" ", lipgloss.Width(lead))
+	inner := max(width-len(indent), 20)
+	var out []string
+	for _, para := range strings.Split(strings.TrimSpace(plain(text)), "\n") {
+		if strings.TrimSpace(para) == "" {
+			if n := len(out); n > 0 && out[n-1] != "" {
+				out = append(out, "")
+			}
+			continue
+		}
+		for _, l := range wrapLines(para, inner) {
+			if len(out) == 0 {
+				out = append(out, lead+style.Render(l))
+			} else {
+				out = append(out, indent+style.Render(l))
 			}
 		}
 	}
-	return lines
+	return out
 }
 
 // logCache is the conversation read last, so a refresh of the page
@@ -274,7 +314,7 @@ func (m *tuiModel) taskLogLines(id int, box string) []string {
 	if copying {
 		where += ", being copied again now"
 	}
-	lines := []string{where, ""}
+	lines := []string{k9s.dim.Render(where), ""}
 	saids, err := cachedConversation(path)
 	if err != nil {
 		lines = append(lines, "reading it: "+err.Error(), "")
