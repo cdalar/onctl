@@ -47,7 +47,9 @@ Hetzner data, so the keys, columns and colours are what the command draws.
 newest first; repos newest push first -- and no key reorders it. `esc` goes
 back a page; `q` or `ctrl-c` quits.
 
-`?` lists every key for the view you're in:
+`?` is the help: what the screens are, how to move, the keys of the view
+you're in with what each does, and on the Board a legend of its marks and
+the way of a task, from added to done, in boxes:
 
 ![The help page](/img/tui/help.png)
 
