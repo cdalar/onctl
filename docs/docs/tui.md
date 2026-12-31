@@ -187,7 +187,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   the file. The row says `starting` meanwhile, and `enter` again goes to
   the agent once it is there. Nothing you start takes the screen while a
   box is slow to answer. Detach
-  (`ctrl-q` in herdr) and the agent keeps working; `enter` again comes
+  (`ctrl-q`, in herdr and in tmux) and the agent keeps working; `enter` again comes
   back. A start that ends with no box puts the task back to `todo`, with
   why. `o` opens the pull request the agent opened:
   its box reports it, and the Board writes it into the task, so it stays

@@ -68,13 +68,26 @@ func MuxMarkScript(name string) string {
 
 type Tmux struct{}
 
-func (Tmux) Name() string       { return "tmux" }
-func (Tmux) DetachKeys() string { return "Ctrl-b d" }
+func (Tmux) Name() string { return "tmux" }
+
+// DetachKeys is one key, the same as herdr's, not tmux's own prefix+d
+// (Ctrl-b, then d): someone who has never used tmux can't guess a
+// prefix, and the hints say this. Setup binds it; prefix+d still works.
+func (Tmux) DetachKeys() string { return "Ctrl-q" }
 
 // Setup: the claude-agent image has tmux; other images get it from apt
 // (Agent.SetupScript installs it with git and curl, in one apt run).
+// It also binds detach to DetachKeys, a line at the end of ~/.tmux.conf,
+// unless the file binds C-q already (to anything: someone's own binding
+// stays). A server already running read the file when it started, so
+// it's given the binding itself; with no server, that fails quietly.
 func (Tmux) Setup() string {
-	return `command -v tmux >/dev/null || { echo "Installing tmux..." >&2; apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tmux >/dev/null; }`
+	return `command -v tmux >/dev/null || { echo "Installing tmux..." >&2; apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tmux >/dev/null; }
+tc="$HOME/.tmux.conf"
+if ! grep -qsE '^[[:space:]]*bind(-key)?[[:space:]](.*[[:space:]])?C-q([[:space:]]|$)' "$tc"; then
+  printf '%s\n' '# leave the box with one key, no prefix' 'bind-key -n C-q detach-client' >>"$tc"
+  tmux bind-key -n C-q detach-client >/dev/null 2>&1 || true
+fi`
 }
 
 // Start: one tmux session per Claude session. -A attaches to it if it's
@@ -128,7 +141,7 @@ func (Herdr) Name() string { return "herdr" }
 
 // DetachKeys is one key, not herdr's own prefix+q (Ctrl-b, then q):
 // someone who has never used herdr or tmux can't guess a prefix, and
-// the hints say this. Setup binds it. herdr takes one binding per
+// the hints say this; tmux gets the same key. Setup binds it. herdr takes one binding per
 // action and no key sequences (so no double-Esc, which Claude Code uses
 // anyway), so prefix+q no longer detaches; the rest of prefix mode
 // (Ctrl-b ? for help) stays.
