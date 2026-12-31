@@ -710,13 +710,15 @@ func (m tuiModel) startNewTaskTold(t board.Task, image, told string, extra ...st
 	}
 	args := sessionArgs(t.Repo, box, t.Task, t.Harness, append(imageArgs(image), extra...)...)
 	// The box it was on is gone and its conversation is kept: the new box
-	// carries on with it, in place of the task said again from the start.
+	// carries on with it, in place of the task said again from the start,
+	// and with the work kept beside it.
 	if m.saved[t.Box] != "" {
 		if err := moveConversation(t.Box, box); err != nil {
 			return m, m.fail("#%d: its saved conversation: %v", t.ID, err)
 		}
 		m.saved[box] = m.saved[t.Box]
 		args = withConversation(args, conversationDir(box), told)
+		args = withWork(args, box)
 	}
 	return m.claudeChildFor(t.ID, fmt.Sprintf("#%d", t.ID), box, append(args, taskArgs(t)...))
 }

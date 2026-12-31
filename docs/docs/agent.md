@@ -627,6 +627,7 @@ onctl agent [flags] [-- agent-args...]
   -f, --force              copy a project directory even if it isn't a git repository
   -d, --detach             start Claude on the box without attaching to it
       --conversation string   continue the conversation saved in this directory from a box that is gone (the Board does, from ~/.onctl/conversations/<box>)
+      --work string        put the work saved in this directory from a box that is gone back on the clone: its branch, unpushed commits and uncommitted changes (the Board does, from ~/.onctl/work/<box>)
       --handoff string     continue this local Claude Code session (its ID) on the box
       --claude-auth string how Claude on the box logs in: auto, token, login or api-key
       --github string      GitHub credentials for the box: env, forward, store or off (default env)
