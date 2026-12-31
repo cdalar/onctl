@@ -214,8 +214,8 @@ func logLines(saids []said, width int) []string {
 			lines = append(lines, logBlock(style.Render("  ⎿  "), s.text, width, style)...)
 		case "you":
 			lines = append(lines, logBlock(k9s.dim.Render("> "), s.text, width, k9s.dim)...)
-		case "agent":
-			lines = append(lines, logBlock("⏺ ", s.text, width, k9s.text)...)
+		case "agent": // markdown, drawn as the agent's screen draws it (tuiboardlogmd.go)
+			lines = append(lines, hanging("⏺ ", markdownLines(s.text, width-2, k9s.text))...)
 		default: // a tool
 			dot := k9s.dim
 			if i+1 < len(saids) && saids[i+1].by == "" {
