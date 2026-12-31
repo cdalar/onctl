@@ -76,6 +76,7 @@ var rowKeys = map[string]string{
 	"o":      "open PR",
 	"l":      "log",     // Board only: a task's conversation, as kept here
 	"h":      "harness", // Board only: a task's own
+	"e":      "edit",    // Board only: a todo task's text, before an agent has it
 	"r":      "start",   // Board only: a task's agent, without going to it
 	"v":      "cards",   // Board only: a card per task, or the rows again
 	"0-4":    "state",   // Board only: only the tasks in one state (boardFilters)

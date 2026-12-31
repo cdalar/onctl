@@ -55,6 +55,7 @@ const (
 	taskForSetting                 // an agent setting typed in (:settings); taskRepo is its key
 	taskForRules                   // a Board task's harness, typed in (the harness pick's other…); taskRepo is its id
 	taskForImage                   // the image of a Board task's new box, typed in (the image pick's other…); taskRepo is its id
+	taskForEdit                    // a todo Board task's text, changed (e on the Board); taskRepo is its id
 )
 
 // askText opens the task prompt for kind, about repo.
@@ -81,6 +82,9 @@ func (m tuiModel) taskTitle() string {
 	if m.taskFor == taskForImage {
 		return "Image for #" + m.taskRepo
 	}
+	if m.taskFor == taskForEdit {
+		return "Edit #" + m.taskRepo
+	}
 	return "New task on " + repoLabel(m.taskRepo)
 }
 
@@ -106,6 +110,10 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			id, _ := strconv.Atoi(m.taskRepo)
 			m.closeHarnessPick()
 			return m.setTaskHarness(id, task)
+		}
+		if m.taskFor == taskForEdit {
+			id, _ := strconv.Atoi(m.taskRepo)
+			return m.setTaskText(id, task)
 		}
 		return m.addTask(m.taskRepo, task)
 	}
