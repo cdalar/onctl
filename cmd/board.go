@@ -196,9 +196,9 @@ func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bo
 	case openContinue:
 		agentArgs = func() []string {
 			if attach {
-				return append(continueArgs(t.Repo, box), taskArgs(*t)...)
+				return append(continueArgs(t.Repo, box, t.Harness), taskArgs(*t)...)
 			}
-			return append(append(continueArgs(t.Repo, box), "--detach"), taskArgs(*t)...)
+			return append(append(continueArgs(t.Repo, box, t.Harness), "--detach"), taskArgs(*t)...)
 		}
 		fmt.Printf("Continuing #%d on %s (LLM: %s).\n", t.ID, box, taskLLM(*t))
 	default:

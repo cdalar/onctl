@@ -879,12 +879,24 @@ func TestHowToOpen(t *testing.T) {
 
 // Continuing doesn't send the task again: the agent would start it over.
 func TestContinueArgs(t *testing.T) {
-	line := strings.Join(continueArgs("o/r", "r-fix-1a2b"), " ")
+	line := strings.Join(continueArgs("o/r", "r-fix-1a2b", ""), " ")
 	assert.Contains(t, line, "--repo o/r")
 	assert.Contains(t, line, "--box r-fix-1a2b")
 	assert.Contains(t, line, "--continue")
 	assert.NotContains(t, line, "--prompt")
 	assert.NotContains(t, line, "--mux", "the box knows its own; another is refused while a session runs in it")
+}
+
+// A continued session has its harness put on the box again, so the task's
+// own must go with it, or Settings' takes its place: a pr-merge task would
+// stop merging once continued.
+func TestContinueArgsKeepsTheTasksHarness(t *testing.T) {
+	withAgentConfig(t)
+	require.NoError(t, saveAgentSetting("harness", "pr-only"))
+	args := continueArgs("o/r", "r-fix-1a2b", "pr-merge")
+	assert.Contains(t, strings.Join(args, " "), "--harness pr-merge")
+	assert.NotContains(t, args, "pr-only")
+	assert.Contains(t, strings.Join(continueArgs("o/r", "r-fix-1a2b", ""), " "), "--harness pr-only")
 }
 
 // A paused task says so, and enter keeps it on its box. A continue that

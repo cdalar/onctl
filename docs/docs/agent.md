@@ -520,7 +520,9 @@ takes it on the command line. The Board's `HARNESS` column shows which harness
 each task's agent works under: the task's own, else Settings' or the one it
 falls back to. It is only there while the tasks shown differ in it; the cards
 (`v`) and `onctl board ls` say every task's. With `pr-merge` the agent merges
-its own pull request once the checks pass:
+its own pull request once the checks pass. The task's first message asks for a
+pull request and leaves what comes after it to the harness, and a continued
+session keeps the task's harness:
 
 ```bash
 onctl board add --repo owner/name --harness pr-merge "bump the linter"
