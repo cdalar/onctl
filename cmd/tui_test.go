@@ -163,7 +163,7 @@ func TestTUIRowsOrderAndFilter(t *testing.T) {
 }
 
 // 1-3 list only the VMs in one state, so the paused ones or the dead ones
-// are found without reading the table. The hidden sessions are looked
+// are found without reading the table. The AI sessions are looked
 // through too: a paused one still costs, and mustn't look like it isn't.
 func TestTUIVMsStateFilter(t *testing.T) {
 	withCloudProvider(t, "hetzner")
@@ -1742,7 +1742,6 @@ func TestTUIVMsAgentSessionsApart(t *testing.T) {
 	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
 	f.vms[2].Labels = map[string]string{"team": "infra"}                 // booting: labelled, not by an agent
 	m := listed(t, f, 140, 40)
-	m, _ = press(t, m, "x") // shows the sessions
 
 	if got, want := keys(m.rows()), "g:AI SESSIONS db web old-paused g:OTHER VMS booting powered-off"; got != want {
 		t.Fatalf("rows = %q, want %q", got, want)
@@ -1776,7 +1775,6 @@ func TestTUIVMsHeadingBackInView(t *testing.T) {
 	f := tuiFixture()
 	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo}
 	m := listed(t, f, 140, 40)
-	m, _ = press(t, m, "x")                                                                  // shows the sessions
 	short := func() string { _, lines := m.table(130, 4); return strings.Join(lines, "\n") } // 3 rows
 	for range 4 {
 		m, _ = press(t, m, "j")
@@ -1793,50 +1791,26 @@ func TestTUIVMsHeadingBackInView(t *testing.T) {
 	}
 }
 
-// The AI sessions are out of the way until asked for, but never without
-// saying they're there: their VMs run, and may cost, all the same. A VM
-// out of sight can't be under the cursor or in the selection.
-func TestTUIVMsAgentSessionsHidden(t *testing.T) {
+// The AI sessions are listed from the start, under their heading, with
+// the first of them under the cursor like any VM: their boxes run, and
+// may cost, all the same. 1-3 are the only way to narrow the list.
+func TestTUIVMsAgentSessionsListed(t *testing.T) {
 	withCloudProvider(t, "hetzner")
 	f := tuiFixture()
 	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
 	m := listed(t, f, 140, 40)
-	hidden := "g:AI SESSIONS g:OTHER VMS booting web powered-off old-paused"
-	if got := keys(m.rows()); got != hidden {
-		t.Fatalf("rows = %q, want %q", got, hidden)
+	all := "g:AI SESSIONS db g:OTHER VMS booting web powered-off old-paused"
+	if got := keys(m.rows()); got != all {
+		t.Fatalf("rows = %q, want %q", got, all)
 	}
-	if v := m.View(); !strings.Contains(v, "AI SESSIONS (1) hidden, x shows them") || m.currentRow().key != "booting" {
+	if v := m.View(); !strings.Contains(v, "AI SESSIONS (1)") || strings.Contains(v, "hidden") || m.currentRow().key != "db" {
 		t.Errorf("cursor on %s:\n%s", m.currentRow().key, v)
 	}
 
-	// The filter looks through them too.
-	m.filter.SetValue("db")
-	if got := keys(m.rows()); got != "g:AI SESSIONS db" {
-		t.Errorf("/db: rows = %q", got)
-	}
-	m.filter.SetValue("")
-
-	// Hiding them unselects them, and only them.
+	// x is no key here any more: it changes nothing.
 	m, _ = press(t, m, "x")
-	m, _ = press(t, m, "g")
-	m, _ = press(t, m, " ") // db
-	m, _ = press(t, m, " ") // booting
-	if !m.marked["db"] || !m.marked["booting"] {
-		t.Fatalf("marked=%v", m.marked)
-	}
-	m, _ = press(t, m, "x")
-	if got := keys(m.rows()); got != hidden || m.marked["db"] || !m.marked["booting"] {
-		t.Errorf("hidden again: rows=%q marked=%v", got, m.marked)
-	}
-
-	// With nothing but sessions there's no VM for a key to act on.
-	f.vms, f.paused = f.vms[1:2], nil
-	m = listed(t, f, 140, 40)
-	for _, k := range []string{"enter", " ", "d", "ctrl+d", "p"} {
-		m, _ = press(t, m, k)
-		if len(m.marked) != 0 || len(m.pages) != len(listed(t, f, 140, 40).pages) || m.dialog != nil {
-			t.Errorf("%q acted with every VM hidden: marked=%v dialog=%v", k, m.marked, m.dialog)
-		}
+	if got := keys(m.rows()); got != all || m.currentRow().key != "db" {
+		t.Errorf("x: rows=%q cursor=%s", got, m.currentRow().key)
 	}
 }
 

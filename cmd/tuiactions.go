@@ -386,15 +386,6 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.move(1)
 			}
 			return m, nil
-		case "x":
-			m.showAgents = !m.showAgents
-			if !m.showAgents {
-				// ctrl-d mustn't be about VMs just put out of sight.
-				for name := range m.agentVMs {
-					delete(m.marked, name)
-				}
-			}
-			return m, nil
 		case "d":
 			return m.describe()
 		case "y":
