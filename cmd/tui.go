@@ -834,6 +834,15 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refreshPages() // the log has what the box said since
 		return m, nil
 
+	case tuiRestartMsg:
+		delete(m.pending, fmt.Sprintf("#%d", msg.id))
+		if msg.err != nil { // the task stays on its box, to try again
+			return m, tea.Batch(m.fail("restarting #%d: deleting %s: %v", msg.id, msg.box, msg.err), m.refresh())
+		}
+		next, cmd := m.restartTask(msg.id, msg.pick)
+		m = next.(tuiModel)
+		return m, tea.Batch(cmd, m.listAfterAction("vms"))
+
 	case tuiActionMsg:
 		delete(m.pending, msg.name)
 		if msg.added != nil && msg.err == nil {
