@@ -24,7 +24,7 @@ var capacityCmd = &cobra.Command{
 and how many more agent boxes it has room for. The tui's :capacity is the
 same board.
 
-In the pictures a square is a box: ■ taken, □ free, ✘ free memory a new box
+In the pictures a circle is a box: ● taken, ○ free, ✘ free memory a new box
 can't have yet. The gauges show how much is used: green, yellow from 70%,
 red from 90%.
 
@@ -101,7 +101,7 @@ func capacityReport(c *box.Client) []capacitySection {
 	more, total, why := vm.Fit(m, running, boxMiB)
 	fits := capacitySection{title: "PARALLEL AGENTS (one box each)"}
 	add := func(k, v string) { fits.rows = append(fits.rows, capacityRow{what: k, value: v}) }
-	// The picture comes first: a square per box the machine has room for.
+	// The picture comes first: a circle per box the machine has room for.
 	if total > 0 && listErr == nil {
 		free := max(m.MemMiB-vm.GivenMiB(running), 0) / boxMiB
 		v, level := slots(total, total-free, free-more)
@@ -204,7 +204,7 @@ func capacityReport(c *box.Client) []capacitySection {
 const (
 	// barWidth is a gauge's cells.
 	barWidth = 20
-	// maxSlots is the most squares drawn one each; more are drawn to scale.
+	// maxSlots is the most circles drawn one each; more are drawn to scale.
 	maxSlots = 32
 )
 
@@ -220,7 +220,7 @@ func bar(part float64) string {
 	default:
 		n = min(max(n, 1), barWidth-1)
 	}
-	return strings.Repeat("█", n) + strings.Repeat("░", barWidth-n)
+	return strings.Repeat("━", n) + strings.Repeat("─", barWidth-n)
 }
 
 // usedLevel is the colour of a picture this much used: green, yellow from
@@ -245,22 +245,22 @@ func gauge(what string, used, total float64, known bool, text string) capacityRo
 	return capacityRow{what, fmt.Sprintf("%s %3.0f%%  %s", bar(part), part*100, text), usedLevel(part)}
 }
 
-// slots draws total boxes' room: ■ taken, ✘ blocked (the memory is free
-// but a new box waits, for disk), □ free.
+// slots draws total boxes' room: ● taken, ✘ blocked (the memory is free
+// but a new box waits, for disk), ○ free.
 func slots(total, taken, blocked int64) (picture, level string) {
 	level = usedLevel(float64(taken+blocked) / float64(total))
 	if total > maxSlots {
-		// To scale, the free rounded down: a square too few, never too many.
+		// To scale, the free rounded down: a circle too few, never too many.
 		free := (total - taken - blocked) * maxSlots / total
 		taken = (taken*maxSlots + total - 1) / total
 		blocked, total = maxSlots-taken-free, maxSlots
 	}
-	return strings.Repeat("■", int(taken)) + strings.Repeat("✘", int(blocked)) +
-		strings.Repeat("□", int(total-taken-blocked)), level
+	return strings.Repeat("●", int(taken)) + strings.Repeat("✘", int(blocked)) +
+		strings.Repeat("○", int(total-taken-blocked)), level
 }
 
 // pictureFill is the filled part of a row's picture.
-var pictureFill = regexp.MustCompile(`[█■✘]+`)
+var pictureFill = regexp.MustCompile(`[━●✘]+`)
 
 // paintPicture colours it, when the row has a level.
 func paintPicture(s, level string) string {

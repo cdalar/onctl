@@ -27,7 +27,7 @@ type tableRow struct {
 	// colours are other cells coloured as the STATE column is: the column,
 	// and the status whose colour it takes (the Board's task state, its PR).
 	colours map[int]string
-	// picture colours the filled part of the last cell's gauge or squares
+	// picture colours the filled part of the last cell's gauge or circles
 	// (:capacity's), "" for none.
 	picture string
 	dim     bool // the cells with no colour of their own are greyed: a task that is done
