@@ -48,6 +48,11 @@ func TestCreateFlagsBindToViper(t *testing.T) {
 	defer func() { _ = os.Chdir(originalWd) }()
 	assert.NoError(t, os.Chdir(tempDir))
 	assert.NoError(t, ReadConfig())
+	// A sibling that read a config with an empty ac: section (e.g.
+	// TestAgentLsFollowsTheSavedProvider) leaves ac's values set over the
+	// flags bound to them, which reading another config doesn't undo. A
+	// nil override falls through to the flags again.
+	viper.Set("ac", nil)
 
 	cases := []struct{ flag, key, def, override string }{
 		{"username", "fc.vm.username", "root", "admin"},
