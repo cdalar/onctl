@@ -44,7 +44,7 @@ func TestSaveWorkWithNothingToSave(t *testing.T) {
 // them, and isn't even asked.
 func TestResolveGitHubOnAVMWithoutHelpers(t *testing.T) {
 	unreachable := NewSSH("x", "-o", "ConnectTimeout=2", "root@x.invalid")
-	vm := &Session{o: Options{GitHub: GitHubForward}, boxes: fakeVMs("hetzner"), Box: unreachable}
+	vm := &Session{o: Options{GitHub: GitHubForward}, boxes: fakeVMs("fc"), Box: unreachable}
 	vm.resolveGitHub(t.Context())
 	assert.Equal(t, GitHubOff, vm.o.GitHub)
 

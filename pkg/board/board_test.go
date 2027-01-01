@@ -31,13 +31,13 @@ func TestAddAndChange(t *testing.T) {
 		assert.Equal(t, 8, f.Add("o/c", "third", now).ID)
 		return nil
 	}))
-	require.NoError(t, Change(path, 1, func(t *Task) { t.State, t.Box = Doing, "a-box" }))
+	require.NoError(t, Change(path, 1, func(t *Task) { t.State, t.Box = Active, "a-box" }))
 	assert.Error(t, Change(path, 99, func(*Task) {}), "a task that isn't there")
 
 	f, err := Load(path)
 	require.NoError(t, err)
 	require.Len(t, f.Tasks, 3)
-	assert.Equal(t, Task{ID: 1, Repo: "o/a", Task: "first\n\nmore", State: Doing, Box: "a-box", Created: now}, *f.Tasks[0])
+	assert.Equal(t, Task{ID: 1, Repo: "o/a", Task: "first\n\nmore", State: Active, Box: "a-box", Created: now}, *f.Tasks[0])
 	assert.Equal(t, "first", f.Tasks[0].Title())
 	_, err = os.Stat(path + ".lock")
 	assert.True(t, os.IsNotExist(err), "the lock goes with the write")
@@ -59,15 +59,22 @@ func TestUpdateConcurrent(t *testing.T) {
 	assert.Len(t, f.Tasks, 10)
 }
 
-// A file written before the task's state was called doing says working,
-// which is the agent's word now: its tasks must still be on a box, not
-// in a state nothing knows.
-func TestLoadReadsWorkingAsDoing(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "board.json")
-	require.NoError(t, os.WriteFile(path, []byte(`{"tasks":[{"id":1,"repo":"o/r","task":"x","state":"working","box":"b"}]}`), 0o600))
-	f, err := Load(path)
-	require.NoError(t, err)
-	assert.Equal(t, Doing, f.Get(1).State)
+// A file written before the task's state was called active says doing,
+// or before that working: its tasks must still be on a box, not in a
+// state nothing knows. The next write saves active.
+func TestLoadReadsOldNamesAsActive(t *testing.T) {
+	for _, old := range []string{"doing", "working"} {
+		path := filepath.Join(t.TempDir(), "board.json")
+		require.NoError(t, os.WriteFile(path, []byte(`{"tasks":[{"id":1,"repo":"o/r","task":"x","state":"`+old+`","box":"b"}]}`), 0o600))
+		f, err := Load(path)
+		require.NoError(t, err)
+		assert.Equal(t, Active, f.Get(1).State, old)
+
+		require.NoError(t, Change(path, 1, func(*Task) {}))
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Contains(t, string(data), `"state": "active"`, old)
+	}
 }
 
 // A task is done since a time, which is when its box's days are counted
@@ -91,7 +98,7 @@ func TestDoneSince(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(data), `"done":`), "a task that isn't done has no done time in the file")
 
-	require.NoError(t, Change(path, 1, func(t *Task) { t.State = Doing }))
+	require.NoError(t, Change(path, 1, func(t *Task) { t.State = Active }))
 	f, err = Load(path)
 	require.NoError(t, err)
 	assert.True(t, f.Get(1).Done.IsZero(), "opened again: the time is cleared")

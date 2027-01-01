@@ -34,14 +34,14 @@ func TestRepoConflicts(t *testing.T) {
 // and the same --box when one was named, since --repo alone goes to
 // claude-<name>.
 func TestRepoAttachHint(t *testing.T) {
-	withCloudProvider(t, "hetzner")
-	if got := repoAttachHint([]string{"cdalar/onctl"}, ""); got != "onctl -p hetzner agent --repo cdalar/onctl" {
+	withCloudProvider(t, "boxes")
+	if got := repoAttachHint([]string{"cdalar/onctl"}, ""); got != "onctl -p boxes agent --repo cdalar/onctl" {
 		t.Errorf("hint = %q", got)
 	}
-	if got := repoAttachHint([]string{"cdalar/onctl"}, "onctl-quiet-otter-1a2b"); got != "onctl -p hetzner agent --repo cdalar/onctl --box onctl-quiet-otter-1a2b" {
+	if got := repoAttachHint([]string{"cdalar/onctl"}, "onctl-quiet-otter-1a2b"); got != "onctl -p boxes agent --repo cdalar/onctl --box onctl-quiet-otter-1a2b" {
 		t.Errorf("hint = %q", got)
 	}
-	if got := repoAttachHint([]string{"acme/web", "acme/api"}, ""); got != "onctl -p hetzner agent --repo acme/web,acme/api" {
+	if got := repoAttachHint([]string{"acme/web", "acme/api"}, ""); got != "onctl -p boxes agent --repo acme/web,acme/api" {
 		t.Errorf("hint for several = %q", got)
 	}
 }

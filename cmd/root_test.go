@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -43,19 +42,19 @@ func TestCheckCloudProvider_WithEnvVar(t *testing.T) {
 	defer func() { _ = os.Setenv("ONCTL_CLOUD", originalEnv) }()
 
 	// Test with valid cloud provider
-	_ = os.Setenv("ONCTL_CLOUD", "aws")
+	_ = os.Setenv("ONCTL_CLOUD", "fc")
 	result := checkCloudProvider()
-	assert.Equal(t, "aws", result)
+	assert.Equal(t, "fc", result)
 
 	// Test with another valid provider
-	_ = os.Setenv("ONCTL_CLOUD", "hetzner")
+	_ = os.Setenv("ONCTL_CLOUD", "ac")
 	result = checkCloudProvider()
-	assert.Equal(t, "hetzner", result)
+	assert.Equal(t, "ac", result)
 }
 
 func TestCloudProviderList(t *testing.T) {
 	// Test that cloud provider list contains expected providers
-	expectedProviders := []string{"aws", "hetzner", "azure", "gcp", "ovh", "fc", "ch", "ac", "static", "boxes", "openshell"}
+	expectedProviders := []string{"fc", "ch", "ac", "boxes"}
 	assert.Equal(t, expectedProviders, cloudProviderList)
 }
 
@@ -72,51 +71,13 @@ func TestExecute_Function(t *testing.T) {
 	assert.NotNil(t, Execute)
 }
 
-func TestResolveGCPProject(t *testing.T) {
-	original := viper.GetString("gcp.project")
-	defer viper.Set("gcp.project", original)
-
-	t.Run("already set to real value", func(t *testing.T) {
-		viper.Set("gcp.project", "my-real-project")
-		assert.NoError(t, resolveGCPProject())
-		assert.Equal(t, "my-real-project", viper.GetString("gcp.project"))
-	})
-
-	t.Run("placeholder is filled from gcloud if available or errors clearly", func(t *testing.T) {
-		viper.Set("gcp.project", "<project-id>")
-		// Force no gcloud by clearing PATH for the lookup
-		t.Setenv("PATH", "")
-		err := resolveGCPProject()
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "gcp.project is required")
-	})
-}
-
-func TestResolveAzureIdentifiers(t *testing.T) {
-	origSub := viper.GetString("azure.subscriptionId")
-	origRG := viper.GetString("azure.resourceGroup")
-	defer func() {
-		viper.Set("azure.subscriptionId", origSub)
-		viper.Set("azure.resourceGroup", origRG)
-	}()
-
-	t.Run("subscription placeholder without az errors clearly", func(t *testing.T) {
-		viper.Set("azure.subscriptionId", "<subscription-id>")
-		viper.Set("azure.resourceGroup", "test")
-		t.Setenv("PATH", "") // no az
-		err := resolveAzureIdentifiers()
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "azure.subscriptionId is required")
-	})
-}
-
 // The install scripts (docs/static/get*.sh) generate shell completion right
 // after downloading the binary, before the user has ever run `onctl init`.
 // So `onctl completion <shell>` must not require a .onctl directory, while
 // ordinary commands still must.
 func TestPersistentPreRunE_CompletionNeedsNoConfig(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("ONCTL_CLOUD", "hetzner")
+	t.Setenv("ONCTL_CLOUD", "fc")
 	t.Chdir(t.TempDir())
 
 	completion := &cobra.Command{Use: "completion"}

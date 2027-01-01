@@ -29,7 +29,7 @@ paused VM is listed, how ssh readiness is known, and so on. There, a value
 marked ? is declared from the provider's code but not yet proven by the
 contract suite (go test -tags contract ./pkg/cloud/).`,
 	Example: `  onctl capabilities
-  onctl capabilities hetzner
+  onctl capabilities fc
   onctl capabilities --all
   onctl capabilities --markdown`,
 	Args:      cobra.MaximumNArgs(1),

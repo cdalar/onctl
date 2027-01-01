@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/cdalar/onctl/pkg/cloud"
-	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,17 +23,10 @@ func TestMatrix_CoversProviders(t *testing.T) {
 // value: building the real ones needs credentials, and the optional
 // interfaces are a property of the type.
 var concrete = map[string]cloud.CloudProviderInterface{
-	"ac":        &cloud.ProviderAC{},
-	"aws":       &cloud.ProviderAws{},
-	"azure":     &cloud.ProviderAzure{},
-	"boxes":     &cloud.ProviderBoxes{},
-	"ch":        &cloud.ProviderCH{},
-	"fc":        &cloud.ProviderFC{},
-	"gcp":       &cloud.ProviderGcp{},
-	"hetzner":   &cloud.ProviderHetzner{},
-	"openshell": &cloud.ProviderOpenShell{},
-	"ovh":       &cloud.ProviderOvh{},
-	"static":    &cloud.ProviderStatic{},
+	"ac":    &cloud.ProviderAC{},
+	"boxes": &cloud.ProviderBoxes{},
+	"ch":    &cloud.ProviderCH{},
+	"fc":    &cloud.ProviderFC{},
 }
 
 // Callers decide what to offer (images, sizes, restart, tunneling, key
@@ -67,7 +59,7 @@ func TestMatrix_InterfacesMatchTheProviders(t *testing.T) {
 // "no" for it would hide images that are there.
 func TestListsImagesWhereImagesWorks(t *testing.T) {
 	assert.True(t, ListsImages("fc"), "fc lists its catalog")
-	assert.True(t, ListsImages("hetzner"), "an ImageLister")
+	assert.True(t, ListsImages("boxes"), "an ImageLister")
 	assert.False(t, ListsImages("ch"))
 	assert.False(t, ListsImages("nope"))
 }
@@ -85,8 +77,6 @@ func TestMatrix_CheckSetupAndWithSizeAndImageAgreeOnImages(t *testing.T) {
 		}
 		return err.Error()
 	}
-	// aws takes the image from aws.vm.image: WithSizeAndImage sets it.
-	t.Cleanup(func() { viper.Set("aws.vm.image", nil) })
 	for _, id := range Providers {
 		c := Wrap(id, concrete[id])
 		without := errText(c.CheckSetup(cloud.Vm{Name: "web"}, Setup{}))

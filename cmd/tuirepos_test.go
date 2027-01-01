@@ -13,8 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// pickingRepo is the Board with n pressed: the repo pick, listed, its
-// filter ready.
+// pickingRepo is the Board with n pressed: the repo pick, listed.
 func pickingRepo(t *testing.T, m tuiModel) tuiModel {
 	t.Helper()
 	_ = m.openView(boardView)
@@ -27,7 +26,7 @@ func pickingRepo(t *testing.T, m tuiModel) tuiModel {
 // repository like any other, with no group under it, and no project keys
 // (u, +, → ←).
 func TestTUIReposFlat(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	withProjects(t, []ghRepo{{FullName: "acme/shop-project"}, {FullName: "acme/web"}}, map[string]string{"acme/shop-project:project.yaml": shopYAML("shop")})
 
 	m := listed(t, tuiFixture(), 160, 40)
@@ -114,7 +113,6 @@ func TestTUIReposFrom(t *testing.T) {
 	require.Equal(t, forgeAzure, m.forge, "collections set, nothing chosen: Azure DevOps")
 	m.runs = []boxrun.Run{{Box: "gh-1", Repo: "acme/web"}, {Box: "ado-1", Repo: loose}}
 	m = pickingRepo(t, m)
-	m, _ = press(t, m, "esc") // out of the filter, for Settings' key
 	assert.Equal(t, loose, keys(m.rows()))
 	assert.Equal(t, "  proj/invoice", m.rows()[0].cells[0], "project/name, as GitHub's owner/name: the URL is the key, not the screen")
 	assert.Zero(t, *asked, "GitHub isn't asked on Azure DevOps")

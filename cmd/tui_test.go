@@ -25,10 +25,11 @@ import (
 // that records the calls the tui makes, so the tests check the tui
 // drives the provider exactly as the subcommands would.
 type tuiFakeProvider struct {
-	vms     []cloud.Vm // what List returns (a stopped one among them)
-	paused  []cloud.Vm // what ListPaused returns
-	listErr error      // what List fails with, when set
-	calls   []string
+	vms        []cloud.Vm // what List returns (a stopped one among them)
+	paused     []cloud.Vm // what ListPaused returns
+	listErr    error      // what List fails with, when set
+	destroyErr error      // what Destroy fails with, when set
+	calls      []string
 }
 
 func (f *tuiFakeProvider) Deploy(v cloud.Vm) (cloud.Vm, error) {
@@ -37,7 +38,7 @@ func (f *tuiFakeProvider) Deploy(v cloud.Vm) (cloud.Vm, error) {
 }
 func (f *tuiFakeProvider) Destroy(v cloud.Vm) error {
 	f.calls = append(f.calls, "destroy "+v.Name)
-	return nil
+	return f.destroyErr
 }
 func (f *tuiFakeProvider) Pause(v cloud.Vm, hot bool) error {
 	f.calls = append(f.calls, "pause "+v.Name)
@@ -77,16 +78,16 @@ func tuiFixture() *tuiFakeProvider {
 	now := time.Now()
 	return &tuiFakeProvider{
 		vms: []cloud.Vm{
-			{ID: "2", Name: "web", Status: "running", IP: "1.2.3.4", Type: "cpx21", Image: "ubuntu-24.04", Location: "fsn1", Provider: "hetzner",
+			{ID: "2", Name: "web", Status: "running", IP: "1.2.3.4", Type: "cpx21", Image: "ubuntu-24.04", Location: "fsn1", Provider: "boxes",
 				CreatedAt: now.Add(-2 * time.Hour), Cost: cloud.CostStruct{Currency: "EUR", CostPerHour: 0.0084, CostPerMonth: 5.49}},
-			{ID: "3", Name: "db", Status: "running", IP: "1.2.3.5", Type: "cpx31", Image: "debian-12", Location: "nbg1", Provider: "hetzner", CreatedAt: now.Add(-1 * time.Hour)},
-			{ID: "4", Name: "booting", Status: "BUILD", Provider: "hetzner", CreatedAt: now},
-			// Powered off outside onctl: a server in List, which hetzner declares
-			// paused ("off"); ls files it under PAUSED.
-			{ID: "5", Name: "powered-off", Status: "off", Provider: "hetzner", CreatedAt: now.Add(-3 * time.Hour)},
+			{ID: "3", Name: "db", Status: "running", IP: "1.2.3.5", Type: "cpx31", Image: "debian-12", Location: "nbg1", Provider: "boxes", CreatedAt: now.Add(-1 * time.Hour)},
+			{ID: "4", Name: "booting", Status: "BUILD", Provider: "boxes", CreatedAt: now},
+			// Paused: a box in List with the status boxes declares paused;
+			// ls files it under PAUSED.
+			{ID: "5", Name: "powered-off", Status: "paused", Provider: "boxes", CreatedAt: now.Add(-3 * time.Hour)},
 		},
 		paused: []cloud.Vm{
-			{ID: "1", Name: "old-paused", Status: "paused", Provider: "hetzner", CreatedAt: now.Add(-48 * time.Hour)},
+			{ID: "1", Name: "old-paused", Status: "paused", Provider: "boxes", CreatedAt: now.Add(-48 * time.Hour)},
 		},
 	}
 }
@@ -135,7 +136,7 @@ func listed(t *testing.T, f *tuiFakeProvider, w, h int) tuiModel {
 // stopped one List returned filed as paused), newest first, a fixed
 // order no key changes; / narrows it without touching the data.
 func TestTUIRowsOrderAndFilter(t *testing.T) {
-	withCloudProvider(t, "hetzner") // the fixture's provider: its "off" is paused
+	withCloudProvider(t, "boxes") // the fixture's provider: its "paused" is paused
 	m := listed(t, tuiFixture(), 120, 40)
 	if got, want := keys(m.rows()), "booting db web powered-off old-paused"; got != want {
 		t.Fatalf("rows = %q, want %q", got, want)
@@ -153,11 +154,43 @@ func TestTUIRowsOrderAndFilter(t *testing.T) {
 		}
 	}
 	m.filter.SetValue("")
-	for _, key := range []string{"N", "A", "C", "0", "1", "2"} {
+	for _, key := range []string{"N", "A", "C", "0"} {
 		m, _ = press(t, m, key)
 		if got, want := keys(m.rows()), "booting db web powered-off old-paused"; got != want {
 			t.Errorf("after %s: rows = %q, want the fixed order %q", key, got, want)
 		}
+	}
+}
+
+// 1-3 list only the VMs in one state, so the paused ones or the dead ones
+// are found without reading the table. The AI sessions are looked
+// through too: a paused one still costs, and mustn't look like it isn't.
+func TestTUIVMsStateFilter(t *testing.T) {
+	withCloudProvider(t, "boxes")
+	f := tuiFixture()
+	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
+	m := listed(t, f, 140, 40)
+	all := keys(m.rows())
+	for key, want := range map[string]string{
+		"1": "g:AI SESSIONS db g:OTHER VMS booting web",
+		"2": "g:OTHER VMS powered-off old-paused",
+		"3": "",
+	} {
+		one, _ := press(t, m, key)
+		if got := keys(one.rows()); got != want {
+			t.Errorf("%s: rows = %q, want %q", key, got, want)
+		}
+		for _, back := range []string{key, "0", "esc"} {
+			two, _ := press(t, one, back)
+			if got := keys(two.rows()); got != all || two.top().view != vmsView {
+				t.Errorf("%s then %s: rows = %q, want %q", key, back, got, all)
+			}
+		}
+	}
+
+	m, _ = press(t, m, "3")
+	if v := m.View(); !strings.Contains(v, "VMs<dead>[0]") || !strings.Contains(v, "No dead VMs. 0 shows them all.") {
+		t.Errorf("view:\n%s", v)
 	}
 }
 
@@ -190,6 +223,8 @@ func press(t *testing.T, m tuiModel, key string) (tuiModel, tea.Cmd) {
 		msg = tea.KeyMsg{Type: tea.KeyEsc}
 	case "ctrl+d":
 		msg = tea.KeyMsg{Type: tea.KeyCtrlD}
+	case "ctrl+a":
+		msg = tea.KeyMsg{Type: tea.KeyCtrlA}
 	case "ctrl+r":
 		msg = tea.KeyMsg{Type: tea.KeyCtrlR}
 	case "tab":
@@ -248,13 +283,13 @@ func hasAction(cmd tea.Cmd) *tuiActionMsg {
 // while one is in flight) and destroy asks first -- the tui must never
 // be a faster way to make a mistake than the CLI.
 func TestTUIListAndKeys(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	f := tuiFixture()
 	m := listed(t, f, 140, 40)
 
 	view := m.View()
 	for _, want := range []string{"web", "db", "booting", "powered-off", "old-paused", "1.2.3.4", "cpx21", "0.0084EUR",
-		"VMs[5]", "<vms>", "3 running, 2 paused", "hetzner", "<enter>", "shell", "<p>", "pause/resume", `\___/`} {
+		"VMs[5]", "<vms>", "3 running, 2 paused", "boxes", "<enter>", "shell", "<p>", "pause/resume", `\___/`} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}
@@ -549,24 +584,24 @@ func TestTUIChildDone(t *testing.T) {
 // The children land on the same cloud and account as the tui: the
 // resolved provider always, and any root flag that was given.
 func TestTUIChildArgs(t *testing.T) {
-	withCloudProvider(t, "gcp")
-	flag := rootCmd.PersistentFlags().Lookup("gcp-project")
-	if err := flag.Value.Set("my-proj"); err != nil {
+	withCloudProvider(t, "fc")
+	flag := rootCmd.PersistentFlags().Lookup("config")
+	if err := flag.Value.Set("/etc/onctl.yaml"); err != nil {
 		t.Fatal(err)
 	}
 	flag.Changed = true
 	t.Cleanup(func() { flag.Changed = false; _ = flag.Value.Set("") })
 	got := strings.Join(tuiChildArgs("ssh", "web"), " ")
-	if got != "ssh web --provider gcp --gcp-project my-proj" {
+	if got != "ssh web --provider fc --config /etc/onctl.yaml" {
 		t.Errorf("args = %q", got)
 	}
 	got = strings.Join(createArgs("", "debian-12", ""), " ")
-	if got != "create --image debian-12 --provider gcp --gcp-project my-proj" {
+	if got != "create --image debian-12 --provider fc --config /etc/onctl.yaml" {
 		t.Errorf("create args = %q", got)
 	}
 	// a / :claude <vm> is `onctl agent --box <vm>` on the same cloud.
 	got = strings.Join(claudeArgs("web"), " ")
-	if got != "agent --box web --provider gcp --gcp-project my-proj" {
+	if got != "agent --box web --provider fc --config /etc/onctl.yaml" {
 		t.Errorf("claude args = %q", got)
 	}
 }
@@ -574,7 +609,7 @@ func TestTUIChildArgs(t *testing.T) {
 // a hands the terminal to `onctl agent --box <vm>` -- a child process,
 // never a provider call from here.
 func TestTUIClaudeKeys(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	f := tuiFixture()
 	m := listed(t, f, 140, 40)
 	if !strings.Contains(m.View(), "<a>") || !strings.Contains(m.View(), "agent") {
@@ -595,7 +630,8 @@ func TestTUIClaudeKeys(t *testing.T) {
 // the tui for tuiCmd to start it again on the other provider; without
 // a name, the providers view lists them and enter picks one.
 func TestTUIProviderSwitch(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
+	withHostOS(t, "linux")
 	withInitNeeded(t, false)
 	m := listed(t, tuiFixture(), 120, 40)
 	run := func(m tuiModel, line string) (tuiModel, tea.Cmd) {
@@ -608,16 +644,16 @@ func TestTUIProviderSwitch(t *testing.T) {
 		t.Errorf(":provider nope: flash=%q switchTo=%q", m.flash, m.switchTo)
 	}
 	m = ack(t, m)
-	m, _ = run(m, "provider hetzner")
-	if m.flashErr || m.flash != "already on hetzner" || m.switchTo != "" {
-		t.Errorf(":provider hetzner: flash=%q switchTo=%q", m.flash, m.switchTo)
+	m, _ = run(m, "provider boxes")
+	if m.flashErr || m.flash != "already on boxes" || m.switchTo != "" {
+		t.Errorf(":provider boxes: flash=%q switchTo=%q", m.flash, m.switchTo)
 	}
-	m, cmd := run(m, "provider aws")
-	if m.switchTo != "aws" || cmd == nil {
-		t.Fatalf(":provider aws: switchTo=%q cmd=%v", m.switchTo, cmd)
+	m, cmd := run(m, "provider fc")
+	if m.switchTo != "fc" || cmd == nil {
+		t.Fatalf(":provider fc: switchTo=%q cmd=%v", m.switchTo, cmd)
 	}
 	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Error(":provider aws didn't quit")
+		t.Error(":provider fc didn't quit")
 	}
 
 	m = listed(t, tuiFixture(), 120, 40)
@@ -631,7 +667,7 @@ func TestTUIProviderSwitch(t *testing.T) {
 	// Each provider by its full name and where it runs -- "ac" or "ch"
 	// alone tells you nothing -- the current one marked.
 	if view := regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(m.View(), ""); !strings.Contains(view, "Providers["+strconv.Itoa(len(cloudProviderList))+"]") ||
-		!regexp.MustCompile(`hetzner +Hetzner Cloud +cloud, your account +\*`).MatchString(view) ||
+		!regexp.MustCompile(`boxes +Boxes service +cloud, managed +\*`).MatchString(view) ||
 		!regexp.MustCompile(`ac +Apple Container +local `).MatchString(view) {
 		t.Errorf(":provider view:\n%s", view)
 	}
@@ -641,17 +677,16 @@ func TestTUIProviderSwitch(t *testing.T) {
 			t.Errorf("provider %s has no full name in providerPlaces", r.key)
 		}
 	}
-	m, _ = press(t, m, "j")
-	m, _ = press(t, m, "j") // azure
+	m, _ = press(t, m, "j") // ch
 	m, cmd = press(t, m, "enter")
-	if m.switchTo != "azure" || cmd == nil {
-		t.Errorf("enter on azure: switchTo=%q cmd=%v", m.switchTo, cmd)
+	if m.switchTo != "ch" || cmd == nil {
+		t.Errorf("enter on ch: switchTo=%q cmd=%v", m.switchTo, cmd)
 	}
 	// The tui's next run says how it went.
 	useBoard(t) // Init lists the Board: not this machine's
 	withRuns(t)
 	m = newTUI(tuiFixture())
-	m.startFlash, m.startFlashErr = "switching to azure: no config", true
+	m.startFlash, m.startFlashErr = "switching to ch: no config", true
 	var flashed bool
 	for _, msg := range runCmd(m.Init()) {
 		if fm, ok := msg.(tuiFlashMsg); ok {
@@ -660,7 +695,7 @@ func TestTUIProviderSwitch(t *testing.T) {
 			flashed = true
 		}
 	}
-	if !flashed || !m.flashErr || m.flash != "switching to azure: no config" {
+	if !flashed || !m.flashErr || m.flash != "switching to ch: no config" {
 		t.Errorf("start flash: flashed=%v flash=%q", flashed, m.flash)
 	}
 }
@@ -691,7 +726,7 @@ func TestTUICommandComplete(t *testing.T) {
 	if m.flashErr || !strings.Contains(m.flash, "[board]") || !strings.Contains(m.flash, "settings") {
 		t.Errorf(":<tab> flash=%q, want the candidates, board marked", m.flash)
 	}
-	for _, want := range []string{"help ", "provider ", "q "} {
+	for _, want := range []string{"capacity ", "help ", "provider ", "q "} {
 		m, _ = press(t, m, "tab")
 		if got := m.command.Value(); got != want {
 			t.Errorf("tab again = %q, want %q", got, want)
@@ -742,7 +777,7 @@ func TestTUICommandComplete(t *testing.T) {
 }
 
 func TestTUISwitchProviderRestores(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	origConfig := flagConfigFile
 	flagConfigFile = t.TempDir() + "/missing.yaml"
 	t.Cleanup(func() { flagConfigFile = origConfig })
@@ -750,21 +785,21 @@ func TestTUISwitchProviderRestores(t *testing.T) {
 	if err := switchProvider("nope"); err == nil || !strings.Contains(err.Error(), "unsupported provider") {
 		t.Errorf("switchProvider(nope) = %v", err)
 	}
-	t.Setenv("ONCTL_CLOUD", "hetzner")
-	err := switchProvider("aws")
-	if err == nil || !strings.Contains(err.Error(), "switching to aws") || !strings.Contains(err.Error(), "missing.yaml") {
-		t.Errorf("switchProvider(aws) = %v", err)
+	t.Setenv("ONCTL_CLOUD", "boxes")
+	err := switchProvider("fc")
+	if err == nil || !strings.Contains(err.Error(), "switching to fc") || !strings.Contains(err.Error(), "missing.yaml") {
+		t.Errorf("switchProvider(fc) = %v", err)
 	}
-	if cloudProvider != "hetzner" || os.Getenv("ONCTL_CLOUD") != "hetzner" {
+	if cloudProvider != "boxes" || os.Getenv("ONCTL_CLOUD") != "boxes" {
 		t.Errorf("after a failed switch: cloudProvider=%q ONCTL_CLOUD=%q", cloudProvider, os.Getenv("ONCTL_CLOUD"))
 	}
 	if err := os.Unsetenv("ONCTL_CLOUD"); err != nil {
 		t.Fatal(err)
 	}
-	if err := switchProvider("aws"); err == nil {
-		t.Error("switchProvider(aws) with no config succeeded")
+	if err := switchProvider("fc"); err == nil {
+		t.Error("switchProvider(fc) with no config succeeded")
 	}
-	if _, set := os.LookupEnv("ONCTL_CLOUD"); set || cloudProvider != "hetzner" {
+	if _, set := os.LookupEnv("ONCTL_CLOUD"); set || cloudProvider != "boxes" {
 		t.Errorf("after a failed switch from no ONCTL_CLOUD: set=%v cloudProvider=%q", set, cloudProvider)
 	}
 }
@@ -788,9 +823,9 @@ func TestTUIDescribe(t *testing.T) {
 	if !strings.Contains(lines, "SSH Ready:      no") {
 		t.Errorf("ac describe:\n%s", lines)
 	}
-	lines = strings.Join(describeVM(cloud.Vm{Name: "web", Provider: "aws", Status: "running"}), "\n")
+	lines = strings.Join(describeVM(cloud.Vm{Name: "web", Provider: "other", Status: "running"}), "\n")
 	if strings.Contains(lines, "SSH Ready") {
-		t.Errorf("aws describe:\n%s", lines)
+		t.Errorf("undeclared provider's describe:\n%s", lines)
 	}
 }
 
@@ -874,7 +909,7 @@ func TestTUICreateForm(t *testing.T) {
 // or on R), never on the tick. It is the Board's n and nothing else: no
 // `:repos`, no keys of its own but enter.
 func TestTUIRepos(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	cache := filepath.Join(t.TempDir(), "repos.json")
 	origPath, origList := repoCachePath, listGitHubRepos
 	t.Cleanup(func() { repoCachePath, listGitHubRepos = origPath, origList })
@@ -933,10 +968,11 @@ func TestTUIRepos(t *testing.T) {
 	if m.loading["repos"] || fetched != 1 {
 		t.Errorf("the tick asked GitHub: loading=%v fetches=%d", m.loading, fetched)
 	}
-	// It opens with the filter ready: typing narrows the list.
-	if !m.filtering {
-		t.Fatal("the pick didn't open with its filter ready")
+	// It opens as a list, not in the filter: / narrows it.
+	if m.filtering {
+		t.Fatal("the pick opened in the filter")
 	}
+	m, _ = press(t, m, "/")
 	m = typeIn(t, m, "acme")
 	if got, want := keys(m.rows()), "acme/web acme/old"; got != want {
 		t.Errorf("filtered = %q, want %q", got, want)
@@ -1047,7 +1083,7 @@ func TestTUIClaudeDone(t *testing.T) {
 // name, two words and an id, never one of the VMs listed -- so that two
 // pieces of work on a repository never share a box.
 func TestTUIRepoBoxName(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	m := newTUI(nil)
 	m.vms = []cloud.Vm{{Name: "claude-onctl"}, {Name: "onctl-brave-otter-1a2b"}}
 	seen := map[string]bool{}
@@ -1161,6 +1197,7 @@ func TestTUIPickProvider(t *testing.T) {
 // no config, so it isn't asked.
 func TestTUIInitBeforeSwitch(t *testing.T) {
 	withCloudProvider(t, "")
+	withHostOS(t, "linux")
 	withInitNeeded(t, true)
 	m := newTUI(nil)
 	m.picking = true
@@ -1173,10 +1210,10 @@ func TestTUIInitBeforeSwitch(t *testing.T) {
 		t.Errorf("boxes: switchTo=%q dialog=%v, want it switched without asking", b.switchTo, b.dialog)
 	}
 
-	next, cmd = m.switchProvider("aws")
+	next, cmd = m.switchProvider("fc")
 	m = next.(tuiModel)
 	if m.dialog == nil || !strings.Contains(m.dialog.title, "onctl init") || m.switchTo != "" || cmd != nil {
-		t.Fatalf("aws: dialog=%v switchTo=%q cmd=%v, want the init question", m.dialog, m.switchTo, cmd)
+		t.Fatalf("fc: dialog=%v switchTo=%q cmd=%v, want the init question", m.dialog, m.switchTo, cmd)
 	}
 	// Anything but y declines: nothing runs, nothing switches.
 	declined, cmd := press(t, m, "n")
@@ -1184,8 +1221,8 @@ func TestTUIInitBeforeSwitch(t *testing.T) {
 		t.Error("n didn't leave things as they were")
 	}
 	m, cmd = press(t, m, "y")
-	if m.initThen != "aws" || cmd == nil {
-		t.Fatalf("y: initThen=%q cmd=%v, want onctl init started for aws", m.initThen, cmd)
+	if m.initThen != "fc" || cmd == nil {
+		t.Fatalf("y: initThen=%q cmd=%v, want onctl init started for fc", m.initThen, cmd)
 	}
 
 	// init failed: its reason in a popup, no switch.
@@ -1197,7 +1234,7 @@ func TestTUIInitBeforeSwitch(t *testing.T) {
 	// init done: on to the provider picked.
 	done, cmd := m.Update(tuiChildDoneMsg{verb: "init"})
 	d := done.(tuiModel)
-	if d.switchTo != "aws" || cmd == nil {
+	if d.switchTo != "fc" || cmd == nil {
 		t.Fatalf("init done: switchTo=%q cmd=%v", d.switchTo, cmd)
 	}
 	if _, ok := cmd().(tea.QuitMsg); !ok {
@@ -1303,8 +1340,7 @@ func TestTUICreateGoesToVMs(t *testing.T) {
 	}
 }
 
-// tuiSnapshotProvider is a provider whose paused VMs are only a snapshot,
-// as Hetzner's are.
+// tuiSnapshotProvider is a provider whose paused VMs are only a snapshot.
 type tuiSnapshotProvider struct{ *tuiFakeProvider }
 
 func (f tuiSnapshotProvider) DestroySnapshot(name string) error {
@@ -1314,10 +1350,11 @@ func (f tuiSnapshotProvider) DestroySnapshot(name string) error {
 
 // Where a paused VM is only a snapshot, destroy says so before deleting
 // it -- it can never be resumed after -- and deletes the snapshot, not a
-// server that isn't there. A powered-off server (AWS's "stopped", filed
+// server that isn't there. A powered-off server (a stopped status, filed
 // with the paused ones) is still a server, destroyed as one.
 func TestTUIDestroySnapshot(t *testing.T) {
 	f := tuiFixture()
+	f.vms[3].Status = "off" // powered-off: a server List still has, not a snapshot
 	m := newTUI(tuiSnapshotProvider{f})
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	m = next.(tuiModel)
@@ -1363,9 +1400,9 @@ func TestTUIProviderRemembered(t *testing.T) {
 	if got := loadTUIProvider(); got != "" {
 		t.Fatalf("nothing picked yet: got %q", got)
 	}
-	saveTUIProvider("hetzner")
-	if got := loadTUIProvider(); got != "hetzner" {
-		t.Fatalf("after picking hetzner: got %q", got)
+	saveTUIProvider("boxes")
+	if got := loadTUIProvider(); got != "boxes" {
+		t.Fatalf("after picking boxes: got %q", got)
 	}
 	saveTUIProvider("ac")
 	if got := loadTUIProvider(); got != "ac" {
@@ -1387,25 +1424,26 @@ func TestTUIProviderRemembered(t *testing.T) {
 // The providers list and Settings say which of the three won.
 func TestTUISavedProviderBeatsOnctlCloud(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	withHostOS(t, "linux")
 	origFlag, origUserFlag, origUserEnv := providerFlag, userProviderFlag, userOnctlCloud
 	t.Cleanup(func() { providerFlag, userProviderFlag, userOnctlCloud = origFlag, origUserFlag, origUserEnv })
-	userOnctlCloud = "hetzner"
+	userOnctlCloud = "boxes"
 
-	saveTUIProvider("aws")
+	saveTUIProvider("fc")
 	providerFlag, userProviderFlag = "", ""
-	if got := tuiProviderOverEnv(); got != "aws" {
-		t.Errorf("saved aws, ONCTL_CLOUD=hetzner: tui on %q, want aws", got)
+	if got := tuiProviderOverEnv(); got != "fc" {
+		t.Errorf("saved fc, ONCTL_CLOUD=boxes: tui on %q, want fc", got)
 	}
-	withCloudProvider(t, "aws")
+	withCloudProvider(t, "fc")
 	if got := providerSource(); got != "saved pick" {
 		t.Errorf("source = %q, want saved pick", got)
 	}
 
-	providerFlag, userProviderFlag = "gcp", "gcp"
-	if got := tuiProviderOverEnv(); got != "gcp" {
-		t.Errorf("-p gcp, saved aws: tui on %q, want gcp", got)
+	providerFlag, userProviderFlag = "ch", "ch"
+	if got := tuiProviderOverEnv(); got != "ch" {
+		t.Errorf("-p ch, saved fc: tui on %q, want ch", got)
 	}
-	cloudProvider = "gcp"
+	cloudProvider = "ch"
 	if got := providerSource(); got != "-p" {
 		t.Errorf("source = %q, want -p", got)
 	}
@@ -1418,7 +1456,7 @@ func TestTUISavedProviderBeatsOnctlCloud(t *testing.T) {
 	if got := tuiProviderOverEnv(); got != "" {
 		t.Errorf("nothing saved or -p: got %q, want ONCTL_CLOUD left to decide", got)
 	}
-	cloudProvider = "hetzner"
+	cloudProvider = "boxes"
 	if got := providerSource(); got != "ONCTL_CLOUD" {
 		t.Errorf("source = %q, want ONCTL_CLOUD", got)
 	}
@@ -1566,12 +1604,12 @@ func rowLine(lines []string, name string) int {
 // list: a window that followed the cursor kept the highlight pinned to the
 // bottom line while the rows slid under it.
 func TestTUIListWindowStaysWhileCursorFits(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	f := &tuiFakeProvider{}
 	now := time.Now()
 	for i := range 30 {
 		f.vms = append(f.vms, cloud.Vm{ID: fmt.Sprint(i), Name: fmt.Sprintf("vm%02d", i), Status: "running",
-			Provider: "hetzner", CreatedAt: now.Add(-time.Duration(i) * time.Hour)})
+			Provider: "boxes", CreatedAt: now.Add(-time.Duration(i) * time.Hour)})
 	}
 	m := listed(t, f, 120, 20)
 	const inner = 8 // header row and 7 rows
@@ -1609,7 +1647,7 @@ func TestTUIListWindowStaysWhileCursorFits(t *testing.T) {
 // and nothing else, the cursor's VM included -- after one question that
 // names them.
 func TestTUIDestroySelected(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	f := tuiFixture()
 	m := listed(t, f, 140, 40) // booting db web powered-off old-paused
 	m, _ = press(t, m, "j")
@@ -1654,7 +1692,7 @@ func TestTUIDestroySelected(t *testing.T) {
 // of its name isn't selected), and a describe page's ctrl-d is about that
 // page's VM.
 func TestTUISelectionEnds(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	f := tuiFixture()
 	m := listed(t, f, 140, 40)
 	m, _ = press(t, m, " ") // booting
@@ -1696,7 +1734,7 @@ func TestTUISelectionEnds(t *testing.T) {
 // entry (a session started from another machine). The headings are never
 // a row a key could act on, nor counted as VMs.
 func TestTUIVMsAgentSessionsApart(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	prev := agentRegistry
 	t.Cleanup(func() { agentRegistry = prev })
 	// "gone" was destroyed: the registry keeps it, the list doesn't.
@@ -1707,7 +1745,6 @@ func TestTUIVMsAgentSessionsApart(t *testing.T) {
 	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
 	f.vms[2].Labels = map[string]string{"team": "infra"}                 // booting: labelled, not by an agent
 	m := listed(t, f, 140, 40)
-	m, _ = press(t, m, "x") // shows the sessions
 
 	if got, want := keys(m.rows()), "g:AI SESSIONS db web old-paused g:OTHER VMS booting powered-off"; got != want {
 		t.Fatalf("rows = %q, want %q", got, want)
@@ -1737,11 +1774,10 @@ func TestTUIVMsAgentSessionsApart(t *testing.T) {
 // shows its heading again: without it the VM would read as the group's
 // above.
 func TestTUIVMsHeadingBackInView(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	f := tuiFixture()
 	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo}
 	m := listed(t, f, 140, 40)
-	m, _ = press(t, m, "x")                                                                  // shows the sessions
 	short := func() string { _, lines := m.table(130, 4); return strings.Join(lines, "\n") } // 3 rows
 	for range 4 {
 		m, _ = press(t, m, "j")
@@ -1758,50 +1794,26 @@ func TestTUIVMsHeadingBackInView(t *testing.T) {
 	}
 }
 
-// The AI sessions are out of the way until asked for, but never without
-// saying they're there: their VMs run, and may cost, all the same. A VM
-// out of sight can't be under the cursor or in the selection.
-func TestTUIVMsAgentSessionsHidden(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+// The AI sessions are listed from the start, under their heading, with
+// the first of them under the cursor like any VM: their boxes run, and
+// may cost, all the same. 1-3 are the only way to narrow the list.
+func TestTUIVMsAgentSessionsListed(t *testing.T) {
+	withCloudProvider(t, "boxes")
 	f := tuiFixture()
 	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
 	m := listed(t, f, 140, 40)
-	hidden := "g:AI SESSIONS g:OTHER VMS booting web powered-off old-paused"
-	if got := keys(m.rows()); got != hidden {
-		t.Fatalf("rows = %q, want %q", got, hidden)
+	all := "g:AI SESSIONS db g:OTHER VMS booting web powered-off old-paused"
+	if got := keys(m.rows()); got != all {
+		t.Fatalf("rows = %q, want %q", got, all)
 	}
-	if v := m.View(); !strings.Contains(v, "AI SESSIONS (1) hidden, x shows them") || m.currentRow().key != "booting" {
+	if v := m.View(); !strings.Contains(v, "AI SESSIONS (1)") || strings.Contains(v, "hidden") || m.currentRow().key != "db" {
 		t.Errorf("cursor on %s:\n%s", m.currentRow().key, v)
 	}
 
-	// The filter looks through them too.
-	m.filter.SetValue("db")
-	if got := keys(m.rows()); got != "g:AI SESSIONS db" {
-		t.Errorf("/db: rows = %q", got)
-	}
-	m.filter.SetValue("")
-
-	// Hiding them unselects them, and only them.
+	// x is no key here any more: it changes nothing.
 	m, _ = press(t, m, "x")
-	m, _ = press(t, m, "g")
-	m, _ = press(t, m, " ") // db
-	m, _ = press(t, m, " ") // booting
-	if !m.marked["db"] || !m.marked["booting"] {
-		t.Fatalf("marked=%v", m.marked)
-	}
-	m, _ = press(t, m, "x")
-	if got := keys(m.rows()); got != hidden || m.marked["db"] || !m.marked["booting"] {
-		t.Errorf("hidden again: rows=%q marked=%v", got, m.marked)
-	}
-
-	// With nothing but sessions there's no VM for a key to act on.
-	f.vms, f.paused = f.vms[1:2], nil
-	m = listed(t, f, 140, 40)
-	for _, k := range []string{"enter", " ", "d", "ctrl+d", "p"} {
-		m, _ = press(t, m, k)
-		if len(m.marked) != 0 || len(m.pages) != len(listed(t, f, 140, 40).pages) || m.dialog != nil {
-			t.Errorf("%q acted with every VM hidden: marked=%v dialog=%v", k, m.marked, m.dialog)
-		}
+	if got := keys(m.rows()); got != all || m.currentRow().key != "db" {
+		t.Errorf("x: rows=%q cursor=%s", got, m.currentRow().key)
 	}
 }
 
@@ -1847,7 +1859,7 @@ func TestTUIImageCell(t *testing.T) {
 // width: a long cell is clipped with an ellipsis rather than pushing
 // LOCATION, AGE and COST/H past the right edge, where the box cut them off.
 func TestTUITableFitsWidth(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	f := tuiFixture()
 	f.vms[0].Name = "a-very-long-vm-name-that-goes-on-and-on-for-a-while"
 	f.vms[0].Image = "projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20241115"

@@ -37,6 +37,30 @@ var agentSettings = []agentSetting{
 	{"mux", muxEnv, "mux", &muxArg},
 }
 
+// The LLM the agent talks to, Settings' LLM row: agent: llm in onctl.yaml,
+// anthropic for Anthropic's API on Claude's login, server for the LLM
+// server llmBaseURL names. Unset, the server when one is set. Picking
+// Anthropic leaves the server's URL and model in the file -- left out of
+// the run, not deleted -- so switching back is a pick, not typing them in
+// again. anthropic is the word board restart --llm takes too.
+const (
+	llmKey           = "llm"
+	llmPickAnthropic = "anthropic"
+	llmPickServer    = "server"
+)
+
+// llmPickedAnthropic says whether the LLM row picks Anthropic over the LLM
+// server onctl.yaml's agent: section (file) may name.
+func llmPickedAnthropic(file map[string]string) bool {
+	return strings.TrimSpace(file[llmKey]) == llmPickAnthropic
+}
+
+// leftOut says whether s is left out of a run: the LLM server's URL and
+// model are when the LLM row picks Anthropic.
+func (s agentSetting) leftOut(file map[string]string) bool {
+	return (s.key == "llmBaseURL" || s.key == "llmModel") && llmPickedAnthropic(file)
+}
+
 // findAgentSetting is the setting stored under key.
 func findAgentSetting(key string) agentSetting {
 	for _, s := range agentSettings {
@@ -96,11 +120,15 @@ func (s agentSetting) value(file map[string]string) (v, from string) {
 }
 
 // applyAgentSettings gives each agent flag not given on the command line
-// the environment's or onctl.yaml's value.
+// the environment's or onctl.yaml's value -- but not the LLM server's
+// when the LLM row picks Anthropic.
 func applyAgentSettings(cmd *cobra.Command) {
 	file := agentFileSettings()
 	for _, s := range agentSettings {
 		if f := cmd.Flags().Lookup(s.flag); f != nil && f.Changed {
+			continue
+		}
+		if s.leftOut(file) {
 			continue
 		}
 		if v, _ := s.value(file); v != "" {
@@ -118,6 +146,9 @@ func tuiAgentArgs() []string {
 	file := agentFileSettings()
 	var args []string
 	for _, s := range agentSettings {
+		if s.leftOut(file) {
+			continue
+		}
 		if v, _ := s.value(file); v != "" {
 			args = append(args, "--"+s.flag, v)
 		}

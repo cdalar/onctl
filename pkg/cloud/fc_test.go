@@ -433,6 +433,53 @@ func TestProviderFC_Deploy_PerVMKernelAndDisk(t *testing.T) {
 	assert.Equal(t, "/images/boxctl-kernel.vmlinux", meta.KernelImage)
 }
 
+// MinDiskMiB is a floor under an image that sets the size, never a
+// replacement for a size someone named, and never a reason to refuse an
+// image that is bigger already.
+func TestProviderFC_Deploy_MinDisk(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		configured, min int64
+		want            string
+	}{
+		{name: "grows a small image", min: 16384, want: ":16384"},
+		{name: "configured size wins, smaller too", configured: 8192, min: 16384, want: ":8192"},
+		{name: "no minimum leaves the image's size"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, _, _, rootfs := newTestFCProvider(t)
+			p.Config.RootfsSizeMib = tc.configured
+
+			_, err := p.Deploy(Vm{Name: "test-vm", MinDiskMiB: tc.min})
+			require.NoError(t, err)
+			if tc.want == "" {
+				assert.Empty(t, rootfs.growCalls)
+				return
+			}
+			assert.Equal(t, []string{filepath.Join(p.vmDir("test-vm"), "rootfs.ext4") + tc.want}, rootfs.growCalls)
+		})
+	}
+}
+
+// bigRootfs prepares a sparse 2 MiB rootfs.
+type bigRootfs struct{ *fakeRootfsPreparer }
+
+func (bigRootfs) Prepare(_, destPath, _, _, _ string) error {
+	if err := os.WriteFile(destPath, nil, 0600); err != nil {
+		return err
+	}
+	return os.Truncate(destPath, 2<<20)
+}
+
+func TestProviderFC_Deploy_MinDiskLeavesABiggerImage(t *testing.T) {
+	p, _, _, _, rootfs := newTestFCProvider(t)
+	p.Rootfs = bigRootfs{rootfs}
+
+	_, err := p.Deploy(Vm{Name: "test-vm", MinDiskMiB: 1})
+	require.NoError(t, err)
+	assert.Empty(t, rootfs.growCalls)
+}
+
 func TestProviderFC_Deploy_GrowFailureCleansUp(t *testing.T) {
 	p, proc, _, _, rootfs := newTestFCProvider(t)
 	p.Config.RootfsSizeMib = 30720

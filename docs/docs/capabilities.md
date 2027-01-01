@@ -12,16 +12,9 @@ statuses a paused VM has there.
 | Provider | `onctl pause` | `onctl images` | `onctl sizes` | `onctl restart` |
 | --- | --- | --- | --- | --- |
 | ac | ✅ | ✅ | — | — |
-| aws | ✅ | — | — | — |
-| azure | ✅ | — | — | — |
 | boxes | ✅ | ✅ | ✅ | — |
 | ch | ✅ | — | — | — |
 | fc | ✅ | ✅ | — | ✅ |
-| gcp | ✅ | — | ✅ | — |
-| hetzner | ✅ | ✅ | ✅ | — |
-| openshell | ✅ | — | — | — |
-| ovh | ✅ | — | ✅ | — |
-| static | — | — | — | — |
 <!-- capabilities:end -->
 
 | Column | Meaning |
@@ -37,7 +30,7 @@ shows the rest of what `pkg/cloud/matrix.go` declares, for contributors:
 
 | Column | Meaning |
 | --- | --- |
-| PAUSE | What pause does: stop the VM (it keeps its disk), snapshot it with its memory, or snapshot its disk and delete the server (Hetzner, which bills stopped servers). |
+| PAUSE | What pause does: stop the VM (it keeps its disk), or snapshot it with its memory. |
 | PAUSED IN | Where a paused VM is listed: with the running ones (List), only among paused ones (ListPaused), or both. |
 | PAUSED STATUS | The statuses that mean paused on a listed VM (per provider only). |
 | SSH READY | How onctl knows ssh is up: a TCP probe, the VM's status, or never (it waits for ssh itself). |

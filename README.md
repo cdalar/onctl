@@ -1,6 +1,6 @@
 # Onctl
 
-`onctl` runs virtual machines on many clouds, and coding agents on them.
+`onctl` runs microVMs and containers on your own machine, and coding agents on them: a Board of tasks, each worked on by an agent in a box of its own, ending in a pull request.
 
 Documentation: 🌍 https://onctl.sh
 
@@ -16,12 +16,11 @@ Documentation: 🌍 https://onctl.sh
 
 ## What onctl does
 
-- 🌍 **VMs in seconds on many clouds**: aws, azure, gcp, hetzner, ovh. `onctl up`, `onctl ssh`, `onctl ls`, `onctl destroy`, with your SSH key set up for you.
+- 🤖 **Coding agents on a box**: `onctl agent` runs Claude Code or OpenCode on a fresh box with your repository on it, and gives you back the work as git or a pull request. The agent works under a harness of rules (`pr-only` opens a pull request and never merges, `pr-merge` merges it once its checks pass) and talks to Anthropic or an LLM server of your own (`--llm-base-url`). See [Agent](https://onctl.sh/docs/agent).
+- 🖥️ **A terminal UI**: run bare `onctl` to get the Board, k9s-style: your tasks, the agent on each and what it is at, and whether its pull request is open or merged. `:vms` is your VMs, `:capacity` says how many more agents this machine has room for, `?` is the help, and the header says when a newer onctl is out (`:update` installs it). See [TUI](https://onctl.sh/docs/tui). To try it in a browser with nothing installed, go to [onctl.sh/play](https://onctl.sh/play/).
 - 📦 **Hosted boxes**: microVMs from [boxctl.io](https://boxctl.io), with no cloud account to set up. Run `onctl login` once, then `onctl create -p boxes`. See [Hosted boxes](https://onctl.sh/docs/boxes).
-- 🤖 **Coding agents on a box**: `onctl agent` runs Claude Code or OpenCode on a fresh box with your repository on it, and gives you back the work as git or a pull request. See [Agent](https://onctl.sh/docs/agent).
-- 🖥️ **A terminal UI**: run bare `onctl` to get a Board of tasks on your repos with the agents working on them, and your VMs, k9s-style. See [TUI](https://onctl.sh/docs/tui). To try it in a browser with nothing installed, go to [onctl.sh/play](https://onctl.sh/play/).
-- 🔥 **Local sandboxes**: Firecracker (`fc`) and Cloud Hypervisor (`ch`) microVMs on Linux, Apple container (`ac`) on a Mac, and [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateways (`openshell`).
-- ✨ **Set up VMs your way**: cloud-init files, ready-made scripts from [onctl-templates](https://github.com/cdalar/onctl-templates) (`onctl up -n k3s -a k3s/k3s-server.sh`), or scripts of your own. `onctl import` adds servers onctl didn't create.
+- 🔥 **Local sandboxes**: Firecracker (`fc`) and Cloud Hypervisor (`ch`) microVMs on Linux, and Apple container (`ac`) on a Mac. `onctl up`, `onctl ssh`, `onctl ls`, `onctl destroy`, with your SSH key set up for you. `sudo onctl host install` gets a Linux machine what it lacks to run `fc` boxes, from one bundle on a host without internet. With `--egress proxy`, an `fc` box reaches only a proxy on the host, and the Git and LLM credentials never enter it.
+- ✨ **Set up VMs your way**: cloud-init files, ready-made scripts from [onctl-templates](https://github.com/cdalar/onctl-templates) (`onctl up -n k3s -a k3s/k3s-server.sh`), or scripts of your own.
 
 ## Install
 
@@ -35,10 +34,12 @@ This installs `onctl` to `~/.local/bin` with tab completion and the short name `
 
 ```bash
 onctl init                      # creates .onctl/ with onctl.yaml; set what your provider needs
-export ONCTL_CLOUD=hetzner      # or -p <provider> on any command; credentials as the provider's CLI uses them
+export ONCTL_CLOUD=fc           # or ch, ac, boxes; or -p <provider> on any command
 onctl up -n test                # create a VM
 onctl ssh test                  # and log in
-onctl                           # the terminal UI
+onctl agent                     # in a repository: Claude Code on a fresh box with it, in your terminal
+onctl board add --repo owner/name "fix the flaky test"   # a task for an agent to do without you
+onctl                           # the terminal UI: the Board, and your VMs under :vms
 ```
 
 [Getting started](https://onctl.sh/docs/getting-started) lists each provider and what it needs.
@@ -49,13 +50,13 @@ onctl                           # the terminal UI
 |---|---|---|
 | **Project** | A group of repos: a `<name>-project` repo with `project.yaml`, and notes for agents | `onctl project`, `onctl agent --project` |
 | **Repo** | A repository the agent works in | `n` on the Board in the tui, `onctl agent --repo` |
-| **Task** | Something to do in one repo, ending in a pull request: a line in `~/.onctl/board.json` | the Board, `onctl board` |
-| **Session** | An agent working on a box, which you can attach to | the Board (`enter` on a task), `onctl board open`, `onctl agent`, `onctl agent ls` |
-| **Agent** | The program doing the work, Claude Code or OpenCode, and the model it talks to | Settings in the tui, `onctl agent --agent` |
+| **Task** | Something to do in one repo, ending in a pull request: a line in `~/.onctl/board.json`. It is `todo`, `active` (a box is on it) or `done` | the Board, `onctl board` |
+| **Session** | An agent working on a box, which you can attach to and leave (`Ctrl-q`) while it works. Its conversation is kept on this machine and outlives the box | the Board (`enter` on a task), `onctl board open`, `onctl agent`, `onctl agent ls` |
+| **Agent** | The program doing the work, Claude Code or OpenCode, and the LLM it talks to: Anthropic, or a server of your own | Settings in the tui, `onctl agent --agent`, `--llm-base-url` |
+| **Harness** | The rules an agent works under on its box: a directory with a `CLAUDE.md` and settings. A task gets `pr-only` unless you say otherwise | `onctl harness`, `onctl agent --harness`, `h` on a task |
 | **Box** | A VM, microVM or container on any provider | VMs in the tui, `onctl create`, `ls`, `destroy` |
 
-
-A session may open a pull request. Only you merge it, and merging it finishes the task.
+A task's agent opens a pull request. Under `pr-only` only you merge it; under `pr-merge` the agent does, once its checks pass. The task is done when its agent says so, when its pull request is merged, or when you mark it, and a done task's box goes at once when all its work is pushed, 30 minutes later otherwise.
 
 ## Provider capabilities
 
@@ -65,16 +66,9 @@ A session may open a pull request. Only you merge it, and merging it finishes th
 | Provider | `onctl pause` | `onctl images` | `onctl sizes` | `onctl restart` |
 | --- | --- | --- | --- | --- |
 | ac | ✅ | ✅ | — | — |
-| aws | ✅ | — | — | — |
-| azure | ✅ | — | — | — |
 | boxes | ✅ | ✅ | ✅ | — |
 | ch | ✅ | — | — | — |
 | fc | ✅ | ✅ | — | ✅ |
-| gcp | ✅ | — | ✅ | — |
-| hetzner | ✅ | ✅ | ✅ | — |
-| openshell | ✅ | — | — | — |
-| ovh | ✅ | — | ✅ | — |
-| static | — | — | — | — |
 <!-- capabilities:end -->
 
 ## Contributing

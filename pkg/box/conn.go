@@ -73,12 +73,12 @@ var ErrEncryptedKey = errors.New("the ssh key is encrypted and no passphrase was
 // ConnectOptions says how Connect reaches a VM over ssh.
 type ConnectOptions struct {
 	// KeyFile is the private key, or its ".pub" (see KeyFiles). Empty is
-	// an imported (static) host's own key, else the configured default.
+	// the configured default.
 	KeyFile string
-	// Port is the VM's ssh port. 0 is an imported host's own, else 22.
+	// Port is the VM's ssh port. 0 is 22.
 	Port int
-	// User is who to log in as. Empty is an imported host's own, else the
-	// provider's <id>.vm.username, else root.
+	// User is who to log in as. Empty is the provider's <id>.vm.username,
+	// else root.
 	User string
 	// Passphrase is called when the key is encrypted. nil fails such a
 	// key with ErrEncryptedKey.
@@ -102,24 +102,6 @@ type Conn struct {
 func (c *Client) Connect(vm cloud.Vm, opts ConnectOptions) (*Conn, error) {
 	r := &tools.Remote{IPAddress: vm.IP, SSHPort: opts.Port, Username: opts.User}
 	keyName := opts.KeyFile
-	if sp, ok := c.static(); ok {
-		h, err := sp.GetHost(vm.Name)
-		if err != nil {
-			return nil, err
-		}
-		if r.Username == "" {
-			r.Username = h.Username
-		}
-		if r.SSHPort == 0 {
-			r.SSHPort = h.SSHPort
-		}
-		if keyName == "" {
-			keyName = h.PrivateKey
-		}
-		if r.IPAddress == "" {
-			r.IPAddress = h.IP
-		}
-	}
 	if r.Username == "" {
 		r.Username = viper.GetString(c.id + ".vm.username")
 	}
@@ -154,18 +136,6 @@ func (c *Client) Connect(vm cloud.Vm, opts ConnectOptions) (*Conn, error) {
 		}
 	}
 	return &Conn{r: r, vm: vm, fwd: &tools.Forwarder{Remote: r}}, nil
-}
-
-func (c *Client) static() (interface {
-	GetHost(string) (cloud.StaticHost, error)
-}, bool) {
-	switch p := c.p.(type) {
-	case *cloud.ProviderStatic:
-		return p, true
-	case cloud.ProviderStatic:
-		return p, true
-	}
-	return nil, false
 }
 
 // VM is the VM this Conn reaches.

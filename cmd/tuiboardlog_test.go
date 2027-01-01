@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/cdalar/onctl/pkg/board"
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,8 +31,9 @@ not json
 `
 
 // The log is what was said: by you (the harness's words taken out of
-// it), by the agent, and to each tool, with a tool's result in one line.
-// The agent's bookkeeping and the harness's notes aren't in it.
+// it), by the agent, and to each tool, with a tool's result's first
+// lines and whether it failed. The agent's bookkeeping and the
+// harness's notes aren't in it.
 func TestReadConversation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	require.NoError(t, os.WriteFile(path, []byte(sampleConversation), 0o600))
@@ -37,40 +41,91 @@ func TestReadConversation(t *testing.T) {
 	require.NoError(t, err)
 	var got []string
 	for _, s := range saids {
-		got = append(got, s.by+"|"+s.text)
+		mark := ""
+		if s.err {
+			mark = "!"
+		}
+		got = append(got, s.by+mark+"|"+s.text)
 	}
 	assert.Equal(t, []string{
 		"you|fix the bug",
 		"agent|Looking at it.\n\nTwo paragraphs.",
 		"Bash|go test ./...",
-		"|error: FAIL pkg/x (+2 lines)",
+		"!|FAIL pkg/x\nmore\nlines",
 		"Read|/x/y.go",
 		"|package x",
 	}, got)
 	assert.Equal(t, time.Date(2026, 12, 30, 17, 30, 14, 974000000, time.UTC), saids[0].at.UTC())
 }
 
-// The lines say the day when it changes, then the time, who, and the
-// words, wrapped under the words; a tool's result is marked, not named.
+// A tool's result is shown folded, as the agent's screen folds it: its
+// first lines that say anything and how many more there are, so a long
+// listing doesn't bury what was said around it.
+func TestResultText(t *testing.T) {
+	assert.Equal(t, "a\nb\nc\n… +2 lines", resultText(json.RawMessage(`"a\n\nb\nc\nd\ne\n"`)))
+	assert.Equal(t, "(nothing)", resultText(json.RawMessage(`""`)))
+	assert.Equal(t, "package x", resultText(json.RawMessage(`[{"type":"text","text":"package x"}]`)))
+}
+
+// The log is drawn as the agent's own screen draws a conversation, so
+// it reads the same from the Board as from inside the agent: what you
+// said after ">", greyed; what the agent said after "⏺", its paragraphs
+// kept; a tool as "⏺ Name(input)" with its result folded under "⎿" and
+// nothing between them; a blank line between turns; and the day, when
+// it changes. The tool's dot says how it went -- green done, red failed,
+// grey still running -- and a failed result is red, as there.
 func TestLogLines(t *testing.T) {
 	t.Setenv("TZ", "UTC")
+	prev := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256) // a test has no terminal: no colours to look at otherwise
+	t.Cleanup(func() { lipgloss.SetColorProfile(prev) })
 	at := time.Date(2026, 12, 30, 17, 30, 0, 0, time.UTC)
 	lines := logLines([]said{
 		{at: at, by: "you", text: "one two three four five six seven eight nine ten eleven twelve"},
+		{at: at.Add(time.Minute), by: "agent", text: "Looking.\n\nTwo paragraphs."},
 		{at: at.Add(time.Minute), by: "Bash", text: "ls"},
-		{at: at.Add(time.Minute), text: "a.go (+2 lines)"},
+		{at: at.Add(time.Minute), text: "a.go\nb.go"},
+		{at: at.Add(time.Minute), by: "Bash", text: "go test ./..."},
+		{at: at.Add(time.Minute), text: "FAIL", err: true},
 		{at: at.Add(24 * time.Hour), by: "agent", text: "Done."},
+		{at: at.Add(24 * time.Hour), by: "Read", text: "/x/y.go"},
 	}, 50)
+	var plainLines []string
+	for _, l := range lines {
+		plainLines = append(plainLines, ansiEscape.ReplaceAllString(l, ""))
+	}
 	assert.Equal(t, []string{
 		"── Wed 30 Dec 2026 ──",
-		"17:30 you      one two three four five six seven",
-		"               eight nine ten eleven twelve",
-		"17:31 Bash     ls",
-		"17:31 ↳        a.go (+2 lines)",
+		"",
+		"> one two three four five six seven eight nine ten",
+		"  eleven twelve",
+		"",
+		"⏺ Looking.",
+		"",
+		"  Two paragraphs.",
+		"",
+		"⏺ Bash(ls)",
+		"  ⎿  a.go",
+		"     b.go",
+		"",
+		"⏺ Bash(go test ./...)",
+		"  ⎿  FAIL",
 		"",
 		"── Thu 31 Dec 2026 ──",
-		"17:30 agent    Done.",
-	}, lines)
+		"",
+		"⏺ Done.",
+		"",
+		"⏺ Read(/x/y.go)",
+	}, plainLines)
+	ok, failed, running := k9s.state["running"], k9s.state["failed"], k9s.dim
+	assert.NotEqual(t, ok.GetForeground(), failed.GetForeground(), "done doesn't look like failed")
+	assert.Equal(t, ok.Render("⏺")+" "+k9s.header.Render("Bash")+"(ls)", lines[9], "a tool whose result came back")
+	assert.Equal(t, failed.Render("⏺")+" "+k9s.header.Render("Bash")+"(go test ./...)", lines[13], "a tool that failed")
+	assert.Equal(t, failed.Render("  ⎿  ")+failed.Render("FAIL"), lines[14], "and its result, red")
+	assert.Equal(t, running.Render("  ⎿  ")+running.Render("a.go"), lines[10], "a result that came back is grey")
+	assert.Equal(t, running.Render("⏺")+" "+k9s.header.Render("Read")+"(/x/y.go)", lines[20], "a tool still at work")
+	assert.Equal(t, k9s.dim.Render("> ")+k9s.dim.Render("one two three four five six seven eight nine ten"), lines[2], "what you said is greyed")
+	assert.Equal(t, "⏺ "+k9s.text.Render("Looking."), lines[5], "the agent's words aren't")
 }
 
 // l on a task opens its log: the conversation kept here for its box,
@@ -85,7 +140,7 @@ func TestTUIBoardLog(t *testing.T) {
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Done, Box: "r-gone"},
 		&board.Task{ID: 2, Repo: "o/r", Task: "not started", State: board.Todo},
-		&board.Task{ID: 3, Repo: "o/r", Task: "never copied", State: board.Doing, Box: "r-new"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "never copied", State: board.Active, Box: "r-new"},
 	)
 	withRuns(t, boxrun.Run{Box: "r-new", Status: "working"})
 	m := openBoard(t)
@@ -99,8 +154,8 @@ func TestTUIBoardLog(t *testing.T) {
 	assert.Equal(t, "#1 log", top.title)
 	text := strings.Join(top.lines, "\n")
 	assert.Contains(t, text, "copied from r-gone")
-	assert.Contains(t, text, "you      fix the bug")
-	assert.Contains(t, text, "Bash     go test ./...")
+	assert.Contains(t, text, "> fix the bug")
+	assert.Contains(t, text, "⏺ Bash(go test ./...)\n  ⎿  FAIL pkg/x\n     more\n     lines")
 	assert.NotContains(t, text, "harness's words")
 	assert.True(t, top.tail, "it follows what comes in")
 	assert.Equal(t, max(len(top.lines)-m.tableHeight(), 0), top.scroll, "opened at the end")

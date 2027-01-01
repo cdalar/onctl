@@ -43,6 +43,9 @@ func (m tuiModel) boardCardsView(w, inner int) (string, []string) {
 		title += k9s.title.Render("</" + f + ">")
 	}
 	title += k9s.count.Render(fmt.Sprintf("[%d]", len(rows))) + m.boardTally()
+	if n := m.selectedCount(); n > 0 {
+		title += k9s.count.Render(fmt.Sprintf(" %d selected", n))
+	}
 
 	cols := m.boardCols()
 	rowsFit := max(1, (inner-1)/boardCardH)
@@ -86,14 +89,18 @@ func (m tuiModel) boardCardsView(w, inner int) (string, []string) {
 func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
 	inner := boardCardW - 2
 	border := k9s.border
-	id := k9s.header.Render(fmt.Sprintf(" #%d ", t.ID))
+	label := fmt.Sprintf(" #%d ", t.ID)
+	if m.markedTasks[t.ID] {
+		label = fmt.Sprintf(" *#%d ", t.ID) // selected, as the row's * says
+	}
+	id := k9s.header.Render(label)
 	agent, colour := m.taskAgent(t)
 	agentStyle, hasAgent := stateStyle(colour)
 	done := t.State == board.Done
 	switch {
 	case selected:
 		border = selectedBorder
-		id = k9s.selected.Render(fmt.Sprintf(" #%d ", t.ID))
+		id = k9s.selected.Render(label)
 	case hasAgent:
 		border = agentStyle.UnsetBold() // as selectedBorder: not bold
 	case done:
@@ -144,7 +151,7 @@ func (m tuiModel) taskCard(t *board.Task, selected bool) []string {
 	}
 	lines = append(lines, text...)
 
-	lines = append(lines, spread(" "+orDash(repoLabel(t.Repo)), k9s.state["pr"].Render(prLabel(t.PR)), inner-1))
+	lines = append(lines, spread(" "+orDash(repoLabel(t.Repo)), k9s.state[prColour(t.PRState)].Render(prCell(t)), inner-1))
 	details := []string{"no box"}
 	switch {
 	case t.Box != "":

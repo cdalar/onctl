@@ -20,15 +20,9 @@ import (
 	"strings"
 
 	"github.com/cdalar/onctl/internal/providerac"
-	"github.com/cdalar/onctl/internal/provideraws"
-	"github.com/cdalar/onctl/internal/providerazure"
 	"github.com/cdalar/onctl/internal/providerboxes"
 	"github.com/cdalar/onctl/internal/providerch"
 	"github.com/cdalar/onctl/internal/providerfc"
-	"github.com/cdalar/onctl/internal/providergcp"
-	"github.com/cdalar/onctl/internal/providerhtz"
-	"github.com/cdalar/onctl/internal/provideropenshell"
-	"github.com/cdalar/onctl/internal/providerovh"
 	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -37,7 +31,7 @@ import (
 )
 
 // Providers are the provider IDs New accepts.
-var Providers = []string{"aws", "hetzner", "azure", "gcp", "ovh", "fc", "ch", "ac", "static", "boxes", "openshell"}
+var Providers = []string{"fc", "ch", "ac", "boxes"}
 
 // ErrExists is what Create returns when a live VM already has the name.
 var ErrExists = errors.New("a VM with this name exists")
@@ -47,15 +41,14 @@ type Options struct {
 	// Provider is one of Providers.
 	Provider string
 	// Settings are onctl.yaml values keyed by their dotted path, e.g.
-	// "fc.stateDir" or "hetzner.vm.type"; see internal/files/init/onctl.yaml
+	// "fc.stateDir" or "ch.vm.type"; see internal/files/init/onctl.yaml
 	// for the keys. They override what's already loaded. The adapters read
 	// onctl's process-wide configuration, so Settings are applied to it:
 	// one process gets one set of Settings, whatever the number of Clients.
-	// Credentials are read as the CLI reads them (HCLOUD_TOKEN, the
-	// cloud CLIs' own config, `onctl login` for boxes).
+	// Credentials are read as the CLI reads them (`onctl login` for boxes).
 	Settings map[string]any
-	// OnctlBin is the onctl binary the boxes and openshell providers put in
-	// the ssh ProxyCommand. Empty means this executable, which is right
+	// OnctlBin is the onctl binary the boxes provider puts in the ssh
+	// ProxyCommand. Empty means this executable, which is right
 	// only when the caller is onctl itself.
 	OnctlBin string
 }
@@ -71,8 +64,8 @@ type Client struct {
 }
 
 // New builds the provider opts.Provider names. A provider whose
-// credentials are missing (HCLOUD_TOKEN for hetzner, the SDK's credential
-// chain for gcp, azure and ovh) fails it with an error.
+// credentials are missing (boxes before `onctl login`) fails it with an
+// error.
 func New(opts Options) (*Client, error) {
 	if !tools.Contains(Providers, opts.Provider) {
 		return nil, fmt.Errorf("unsupported provider %q; use one of: %s", opts.Provider, strings.Join(Providers, ", "))
@@ -318,7 +311,7 @@ func (c *Client) Resume(name, keyID string) (cloud.Vm, error) {
 // SSH runs command on the VM named name over ssh, or opens a shell when
 // command is empty, wired to stdio (nil fields are this process's own
 // streams; pass buffers to capture the output). port 0 and an empty
-// privateKeyFile mean the provider's own (imported hosts').
+// privateKeyFile mean the provider's own.
 //
 // exitCode is the command's (or the shell's) exit status; ssh exits 255
 // when it can't connect. err is for an ssh that couldn't run at all: the
@@ -335,68 +328,6 @@ func (c *Client) SSH(name string, port int, privateKeyFile string, command []str
 // build is the provider id names, configured from onctl's configuration.
 func build(id, onctlBin string) (cloud.CloudProviderInterface, error) {
 	switch id {
-	case "hetzner":
-		client, err := providerhtz.GetClient()
-		if err != nil {
-			return nil, err
-		}
-		return &cloud.ProviderHetzner{
-			Client: client,
-			Config: cloud.HetznerConfig{
-				Location:      viper.GetString("hetzner.location"),
-				VMType:        viper.GetString("hetzner.vm.type"),
-				Image:         viper.GetString("hetzner.vm.image"),
-				Username:      viper.GetString("hetzner.vm.username"),
-				SSHPrivateKey: viper.GetString("ssh.privateKey"),
-			},
-		}, nil
-	case "gcp":
-		client, err := providergcp.GetClient()
-		if err != nil {
-			return nil, err
-		}
-		groupClient, err := providergcp.GetGroupClient()
-		if err != nil {
-			return nil, err
-		}
-		return &cloud.ProviderGcp{
-			Client:      client,
-			GroupClient: groupClient,
-		}, nil
-	case "aws":
-		return &cloud.ProviderAws{
-			Client: provideraws.GetClient(),
-		}, nil
-	case "azure":
-		p := &cloud.ProviderAzure{}
-		var errs [7]error
-		p.ResourceGraphClient, errs[0] = providerazure.GetResourceGraphClient()
-		p.VmClient, errs[1] = providerazure.GetVmClient()
-		p.NicClient, errs[2] = providerazure.GetNicClient()
-		p.PublicIPClient, errs[3] = providerazure.GetIPClient()
-		p.SSHKeyClient, errs[4] = providerazure.GetSSHKeyClient()
-		p.VnetClient, errs[5] = providerazure.GetVnetClient()
-		p.NSGClient, errs[6] = providerazure.GetNSGClient()
-		if err := errors.Join(errs[:]...); err != nil {
-			return nil, err
-		}
-		return p, nil
-	case "ovh":
-		client, err := providerovh.GetClient()
-		if err != nil {
-			return nil, err
-		}
-		return &cloud.ProviderOvh{
-			Client: client,
-			Config: cloud.OvhConfig{
-				ServiceName:   viper.GetString("ovh.serviceName"),
-				Region:        viper.GetString("ovh.location"),
-				VMType:        viper.GetString("ovh.vm.type"),
-				Image:         viper.GetString("ovh.vm.image"),
-				Username:      viper.GetString("ovh.vm.username"),
-				SSHPrivateKey: viper.GetString("ssh.privateKey"),
-			},
-		}, nil
 	case "fc":
 		fcConfig := providerfc.GetConfig()
 		return &cloud.ProviderFC{
@@ -437,38 +368,6 @@ func build(id, onctlBin string) (cloud.CloudProviderInterface, error) {
 				OnctlBin: onctlBin,
 			},
 		}, nil
-	case "openshell":
-		gw, err := provideropenshell.Connect(viper.GetString("openshell.gateway"))
-		if err != nil {
-			return nil, err
-		}
-		// The relay logs in as the sandbox's own user whatever is asked
-		// for; the ssh client just needs a name to send.
-		viper.SetDefault("openshell.vm.username", "sandbox")
-		// Without an onctl.yaml there's no key path at all; onctl.yaml's
-		// own default lets the CLI fall back to whichever key type
-		// exists. The relay doesn't check the key, but the ssh client
-		// needs one to offer.
-		viper.SetDefault("ssh.publicKey", "~/.ssh/id_rsa.pub")
-		viper.SetDefault("ssh.privateKey", "~/.ssh/id_rsa")
-		return &cloud.ProviderOpenShell{
-			Sandboxes: gw.Client.Sandboxes(),
-			SSH:       gw.Client.SSH(),
-			TCP:       gw.Client.TCP(),
-			Config: cloud.OpenShellConfig{
-				Gateway:   gw.Name,
-				Workspace: viper.GetString("openshell.workspace"),
-				Image:     viper.GetString("openshell.vm.image"),
-				Username:  viper.GetString("openshell.vm.username"),
-				OnctlBin:  onctlBin,
-			},
-		}, nil
-	case "static":
-		path, err := tools.OnctlSSHConfigPath()
-		if err != nil {
-			return nil, err
-		}
-		return &cloud.ProviderStatic{InventoryPath: path}, nil
 	}
 	return nil, fmt.Errorf("unsupported provider %q", id)
 }

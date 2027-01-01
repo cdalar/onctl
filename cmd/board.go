@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,7 +41,7 @@ on a new box, with the task as its first message, and writes the box into
 the file; the agent works without you. onctl board open <id> attaches to
 it, starting it first when it isn't running. Detach and it keeps working.
 
-A task is todo (no box yet), doing (a box is on it) or done. The tui's
+A task is todo (no box yet), active (a box is on it) or done. The tui's
 Board (:board) shows the same file.
 
   onctl board                                    # list the tasks
@@ -101,12 +102,18 @@ var boardAddCmd = &cobra.Command{
 
 var boardStartCmd = &cobra.Command{
 	Use:   "start <id>",
-	Short: "Start the task's agent without attaching: on a new box, or continued on its own",
+	Short: "Start the task's agent without attaching: on a new box, or continued on its own (a done task is active again)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		t, r, how, runs, err := boardOpening(args[0])
 		if err != nil {
 			return err
+		}
+		if t.State == board.Done && how != openNewBox {
+			if err := reopenTask(t); err != nil {
+				return err
+			}
+			fmt.Printf("#%d is active again: %s stays.\n", t.ID, t.Box)
 		}
 		if how == openAttach {
 			fmt.Printf("#%d's agent is running on %s (%s). onctl board open %d attaches.\n", t.ID, t.Box, r.Status, t.ID)
@@ -146,7 +153,7 @@ var boardOpenCmd = &cobra.Command{
 				return fmt.Errorf("#%d is started on %s, which doesn't answer yet: onctl board open %d tries again", t.ID, box, t.ID)
 			}
 		}
-		c, done, err := attachCommand(*r, os.Stderr)
+		c, done, err := attachCommand(context.Background(), *r, os.Stderr)
 		if err != nil {
 			return err
 		}
@@ -180,6 +187,14 @@ func boardOpening(arg string) (t *board.Task, r *boxrun.Run, how taskOpening, ru
 	return t, r, howToOpen(t.Box, r, exists), runs, nil
 }
 
+// reopenTask makes done task t active again, on the box it has, which is
+// then kept: nothing deletes the box of an active task.
+func reopenTask(t *board.Task) error {
+	now := time.Now()
+	t.Reopen(now)
+	return board.Change(boardPath(), t.ID, func(t *board.Task) { t.Reopen(now) })
+}
+
 // startBoardTask starts the agent of a task that has none running, as
 // `onctl agent` on its box: a new one, written into the file first, with
 // the task as the first message; its own, where the agent never started;
@@ -196,9 +211,9 @@ func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bo
 	case openContinue:
 		agentArgs = func() []string {
 			if attach {
-				return append(continueArgs(t.Repo, box), taskArgs(*t)...)
+				return append(continueArgs(t.Repo, box, t.Harness), taskArgs(*t)...)
 			}
-			return append(append(continueArgs(t.Repo, box), "--detach"), taskArgs(*t)...)
+			return append(append(continueArgs(t.Repo, box, t.Harness), "--detach"), taskArgs(*t)...)
 		}
 		fmt.Printf("Continuing #%d on %s (LLM: %s).\n", t.ID, box, taskLLM(*t))
 	default:
@@ -210,7 +225,7 @@ func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bo
 		if box, err = newTaskBox(t.Repo, t.Task, func(s string) bool { return taken[s] }); err != nil {
 			return "", err
 		}
-		if err := startingTask(t.ID, box); err != nil {
+		if err := startingTask(t.ID, t.Box, box); err != nil {
 			return "", err
 		}
 		fmt.Printf("Starting #%d on a new box, %s (LLM: %s).\n", t.ID, box, taskLLM(*t))
@@ -248,8 +263,8 @@ Each flag left out takes what Settings has now. The agent, LLM and model
 are written into the task, which keeps them when it is continued later,
 whatever Settings say then.
 
-The box the task was on stays, with what its agent did there: onctl
-destroy deletes it.`,
+The box the task was on is deleted first, with whatever on it isn't
+pushed.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := boardID(args[0])
@@ -257,24 +272,55 @@ destroy deletes it.`,
 			return err
 		}
 		p := restartFlags(cmd)
-		old, err := restartingTask(id, p)
+		// Listed before the task is todo: an open tui starts a todo task by
+		// itself (tuiautostart.go), so nothing slow may come between.
+		runs, err := pollRuns()
 		if err != nil {
+			return fmt.Errorf("listing the agents' boxes: %w", err)
+		}
+		if err := deleteRestartedBox(id, p, func(name string) error { return boxClient().Destroy(name) }); err != nil {
 			return err
 		}
-		if old != "" {
-			fmt.Printf("#%d is off %s, which stays: onctl destroy %s deletes it.\n", id, old, old)
+		if _, err := restartingTask(id, p); err != nil {
+			return err
 		}
 		boardSize = p.size
-		t, _, how, runs, err := boardOpening(args[0])
+		t, err := boardTask(id)
 		if err != nil {
 			return err
 		}
-		if _, err := startBoardTask(t, how, runs, false); err != nil {
+		t.Box = "" // one it has got by now isn't ours: startingTask refuses
+		if _, err := startBoardTask(t, openNewBox, runs, false); err != nil {
 			return err
 		}
 		fmt.Printf("onctl board open %d attaches.\n", t.ID)
 		return nil
 	},
+}
+
+// deleteRestartedBox deletes, with destroy, the box task id is on, for a
+// restart with p. A pick that can't run deletes nothing, and a box that
+// is gone already needs nothing.
+func deleteRestartedBox(id int, p restartPick, destroy func(name string) error) error {
+	if err := p.check(); err != nil {
+		return err
+	}
+	t, err := boardTask(id)
+	if err != nil || t.Box == "" {
+		return err
+	}
+	there, err := boxExists(t.Box)
+	if err != nil {
+		return fmt.Errorf("listing the boxes: %w", err)
+	}
+	if !there {
+		return nil
+	}
+	fmt.Printf("Deleting %s, the box #%d was on.\n", t.Box, id)
+	if err := destroy(t.Box); err != nil {
+		return fmt.Errorf("deleting %s: %w; #%d stays on it", t.Box, err, id)
+	}
+	return nil
 }
 
 // restartPick is what a task started again runs on: its agent, LLM and
@@ -309,7 +355,10 @@ func restartFlags(cmd *cobra.Command) restartPick {
 func settingsPick() restartPick {
 	file := agentFileSettings()
 	p := restartPick{agent: currentAgent(), size: strings.TrimSpace(file["size"]), image: agentImageSetting()}
-	if p.llm, _ = findAgentSetting("llmBaseURL").value(file); p.llm != "" {
+	if p.llm, _ = findAgentSetting("llmBaseURL").value(file); llmPickedAnthropic(file) {
+		p.llm = "" // the server is kept, not used
+	}
+	if p.llm != "" {
 		p.model, _ = findAgentSetting("llmModel").value(file)
 	} else if p.model = strings.TrimSpace(os.Getenv(envClaudeModel)); p.model == "" {
 		p.model = strings.TrimSpace(viper.GetString("claude.model"))
@@ -336,7 +385,7 @@ func (p *restartPick) check() error {
 // restartingTask takes task id off its box, which it returns: todo again,
 // with no box, pull request or session title, as when it was added, so
 // starting it makes a new box -- and with p's agent, LLM and model as its
-// own from here on. The box itself stays.
+// own from here on. Deleting the box is the caller's.
 func restartingTask(id int, p restartPick) (old string, err error) {
 	if err := p.check(); err != nil {
 		return "", err
@@ -407,7 +456,7 @@ func sizeArgs(size string) []string {
 
 var boardDoneCmd = &cobra.Command{
 	Use:   "done <id>",
-	Short: "Mark a task done (the tui deletes its box 30 minutes later, its conversation kept)",
+	Short: "Mark a task done (its box is deleted, at once when all its work is pushed and 30 minutes later otherwise; its conversation is kept)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := boardID(args[0])
@@ -506,7 +555,7 @@ func boardList() error {
 	unasked := unaskedHarness()
 	for _, t := range f.Tasks {
 		_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, truncateLine(boardTitle(t), boardTaskWidth),
-			repoLabel(t.Repo), t.State, orDash(t.Box), orDash(prLabel(t.PR)), orDash(taskHarness(t, unasked)))
+			repoLabel(t.Repo), t.State, orDash(t.Box), orDash(prCell(t)), orDash(taskHarness(t, unasked)))
 	}
 	return w.Flush()
 }
@@ -544,9 +593,21 @@ func newTaskBox(repo, text string, taken func(string) bool) (string, error) {
 }
 
 // startingTask writes on task id that box works on it, before the box
-// is made: it is what a second open finds.
-func startingTask(id int, box string) error {
-	return board.Change(boardPath(), id, func(t *board.Task) { t.State, t.Box = board.Doing, box })
+// is made: it is what a second open finds. was is the box the task had
+// when the start was decided on: another onctl that gave it one since has
+// started it, and this start mustn't make a second box.
+func startingTask(id int, was, box string) error {
+	return board.Update(boardPath(), func(f *board.File) error {
+		t := f.Get(id)
+		if t == nil {
+			return fmt.Errorf("no task #%d on the Board", id)
+		}
+		if t.Box != was {
+			return fmt.Errorf("task #%d was started meanwhile, on %s", id, t.Box)
+		}
+		t.State, t.Box = board.Active, box
+		return nil
+	})
 }
 
 // taskStartEnded is called once `onctl agent` returned on task id's new
@@ -624,7 +685,7 @@ func importBacklogs(path, dir string) error {
 			}
 			t := f.Add(it.Repo, it.Goal, created)
 			if n := len(it.Runs); n > 0 && it.Runs[n-1].Ended == nil && it.Runs[n-1].Box != "" {
-				t.State, t.Box = board.Doing, it.Runs[n-1].Box
+				t.State, t.Box = board.Active, it.Runs[n-1].Box
 			}
 			if it.PR != 0 {
 				if boxrun.IsAzureDevOps(it.Repo) {

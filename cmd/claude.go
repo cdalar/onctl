@@ -43,17 +43,17 @@ const (
 	microVMDefaultSize = "2vcpu-8192mb"
 	// acClaudeImage is what a sandbox for Claude boots from on the ac
 	// provider unless --image says otherwise: boxctl's claude-agent image
-	// (images/claude-agent in boxctl-io/boxctl-images), published to ghcr
+	// (images/claude-agent in cdalar/onctl-images), published to ghcr
 	// for Apple containers, with sshd, tmux, git, gh, the GitHub
 	// forwarding helpers and Claude Code baked in -- so a new sandbox
 	// starts in seconds instead of installing them all. Only ac: the other
 	// VM providers take their cloud's images, not OCI ones.
-	acClaudeImage = "ghcr.io/boxctl-io/claude-agent:latest"
+	acClaudeImage = "ghcr.io/cdalar/claude-agent:latest"
 	// claudeGoImage and acClaudeGoImage are claude-agent plus Go and gcc
 	// (images/claude-agent-go), for a project with a go.mod: Claude
 	// builds and tests it without installing Go first.
 	claudeGoImage   = "claude-agent-go"
-	acClaudeGoImage = "ghcr.io/boxctl-io/claude-agent-go:latest"
+	acClaudeGoImage = "ghcr.io/cdalar/claude-agent-go:latest"
 	// claudeReadyTimeout bounds waiting for a new or resumed box to boot.
 	claudeReadyTimeout = 3 * time.Minute
 	// claudeDefaultIdleTTL is the idle TTL of a box created for Claude.
@@ -76,8 +76,10 @@ var (
 	claudeHandoff  string
 	// claudeConversation is --conversation: a directory of conversations
 	// saved from a box (conversation.go), the newest of which the agent
-	// resumes on this run's box.
+	// resumes on this run's box; claudeWork is --work, a directory of work
+	// saved from a box, put back on this run's clone.
 	claudeConversation string
+	claudeWork         string
 	claudeWorkspace    string
 	claudeOwnBox       bool
 	claudeForce        bool
@@ -123,6 +125,7 @@ func init() {
 	claudeCmd.Flags().BoolVar(&claudeContinue, "continue", false, "carry on with the last conversation on the box (--box, --keep or --repo names it): the box is resumed if it's paused, never made anew, and the agent started again if it isn't running")
 	claudeCmd.Flags().StringVar(&claudeHandoff, "handoff", "", "continue this local Claude Code session (its ID) on the box")
 	claudeCmd.Flags().StringVar(&claudeConversation, "conversation", "", "continue the conversation saved in this directory from a box that is gone (the Board does, from ~/.onctl/conversations/<box>)")
+	claudeCmd.Flags().StringVar(&claudeWork, "work", "", "put the work saved in this directory from a box that is gone back on the clone: its branch, unpushed commits and uncommitted changes (the Board does, from ~/.onctl/work/<box>)")
 	claudeCmd.PersistentFlags().StringVarP(&claudeWorkspace, "workspace", "w", "", "work in a workspace of its own, in parallel: a worktree (<dir>@<name>, branch <name>) and the agent on the box")
 	claudeCmd.PersistentFlags().BoolVar(&claudeOwnBox, "own-box", false, "with --workspace: give the workspace a box of its own (claude-<project>-<name>) instead of a worktree")
 	claudeCmd.Flags().StringVar(&claudeAuth, "claude-auth", claudeAuthAuto, "how Claude on the box logs in: auto (the token onctl agent login saved, else /login), token, login or api-key")
@@ -159,6 +162,9 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("--github must be %s, %s, %s or %s", githubEnv, githubForward, githubStore, githubOff)
 	}
 	if err := checkConversation(); err != nil {
+		return err
+	}
+	if err := checkWork(); err != nil {
 		return err
 	}
 	if err := checkContinue(); err != nil {
@@ -292,6 +298,7 @@ func claudeOptions(cmd *cobra.Command, env, apiKey string, args []string) boxrun
 	if claudeConversation != "" {
 		o.Handoff, o.HandoffFrom = boxrun.LatestConversation(claudeConversation), claudeConversation
 	}
+	o.Work = claudeWork
 	if o.GitHub == boxrun.GitHubEnv {
 		o.GitHubToken = hostGitHubToken // never asks: a run without one goes on
 	}

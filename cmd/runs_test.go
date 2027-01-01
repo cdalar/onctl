@@ -175,7 +175,7 @@ func TestPollRunsOnlyTouchesItsOwnVMs(t *testing.T) {
 	root, _, connected := fakeRunBox(t)
 	dir, _ := boxProject(t, root)
 	assert.NoError(t, os.WriteFile(filepath.Join(root, "herdr.json"), []byte(herdrBlocked), 0o600))
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	saved := provider
 	t.Cleanup(func() { provider = saved })
 	provider = &tuiFakeProvider{
@@ -233,7 +233,7 @@ func TestAttachCommandForwardsGitHub(t *testing.T) {
 	boxrun.GHToken = func(_ context.Context, host string) (string, error) { return "tok-" + host, nil }
 
 	var progress strings.Builder
-	c, done, err := attachCommand(boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
+	c, done, err := attachCommand(context.Background(), boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
 	require.NoError(t, err)
 
 	var local string
@@ -284,7 +284,7 @@ func runAgentLs(t *testing.T, args ...string) (stdout, stderr string, err error)
 // going is on top, then the newest. A box no session made is not one.
 func TestAgentLsListsSessions(t *testing.T) {
 	now := time.Now()
-	seedBoard(t, &board.Task{ID: 14, Repo: "o/r", Task: "fix", State: board.Doing, Box: "r-fix"})
+	seedBoard(t, &board.Task{ID: 14, Repo: "o/r", Task: "fix", State: board.Active, Box: "r-fix"})
 	withRuns(t,
 		boxrun.Run{Box: "r-fix", Repo: "o/r", Status: "done", Started: now.Add(-2 * time.Hour)},
 		boxrun.Run{Box: "x-new", Repo: "o/x", Status: "working", Started: now.Add(-30 * time.Minute)},
@@ -370,8 +370,8 @@ func TestACBoxesHaveAStatusStream(t *testing.T) {
 	_, err := boxStatusStreams.Dial(t.Context(), "sb1")
 	assert.ErrorContains(t, err, "no status socket", "asked of the ac provider, which has none configured here")
 
-	withProvider(t, &cloud.ProviderHetzner{})
-	assert.Nil(t, statusStreams(), "a cloud VM is asked over ssh")
+	withProvider(t, &cloud.ProviderCH{})
+	assert.Nil(t, statusStreams(), "a Cloud Hypervisor VM is asked over ssh")
 }
 
 // The two ends of an Apple container's status stream have to meet: the

@@ -15,7 +15,6 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/gofrs/uuid/v5"
 	"github.com/manifoldco/promptui"
@@ -64,24 +63,14 @@ func ReadConfig() error {
 	return nil
 }
 
-func getNameFromTags(tags []types.Tag) string {
-	for _, v := range tags {
-		if *v.Key == "Name" {
-			return *v.Value
-		}
-	}
-	return ""
-}
-
 func durationFromCreatedAt(createdAt time.Time) string {
 	return duration.HumanDuration(time.Since(createdAt))
 }
 
 func TabWriter(res interface{}, tmpl string) { //nolint
-	var funcs = template.FuncMap{"getNameFromTags": getNameFromTags}
-	var funcs2 = template.FuncMap{"durationFromCreatedAt": durationFromCreatedAt}
+	var funcs = template.FuncMap{"durationFromCreatedAt": durationFromCreatedAt}
 	w := tabwriter.NewWriter(os.Stdout, 2, 2, 3, ' ', 0)
-	tmp, err := template.New("test").Funcs(funcs).Funcs(funcs2).Parse(tmpl)
+	tmp, err := template.New("test").Funcs(funcs).Parse(tmpl)
 	if err != nil {
 		log.Println(err)
 	}
@@ -220,8 +209,8 @@ func MergeConfig(opt *cmdCreateOptions, config *cmdCreateOptions) {
 
 // connect is box.Connect for the CLI: an encrypted key's passphrase is
 // read from the terminal and WaitForSSH's hints printed, with s (when
-// set) paused for each. keyFlag is -k's value (empty: an imported host's
-// own key, else the configured one); port 0 is an imported host's own.
+// set) paused for each. keyFlag is -k's value (empty: the configured
+// key); port 0 is 22.
 func connect(vm cloud.Vm, keyFlag string, port int, s *ui.Spinner) (*box.Conn, error) {
 	paused := func(f func()) {
 		active := s != nil && s.Active()
