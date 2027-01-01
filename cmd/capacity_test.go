@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -39,8 +40,8 @@ func TestCapacityCountsTheLiveBoxes(t *testing.T) {
 	}})
 	assert.Regexp(t, `At once\s+4 with nothing else running`, out)
 	assert.Regexp(t, `Right now\s+3 more`, out)
-	assert.Regexp(t, `16 GiB\s+2 in all, 1 more now`, out)
-	assert.Regexp(t, `Memory given\s+8 GiB of 32 GiB`, out)
+	assert.Regexp(t, `16 GiB\s+■□  2 in all, 1 more now`, out)
+	assert.Regexp(t, `Memory given\s+█+░+  25%  8 GiB of 32 GiB`, out)
 	assert.NotContains(t, out, "gone")
 }
 
@@ -75,4 +76,42 @@ func TestTUICapacityView(t *testing.T) {
 	assert.Equal(t, capacityView, m.top().view)
 	assert.Contains(t, m.View(), "PARALLEL AGENTS")
 	assert.Contains(t, m.View(), "box-host")
+}
+
+// The picture must say what the numbers do: a square per box there is
+// room for, filled as far as the memory is given away.
+func TestCapacityDrawsTheSlots(t *testing.T) {
+	onMachine(t)
+	f := &tuiFakeProvider{vms: []cloud.Vm{{Name: "a", Status: "running", Type: "2vcpu-8192mb", Provider: "fc"}}}
+	out := capacityText(t, f)
+	assert.Regexp(t, `Slots\s+■□□□\n`, out)
+}
+
+// Free memory a new box can't have, for want of disk, must not look free.
+func TestCapacityDrawsBlockedSlots(t *testing.T) {
+	onMachine(t)
+	read := readMachine
+	readMachine = func() vm.Machine {
+		m := read()
+		m.DiskFreeMiB = 1 << 10
+		return m
+	}
+	out := capacityText(t, &tuiFakeProvider{})
+	assert.Regexp(t, `Slots\s+✘✘✘✘\n`, out)
+	assert.NotContains(t, out, "□")
+}
+
+// Rounding must not hide a little use, or call a nearly full one full.
+func TestCapacityBarEnds(t *testing.T) {
+	assert.Equal(t, 0, strings.Count(bar(0), "█"))
+	assert.Equal(t, 1, strings.Count(bar(0.001), "█"))
+	assert.Equal(t, barWidth-1, strings.Count(bar(0.999), "█"))
+	assert.Equal(t, barWidth, strings.Count(bar(1.5), "█"))
+}
+
+// A scaled picture keeps its width, and never shows room there isn't.
+func TestCapacitySlotsToScale(t *testing.T) {
+	picture, level := slots(100, 99, 0)
+	assert.Equal(t, strings.Repeat("■", maxSlots), picture)
+	assert.Equal(t, "dead", level)
 }

@@ -3,7 +3,10 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"math"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -20,6 +23,10 @@ var capacityCmd = &cobra.Command{
 	Long: `Shows this machine's CPU, memory, swap and disk, the boxes running on it,
 and how many more agent boxes it has room for. The tui's :capacity is the
 same board.
+
+In the pictures a square is a box: ■ taken, □ free, ✘ free memory a new box
+can't have yet. The gauges show how much is used: green, yellow from 70%,
+red from 90%.
 
 The count is by the rule a new agent's box waits on (-p fc, ch and ac): the
 running boxes and the new one together are given no more memory than the
@@ -39,12 +46,15 @@ func init() {
 // readMachine reads this machine; a variable for tests.
 var readMachine = vm.ReadMachine
 
-// capacitySection is a titled group of the board's lines: what, and its
-// value.
+// capacitySection is a titled group of the board's lines.
 type capacitySection struct {
 	title string
-	rows  [][2]string
+	rows  []capacityRow
 }
+
+// capacityRow is a line of the board: what, and its value. level is the
+// status whose colour the value's picture takes, "" for no picture.
+type capacityRow struct{ what, value, level string }
 
 // capacitySizes are the box sizes, in GiB, the board counts beside the
 // configured one.
@@ -79,7 +89,13 @@ func capacityReport(c *box.Client) []capacitySection {
 
 	more, total, why := vm.Fit(m, running, boxMiB)
 	fits := capacitySection{title: "PARALLEL AGENTS (one box each)"}
-	add := func(k, v string) { fits.rows = append(fits.rows, [2]string{k, v}) }
+	add := func(k, v string) { fits.rows = append(fits.rows, capacityRow{what: k, value: v}) }
+	// The picture comes first: a square per box the machine has room for.
+	if total > 0 && listErr == nil {
+		free := max(m.MemMiB-vm.GivenMiB(running), 0) / boxMiB
+		v, level := slots(total, total-free, free-more)
+		fits.rows = append(fits.rows, capacityRow{"Slots", v, level})
+	}
 	add("Agent box size", fmt.Sprintf("%d vCPUs, %s", cpus, gib(boxMiB)))
 	switch {
 	case total == 0 && m.MemMiB == 0:
@@ -106,32 +122,47 @@ func capacityReport(c *box.Client) []capacitySection {
 	}
 	for _, g := range sizes {
 		more, total, _ := vm.Fit(m, running, g<<10)
+		free := max(m.MemMiB-vm.GivenMiB(running), 0) / (g << 10)
 		v := fmt.Sprintf("%d in all, %d more now", total, more)
-		if m.MemMiB == 0 {
+		level := ""
+		switch {
+		case m.MemMiB == 0:
 			v = "-"
-		} else if listErr != nil {
+		case listErr != nil:
 			v = fmt.Sprintf("%d in all", total)
+		case total > 0:
+			var picture string
+			picture, level = slots(total, total-free, free-more)
+			v = picture + "  " + v
 		}
-		bySize.rows = append(bySize.rows, [2]string{gib(g << 10), v})
+		bySize.rows = append(bySize.rows, capacityRow{gib(g << 10), v, level})
 	}
 
 	kvm := "no /dev/kvm"
 	if m.KVM {
 		kvm = "yes"
 	}
-	hostRows := [][2]string{
-		{"Name", orDash(m.Hostname)},
-		{"System", orDash(m.OS)},
-		{"Kernel", orDash(m.Kernel) + " (" + m.Arch + ")"},
-		{"CPU", orDash(m.CPUModel)},
-		{"CPUs", fmt.Sprint(m.CPUs)},
-		{"Load (1, 5, 15m)", orDash(m.Load)},
-		{"Memory", ofTotal(m.MemAvailableMiB, m.MemMiB, "available")},
-		{"Swap", ofTotal(m.SwapFreeMiB, m.SwapMiB, "free")},
-		{"Disk (home)", ofTotal(m.DiskFreeMiB, m.DiskMiB, "free") + ", a new box waits for " + gib(vm.MinFreeDiskMiB)},
+	swap := ofTotal(m.SwapFreeMiB, m.SwapMiB, "free")
+	if m.SwapMiB > 0 && m.SwapFreeMiB == 0 {
+		swap = "0 GiB free of " + gib(m.SwapMiB) // full, not unknown
+	}
+	var load float64
+	_, loadErr := fmt.Sscan(m.Load, &load)
+	hostRows := []capacityRow{
+		{what: "Name", value: orDash(m.Hostname)},
+		{what: "System", value: orDash(m.OS)},
+		{what: "Kernel", value: orDash(m.Kernel) + " (" + m.Arch + ")"},
+		{what: "CPU", value: orDash(m.CPUModel)},
+		{what: "CPUs", value: fmt.Sprint(m.CPUs)},
+		gauge("Load (1, 5, 15m)", load, float64(m.CPUs), loadErr == nil, orDash(m.Load)),
+		gauge("Memory", float64(m.MemMiB-m.MemAvailableMiB), float64(m.MemMiB), m.MemAvailableMiB > 0,
+			ofTotal(m.MemAvailableMiB, m.MemMiB, "available")),
+		gauge("Swap", float64(m.SwapMiB-m.SwapFreeMiB), float64(m.SwapMiB), true, swap),
+		gauge("Disk (home)", float64(m.DiskMiB-m.DiskFreeMiB), float64(m.DiskMiB), m.DiskFreeMiB > 0,
+			ofTotal(m.DiskFreeMiB, m.DiskMiB, "free")+", a new box waits for "+gib(vm.MinFreeDiskMiB)),
 	}
 	if hostOS == "linux" {
-		hostRows = append(hostRows, [2]string{"KVM", kvm})
+		hostRows = append(hostRows, capacityRow{what: "KVM", value: kvm})
 	}
 
 	out := []capacitySection{fits, bySize, {title: "HOST", rows: hostRows}}
@@ -145,14 +176,88 @@ func capacityReport(c *box.Client) []capacitySection {
 		var n, mem int64
 		_, _ = fmt.Sscanf(v.Type, "%dvcpu-%dmb", &n, &mem)
 		vcpus += n
-		boxes.rows = append(boxes.rows, [2]string{v.Name, orDash(v.Type) + ", " + orDash(v.Status)})
+		row := capacityRow{what: v.Name, value: orDash(v.Type) + ", " + orDash(v.Status)}
+		if mem > 0 && m.MemMiB > 0 { // its share of the machine's memory
+			row.value, row.level = bar(float64(mem)/float64(m.MemMiB))+"  "+row.value, "running"
+		}
+		boxes.rows = append(boxes.rows, row)
 	}
-	boxes.rows = append([][2]string{
-		{"Count", fmt.Sprint(len(running))},
-		{"Memory given", gib(given) + " of " + gib(m.MemMiB)},
-		{"vCPUs given", fmt.Sprintf("%d on %d CPUs (shared)", vcpus, m.CPUs)},
+	boxes.rows = append([]capacityRow{
+		{what: "Count", value: fmt.Sprint(len(running))},
+		gauge("Memory given", float64(given), float64(m.MemMiB), true, gib(given)+" of "+gib(m.MemMiB)),
+		{what: "vCPUs given", value: fmt.Sprintf("%d on %d CPUs (shared)", vcpus, m.CPUs)},
 	}, boxes.rows...)
 	return append(out, boxes)
+}
+
+const (
+	// barWidth is a gauge's cells.
+	barWidth = 20
+	// maxSlots is the most squares drawn one each; more are drawn to scale.
+	maxSlots = 32
+)
+
+// bar is a gauge filled to part of 1. Anything used shows, and only a
+// full one is full: rounding must not hide either.
+func bar(part float64) string {
+	n := int(math.Round(part * barWidth))
+	switch {
+	case part <= 0:
+		n = 0
+	case part >= 1:
+		n = barWidth
+	default:
+		n = min(max(n, 1), barWidth-1)
+	}
+	return strings.Repeat("█", n) + strings.Repeat("░", barWidth-n)
+}
+
+// usedLevel is the colour of a picture this much used: green, yellow from
+// 70%, red from 90%.
+func usedLevel(part float64) string {
+	switch {
+	case part >= 0.9:
+		return "dead"
+	case part >= 0.7:
+		return "paused"
+	}
+	return "running"
+}
+
+// gauge is a row showing how much of total is used, before its text; the
+// text alone when that isn't known.
+func gauge(what string, used, total float64, known bool, text string) capacityRow {
+	if !known || total <= 0 {
+		return capacityRow{what: what, value: text}
+	}
+	part := used / total
+	return capacityRow{what, fmt.Sprintf("%s %3.0f%%  %s", bar(part), part*100, text), usedLevel(part)}
+}
+
+// slots draws total boxes' room: ■ taken, ✘ blocked (the memory is free
+// but a new box waits, for disk), □ free.
+func slots(total, taken, blocked int64) (picture, level string) {
+	level = usedLevel(float64(taken+blocked) / float64(total))
+	if total > maxSlots {
+		// To scale, the free rounded down: a square too few, never too many.
+		free := (total - taken - blocked) * maxSlots / total
+		taken = (taken*maxSlots + total - 1) / total
+		blocked, total = maxSlots-taken-free, maxSlots
+	}
+	return strings.Repeat("■", int(taken)) + strings.Repeat("✘", int(blocked)) +
+		strings.Repeat("□", int(total-taken-blocked)), level
+}
+
+// pictureFill is the filled part of a row's picture.
+var pictureFill = regexp.MustCompile(`[█■✘]+`)
+
+// paintPicture colours it, when the row has a level.
+func paintPicture(s, level string) string {
+	st, ok := stateStyle(level)
+	if !ok {
+		return s
+	}
+	return pictureFill.ReplaceAllStringFunc(s, func(f string) string { return st.Render(f) })
 }
 
 // gib is MiB in GiB, to one decimal: a "32 GB" machine has 31.2, which is
@@ -186,7 +291,7 @@ func writeCapacity(w io.Writer, sections []capacitySection) error {
 			return err
 		}
 		for _, r := range s.rows {
-			if _, err := fmt.Fprintf(w, "  %-18s %s\n", r[0], r[1]); err != nil {
+			if _, err := fmt.Fprintf(w, "  %-18s %s\n", r.what, paintPicture(r.value, r.level)); err != nil {
 				return err
 			}
 		}
@@ -207,7 +312,7 @@ var capacityView = &tableView{
 		for _, s := range m.capacity {
 			shown := make([]tableRow, 0, len(s.rows))
 			for _, r := range s.rows {
-				shown = append(shown, tableRow{key: s.title + "/" + r[0], cells: []string{r[0], r[1]}})
+				shown = append(shown, tableRow{key: s.title + "/" + r.what, cells: []string{r.what, r.value}, picture: r.level})
 			}
 			if shown = filterRows(shown, m.filter.Value()); len(shown) > 0 {
 				rows = append(rows, tableRow{key: "g:" + s.title, heading: true, cells: []string{s.title}})
