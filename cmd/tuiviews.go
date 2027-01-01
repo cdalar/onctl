@@ -97,8 +97,7 @@ var rowKeys = map[string]string{
 // has no shell, so s stops it (its box is deleted) and r starts it, or
 // starts it again.
 var boardKeys = map[string]string{
-	"s": "stop",
-	"r": "start/restart", // a task's agent, without going to it
+	"r/s": "start/stop", // a task's agent, without going to it: r starts or restarts it, s stops it
 }
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is

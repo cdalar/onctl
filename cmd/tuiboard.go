@@ -45,7 +45,7 @@ var boardView = &tableView{
 	stateCol:   4,
 	lastVaries: true,
 	empty:      "Nothing on the board. Press n to add a task.",
-	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {"r", "start/restart"}, {"s", "stop"}, {"ctrl-r", "restart"}, {"n", "new"}, {"e", "edit"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"space", "select"}, {"ctrl-a", "select all"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
+	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {"r/s", "start/stop"}, {"ctrl-r", "restart"}, {"n", "new"}, {"e", "edit"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"space", "select"}, {"ctrl-a", "select all"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		unasked := unaskedHarness()
