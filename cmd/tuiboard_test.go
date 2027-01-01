@@ -400,7 +400,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 	m := openBoard(t)
 
 	m.top().selected = "1"
-	m, cmd := press(t, m, "r")
+	m, cmd := press(t, m, "s")
 	require.NotNil(t, cmd, "onctl agent, behind the screen")
 	assert.Equal(t, boardView, m.top().view, "r asks nothing")
 	assert.False(t, m.flashErr, m.flash)
@@ -419,7 +419,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 
 	// Made, then left: working, on its box.
 	m = ack(t, m)
-	m, _ = press(t, m, "r")
+	m, _ = press(t, m, "s")
 	task = loadTasks(t, path)[0]
 	withRuns(t, boxrun.Run{Box: task.Box, Repo: "o/r", Status: "working"})
 	next, more = m.Update(tuiClaudeDoneMsg{repo: "#1", box: task.Box, item: 1})
@@ -456,7 +456,7 @@ func TestTUIBoardOpenAttaches(t *testing.T) {
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
 	boxrun.RegistryPath = func() (string, error) { return "", errors.New("no home") }
 	m.top().selected = "3"
-	m, cmd = press(t, m, "r")
+	m, cmd = press(t, m, "s")
 	assert.True(t, m.flashErr)
 	assert.Contains(t, m.flash, "remembering web-new-")
 	assert.Nil(t, cmd, "no onctl agent ran")
@@ -788,7 +788,7 @@ func TestTUIBoardRestart(t *testing.T) {
 	assert.Nil(t, m.restartForm)
 	require.NotNil(t, m.dialog)
 	assert.True(t, m.dialog.alert, "said, not asked")
-	assert.Contains(t, m.View(), "r starts it")
+	assert.Contains(t, m.View(), "s starts it")
 	assert.Equal(t, board.Todo, loadTasks(t, path)[1].State)
 }
 
@@ -1259,7 +1259,7 @@ func TestBoardOpening(t *testing.T) {
 	assert.Nil(t, r)
 	assert.Equal(t, openNewBox, how)
 
-	require.NoError(t, startingTask(todo.ID, "r-fix-1a2b"))
+	require.NoError(t, startingTask(todo.ID, "", "r-fix-1a2b"))
 	withRuns(t, boxrun.Run{Box: "r-fix-1a2b", Repo: "o/r", Status: "working"})
 	task, r, how, _, err := boardOpening(strconv.Itoa(todo.ID))
 	require.NoError(t, err)
@@ -1323,7 +1323,7 @@ func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: "working"})
 	m := openBoard(t)
 	m.top().selected = "1"
-	m, _ = press(t, m, "r")
+	m, _ = press(t, m, "s")
 	assert.Contains(t, m.flash, "running already")
 	assert.Equal(t, boardView, m.top().view)
 }
@@ -1482,7 +1482,7 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	m := openBoard(t)
 
 	m.top().selected = "1"
-	m, cmd := press(t, m, "r")
+	m, cmd := press(t, m, "s")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "start", m.pending["#1"], "the header's spinner is for it")
 	assert.Contains(t, m.View(), "starting #1")
@@ -1536,7 +1536,7 @@ func TestTUIBoardStartWaitingForRoom(t *testing.T) {
 	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
 	m := openBoard(t)
 	m.top().selected = "1"
-	m, _ = press(t, m, "r")
+	m, _ = press(t, m, "s")
 
 	line := vm.RoomWait + "its 11 running boxes are given 88 GB of its 32 GB of memory, and the new one takes 8. Deleting or pausing a box makes room."
 	next, _ := m.Update(tuiChildLineMsg{name: "#1", line: line, next: func() tea.Msg { return nil }})

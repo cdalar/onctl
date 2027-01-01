@@ -225,7 +225,7 @@ func startBoardTask(t *board.Task, how taskOpening, runs []boxrun.Run, attach bo
 		if box, err = newTaskBox(t.Repo, t.Task, func(s string) bool { return taken[s] }); err != nil {
 			return "", err
 		}
-		if err := startingTask(t.ID, box); err != nil {
+		if err := startingTask(t.ID, t.Box, box); err != nil {
 			return "", err
 		}
 		fmt.Printf("Starting #%d on a new box, %s (LLM: %s).\n", t.ID, box, taskLLM(*t))
@@ -562,9 +562,21 @@ func newTaskBox(repo, text string, taken func(string) bool) (string, error) {
 }
 
 // startingTask writes on task id that box works on it, before the box
-// is made: it is what a second open finds.
-func startingTask(id int, box string) error {
-	return board.Change(boardPath(), id, func(t *board.Task) { t.State, t.Box = board.Active, box })
+// is made: it is what a second open finds. was is the box the task had
+// when the start was decided on: another onctl that gave it one since has
+// started it, and this start mustn't make a second box.
+func startingTask(id int, was, box string) error {
+	return board.Update(boardPath(), func(f *board.File) error {
+		t := f.Get(id)
+		if t == nil {
+			return fmt.Errorf("no task #%d on the Board", id)
+		}
+		if t.Box != was {
+			return fmt.Errorf("task #%d was started meanwhile, on %s", id, t.Box)
+		}
+		t.State, t.Box = board.Active, box
+		return nil
+	})
 }
 
 // taskStartEnded is called once `onctl agent` returned on task id's new

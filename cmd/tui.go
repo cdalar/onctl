@@ -423,6 +423,8 @@ type tuiModel struct {
 	progress    map[string]string // of pending[...], the last line of what a start has got to (taskPending)
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
 	markedTasks map[int]bool      // the Board's tasks space selected (ctrl-a: all listed), which ctrl-d deletes together
+	autoTried   map[int]bool      // the tasks started this run, which don't start by themselves again (tuiautostart.go)
+	autoHalted  bool              // a start failed: none starts by itself until R
 	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
 	vmOnly      string            // :vms lists only the VMs in this state (0-3, vmFilters); "" for all
 	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
@@ -490,6 +492,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		doneDeleted:  map[string]bool{},
 		marked:       map[string]bool{},
 		markedTasks:  map[int]bool{},
+		autoTried:    map[int]bool{},
 		spin:         sp,
 	}
 	m.hostProblems = hostProblems()
@@ -645,6 +648,7 @@ func (m *tuiModel) refreshAll() tea.Cmd {
 		return nil
 	}
 	m.hostProblems = hostProblems() // as refresh does: R is how you say they're fixed
+	m.autoHalted = false
 	cmds := []tea.Cmd{m.list("vms")}
 	if t := m.top(); t.kind == pageTable && t.view.resource != "vms" {
 		cmds = append(cmds, m.list(t.view.resource))
@@ -827,8 +831,14 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pruneMarkedTasks()
 			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs(), m.deleteDoneBoxes())
 		}
+		if msg.resource == "vms" || msg.resource == "board" {
+			cmd = tea.Batch(cmd, m.autoStart())
+		}
 		m.refreshPages()
 		return m, cmd
+
+	case tuiAutoStartMsg:
+		return m.gotAutoStart(msg.task)
 
 	case tuiCopiedMsg:
 		m.refreshPages() // the log has what the box said since
@@ -844,6 +854,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			relist = m.listAfterAction(msg.relist)
 		}
 		if msg.err != nil {
+			m.autoHalted = m.autoHalted || msg.verb == "start"
 			return m, tea.Batch(m.fail("%s %s: %v", presentTense(msg.verb), msg.name, msg.err), m.refresh(), relist)
 		}
 		if msg.verb == "destroy" {
