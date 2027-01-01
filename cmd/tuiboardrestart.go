@@ -34,7 +34,7 @@ var restartLabels = [restartFields]string{"Agent", "LLM", "Model", "Size", "Imag
 
 type tuiRestartForm struct {
 	id      int
-	box     string // the one the task is on, which stays
+	box     string // the one the task is on, which is deleted
 	in      [restartFields]textinput.Model
 	choices [restartFields][]string // what left/right walks through
 	field   int
@@ -141,19 +141,51 @@ func (m tuiModel) handleRestartKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// submitRestart takes the task off its box and starts it on a new one,
-// as the form says. A pick that can't run leaves the form open.
+// submitRestart deletes the box the task is on and then starts it on a
+// new one, as the form says (restartTask). A pick that can't run leaves
+// the form open.
 func (m tuiModel) submitRestart() (tea.Model, tea.Cmd) {
 	f := m.restartForm
 	p := f.pick()
 	if err := p.check(); err != nil {
 		return m, m.setFlash(err.Error(), true)
 	}
-	m.restartForm = nil
-	if _, err := restartingTask(f.id, p); err != nil {
-		return m, m.fail("#%d: %v", f.id, err)
+	// Not listed yet, a box that is there would pass for gone, and stay.
+	if !m.loaded["vms"] {
+		return m, tea.Batch(m.list("vms"), m.say("listing the boxes first: enter again in a moment"))
 	}
+	m.restartForm = nil
 	t := m.boardTask(strconv.Itoa(f.id))
+	if t == nil {
+		return m, m.list("board")
+	}
+	box := t.Box
+	if m.vm(box) == nil {
+		return m.restartTask(f.id, p) // gone already: nothing to delete
+	}
+	m.pending[fmt.Sprintf("#%d", f.id)] = "restart" // the task is left alone meanwhile
+	m.doneDeleted[box] = true                       // a done task's box isn't deleted twice
+	id, c := f.id, m.c
+	return m, tea.Batch(func() tea.Msg {
+		return tuiRestartMsg{id: id, box: box, pick: p, err: c.Destroy(box)}
+	}, m.spinIfBusy())
+}
+
+// tuiRestartMsg says how deleting the box of a task being restarted went.
+type tuiRestartMsg struct {
+	id   int
+	box  string
+	pick restartPick
+	err  error
+}
+
+// restartTask takes task id off its box, which is gone by now, and starts
+// it on a new one with p.
+func (m tuiModel) restartTask(id int, p restartPick) (tea.Model, tea.Cmd) {
+	if _, err := restartingTask(id, p); err != nil {
+		return m, m.fail("#%d: %v", id, err)
+	}
+	t := m.boardTask(strconv.Itoa(id))
 	if t == nil {
 		return m, m.list("board")
 	}
@@ -180,7 +212,7 @@ func (f *tuiRestartForm) lines(width int) []string {
 		"",
 		" "+k9s.dim.Render("A new box, the task as the agent's first message. Filled in with Settings'; the agent, LLM and model stay the task's own."),
 		" "+k9s.dim.Render("Its conversation isn't carried over: to carry on with it, esc, then r."),
-		" "+k9s.dim.Render(f.box+" stays: ctrl-d on :vms deletes it."))
+		" "+k9s.dim.Render(f.box+" is deleted, with whatever on it isn't pushed."))
 }
 
 // hint says what field i takes, or what's on offer for it.

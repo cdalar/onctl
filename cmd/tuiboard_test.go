@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/board"
+	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/controlplane"
 	"github.com/cdalar/onctl/pkg/harness"
 	boxrun "github.com/cdalar/onctl/pkg/run"
@@ -738,7 +739,7 @@ func TestTUIBoardRestart(t *testing.T) {
 	m = deliver(t, m, cmd)
 	require.NotNil(t, m.restartForm, "a working agent's task isn't taken from it unasked")
 	view := m.View()
-	for _, want := range []string{"Restart #1", agentOpenCode, "http://llm:8080/v1", "gemma", "r-old stays"} {
+	for _, want := range []string{"Restart #1", agentOpenCode, "http://llm:8080/v1", "gemma", "r-old is deleted"} {
 		assert.Contains(t, view, want, "filled in with Settings'")
 	}
 	m, _ = press(t, m, "esc")
@@ -800,7 +801,7 @@ func TestRestartingTask(t *testing.T) {
 		PR: "https://github.com/o/r/pull/7", Session: "A", Harness: "pr-merge"})
 	old, err := restartingTask(1, restartPick{agent: agentOpenCode, llm: " http://llm:8080/v1 ", model: "gemma"})
 	require.NoError(t, err)
-	assert.Equal(t, "r-old", old, "said, so its owner can delete it")
+	assert.Equal(t, "r-old", old, "said, for its box")
 	task := loadTasks(t, path)[0]
 	assert.Equal(t, board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo, Harness: "pr-merge",
 		Agent: agentOpenCode, LLM: "http://llm:8080/v1", Model: "gemma", Created: task.Created}, *task,
@@ -815,6 +816,73 @@ func TestRestartingTask(t *testing.T) {
 	_, err = restartingTask(9, restartPick{agent: agentClaude})
 	assert.Error(t, err, "no such task")
 	assert.Error(t, boardRestartCmd.RunE(boardRestartCmd, []string{"x"}), "not a number")
+}
+
+// Restarting a task deletes the box it was on, or each restart would leave
+// a VM behind, holding its memory and disk. A pick that can't run deletes
+// nothing, and a box that can't be deleted keeps its task.
+func TestTUIBoardRestartDeletesBox(t *testing.T) {
+	withAgentConfig(t)
+	withCloudProvider(t, "hetzner")
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Active, Box: "web"})
+	withRuns(t, boxrun.Run{Box: "web", Repo: "o/r", Status: "working"})
+	f := tuiFixture()
+	m := listed(t, f, 160, 40)
+	m.c = box.Wrap("hetzner", f) // no audit of a box that isn't there
+	m = deliver(t, m, m.openView(boardView))
+	m.top().selected = "1"
+	restart := func(m tuiModel) (tuiModel, tuiRestartMsg) {
+		m, cmd := press(t, m, "ctrl+r")
+		m = deliver(t, m, cmd)
+		m, cmd = press(t, m, "enter")
+		assert.Equal(t, "restart", m.pending["#1"])
+		got := cmd()
+		if batch, ok := got.(tea.BatchMsg); ok { // with the spinner's
+			got = batch[0]()
+		}
+		msg, ok := got.(tuiRestartMsg)
+		require.True(t, ok, "%T", got)
+		return m, msg
+	}
+
+	m, msg := restart(m)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
+
+	failed := msg
+	failed.err = errors.New("still booting")
+	next, _ := m.Update(failed)
+	assert.Contains(t, next.(tuiModel).View(), "still booting")
+	assert.Equal(t, "web", loadTasks(t, path)[0].Box, "the task stays on its box")
+
+	next, cmd := m.Update(msg)
+	require.NotNil(t, cmd)
+	assert.Equal(t, "start", next.(tuiModel).pending["#1"], "and starting")
+	assert.NotEqual(t, "web", loadTasks(t, path)[0].Box, "on a new box")
+}
+
+// The command line deletes the box the same way.
+func TestDeleteRestartedBox(t *testing.T) {
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Active, Box: "r-old"})
+	withRuns(t, boxrun.Run{Box: "r-old", Repo: "o/r"})
+	var gone []string
+	var fails error
+	destroy := func(name string) error { gone = append(gone, name); return fails }
+	p := restartPick{agent: agentClaude}
+
+	assert.Error(t, deleteRestartedBox(1, restartPick{agent: "gpt"}, destroy))
+	assert.Empty(t, gone, "a pick that can't run deletes nothing")
+
+	require.NoError(t, deleteRestartedBox(1, p, destroy))
+	assert.Equal(t, []string{"r-old"}, gone)
+
+	fails = errors.New("still booting")
+	assert.ErrorContains(t, deleteRestartedBox(1, p, destroy), "stays on it")
+
+	withRuns(t)
+	gone = nil
+	require.NoError(t, deleteRestartedBox(1, p, destroy))
+	assert.Empty(t, gone, "gone already")
+	assert.Equal(t, "r-old", loadTasks(t, path)[0].Box, "the file is restartingTask's to change")
 }
 
 // A task's own agent and LLM come after Settings' on `onctl agent`'s
