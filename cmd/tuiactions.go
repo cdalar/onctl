@@ -791,7 +791,7 @@ func (m tuiModel) switchProvider(name string) (tea.Model, tea.Cmd) {
 	if name == cloudProvider {
 		return m, m.say("already on %s", name)
 	}
-	// boxes and openshell need no onctl.yaml (see initState); the others
+	// boxes needs no onctl.yaml (see initState); the others
 	// fail without a .onctl directory, so offer the `onctl init` they ask
 	// for.
 	if !configOptional(name) && tuiNeedsInit() {
@@ -871,8 +871,8 @@ var childInProcess func(verb, name string, args []string) tea.Cmd
 
 // tuiChildArgs is the argument list for an `onctl` child: the
 // subcommand and its args, then the provider this tui resolved and
-// every root flag given to it (--config, --gcp-project, ...), so the child
-// lands on the same cloud and account.
+// every root flag given to it (--config, ...), so the child lands on the
+// same provider and configuration.
 func tuiChildArgs(args ...string) []string {
 	args = append(args, "--provider", cloudProvider)
 	rootCmd.PersistentFlags().VisitAll(func(f *pflag.Flag) {

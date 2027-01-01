@@ -9,7 +9,6 @@ import (
 
 	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
-	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -18,7 +17,6 @@ import (
 // and the image its configuration named at the time (as aws reads it).
 type stackFakeProvider struct {
 	tuiFakeProvider
-	images     []string
 	failDeploy string
 }
 
@@ -26,7 +24,6 @@ func (f *stackFakeProvider) Deploy(v cloud.Vm) (cloud.Vm, error) {
 	if v.Name == f.failDeploy {
 		return cloud.Vm{}, errors.New("no capacity")
 	}
-	f.images = append(f.images, viper.GetString("aws.vm.image"))
 	f.calls = append(f.calls, "deploy "+v.Name)
 	v.IP, v.Status = "10.0.0."+string(rune('1'+len(f.vms))), "running"
 	f.vms = append(f.vms, v)
@@ -109,7 +106,7 @@ func TestParseConfigFile_RefusesAStack(t *testing.T) {
 // before any is set up.
 func TestCreateStack_GivesAVMTheAddressOfALaterOne(t *testing.T) {
 	p := &stackFakeProvider{}
-	useProvider(t, "hetzner", p)
+	useProvider(t, "boxes", p)
 	setups := recordSetups(t, "")
 	_, err := createStack(boxClient(), mustLoadStack(t, webAndStore), &bytes.Buffer{})
 	require.NoError(t, err)
@@ -121,7 +118,7 @@ func TestCreateStack_GivesAVMTheAddressOfALaterOne(t *testing.T) {
 func TestCreateStack_RefusesWhenAVMExists(t *testing.T) {
 	p := &stackFakeProvider{}
 	p.vms = []cloud.Vm{{Name: "demo-store", Status: "running"}}
-	useProvider(t, "hetzner", p)
+	useProvider(t, "boxes", p)
 	recordSetups(t, "")
 	made, err := createStack(boxClient(), mustLoadStack(t, webAndStore), &bytes.Buffer{})
 	require.ErrorContains(t, err, "demo-store exists")
@@ -131,7 +128,7 @@ func TestCreateStack_RefusesWhenAVMExists(t *testing.T) {
 
 func TestCreateStack_StopsAtTheFirstFailure(t *testing.T) {
 	p := &stackFakeProvider{}
-	useProvider(t, "hetzner", p)
+	useProvider(t, "boxes", p)
 	setups := recordSetups(t, "demo-web")
 	made, err := createStack(boxClient(), mustLoadStack(t, webAndStore), &bytes.Buffer{})
 	require.ErrorContains(t, err, "demo-web")
@@ -139,7 +136,7 @@ func TestCreateStack_StopsAtTheFirstFailure(t *testing.T) {
 	assert.NotContains(t, *setups, "demo-store")
 
 	p = &stackFakeProvider{failDeploy: "demo-store"}
-	useProvider(t, "hetzner", p)
+	useProvider(t, "boxes", p)
 	setups = recordSetups(t, "")
 	made, err = createStack(boxClient(), mustLoadStack(t, webAndStore), &bytes.Buffer{})
 	require.ErrorContains(t, err, "no capacity")
@@ -147,24 +144,11 @@ func TestCreateStack_StopsAtTheFirstFailure(t *testing.T) {
 	assert.Empty(t, *setups, "nothing is set up unless every VM was made")
 }
 
-// aws takes the image from the process-wide configuration, where one
-// VM's choice must not become the next one's.
-func TestCreateStack_AnImageIsForItsOwnVMOnly(t *testing.T) {
-	withViper(t, "aws.vm.image", "configured")
-	p := &stackFakeProvider{}
-	useProvider(t, "aws", p)
-	recordSetups(t, "")
-	st := mustLoadStack(t, "name: demo\nvms:\n  - name: a\n    image: special\n  - name: b\n")
-	_, err := createStack(boxClient(), st, &bytes.Buffer{})
-	require.NoError(t, err)
-	assert.Equal(t, []string{"special", "configured"}, p.images)
-}
-
 // Only the file's VMs go, and one already gone doesn't stop the rest.
 func TestDestroyStack(t *testing.T) {
 	p := &stackFakeProvider{}
 	p.vms = []cloud.Vm{{Name: "demo-web", Status: "running"}, {Name: "web", Status: "running"}, {Name: "demo-other", Status: "running"}}
-	useProvider(t, "hetzner", p)
+	useProvider(t, "boxes", p)
 	require.NoError(t, destroyStack(boxClient(), mustLoadStack(t, webAndStore), &bytes.Buffer{}))
 	assert.Equal(t, []string{"destroy demo-web"}, p.calls)
 }
@@ -172,7 +156,7 @@ func TestDestroyStack(t *testing.T) {
 func TestStackStatus_ShowsAMissingVM(t *testing.T) {
 	p := &stackFakeProvider{}
 	p.vms = []cloud.Vm{{Name: "demo-web", Status: "running", IP: "10.0.0.1"}}
-	useProvider(t, "hetzner", p)
+	useProvider(t, "boxes", p)
 	rows, err := stackStatuses(boxClient(), mustLoadStack(t, webAndStore))
 	require.NoError(t, err)
 	assert.Equal(t, []stackStatus{

@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/spf13/viper"
-
 	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/cdalar/onctl/pkg/run"
@@ -47,7 +45,7 @@ func vmBoxes(id string, vms ...cloud.Vm) (*Boxes, *fakeVMProvider) {
 	return &Boxes{Client: box.Wrap(id, fake), PublicKey: "/dev/null"}, fake
 }
 
-// A stopped VM that List returns (ac, aws) has no address: Open must
+// A stopped VM that List returns (ac) has no address: Open must
 // resume it, not hand it back as is and fail to ssh (seen with a paused
 // ac box: "claude-onctl has no address to ssh to").
 func TestBoxesResumesAStoppedVMFromList(t *testing.T) {
@@ -83,44 +81,21 @@ func TestBoxesRecreatesADeadMicroVM(t *testing.T) {
 // A VM that isn't there is run.ErrNoBox without create, so the CLI can say
 // how to start one; nothing is made.
 func TestBoxesMissingIsErrNoBox(t *testing.T) {
-	v, fake := vmBoxes("hetzner")
+	v, fake := vmBoxes("boxes")
 	_, _, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{}, false)
 	assert.ErrorIs(t, err, run.ErrNoBox)
 	assert.Equal(t, []string{"sshkey"}, fake.calls)
 }
 
-// A stopped openshell sandbox is listed with status "paused": Open must
-// resume it, not hand back a box that has no running sandbox behind it.
-func TestBoxesResumesAPausedSandbox(t *testing.T) {
-	v, fake := vmBoxes("openshell", cloud.Vm{Name: "claude-onctl", Status: "paused", Provider: "openshell"})
+// A stopped box is listed with status "paused": Open must resume it, not
+// hand back a box that isn't running.
+func TestBoxesResumesAPausedBox(t *testing.T) {
+	v, fake := vmBoxes("boxes", cloud.Vm{Name: "claude-onctl", Status: "paused", Provider: "boxes"})
 	vm, created, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{}, false)
 	require.NoError(t, err)
 	assert.False(t, created)
 	assert.Equal(t, "10.0.0.9", vm.IP)
 	assert.Equal(t, []string{"sshkey", "resume claude-onctl key=key-1"}, fake.calls)
-}
-
-// gcp's Deploy reads its machine type from gcp.type, so a size asked for
-// has to land there or the box gets the default size.
-func TestBoxesSizeOnGCPGoesToItsConfigKey(t *testing.T) {
-	t.Cleanup(viper.Reset)
-	v, fake := vmBoxes("gcp")
-	_, created, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{Size: "e2-standard-4"}, true)
-	require.NoError(t, err)
-	assert.True(t, created)
-	assert.Equal(t, "e2-standard-4", viper.GetString("gcp.type"))
-	assert.Equal(t, []string{"sshkey", "deploy claude-onctl"}, fake.calls)
-}
-
-// gcp always deploys its own image: an image asked for must fail before
-// anything is made, not be dropped silently.
-func TestBoxesImageOnGCPIsUnsupported(t *testing.T) {
-	t.Cleanup(viper.Reset)
-	v, fake := vmBoxes("gcp")
-	_, _, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{Image: "ubuntu-24.04"}, true)
-	assert.ErrorIs(t, err, box.ErrUnsupported)
-	assert.ErrorContains(t, err, "ubuntu-24.04")
-	assert.NotContains(t, fake.calls, "deploy claude-onctl")
 }
 
 // The egress proxy policy reaches the provider with the VM it's for.
@@ -143,12 +118,12 @@ func TestBoxesCreatesWithEgressProxy(t *testing.T) {
 // running or paused: Claude would have open egress.
 func TestBoxesRefusesUnconfinedVMForEgressProxy(t *testing.T) {
 	for _, status := range []string{"running", "paused"} {
-		v, fake := vmBoxes("openshell", cloud.Vm{Name: "claude-onctl", Status: status, IP: "10.0.0.9", Provider: "openshell"})
+		v, fake := vmBoxes("boxes", cloud.Vm{Name: "claude-onctl", Status: status, IP: "10.0.0.9", Provider: "boxes"})
 		_, _, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{EgressProxy: true}, true)
 		require.ErrorContains(t, err, "without the egress proxy", status)
 		assert.NotContains(t, fake.calls, "resume claude-onctl key=key-1", status)
 
-		v, _ = vmBoxes("openshell", cloud.Vm{Name: "claude-onctl", Status: status, IP: "10.0.0.9", Provider: "openshell", EgressProxy: true})
+		v, _ = vmBoxes("boxes", cloud.Vm{Name: "claude-onctl", Status: status, IP: "10.0.0.9", Provider: "boxes", EgressProxy: true})
 		_, _, err = v.ensure(context.Background(), "claude-onctl", run.BoxSpec{EgressProxy: true}, true)
 		require.NoError(t, err, status)
 	}

@@ -30,16 +30,14 @@ func TestLocalPlacesAreTheMatrixsLocalProviders(t *testing.T) {
 }
 
 // TestCreatingMessage: a local provider's message says it is this
-// machine and what kind of machine; a cloud's says it is a cloud, by its
-// full name; the rest name the place; an unknown name is still usable.
+// machine and what kind of machine; the rest name the place; an unknown
+// name is still usable.
 func TestCreatingMessage(t *testing.T) {
 	saved := cloudProvider
 	t.Cleanup(func() { cloudProvider = saved })
 	for _, tc := range []struct{ provider, want string }{
 		{"ac", "Creating demo as an Apple container on this machine..."},
 		{"fc", "Creating demo as a Firecracker microVM on this machine..."},
-		{"hetzner", "Creating demo in the cloud on Hetzner Cloud..."},
-		{"aws", "Creating demo in the cloud on Amazon Web Services..."},
 		{"boxes", "Creating demo on the boxes service..."},
 		{"nope", "Creating demo on nope..."},
 	} {

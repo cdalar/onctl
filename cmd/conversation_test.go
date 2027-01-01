@@ -54,7 +54,7 @@ func TestTUIBoardCarriesOnWithASavedConversation(t *testing.T) {
 	)
 	keepConversation(t, "r-old-1a2b", "11111111-aaaa")
 	keepWork(t, "r-old-1a2b")
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	reg := t.TempDir()
 	prevReg := boxrun.RegistryPath
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
@@ -221,7 +221,7 @@ func harnessTyped(t *testing.T, m tuiModel, rules string) tuiModel {
 // isn't pushed and would go with the box, and say yes.
 func TestTUIBoardHarnessOnAStartedTaskMovesIt(t *testing.T) {
 	useOnctlHome(t)
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	reg := t.TempDir()
 	prevReg, prevCheck, prevDestroy := boxrun.RegistryPath, checkTaskBox, beforeDestroy
 	t.Cleanup(func() { boxrun.RegistryPath, checkTaskBox, beforeDestroy = prevReg, prevCheck, prevDestroy })
@@ -281,7 +281,7 @@ func TestTUIBoardHarnessOnAStartedTaskMovesIt(t *testing.T) {
 // stay as they are.
 func TestTUIBoardHarnessKeepsABoxItCantCarryOnFrom(t *testing.T) {
 	useOnctlHome(t)
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	prevCheck := checkTaskBox
 	t.Cleanup(func() { checkTaskBox = prevCheck })
 	checkTaskBox = func(box, repo string) (string, error) { return "", nil } // an OpenCode box: nothing to copy

@@ -96,8 +96,8 @@ func runTUI() error {
 // client are redone. A config that can't be loaded leaves the current
 // provider in place. It runs between two runs of the tui, with the
 // screen and the logs back to normal, because a provider's client
-// exits the process when its credentials are missing (hetzner without
-// HCLOUD_TOKEN, boxes without onctl login) -- as `onctl -p name tui`
+// exits the process when its credentials are missing (boxes without
+// onctl login) -- as `onctl -p name tui`
 // does, with the same message.
 func switchProvider(name string) error {
 	if !tools.Contains(cloudProviderList, name) {

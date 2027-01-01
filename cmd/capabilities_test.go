@@ -24,7 +24,7 @@ func TestCapabilitiesTable(t *testing.T) {
 		}
 		assert.True(t, found, "no row for %s", c.Provider)
 	}
-	assert.Equal(t, []string{"hetzner", "✓", "✓", "✓", "—"}, summaryRow(mustCapabilities(t, "hetzner")))
+	assert.Equal(t, []string{"boxes", "✓", "✓", "✓", "—"}, summaryRow(mustCapabilities(t, "boxes")))
 	// fc's images come from its catalog, not the provider.
 	assert.Equal(t, []string{"ch", "✓", "—", "—", "—"}, summaryRow(mustCapabilities(t, "ch")))
 	assert.Equal(t, []string{"fc", "✓", "✓", "—", "✓"}, summaryRow(mustCapabilities(t, "fc")))
@@ -33,13 +33,11 @@ func TestCapabilitiesTable(t *testing.T) {
 }
 
 // The details are for contributors: a value the contract suite doesn't
-// prove must say so, and a size or image read from a config key names it.
+// prove must say so.
 func TestCapabilityDetails(t *testing.T) {
-	hetzner := detailRows([]cloud.Capabilities{mustCapabilities(t, "hetzner")})[1]
-	assert.Equal(t, "snapshot, delete", hetzner[1])
-	assert.Equal(t, "never ?", hetzner[3])
-	size, _ := mustCapabilities(t, "gcp").Cell("size")
-	assert.Equal(t, "via gcp.type ?", detailValue(size))
+	ch := detailRows([]cloud.Capabilities{mustCapabilities(t, "ch")})[1]
+	assert.Equal(t, "snapshot memory", ch[1])
+	assert.Equal(t, "probe ?", ch[3])
 	var out bytes.Buffer
 	writeDetailsTable(&out, cloud.Matrix())
 	assert.Contains(t, out.String(), detailsLegend)
@@ -49,9 +47,9 @@ func TestCapabilityDetails(t *testing.T) {
 // neither table shows.
 func TestProviderCapabilitiesShowPausedStatuses(t *testing.T) {
 	var out bytes.Buffer
-	writeProviderCapabilities(&out, mustCapabilities(t, "ovh"))
+	writeProviderCapabilities(&out, mustCapabilities(t, "ac"))
 	assert.Contains(t, out.String(), "RESTART")
-	assert.Contains(t, out.String(), "SHELVED, SHELVED_OFFLOADED")
+	assert.Contains(t, out.String(), "stopped")
 }
 
 // The command needs no provider or onctl.yaml, and a wrong name lists the
@@ -63,7 +61,7 @@ func TestCapabilitiesCommand(t *testing.T) {
 	require.NoError(t, capabilitiesCmd.RunE(capabilitiesCmd, []string{"fc"}))
 	assert.Contains(t, out.String(), "fc")
 	err := capabilitiesCmd.RunE(capabilitiesCmd, []string{"nope"})
-	assert.ErrorContains(t, err, "one of ac, aws")
+	assert.ErrorContains(t, err, "one of ac, boxes")
 }
 
 // The docs page and the README show the table generated from the matrix;

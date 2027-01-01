@@ -89,12 +89,12 @@ func TestSaveAgentSettingKeepsTheFile(t *testing.T) {
 	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 	text := string(b)
-	for _, want := range []string{"# ---- Hetzner Cloud ----", "# datacenter location", "#   harnessRepo: cdalar/onctl-harnesses", "agent:\n  llmBaseURL: http://10.0.0.1:8080"} {
+	for _, want := range []string{"# ---- Firecracker (fc) ----", "# path to the firecracker binary", "#   harnessRepo: cdalar/onctl-harnesses", "agent:\n  llmBaseURL: http://10.0.0.1:8080"} {
 		assert.Contains(t, text, want)
 	}
 	var f map[string]any
 	require.NoError(t, yaml.Unmarshal(b, &f))
-	assert.Equal(t, "fsn1", f["hetzner"].(map[string]any)["location"])
+	assert.Equal(t, "firecracker", f["fc"].(map[string]any)["binPath"])
 
 	require.NoError(t, saveAgentSetting("llmModel", "qwen"))
 	require.NoError(t, saveAgentSetting("llmBaseURL", ""))

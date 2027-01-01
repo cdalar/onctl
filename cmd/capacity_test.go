@@ -55,13 +55,13 @@ func TestCapacityWhenTheListingFails(t *testing.T) {
 	assert.Contains(t, out, "box-host")
 }
 
-// A cloud's VMs take nothing from this machine.
+// A hosted service's boxes take nothing from this machine.
 func TestCapacityOnACloudProvider(t *testing.T) {
 	onMachine(t)
-	cloudProvider = "hetzner"
+	cloudProvider = "boxes"
 	out := capacityText(t, tuiFixture())
 	assert.Regexp(t, `Right now\s+4 more`, out)
-	assert.Contains(t, out, "hetzner makes boxes elsewhere")
+	assert.Contains(t, out, "boxes makes boxes elsewhere")
 	assert.NotContains(t, out, "RUNNING BOXES")
 }
 

@@ -19,8 +19,8 @@ import (
 	"github.com/spf13/viper"
 )
 
-// onctl agent on a VM of any provider but boxes: `onctl -p hetzner
-// claude` (aws, fc, ac, ...) creates the project's VM through the
+// onctl agent on a VM of any provider but boxes: `onctl -p fc agent`
+// (ch, ac) creates the project's VM through the
 // provider, as onctl create does, and reaches it over plain ssh at its
 // address with the key onctl.yaml names (ssh.privateKey) -- the follow-up
 // docs/plans/boxes-provider.md ("onctl agent") describes. Boxes (-p
@@ -30,7 +30,7 @@ import (
 //
 // Everything on the VM runs as root, like on a box, so the project can go
 // to the same absolute path and the box-side scripts stay the same. Where
-// the provider's user isn't root (aws's ubuntu, gcp, azure), the first
+// the provider's user isn't root, the first
 // connection uses that user to let root in with the same key.
 
 // onBoxes reports whether the selected provider is boxes.

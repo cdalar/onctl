@@ -84,7 +84,7 @@ func TestBoxesWaitingForRoomCanBeGivenUp(t *testing.T) {
 
 // A VM in a cloud takes nothing from this machine.
 func TestBoxesInACloudDontWaitForRoom(t *testing.T) {
-	v, fake := vmBoxes("hetzner")
+	v, fake := vmBoxes("boxes")
 	onHost(t, host{memMiB: 1, diskFreeMiB: 1}, func() { t.Error("this machine isn't looked at") })
 
 	_, created, err := v.ensure(context.Background(), "claude-onctl", run.BoxSpec{}, true)

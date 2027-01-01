@@ -11,7 +11,7 @@ seconds, and every action in it runs the matching `onctl` command.
 
 ```bash
 onctl                    # the Board (the current provider: -p, the one last picked, or ONCTL_CLOUD; without one, pick from the providers list)
-onctl -p hetzner
+onctl -p fc
 onctl --help             # the commands
 ```
 
@@ -38,7 +38,7 @@ which Claude Code uses too), so you see what's set without opening it.
 ![onctl tui: the VMs view](/img/tui/vms.png)
 
 The screenshots on this page are the real view rendered against sample
-Hetzner data, so the keys, columns and colours are what the command draws.
+data, so the keys, columns and colours are what the command draws.
 
 ## Moving around
 
@@ -137,7 +137,7 @@ Destroy asks first:
 `:settings`; when several commands start with what you typed, `tab` again
 goes to the next, and round (`shift-tab` back); the candidates show at the
 bottom right. `:board`, `:vms`, `:capacity` and `:settings` switch view; words after one filter it (`:vms web`).
-`:provider` opens the list of providers to switch to; `:provider hetzner`
+`:provider` opens the list of providers to switch to; `:provider fc`
 switches without it. `:update` installs the latest onctl release, as `onctl
 update` does, after asking; when one is newer than the onctl you run, the
 header's `Rev` line says so from the start (the same once-a-day check as
@@ -385,7 +385,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
 - `:provider` lists the providers onctl knows. The current one is marked
   with where it came from (`-p`, the saved pick, or `ONCTL_CLOUD`), and the
   ones this host can't run are greyed with why (fc and ch need Linux, ac a
-  Mac). `enter` switches the tui to that one. `:provider hetzner` switches
+  Mac). `enter` switches the tui to that one. `:provider fc` switches
   directly. The pick sticks: the next `onctl` opens on it even with
   `ONCTL_CLOUD` set to another one (only `-p` overrides it), and every command
   without `-p` or `ONCTL_CLOUD` (`onctl ls`, `onctl ssh`, ...) uses it too. On a

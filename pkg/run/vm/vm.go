@@ -21,7 +21,7 @@ import (
 // at their address with the key they were made with. Everything on a VM
 // runs as root, like on a box, so the project goes to the same absolute
 // path and the box-side scripts stay the same: where the provider's user
-// isn't root (aws's ubuntu, gcp, azure), Open's first connection uses
+// isn't root, Open's first connection uses
 // that user to let root in with the same key.
 type Boxes struct {
 	Client *box.Client
@@ -32,7 +32,7 @@ type Boxes struct {
 	// ReadyTimeout is how long a VM has to answer ssh.
 	ReadyTimeout time.Duration
 	// Where is where the VM is, for the progress line Open prints when it
-	// makes one ("in the cloud on Hetzner Cloud").
+	// makes one ("as a Firecracker microVM on this machine").
 	Where string
 	// Progress gets the lines a CLI prints as it goes; Stderr is the SSH's.
 	// Nil for none.

@@ -10,7 +10,7 @@
 vm:
   name: onctl-vm
   cloud-init:
-    timeout: 3m                  # max wait for cloud-init to finish (e.g. 3m, 180s)
+    timeout: 3m                  # max wait for a new VM's ssh (e.g. 3m, 180s)
 ssh:
   # If the key below doesn't exist, onctl falls back to another common
   # type in the same directory (id_ed25519, id_ecdsa, id_rsa, in that order).
@@ -54,70 +54,6 @@ actions:
 #   acImage: ghcr.io/me/agent:latest # <provider>Image: the image a new agent's box is made from on that provider (--image)
 #   fcSize: 2vcpu-8192mb            # <provider>Size: the size a new agent's box is made in on that provider (--size); fc, ch, ac: <vcpus>vcpu-<MiB>mb
 #   idlePause: 10m                  # fc and ch: pause a session's box after it is idle this long, or off
-
-# ---- Hetzner Cloud ----
-hetzner:
-  location: fsn1                  # datacenter location
-  vm:
-    type: cpx21                    # instance type
-    username: root                 # ssh user
-    image: ubuntu-22.04            # OS image
-
-# ---- AWS ----
-aws:
-  location: eu-central-1
-  vm:
-    type: t2.micro
-    username: ubuntu
-    image: ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*
-
-# ---- Google Cloud (GCP) ----
-gcp:
-  project: <project-id>           # REQUIRED: no default, set your GCP project ID
-  zone: europe-west4-a
-  type: n1-standard-1
-  vm:
-    username: root
-    # Enable nested virtualization (Intel VT-x) on the instance. Required to
-    # run KVM-based hypervisors (e.g. Firecracker microVMs) on this VM.
-    # Only supported on N1/N2/C2 machine types.
-    # nestedVirtualization: true
-
-# ---- Azure ----
-azure:
-  subscriptionId: <subscription-id> # REQUIRED: no default, set your Azure subscription ID
-  resourceGroup: test
-  location: westeurope
-  vm:
-    username: azureuser
-    type: Standard_D4s_v3
-    priority: Spot                 # Spot or Regular
-    image:
-      publisher: canonical
-      offer: 0001-com-ubuntu-server-jammy
-      version: latest
-      sku: 22_04-lts-gen2
-    vnet:
-      create: true
-      name: onctl-vnet
-      cidr: 10.1.0.0/16
-      subnet:
-        name: onctl-subnet1
-        cidr: 10.1.1.0/24
-
-# ---- OVHcloud ----
-# Requires OVH_APPLICATION_KEY, OVH_APPLICATION_SECRET, OVH_CONSUMER_KEY env
-# vars (see https://api.ovh.com/createToken/ for one-time setup).
-# NOTE: onctl treats every instance in this OVH Public Cloud project as its
-# own -- OVH has no server-side tagging to scope by, unlike the other
-# providers above. Don't point onctl at a project that has unrelated VMs.
-ovh:
-  serviceName: <service-name>     # REQUIRED: your OVH Public Cloud project ID
-  location: GRA11                 # region
-  vm:
-    type: d2-4                    # flavor name
-    username: ubuntu               # ssh user
-    image: Ubuntu 22.04            # OS image name
 
 # ---- Firecracker (fc) ----
 fc:
@@ -183,21 +119,6 @@ ac:
   binPath: container               # path to the container CLI
   vm:
     username: root                 # ssh user (created in the sandbox if missing)
-
-# ---- OpenShell (openshell) ----
-# Sandboxes on an NVIDIA OpenShell gateway (https://github.com/NVIDIA/OpenShell),
-# with its policy enforced: outbound connections are denied by default.
-# onctl uses the gateways the openshell CLI has registered (`openshell gateway
-# add`); the onctl-templates `openshell` template sets one up on a VM and
-# prints how to register it. A sandbox is unprivileged and has no file
-# transfer, so apply files (-a) and cloud-init don't run there: put what it
-# needs in its image. Pause/resume stop and start it (files kept).
-openshell:
-  gateway: ""                      # openshell CLI gateway name; empty = its active gateway
-  workspace: default               # OpenShell workspace
-  vm:
-    image: ""                      # sandbox image (or --image); empty = the gateway's default_image
-    # username: sandbox            # the name the ssh client sends; the relay logs in as the sandbox's own user anyway
 
 # ---- boxctl.io (boxes) ----
 # Hosted Firecracker microVMs (`onctl login` saves the token in
