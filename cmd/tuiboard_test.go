@@ -1385,15 +1385,18 @@ func TestTUIBoardOpenAsksTheImage(t *testing.T) {
 
 // r on a task whose agent is running starts nothing, and doesn't go to
 // it: that is enter's.
-func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
+// r on a task whose agent is running restarts it: the form of ctrl-r asks
+// what the new attempt runs on, and nothing is deleted before enter.
+func TestTUIBoardRestartKeyOnARunningAgentOpensTheForm(t *testing.T) {
 	withCloudProvider(t, "boxes")
 	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: "working"})
 	m := openBoard(t)
 	m.top().selected = "1"
 	m, _ = press(t, m, "r")
-	assert.Contains(t, m.flash, "running already")
-	assert.Equal(t, boardView, m.top().view)
+	require.NotNil(t, m.restartForm)
+	assert.Equal(t, 1, m.restartForm.id)
+	assert.Equal(t, "r-t", m.restartForm.box)
 }
 
 // A task whose box was deleted still has the box's name in the file, and
