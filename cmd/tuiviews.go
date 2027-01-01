@@ -68,7 +68,7 @@ var commonHotkeys = []hotkey{
 // rowKeys is what a key on a row means, in every view that has it
 // (docs/plans/tui-simplification.md, §2): a view gives a key this
 // meaning or leaves it out, so `r` can't mean redo on one table and
-// resume on the next. enter is each view's own (open, as fits the row).
+// resume on the next. The one exception is boardKeys. enter is each view's own (open, as fits the row).
 // TestTUIOneSetOfKeys holds every view's hotkeys to it.
 var rowKeys = map[string]string{
 	"n":      "new",
@@ -80,7 +80,6 @@ var rowKeys = map[string]string{
 	"l":      "log",     // Board only: a task's conversation, as kept here
 	"h":      "harness", // Board only: a task's own
 	"e":      "edit",    // Board only: a todo task's text, before an agent has it
-	"r":      "start",   // Board only: a task's agent, without going to it
 	"v":      "cards",   // Board only: a card per task, or the rows again
 	"0-4":    "state",   // Board only: only the tasks in one state (boardFilters)
 	"0-3":    "state",   // VMs only: only the VMs in one state (vmFilters)
@@ -92,6 +91,12 @@ var rowKeys = map[string]string{
 	"d":      "describe",   // a VM, or a task's details: enter is the shell or the agent there
 	"+":      "add to project",
 	"←↑↓→":   "move", // Settings: across its boxes
+}
+
+// boardKeys are the keys that mean something else on the Board: a task
+// has no shell, and s is the start you'd reach for.
+var boardKeys = map[string]string{
+	"s": "start", // a task's agent, without going to it
 }
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is

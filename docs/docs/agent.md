@@ -93,7 +93,7 @@ is what the tui shows; `onctl agent` doesn't follow it.
 
 Tasks are on the Board, one file on this machine, `~/.onctl/board.json`,
 whatever the project: a task names its repository. Nothing of it is read from
-or written to GitHub or Azure DevOps. `onctl board start <id>` (or `r` on a
+or written to GitHub or Azure DevOps. `onctl board start <id>` (or `s` on a
 todo task in the tui's Board; `enter` asks for the box's image first) starts the task's agent on a new box, with the
 task as its first message, and leaves it working. `onctl board open <id>` (or
 `enter` on a task that is active) attaches to it.
@@ -107,7 +107,7 @@ onctl board restart 3                              # from the beginning, on a ne
 onctl board done 3
 ```
 
-`onctl board start <id>` (or `r`) on a done task whose box is still there
+`onctl board start <id>` (or `s`) on a done task whose box is still there
 makes it `active` again, which keeps the box, with its conversation.
 
 `onctl board restart <id>` (or `ctrl-r` on the task in the tui's Board, which
@@ -125,8 +125,7 @@ onctl board restart 3 --size 2vcpu-4096mb --image claude-agent-go
 and `--image` each default to what Settings has. The agent, LLM and model
 are written into the task (`agent`, `llm`, `model` in `board.json`) and stay
 its own when it is continued, whatever Settings say by then. The box it was
-on stays, with what its agent did there, until you delete it (`onctl
-destroy`).
+on is deleted first, with whatever on it isn't pushed.
 
 All of the project's repositories are cloned side by side on the project's own
 box, `claude-shop-project`, on the same new branch. The same command comes back
@@ -367,7 +366,7 @@ to. What differs is how it starts.
 | You do | What happens |
 |---|---|
 | `onctl agent --repo owner/name` | a session starts with no first message, and you are attached |
-| `onctl board start 3`, or `r` on a todo task in the tui's Board (`enter` asks for the image first) | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
+| `onctl board start 3`, or `s` on a todo task in the tui's Board (`enter` asks for the image first) | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
 | `onctl board open 3`, or `enter` on a task that is active | you are attached to it |
 
 ```bash

@@ -124,6 +124,9 @@ func TestTUIOneSetOfKeys(t *testing.T) {
 			case h.key == "enter":
 			default:
 				want, ok := rowKeys[h.key]
+				if own := boardKeys[h.key]; v == boardView && own != "" {
+					want, ok = own, true
+				}
 				if !ok {
 					t.Errorf("%s: %s (%s) isn't one of the row keys", v.name, h.key, h.label)
 				} else if h.label != want {

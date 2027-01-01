@@ -55,7 +55,8 @@ the way of a task, from added to done, in boxes:
 
 ## One set of keys
 
-A key on a row means the same thing in every table, or nothing there:
+A key on a row means the same thing in every table, or nothing there. The one
+exception is `s`: a shell on a VM, and start on a task, which has no shell.
 
 | Key | Means | Board | VMs |
 |---|---|---|---|
@@ -63,12 +64,12 @@ A key on a row means the same thing in every table, or nothing there:
 | `n` | new | a task, on a repository you pick from a list | a VM (the create form) |
 | `e` | edit | the task's text, while it is still `todo` | |
 | `a` | agent | | on the VM |
-| `s` | shell | | `onctl ssh` |
+| `s` | shell, or start | the task's agent, without going to it | `onctl ssh` |
 | `p` | pause / resume | | pause a running VM (asks), resume a paused one |
 | `o` | open PR | in the browser | |
 | `l` | log | the task's conversation, as kept on this machine | |
 | `y` | JSON | | raw |
-| `ctrl-r` | restart | the task from the beginning, on a new box: a form asks for its agent, LLM, model, size and image (its box stays) | from its own disk, `fc` only: a dead VM at once, any other after asking |
+| `ctrl-r` | restart | the task from the beginning, on a new box: a form asks for its agent, LLM, model, size and image (its box is deleted) | from its own disk, `fc` only: a dead VM at once, any other after asking |
 | `ctrl-d` | delete | take the task off the Board and delete its box, with what on it isn't pushed (asks): the selected ones, else the cursor's | destroy (asks): the selected ones, else the cursor's |
 | `space` | select | a task, for `ctrl-d`; again unselects, `esc` unselects all | a VM, for `ctrl-d`; again unselects, `esc` unselects all |
 | `ctrl-a` | select all | the tasks listed (after the state and `/` filters); again unselects them | |
@@ -176,7 +177,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   Each time a Claude Code agent's turn ends, and before `onctl` destroys a
   task's box, the Board copies the conversation from the box to this
   machine, under `~/.onctl/conversations/<box>/`. A task whose box is gone
-  then reads `saved`, and `enter` (or `r`) makes a new box, puts the
+  then reads `saved`, and `enter` (or `s`) makes a new box, puts the
   conversation back and the agent carries on with it, in place of the
   task said again from the start (`onctl agent --conversation` is what it
   runs). The agent's work goes with it: what in the task's clone wasn't
@@ -192,7 +193,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   yet.
 
   `enter` takes you to the task's agent. When its agent is running, it
-  attaches. Otherwise it starts it, as `r` does, and you stay on the
+  attaches. Otherwise it starts it, as `s` does, and you stay on the
   Board: a paused box is resumed, an agent that has stopped is started
   again on the same conversation, and only when the box is gone a new one
   is made, with the task as the agent's first message, and written into
@@ -208,7 +209,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   as the conversation moves on; `/rename` sets it); the Board then shows
   that, and writes it into the task as `title`. `ctrl-r` starts a task again
   from the beginning, on a new box with the task as the first message. Its
-  conversation isn't carried over: to carry on with it, use `r` (or
+  conversation isn't carried over: to carry on with it, use `s` (or
   `enter`) instead. A
   form asks what it runs on -- Agent, LLM (your server's URL; empty for
   Anthropic), Model, and the new box's Size and Image -- each filled in
@@ -217,20 +218,21 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   The agent, LLM and model are written into the task and stay its own
   when it is continued, whatever Settings say by then: this is how one
   task is given to another agent or model. Its pull request and title go
-  from the task; the box it was on stays, for `:vms`. `ctrl-d` takes a task off the Board and deletes its box (asking first,
+  from the task, and the box it was on is deleted, with whatever on it isn't
+  pushed; if it can't be deleted, the task stays on it. `ctrl-d` takes a task off the Board and deletes its box (asking first,
   saying what on it isn't pushed is lost). `space` selects a task (a `*` before its id, and the count in the title),
   `ctrl-a` selects every task listed -- after the state and `/` filters, so `2`, `ctrl-a`, `ctrl-d` clears the
   active ones -- and `ctrl-d` then deletes the selected tasks, asking once with their ids and the boxes that go;
   one whose box can't be deleted stays selected. `esc` unselects them all. Nothing else starts on its own, and nothing
   is asked of GitHub but the pull request.
 
-  `r` on a done task that still has its box takes it up again: the task
+  `s` on a done task that still has its box takes it up again: the task
   is `active`, the box stays, and the conversation goes on (a paused or
   stopped agent is started). A pull request merged before then, or the
   agent's earlier word that it was done, doesn't mark it done again.
   `enter` only looks: the task stays done and its box still goes.
 
-  So, to take a task further: `r` (or `enter`) keeps the conversation,
+  So, to take a task further: `s` (or `enter`) keeps the conversation,
   `ctrl-r` starts over without it.
 
   A done task's box isn't kept. One with nothing to lose -- all of its
@@ -259,6 +261,14 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   stays there as lines come in; `j`/`k` scroll, `g`/`G` jump, `esc`
   comes back. A task that was never on a box has none, and OpenCode's
   sessions aren't kept.
+
+  On `fc`, `ch` and `ac` you needn't start a task: a `todo` task starts by
+  itself, as `s` would, once this machine has room for its box (the rule
+  `:capacity` counts by). That goes for every `todo` task on the Board, the
+  ones added before too, one at a time in the file's order, while the tui is
+  open. A task is started this way once per run of the tui, and a start that
+  fails stops the others until `R`. On the clouds and `boxes` nothing starts
+  by itself, as each box is paid for.
 
   `n` adds a task. It first asks which repository, in a list to pick from:
   type to narrow it, `enter` picks, `esc` goes back. The list is one forge's,
