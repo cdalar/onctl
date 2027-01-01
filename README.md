@@ -57,7 +57,7 @@ It works unattended until there's a pull request.
 
 ### Without a host
 
-`onctl login`, then `onctl agent`, uses hosted microVMs from [boxctl.io](https://boxctl.io). It works on a VM in your own cloud account too: `onctl -p hetzner agent`.
+`onctl login`, then `onctl agent`, uses hosted microVMs from [boxctl.io](https://boxctl.io).
 
 ## Many agents at once
 
@@ -82,14 +82,14 @@ This installs `onctl` to `~/.local/bin` with tab completion and the short name `
 | Word | Means | Where you meet it |
 |---|---|---|
 | **Project** | A group of repos: a `<name>-project` repo with `project.yaml`, and notes for agents | `onctl project`, `onctl agent --project` |
-| **Repo** | A repository the agent works in | Repos in the tui, `onctl agent --repo` |
-| **Task** | Something to do in one repo, ending in a pull request: a line in `~/.onctl/board.json` | the Board, `onctl board` |
-| **Session** | An agent working on a box, which you can attach to | the Board (`enter` on a task), `onctl board open`, `onctl agent`, `onctl agent ls` |
-| **Agent** | The program doing the work, Claude Code or OpenCode, and the model it talks to | Settings in the tui, `onctl agent --agent` |
+| **Repo** | A repository the agent works in | `n` on the Board in the tui, `onctl agent --repo` |
+| **Task** | Something to do in one repo, ending in a pull request: a line in `~/.onctl/board.json`. It is `todo`, `active` (a box is on it) or `done` | the Board, `onctl board` |
+| **Session** | An agent working on a box, which you can attach to and leave (`Ctrl-q`) while it works. Its conversation is kept on this machine and outlives the box | the Board (`enter` on a task), `onctl board open`, `onctl agent`, `onctl agent ls` |
+| **Agent** | The program doing the work, Claude Code or OpenCode, and the LLM it talks to: Anthropic, or a server of your own | Settings in the tui, `onctl agent --agent`, `--llm-base-url` |
+| **Harness** | The rules an agent works under on its box: a directory with a `CLAUDE.md` and settings. A task gets `pr-only` unless you say otherwise | `onctl harness`, `onctl agent --harness`, `h` on a task |
 | **Box** | A VM, microVM or container on any provider | VMs in the tui, `onctl create`, `ls`, `destroy` |
 
-
-A session may open a pull request. Only you merge it, and merging it finishes the task.
+A task's agent opens a pull request. Under `pr-only` only you merge it; under `pr-merge` the agent does, once its checks pass. The task is done when its agent says so, when its pull request is merged, or when you mark it, and a done task's box goes at once when all its work is pushed, 30 minutes later otherwise.
 
 ## It's a VM tool too
 
@@ -97,13 +97,13 @@ The same command makes plain VMs, for whatever you need them for:
 
 ```bash
 onctl init                      # writes onctl.yaml; set what your provider needs
-onctl -p hetzner up -n test     # create
-onctl -p hetzner ssh test       # log in
-onctl -p hetzner destroy test
+onctl -p fc up -n test          # create
+onctl -p fc ssh test            # log in
+onctl -p fc destroy test
 ```
 
-- **Your own machine:** Firecracker (`fc`) and Cloud Hypervisor (`ch`) on Linux, Apple container (`ac`) on a Mac, and [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateways (`openshell`).
-- **Clouds:** `aws`, `azure`, `gcp`, `hetzner`, `ovh`, and hosted `boxes`. `onctl import` adds servers onctl didn't create.
+- **Your own machine:** Firecracker (`fc`) and Cloud Hypervisor (`ch`) on Linux, and Apple container (`ac`) on a Mac.
+- **Hosted:** `boxes`, microVMs from [boxctl.io](https://boxctl.io), after `onctl login`.
 - **Set up your way:** cloud-init files, scripts from [onctl-templates](https://github.com/cdalar/onctl-templates) (`onctl up -n k3s -a k3s/k3s-server.sh`), or your own.
 
 [Getting started](https://onctl.sh/docs/getting-started) lists each provider and what it needs.
@@ -115,17 +115,10 @@ onctl -p hetzner destroy test
 <!-- capabilities:start -->
 | Provider | `onctl pause` | `onctl images` | `onctl sizes` | `onctl restart` |
 | --- | --- | --- | --- | --- |
-| ac | ✅ | — | — | — |
-| aws | ✅ | — | — | — |
-| azure | ✅ | — | — | — |
+| ac | ✅ | ✅ | — | — |
 | boxes | ✅ | ✅ | ✅ | — |
 | ch | ✅ | — | — | — |
 | fc | ✅ | ✅ | — | ✅ |
-| gcp | ✅ | — | ✅ | — |
-| hetzner | ✅ | ✅ | ✅ | — |
-| openshell | ✅ | — | — | — |
-| ovh | ✅ | — | ✅ | — |
-| static | — | — | — | — |
 <!-- capabilities:end -->
 
 ## Contributing

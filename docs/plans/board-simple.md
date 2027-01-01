@@ -20,7 +20,7 @@ task's agent.
   into the file and attaches. A start that leaves no box puts the task
   back to `todo`.
 - **Keys:** `enter`, `n` (new task, repo picked in `:repos`), `o` (open
-  the PR), `ctrl-d` (take the task off the Board, asked; the box stays),
+  the PR), `ctrl-d` (take the task off the Board and delete its box, asked),
   plus the common `R`.
 - **The PR** the agent opens is reported by its box and written into the
   task by the Board. Nothing is asked of GitHub.
@@ -51,3 +51,20 @@ task's agent.
    `--task` run kinds' use of `pkg/backlog`, and `pkg/backlog` itself if
    nothing else uses it (its dispatch loop isn't called by onctl), with
    the docs that describe them (`docs/docs/agent.md`).
+
+## 2026-12-24: Repos is the Board's pick
+
+`:repos` was a screen of its own with the Board entangled in it: `n` on
+the Board went there to pick a repo, `n` there came back, and `a` there
+started an agent the Board never showed. It is now only the list `n` on
+the Board picks from.
+
+- **No `:repos`, no Home tile.** The list opens from `n`, with the filter
+  ready: type, `enter` picks.
+- **An empty task is a session** on the repo with nothing asked of the
+  agent. It is a row like any other, so every agent started from the tui
+  is on the Board. This replaces `a` on a repo.
+- **Removed:** the repo's details page, its JSON (`y`), and the choice
+  between a new box and the repo's own (`claude-<name>`): a task always
+  gets a new box. `onctl agent --repo owner/name` still comes back to the
+  repo's own box.

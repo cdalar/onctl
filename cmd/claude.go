@@ -36,20 +36,24 @@ import (
 
 const (
 	claudeDefaultImage = "claude-agent"
+	// claudeDefaultSize is a box's size when neither --size nor Settings
+	// says; microVMDefaultSize a microVM's or sandbox's on fc, ch and ac,
+	// whose sizes are vCPUs and memory: 2 vCPUs, 8 GiB.
 	claudeDefaultSize  = "medium"
+	microVMDefaultSize = "2vcpu-8192mb"
 	// acClaudeImage is what a sandbox for Claude boots from on the ac
 	// provider unless --image says otherwise: boxctl's claude-agent image
-	// (images/claude-agent in boxctl-io/boxctl-images), published to ghcr
+	// (images/claude-agent in cdalar/onctl-images), published to ghcr
 	// for Apple containers, with sshd, tmux, git, gh, the GitHub
 	// forwarding helpers and Claude Code baked in -- so a new sandbox
 	// starts in seconds instead of installing them all. Only ac: the other
 	// VM providers take their cloud's images, not OCI ones.
-	acClaudeImage = "ghcr.io/boxctl-io/claude-agent:latest"
+	acClaudeImage = "ghcr.io/cdalar/claude-agent:latest"
 	// claudeGoImage and acClaudeGoImage are claude-agent plus Go and gcc
 	// (images/claude-agent-go), for a project with a go.mod: Claude
 	// builds and tests it without installing Go first.
 	claudeGoImage   = "claude-agent-go"
-	acClaudeGoImage = "ghcr.io/boxctl-io/claude-agent-go:latest"
+	acClaudeGoImage = "ghcr.io/cdalar/claude-agent-go:latest"
 	// claudeReadyTimeout bounds waiting for a new or resumed box to boot.
 	claudeReadyTimeout = 3 * time.Minute
 	// claudeDefaultIdleTTL is the idle TTL of a box created for Claude.
@@ -60,178 +64,86 @@ const (
 )
 
 var (
-	claudeBox       string
-	claudeSize      string
-	claudeImage     string
-	claudePrompt    string
-	claudeContinue  bool
-	claudeDetach    bool
-	claudeGitHub    string
-	claudeIdle      time.Duration
-	claudeDir       string
-	claudeHandoff   string
-	claudeWorkspace string
-	claudeOwnBox    bool
-	claudeForce     bool
-	claudeAuth      string
+	claudeBox      string
+	claudeSize     string
+	claudeImage    string
+	claudePrompt   string
+	claudeContinue bool
+	claudeDetach   bool
+	claudeGitHub   string
+	claudeIdle     time.Duration
+	claudeDir      string
+	claudeHandoff  string
+	// claudeConversation is --conversation: a directory of conversations
+	// saved from a box (conversation.go), the newest of which the agent
+	// resumes on this run's box; claudeWork is --work, a directory of work
+	// saved from a box, put back on this run's clone.
+	claudeConversation string
+	claudeWork         string
+	claudeWorkspace    string
+	claudeOwnBox       bool
+	claudeForce        bool
+	claudeAuth         string
 )
 
 var claudeCmd = &cobra.Command{
 	Use:     "agent [-- agent-args...]",
 	Aliases: []string{"claude"},
 	Short:   "Run a coding agent on a box, with this project on it",
-	Long: `Runs a coding agent -- Claude Code, or OpenCode with --agent opencode --
-on a box instead of on this machine, attached to your terminal. Each run creates a box of its own (<project>-<slug>-<id>, the
-slug from --prompt) and puts the project there, at the same absolute
-path: a git repository with an origin is cloned from it -- the default
-branch, then a new branch onctl/<slug>-<id> for Claude to work on;
-nothing local, uncommitted or unpushed, goes -- and anything else is
-copied (.gitignore'd files left out), up to 1 GB; a directory that
-isn't a git repository is only copied with --force. Then it installs Claude Code and
-your Claude configuration, and starts Claude in it. When Claude exits,
-the box's branches and uncommitted work are fetched here as box/* (as
-onctl agent fetch does) and the box is deleted; detaching (Ctrl-b q;
-Ctrl-b d in tmux) with Claude still running keeps it, and the message
-says how to come back.
+	Long: `Runs a coding agent on a box instead of on this machine: Claude Code, or
+OpenCode with --agent opencode. A run makes a box, puts the project on it,
+starts the agent there, and brings the work back when the agent exits.
 
---keep uses the project's own box (claude-<project>) instead, and keeps
-it: the first time it's created and the project put there the same way
-(a clone on branch onctl/<project>, or a copy); later runs come back to
-it, don't copy again, and nothing is synced back -- Claude commits and
-pushes from the box. --box, --detach and --workspace keep their box too.
+The project is a repository cloned onto a new branch (--repo, or this
+directory's origin), or this directory copied. Attached, you work with the
+agent in your terminal, and detaching (Ctrl-q) leaves it running. A task
+for it to carry out without you goes on the Board: onctl board add, then
+onctl board start.
 
-The box is a hosted one (-p boxes, the default) or a VM of any other
-provider: onctl -p hetzner agent creates claude-<project> on Hetzner
-the way onctl create does (--size and --image are the provider's type
-and image; unset, its onctl.yaml defaults), reaches it over ssh with your
-key, installs tmux, git and Claude Code, and from there on it's the same.
-onctl -p ac agent (Apple containers, on a Mac) boots the image a box
-has, ghcr.io/boxctl-io/claude-agent, so nothing is installed. A VM is
-paused and resumed with onctl pause/resume, not on its own -- except on
-fc and ch, where the box of a session idle for 10 minutes is paused, agent and
-all (idlePause in onctl.yaml's agent: section), and resumed when you come
-back to it.
+  onctl agent                                    # a new box, deleted when the agent exits
+  onctl agent --keep                             # the project's own box, kept
+  onctl agent --repo owner/name                  # no local copy: the repository cloned on a box
+  onctl agent --repo owner/name --pr 7           # on an open pull request's branch
+  onctl agent --box <name> --continue            # carry on with a session
+  onctl agent --project owner/shop-project       # all of a project's repositories
+  onctl -p fc agent --egress proxy               # the box reaches only this host's proxy
+  onctl agent --llm-base-url http://host:8080    # an LLM server of your own
+  onctl agent -- --model opus                    # arguments for the agent itself
 
-Without --image, a project with a go.mod at its top (with --repo, the
-repository's on GitHub) gets claude-agent-go instead of claude-agent, on
-a box or on ac: the same image plus Go and gcc.
+Log in once with onctl agent login, or on the box with /login. The agent
+gets this machine's GitHub token in its environment (--github), so it
+can push and open pull requests with nobody attached.
 
-Claude runs in herdr (herdr.dev), so it keeps going when you detach
-(Ctrl-b q) or the connection drops; onctl agent --box <name> comes back
-to it. herdr is a terminal workspace manager made for coding agents: it
-shows every run on the box in one window, each marked working, blocked or
-idle. --mux tmux runs it in tmux instead (Ctrl-b d detaches);
-ONCTL_MUX=tmux makes that the default, and a box keeps using whichever
-its sessions were started in.
-
-  onctl agent                           # a new box, deleted when Claude exits
-  onctl agent --keep                    # create or reattach to claude-<project>
-  onctl agent --prompt "fix the flaky auth test"
-  onctl agent --detach --prompt "..."   # start it, don't attach
-  onctl agent --box <name> --continue   # carry on with a session, its box paused or not
-  onctl agent -- --model opus           # arguments for claude itself
-  onctl agent --mux tmux                # in tmux instead of herdr
-  onctl -p hetzner agent                # the same, on your own Hetzner VM
-  onctl agent --repo owner/name         # no project here: a box with the repo cloned, on a new branch
-  onctl agent --project owner/shop-project       # a project: all its repos and its notes for agents
-  onctl agent --task "fix the flaky auth test"   # unattended, ending in a pull request
-  onctl agent --repo owner/name --issue 12       # unattended: resolve the issue
-  onctl agent --repo owner/name --pr 7 --task "make CI pass"   # on the pull request's branch
-
---repo owner/name needs no local copy: a box named claude-<name> gets the
-repository's default branch cloned from GitHub onto a new onctl/... branch,
-and Claude starts in it. The same --repo again comes back to that box. A
-private repository is cloned with your gh token, lent for the clone (on a
-VM that can't borrow it, --github store). Repeat --repo, or separate the
-names with commas, and the repositories are cloned side by side on one
-box (claude-workspace), each on the same new branch.
-
---project owner/name-project works on a project: a repository whose
-project.yaml lists the project's code repositories, with notes for agents
-beside it. They are all cloned side by side on the project's own box
-(claude-<name>-project) -- or only the ones --repo names -- and Claude is
-told which notes to read and which are out of date. Changes to the notes
-come as a pull request of their own. With --task or --issue it runs
-unattended.
-
---task "..." gives Claude a task to carry out with nobody attached: a new
-box of the run's own, the repository (--repo, or this directory's origin
-on GitHub) cloned onto a new branch, and Claude working until it pushes
-the branch and a pull request is opened -- one per repository it changed.
-The command returns once the run is going and prints the box and how to
-follow it. --issue N is the same for a GitHub issue: Claude reads it and
-its pull request closes it; --task adds instructions. --pr N works on an
-open pull request's own branch instead of a new one and opens no new
-pull request: with --task unattended (fix its CI, address a review),
-without it attached. These runs keep a GitHub token on the box
-(--github store: ONCTL_GITHUB_TOKEN, or one you're asked for), and an
-unattended one needs the Claude token onctl agent login saves.
-
-The first time, log Claude in on the box with /login: it prints a URL to
-open here and a code to paste back. That login stays on the box.
-
-GitHub: while you're attached, the box borrows your gh token for git
-push and gh pr ... -- it asks this machine per use, over the ssh
-connection, and keeps nothing (--github forward, the default; each use is
-logged to ~/.onctl/claude/github.log). Detached, it has none. For work
-that must reach GitHub while you're away, --github store keeps a token
-you paste on the box -- make it a fine-grained one for this repository.
---github off gives it nothing. Your git user.name and user.email are set
-on the box either way. Forwarding needs the box image's helpers, so on
-a VM without them (any image but claude-agent) it's off; store works
-there once gh is installed on it.
-
---egress proxy (onctl -p fc agent) makes a new microVM
-that reaches only sandbox-proxy on this host (fc.egressProxy in
-onctl.yaml): Claude's login and the GitHub token stay here, the VM gets
-placeholders, and the proxy adds the real ones -- the GitHub token for the
-project's (or --repo's) repositories only. It needs a saved Claude token
-(onctl agent login) or --claude-auth api-key, and takes the GitHub token
-as --github store does (ONCTL_GITHUB_TOKEN, or asked for). gh commands
-that use GitHub's GraphQL API, such as gh pr create, are refused by the
-proxy; gh api with REST paths works, and Claude is told to use it. With
---task, --issue or --pr the run opens its pull request over REST too.
-
---llm-base-url http://host:port uses an LLM server of your own (vLLM,
-llama-server, ...) instead of Anthropic's API: no Claude login is needed
-or read, and Claude Code's self-update and telemetry are off. The URL is
-the server's as the box reaches it. --llm-model names the model when it
-serves several, and ONCTL_LLM_API_KEY is its key if it wants one. With
---egress proxy the box reaches that port of the server and nothing else
-beside its repositories, and the proxy adds the key (over https).
-
---agent opencode runs OpenCode (opencode.ai) instead of Claude Code, with
---llm-base-url, attached or with --task. It reads your CLAUDE.md and the
-harness's as instructions, but doesn't enforce a harness's
-managed-settings.json. --agent-bin puts an agent binary from this machine
-on the box, for a host without internet access.
-
-  onctl -p fc agent --egress proxy --agent opencode --llm-base-url http://172.16.0.1:8080 \
-    --repo https://ado.internal/DefaultCollection/proj/_git/web --task "..."`,
+Everything else: https://onctl.sh/docs/agent`,
 	RunE: runClaude,
 }
 
 func init() {
 	claudeCmd.PersistentFlags().StringVar(&claudeBox, "box", "", "box to use, kept after the run (default: claude-<project directory name> with --keep and for ls/fetch/push; otherwise a new box of the run's own)")
-	claudeCmd.Flags().BoolVarP(&claudeKeep, "keep", "k", false, "use the project's own box, claude-<project>, and keep it -- instead of a new box deleted when Claude exits (--box, --detach and --workspace keep it too)")
+	claudeCmd.Flags().BoolVarP(&claudeKeep, "keep", "k", false, "use the project's own box, claude-<project>, and keep it -- instead of a new box deleted when the agent exits (--box, --detach and --workspace keep it too)")
 	claudeCmd.PersistentFlags().StringVar(&claudeDir, "dir", "", "project directory (default: the git repository, or directory, you're in)")
 	claudeCmd.Flags().BoolVar(&claudeContinue, "continue", false, "carry on with the last conversation on the box (--box, --keep or --repo names it): the box is resumed if it's paused, never made anew, and the agent started again if it isn't running")
 	claudeCmd.Flags().StringVar(&claudeHandoff, "handoff", "", "continue this local Claude Code session (its ID) on the box")
-	claudeCmd.PersistentFlags().StringVarP(&claudeWorkspace, "workspace", "w", "", "work in a workspace of its own, in parallel: a worktree (<dir>@<name>, branch <name>) and Claude on the box")
+	claudeCmd.Flags().StringVar(&claudeConversation, "conversation", "", "continue the conversation saved in this directory from a box that is gone (the Board does, from ~/.onctl/conversations/<box>)")
+	claudeCmd.Flags().StringVar(&claudeWork, "work", "", "put the work saved in this directory from a box that is gone back on the clone: its branch, unpushed commits and uncommitted changes (the Board does, from ~/.onctl/work/<box>)")
+	claudeCmd.PersistentFlags().StringVarP(&claudeWorkspace, "workspace", "w", "", "work in a workspace of its own, in parallel: a worktree (<dir>@<name>, branch <name>) and the agent on the box")
 	claudeCmd.PersistentFlags().BoolVar(&claudeOwnBox, "own-box", false, "with --workspace: give the workspace a box of its own (claude-<project>-<name>) instead of a worktree")
 	claudeCmd.Flags().StringVar(&claudeAuth, "claude-auth", claudeAuthAuto, "how Claude on the box logs in: auto (the token onctl agent login saved, else /login), token, login or api-key")
 	_ = claudeCmd.RegisterFlagCompletionFunc("claude-auth", cobra.FixedCompletions([]string{claudeAuthAuto, claudeAuthToken, claudeAuthLogin, claudeAuthAPIKey}, cobra.ShellCompDirectiveNoFileComp))
-	claudeCmd.Flags().StringVarP(&claudeSize, "size", "s", claudeDefaultSize, "size of a box created for this (another provider: its VM type; default its onctl.yaml setting)")
+	claudeCmd.Flags().StringVarP(&claudeSize, "size", "s", "", "size of a box created for this: a box's small, medium or large; <vcpus>vcpu-<MiB>mb on fc, ch and ac; a cloud's VM type (default the one Settings names, agent.<provider>Size in onctl.yaml, else "+claudeDefaultSize+", "+microVMDefaultSize+" on fc, ch and ac, or the cloud's own)")
 	_ = claudeCmd.RegisterFlagCompletionFunc("size", completeSizes)
-	claudeCmd.Flags().StringVarP(&claudeImage, "image", "i", claudeDefaultImage, "image of a box created for this (another provider: its VM image; default its onctl.yaml setting)")
+	claudeCmd.Flags().StringVarP(&claudeImage, "image", "i", claudeDefaultImage, "image of a box created for this (another provider: its VM image; default the one Settings names, agent.<provider>Image in onctl.yaml, else the provider's own)")
 	// No -p shorthand: in onctl that is the global --provider.
-	claudeCmd.Flags().StringVar(&claudePrompt, "prompt", "", "first message for a newly started Claude")
-	claudeCmd.Flags().BoolVarP(&claudeDetach, "detach", "d", false, "start Claude on the box without attaching to it")
+	claudeCmd.Flags().StringVar(&claudePrompt, "prompt", "", "first message for a newly started agent")
+	// The Board's way to hand a task's text over: a session started here
+	// gets no first message (docs/plans/one-kind-of-session.md).
+	_ = claudeCmd.Flags().MarkHidden("prompt")
+	claudeCmd.Flags().BoolVarP(&claudeDetach, "detach", "d", false, "start the agent on the box without attaching to it")
 	claudeCmd.Flags().BoolVarP(&claudeForce, "force", "f", false, "copy a project directory even if it isn't a git repository")
-	claudeCmd.Flags().StringVar(&claudeGitHub, "github", githubForward, "GitHub credentials for the box: forward (lent while attached), store (a token kept on the box) or off")
-	_ = claudeCmd.RegisterFlagCompletionFunc("github", cobra.FixedCompletions([]string{githubForward, githubStore, githubOff}, cobra.ShellCompDirectiveNoFileComp))
+	claudeCmd.Flags().StringVar(&claudeGitHub, "github", githubEnv, "GitHub credentials for the box: env (this machine's token, in the agent's environment), forward (lent while attached), store (kept on the box's disk) or off")
+	_ = claudeCmd.RegisterFlagCompletionFunc("github", cobra.FixedCompletions([]string{githubEnv, githubForward, githubStore, githubOff}, cobra.ShellCompDirectiveNoFileComp))
 	claudeCmd.Flags().DurationVar(&claudeIdle, "idle-ttl", claudeDefaultIdleTTL, "pause the box after this long unused, 10m to 720h (set on a new box, or on an existing one when given; boxes only)")
-	claudeCmd.PersistentFlags().StringVar(&muxArg, "mux", defaultMux(), "what keeps Claude running on the box between attaches: herdr (herdr.dev, installed on the box the first time), or tmux. "+muxEnv+" sets the default; a box keeps the one its sessions started in")
+	claudeCmd.PersistentFlags().StringVar(&muxArg, "mux", defaultMux(), "what keeps the agent running on the box between attaches: herdr (herdr.dev, installed on the box the first time), or tmux. "+muxEnv+" sets the default; a box keeps the one its sessions started in")
 	_ = claudeCmd.RegisterFlagCompletionFunc("mux", cobra.FixedCompletions([]string{"tmux", "herdr"}, cobra.ShellCompDirectiveNoFileComp))
 	rootCmd.AddCommand(claudeCmd)
 }
@@ -245,26 +157,25 @@ func runClaude(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	switch claudeGitHub {
-	case githubForward, githubStore, githubOff:
+	case githubEnv, githubForward, githubStore, githubOff:
 	default:
-		return fmt.Errorf("--github must be %s, %s or %s", githubForward, githubStore, githubOff)
+		return fmt.Errorf("--github must be %s, %s, %s or %s", githubEnv, githubForward, githubStore, githubOff)
+	}
+	if err := checkConversation(); err != nil {
+		return err
+	}
+	if err := checkWork(); err != nil {
+		return err
 	}
 	if err := checkContinue(); err != nil {
 		return err
 	}
-	if !onBoxes() {
-		// The box image's credential helper and gh wrapper do the
-		// forwarding; whether the VM has them is settled once it's up
-		// (resolveVMGitHub). The flag defaults are box image and size
-		// names; a VM takes the provider's own defaults unless told
-		// otherwise -- except the image on ac, which runs a box's.
-		if !cmd.Flags().Changed("size") {
-			claudeSize = ""
-		}
-		if !cmd.Flags().Changed("image") {
-			claudeImage = vmClaudeImage()
-		}
-	}
+	// The size: --size's, else Settings' for the provider, else the
+	// default (boxSize); the image the same way, below (boxImage). On a
+	// VM the box image's credential helper and gh wrapper do the
+	// forwarding; whether the VM has them is settled once it's up
+	// (resolveVMGitHub).
+	claudeSize = boxSize(claudeSize, cmd.Flags().Changed("size"))
 	if err := projectPathFlag(); err != nil {
 		return err
 	}
@@ -273,10 +184,8 @@ func runClaude(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	if !cmd.Flags().Changed("image") && projectHasGoMod(cmd.Context()) {
-		claudeImage = goImage(claudeImage)
-	}
-	if len(claudeRepos) > 0 || claudeProject != "" || claudeBootstrap || claudeTask != "" || claudeIssue != 0 || claudePR != 0 {
+	claudeImage = boxImage(claudeImage, cmd.Flags().Changed("image"), func() bool { return projectHasGoMod(cmd.Context()) })
+	if len(claudeRepos) > 0 || claudeProject != "" || claudeBootstrap || claudePR != 0 {
 		return runRepo(cmd, args)
 	}
 	if err := resolveWorkspace(); err != nil {
@@ -296,11 +205,11 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	defer stop()
 	o := claudeOptions(cmd, env, apiKey, args)
 	o.Dir, o.DirSet, o.Ephemeral = dir, claudeDir != "", ephemeralRun()
-	h, err := useHarness(ctx, claudeHarnessArg, false, &o)
+	h, err := useHarness(ctx, claudeHarnessArg, &o)
 	if err != nil {
 		return err
 	}
-	if err := useRunModel(&o, h, false); err != nil {
+	if err := useRunModel(&o, h); err != nil {
 		return err
 	}
 	if o.Ephemeral {
@@ -335,7 +244,7 @@ func runClaude(cmd *cobra.Command, args []string) error {
 	}
 	defer s.End()
 	o.Box = s.Name
-	if _, err := auditRunStart(o, ""); err != nil {
+	if _, err := auditRunStart(o); err != nil {
 		return err
 	}
 	return prepareAndStart(ctx, s)
@@ -361,8 +270,7 @@ func checkContinue() error {
 	if claudeBox == "" && !claudeKeep && len(claudeRepos) == 0 && claudeProject == "" {
 		return errors.New("--continue needs the session's box: --box <name> (onctl agent ls lists them)")
 	}
-	for flag, set := range map[string]bool{"--prompt": claudePrompt != "", "--handoff": claudeHandoff != "", "--task": claudeTask != "",
-		"--issue": claudeIssue != 0, "--pr": claudePR != 0, "--bootstrap": claudeBootstrap} {
+	for flag, set := range map[string]bool{"--prompt": claudePrompt != "", "--handoff": claudeHandoff != "", "--pr": claudePR != 0, "--bootstrap": claudeBootstrap} {
 		if set {
 			return fmt.Errorf("--continue carries on with what is on the box, so it can't be combined with %s", flag)
 		}
@@ -386,6 +294,13 @@ func claudeOptions(cmd *cobra.Command, env, apiKey string, args []string) boxrun
 		Command: providerHint("onctl agent"), Destroy: providerHint("onctl destroy"),
 		AttachArgs: attachArgs(cmd),
 		Progress:   os.Stderr, Terminal: terminal,
+	}
+	if claudeConversation != "" {
+		o.Handoff, o.HandoffFrom = boxrun.LatestConversation(claudeConversation), claudeConversation
+	}
+	o.Work = claudeWork
+	if o.GitHub == boxrun.GitHubEnv {
+		o.GitHubToken = hostGitHubToken // never asks: a run without one goes on
 	}
 	o.GitHubLog = githubLogPath()
 	if claudeAuth == claudeAuthAuto {

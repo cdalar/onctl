@@ -69,7 +69,7 @@ func harnessStore(note func(format string, args ...any)) (*harness.Store, error)
 // backlog item's) and has o put it on the box once your own Claude
 // configuration is there. What it picks without being asked is said on
 // o.Progress. Everything is checked here, before any box is created.
-func useHarness(ctx context.Context, arg string, unattended bool, o *boxrun.Options) (*harness.Harness, error) {
+func useHarness(ctx context.Context, arg string, o *boxrun.Options) (*harness.Harness, error) {
 	progress, uploads := o.Progress, o.Uploads
 	s, err := harnessStore(func(format string, args ...any) {
 		if progress != nil {
@@ -79,7 +79,7 @@ func useHarness(ctx context.Context, arg string, unattended bool, o *boxrun.Opti
 	if err != nil {
 		return nil, err
 	}
-	h, err := s.Pick(ctx, arg, unattended)
+	h, err := s.Pick(ctx, arg)
 	if err != nil || h == nil {
 		return nil, err
 	}
@@ -163,7 +163,7 @@ func runHarnessLs(cmd *cobra.Command, args []string) error {
 }
 
 func init() {
-	claudeCmd.Flags().StringVar(&claudeHarnessArg, "harness", "", "rules for Claude on the box: a directory (CLAUDE.md, managed-settings.json, agents/ skills/ commands/), or a name[@ref]: yours under ~/.onctl/harness, else that directory of the harness repository ("+harness.DefaultRepo+", or "+envHarnessRepo+"; e.g. pr-only: pull request, never merge); none for no harness (default: ~/.onctl/harness/default, else for --task/--issue pr-only)")
+	claudeCmd.Flags().StringVar(&claudeHarnessArg, "harness", "", "rules for the agent on the box: a directory (CLAUDE.md, managed-settings.json, agents/ skills/ commands/), or a name[@ref]: yours under ~/.onctl/harness, else that directory of the harness repository ("+harness.DefaultRepo+", or "+envHarnessRepo+"; e.g. pr-only: pull request, never merge); none for no harness (default: ~/.onctl/harness/default, else for --task/--issue pr-only)")
 	addOutputFlag(harnessCmd)
 	addOutputFlag(harnessLsCmd)
 	harnessCmd.AddCommand(harnessLsCmd)

@@ -23,26 +23,9 @@ type Target struct {
 	Stale       []Stale
 }
 
-// Prompt is what a task on a project is told about it, after the task's
-// own instructions: the project repository at dir, a clone of repo on the
-// task's branch, and targets, the repositories the task works on.
-func Prompt(repo, dir string, targets []Target) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, `
-
----
-Project notes: %s is a clone of %s, this project's notes for agents, on the same branch as the other repositories. It is one of the repositories above: its changes go in its own pull request, which a person reviews before it is merged.
-
-Before you start, read %s, then for each repository you work in its notes and the notes of the modules you will touch:
-`, dir, repo, path.Join(dir, NotesFile))
-	writeNotes(&b, dir, targets)
-	b.WriteString("\nWhen you finish, record")
-	writeRecord(&b, targets)
-	return b.String()
-}
-
-// SessionPrompt is Prompt for a session someone is attached to, as part
-// of the system prompt: there's no task yet, and nothing opens pull
+// SessionPrompt is what a session on a project is told about it, as part
+// of the system prompt: the project repository at dir, a clone of repo,
+// and targets, the repositories the session works on. Nothing opens pull
 // requests but the agent. The backlog is in a file on the machine that
 // started the box, not the box's to reach, so the session is told nothing
 // of it.

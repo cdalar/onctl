@@ -26,23 +26,26 @@ const (
 	proxyConfig = "/etc/sandbox-proxy/config.yaml"
 	proxyCA     = "/etc/sandbox-proxy/ca.crt"
 	proxyUnit   = "/etc/systemd/system/sandbox-proxy.service"
+	natName     = "onctl-nat"
+	natRules    = "/etc/onctl/boxes-nat.nft"
+	natUnit     = "/etc/systemd/system/onctl-nat.service"
 )
 
 // hostTools are the programs the fc provider and onctl agent run, and the
-// Debian package each comes in.
-var hostTools = []struct{ bin, pkg string }{
-	{"ip", "iproute2"},
-	{"mkfs.ext4", "e2fsprogs"},
-	{"debugfs", "e2fsprogs"},
-	{"resize2fs", "e2fsprogs"},
-	{"nft", "nftables"},
-	{"ssh", "openssh-client"},
-	{"git", "git"},
+// Debian and the RHEL package each comes in.
+var hostTools = []struct{ bin, deb, rpm string }{
+	{"ip", "iproute2", "iproute"},
+	{"mkfs.ext4", "e2fsprogs", "e2fsprogs"},
+	{"debugfs", "e2fsprogs", "e2fsprogs"},
+	{"resize2fs", "e2fsprogs", "e2fsprogs"},
+	{"nft", "nftables", "nftables"},
+	{"ssh", "openssh-client", "openssh-clients"},
+	{"git", "git", "git"},
 }
 
 // proxyConfigYAML listens where onctl expects the proxy: the bridge's
 // address and port 3128.
-const proxyConfigYAML = `# Written by onctl offline-bundle install, which doesn't overwrite it.
+const proxyConfigYAML = `# Written by onctl host install, which doesn't overwrite it.
 listen: 172.16.0.1:3128
 audit_log: /var/log/sandbox-proxy/audit.jsonl
 ca: # created when the proxy first starts; boxes trust ca.crt
@@ -56,7 +59,7 @@ sandboxes_dir: /run/sandbox-proxy/sandboxes.d # onctl writes one file per box
 // proxyUnitFile makes the bridge, as onctl would for the first box, since
 // the proxy can't listen on its address before it exists. /run/sandbox-proxy
 // is kept over a restart: running boxes' policies are in it.
-const proxyUnitFile = `# Written by onctl offline-bundle install.
+const proxyUnitFile = `# Written by onctl host install.
 [Unit]
 Description=Egress proxy for onctl's boxes
 After=network.target
@@ -72,6 +75,37 @@ LogsDirectoryMode=0700
 RuntimeDirectory=sandbox-proxy
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target
+`
+
+// natRulesFile hides boxes behind the host's own address on their way out
+// of the bridge. The first two lines make loading it again replace the
+// table.
+const natRulesFile = `# Written by onctl host install.
+table ip onctl_nat
+delete table ip onctl_nat
+table ip onctl_nat {
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr 172.16.0.0/24 oifname != "fcbr0" masquerade
+	}
+}
+`
+
+// natUnitFile turns the host's forwarding on and loads natRulesFile, at
+// every boot: neither outlives one.
+const natUnitFile = `# Written by onctl host install.
+[Unit]
+Description=Internet access for onctl's boxes
+After=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward && nft -f /etc/onctl/boxes-nat.nft'
+ExecStop=/bin/sh -c 'nft delete table ip onctl_nat'
 
 [Install]
 WantedBy=multi-user.target
@@ -162,26 +196,55 @@ func (i Installer) Install(ctx context.Context, path, machine string) (Manifest,
 		return m, err
 	}
 	if withProxy {
+		if err := i.openFirewall(ctx); err != nil {
+			return m, err
+		}
 		return m, i.startProxy(ctx)
 	}
 	return m, nil
 }
 
+// openFirewall lets boxes reach the egress proxy through firewalld, which
+// RHEL runs by default and which refuses them otherwise. The bridge gets a
+// zone of its own with only the proxy's port open, so that boxes don't get
+// what the host's default zone allows, such as ssh.
+func (i Installer) openFirewall(ctx context.Context) error {
+	if !i.firewalldRunning(ctx) {
+		return nil
+	}
+	if err := i.Run(ctx, "firewall-cmd", "--permanent", "--get-zone-of-interface=fcbr0"); err == nil {
+		i.say("Kept fcbr0's firewalld zone, which has to allow 3128/tcp")
+		return nil
+	}
+	for _, args := range [][]string{
+		{"--permanent", "--new-zone=onctl"},
+		{"--permanent", "--zone=onctl", "--add-port=3128/tcp"},
+		{"--permanent", "--zone=onctl", "--add-interface=fcbr0"},
+		{"--reload"},
+	} {
+		if err := i.Run(ctx, "firewall-cmd", args...); err != nil {
+			return err
+		}
+	}
+	i.say("Opened firewalld for boxes to the egress proxy only (zone onctl: fcbr0, 3128/tcp)")
+	return nil
+}
+
 func (i Installer) checkTools() error {
-	var missing, pkgs []string
+	var missing, debs, rpms []string
 	for _, t := range hostTools {
 		if _, err := i.LookPath(t.bin); err == nil {
 			continue
 		}
 		missing = append(missing, t.bin)
-		if len(pkgs) == 0 || pkgs[len(pkgs)-1] != t.pkg {
-			pkgs = append(pkgs, t.pkg)
+		if len(debs) == 0 || debs[len(debs)-1] != t.deb {
+			debs, rpms = append(debs, t.deb), append(rpms, t.rpm)
 		}
 	}
 	if len(missing) == 0 {
 		return nil
 	}
-	return fmt.Errorf("this host has no %s. Install the packages from your own mirror or the installation media first (Debian/Ubuntu: apt-get install %s)", strings.Join(missing, ", "), strings.Join(pkgs, " "))
+	return fmt.Errorf("this host has no %s. Install the packages from your own mirror or the installation media first (Debian/Ubuntu: apt-get install %s; RHEL: dnf install %s)", strings.Join(missing, ", "), strings.Join(debs, " "), strings.Join(rpms, " "))
 }
 
 // put writes r to path, replacing it whole: a program that is running keeps
@@ -281,4 +344,133 @@ func (i Installer) startProxy(ctx context.Context) error {
 		}
 	}
 	return fmt.Errorf("the egress proxy didn't start: see journalctl -u %s", proxyName)
+}
+
+// InstallMissing sets the host up as Install does, but downloads from src
+// what the host lacks, and leaves alone what it has: Firecracker, the
+// egress proxy, the kernel, and image as the default box image.
+func (i Installer) InstallMissing(ctx context.Context, src Sources, image string) error {
+	if err := i.checkTools(); err != nil {
+		return err
+	}
+	if _, err := os.Stat(i.Root + "/run/systemd/system"); err != nil {
+		return errors.New("this host doesn't run systemd, which keeps the egress proxy running")
+	}
+	images := i.Root + imagesDir
+	if err := os.MkdirAll(images, 0o755); err != nil {
+		return err
+	}
+	// Beside the images, which are large: /tmp may be memory.
+	work, err := os.MkdirTemp(images, ".download-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(work) }()
+
+	binaries := []struct{ name, version, url, sum, member string }{
+		{"firecracker", firecrackerVersion, src.Firecracker, src.FirecrackerSHA256, "release-" + firecrackerVersion + "-" + Arch + "/firecracker-" + firecrackerVersion + "-" + Arch},
+		{proxyName, sandboxProxyVersion, src.SandboxProxy, src.SandboxProxySHA256, proxyName},
+	}
+	for _, b := range binaries {
+		path := filepath.Join(i.Root+binDir, b.name)
+		if _, err := os.Stat(path); err == nil {
+			continue
+		}
+		// A Firecracker of the operator's own, elsewhere, is theirs to keep.
+		if _, err := i.LookPath(b.name); err == nil {
+			continue
+		}
+		i.say("Downloading %s %s...", b.name, b.version)
+		tgz, bin := filepath.Join(work, b.name+".tgz"), filepath.Join(work, b.name)
+		if err := download(ctx, b.url, tgz, b.sum); err != nil {
+			return err
+		}
+		if err := extract(tgz, b.member, bin); err != nil {
+			return err
+		}
+		if err := i.putFile(path, bin); err != nil {
+			return err
+		}
+	}
+
+	catalog := providerfc.CatalogLister{BaseURL: src.Catalog}
+	for _, f := range []struct{ link, name, kind, ext string }{
+		{"vmlinux", kernelImage, "kernel", ".vmlinux"},
+		{"rootfs.ext4", image, "rootfs", ".ext4"},
+	} {
+		// Stat follows the link: one that points nowhere is missing too.
+		if _, err := os.Stat(filepath.Join(images, f.link)); err == nil {
+			continue
+		}
+		img, err := catalog.Image(ctx, f.name)
+		if err != nil {
+			return err
+		}
+		if img.Kind != f.kind {
+			return fmt.Errorf("%s is a %s, not a %s", f.name, img.Kind, f.kind)
+		}
+		i.say("Downloading %s...", f.name)
+		zst := filepath.Join(work, f.name+packed)
+		if err := download(ctx, img.URL, zst, ""); err != nil {
+			return err
+		}
+		// The catalog's checksum is of the unpacked image.
+		if err := checkUnpacked(zst, img.SHA256); err != nil {
+			return fmt.Errorf("%s: %w", img.URL, err)
+		}
+		in, err := os.Open(zst)
+		if err != nil {
+			return err
+		}
+		err = i.unpack(filepath.Join(images, f.name+f.ext), in, 0o644)
+		_ = in.Close()
+		if err != nil {
+			return err
+		}
+		if err := i.link(f.name+f.ext, f.link); err != nil {
+			return err
+		}
+	}
+	if err := i.openFirewall(ctx); err != nil {
+		return err
+	}
+	if err := i.startProxy(ctx); err != nil {
+		return err
+	}
+	return i.routeBoxes(ctx)
+}
+
+// routeBoxes gives boxes the host's internet access: a box that isn't
+// behind the egress proxy has no network at all otherwise, since nothing
+// forwards what it sends. A host set up from a bundle has no internet
+// access to give, so only InstallMissing does this. Where firewalld runs
+// the bridge's zone lets boxes reach the proxy only, and that is kept.
+func (i Installer) routeBoxes(ctx context.Context) error {
+	if i.firewalldRunning(ctx) {
+		i.say("firewalld is running, so boxes reach only the egress proxy (--egress proxy), not the internet")
+		return nil
+	}
+	if err := i.put(i.Root+natRules, strings.NewReader(natRulesFile), 0o644); err != nil {
+		return err
+	}
+	if err := i.put(i.Root+natUnit, strings.NewReader(natUnitFile), 0o644); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", natName}, {"restart", natName}} {
+		if err := i.Run(ctx, "systemctl", args...); err != nil {
+			return err
+		}
+	}
+	i.say("Boxes reach the internet through this host (systemctl status %s)", natName)
+	return nil
+}
+
+// putFile installs the program at src as path.
+func (i Installer) putFile(path, src string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	return i.put(path, in, 0o755)
 }

@@ -1,7 +1,7 @@
 // Package offlinebundle makes and reads the one file an air-gapped KVM host
 // is set up from: onctl, Firecracker, the egress proxy, the guest kernel,
 // the box images, OpenCode and the harnesses. It is made where there is internet
-// (`onctl offline-bundle build`) and installed where there is none.
+// (`onctl host bundle`) and installed where there is none.
 package offlinebundle
 
 import (

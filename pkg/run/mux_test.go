@@ -334,7 +334,7 @@ func TestSessionCommandQuoting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `[--model][opus][` + prompt + `]`; string(out) != want {
+	if want := `[--dangerously-skip-permissions][--model][opus][` + prompt + `]`; string(out) != want {
 		t.Fatalf("claude would get %s, want %s", out, want)
 	}
 }

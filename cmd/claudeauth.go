@@ -77,13 +77,14 @@ func readClaudeToken() (string, error) {
 		} else {
 			fmt.Fprintln(os.Stderr, "Make a token with claude setup-token (on any machine with Claude Code).")
 		}
-		fmt.Fprint(os.Stderr, "Paste the token (input hidden): ")
+		fmt.Fprint(os.Stderr, "Paste the token: ")
 		b, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr)
 		if err != nil {
+			fmt.Fprintln(os.Stderr)
 			return "", err
 		}
 		raw = string(b)
+		fmt.Fprintln(os.Stderr, maskToken(strings.TrimSpace(raw)))
 	}
 	token := strings.TrimSpace(raw)
 	if !boxrun.ClaudeTokenPattern.MatchString(token) {
@@ -93,4 +94,15 @@ func readClaudeToken() (string, error) {
 		fmt.Fprintln(os.Stderr, "warning: Claude tokens start with sk-ant-; saving it anyway.")
 	}
 	return token, nil
+}
+
+// maskToken is token with all but its start and end as stars, to show
+// back to whoever pasted it: enough to tell which token it is and that
+// all of it arrived, not enough to use. A short one is all stars.
+func maskToken(token string) string {
+	const start, end = 12, 4
+	if len(token) < 2*(start+end) {
+		return strings.Repeat("*", len(token))
+	}
+	return token[:start] + strings.Repeat("*", len(token)-start-end) + token[len(token)-end:]
 }

@@ -6,11 +6,11 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -19,8 +19,8 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	"github.com/cdalar/onctl/pkg/board"
-	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/cdalar/onctl/pkg/controlplane"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -148,6 +148,18 @@ func TestRunStatusScriptOnABox(t *testing.T) {
 	assert.Equal(t, boxrun.Run{Box: "web", Repo: "acme/web", Dir: dir, Branch: "onctl/abc", Mux: "herdr",
 		Status: "blocked", PR: "https://github.com/acme/web/pull/1", OthersBusy: true}, s)
 
+	// Back on its first branch after work on another, as an agent is on
+	// main once it merged: the branch it left is still named, after the
+	// one it is on, so its pull request can be found.
+	for _, args := range [][]string{{"checkout", "-q", "-b", "feat/x"}, {"checkout", "-q", "onctl/abc"}} {
+		o, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		assert.NoError(t, err, "git %v: %s", args, o)
+	}
+	out, err = b.Output(context.Background(), boxrun.StatusScript())
+	assert.NoError(t, err)
+	s, _ = boxrun.ParseStatus("web", string(out))
+	assert.Equal(t, []string{"onctl/abc", "feat/x"}, s.Branches)
+
 	assert.NoError(t, os.Remove(filepath.Join(root, "boxctl", "project")))
 	out, err = b.Output(context.Background(), boxrun.StatusScript())
 	assert.NoError(t, err)
@@ -163,7 +175,7 @@ func TestPollRunsOnlyTouchesItsOwnVMs(t *testing.T) {
 	root, _, connected := fakeRunBox(t)
 	dir, _ := boxProject(t, root)
 	assert.NoError(t, os.WriteFile(filepath.Join(root, "herdr.json"), []byte(herdrBlocked), 0o600))
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	saved := provider
 	t.Cleanup(func() { provider = saved })
 	provider = &tuiFakeProvider{
@@ -221,7 +233,7 @@ func TestAttachCommandForwardsGitHub(t *testing.T) {
 	boxrun.GHToken = func(_ context.Context, host string) (string, error) { return "tok-" + host, nil }
 
 	var progress strings.Builder
-	c, done, err := attachCommand(boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
+	c, done, err := attachCommand(context.Background(), boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
 	require.NoError(t, err)
 
 	var local string
@@ -252,16 +264,6 @@ func TestAttachCommandForwardsGitHub(t *testing.T) {
 	assert.Contains(t, string(logged), "web asked for a github.com token for git: given")
 }
 
-// fakeRunsBoxes serves the boxes list that onctl agent ls reads.
-func fakeRunsBoxes(t *testing.T, vms []boxesapi.VM) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(vms)
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 // runAgentLs runs `onctl agent ls` with args and returns what it printed
 // on stdout and stderr.
 func runAgentLs(t *testing.T, args ...string) (stdout, stderr string, err error) {
@@ -282,16 +284,11 @@ func runAgentLs(t *testing.T, args ...string) (stdout, stderr string, err error)
 // going is on top, then the newest. A box no session made is not one.
 func TestAgentLsListsSessions(t *testing.T) {
 	now := time.Now()
-	seedBoard(t, &board.Task{ID: 14, Repo: "o/r", Task: "fix", State: board.Working, Box: "r-fix"})
-	srv := fakeRunsBoxes(t, []boxesapi.VM{
-		{Name: "r-fix", State: "running", CreatedAt: now.Add(-2 * time.Hour), Labels: map[string]string{boxrun.LabelRun: "code", boxrun.LabelRepo: "o/r"},
-			RunStatus: json.RawMessage(`{"status":"done"}`)},
-		{Name: "x-new", State: "running", CreatedAt: now.Add(-30 * time.Minute), Labels: map[string]string{boxrun.LabelRun: "code", boxrun.LabelRepo: "o/x"},
-			RunStatus: json.RawMessage(`{"status":"working"}`)},
-		{Name: "app", State: "paused", CreatedAt: now.Add(-10 * time.Minute), Labels: map[string]string{boxrun.LabelRun: boxrun.RunBox, boxrun.LabelRepo: "o/app"}},
-		{Name: "web", State: "running", CreatedAt: now},
-	})
-	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+	seedBoard(t, &board.Task{ID: 14, Repo: "o/r", Task: "fix", State: board.Active, Box: "r-fix"})
+	withRuns(t,
+		boxrun.Run{Box: "r-fix", Repo: "o/r", Status: "done", Started: now.Add(-2 * time.Hour)},
+		boxrun.Run{Box: "x-new", Repo: "o/x", Status: "working", Started: now.Add(-30 * time.Minute)},
+		boxrun.Run{Box: "app", Repo: "o/app", Status: boxrun.Paused, Started: now.Add(-10 * time.Minute)})
 
 	out, stderr, err := runAgentLs(t)
 	require.NoError(t, err)
@@ -310,10 +307,7 @@ func TestAgentLsListsSessions(t *testing.T) {
 func TestAgentLsJSON(t *testing.T) {
 	started := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	useBoard(t)
-	srv := fakeRunsBoxes(t, []boxesapi.VM{{Name: "r-fix", State: "running", CreatedAt: started,
-		Labels:    map[string]string{boxrun.LabelRun: "code", boxrun.LabelRepo: "o/r"},
-		RunStatus: json.RawMessage(`{"status":"failed","error":"no pr"}`)}})
-	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+	withRuns(t, boxrun.Run{Box: "r-fix", Repo: "o/r", Status: "failed", Err: "no pr", Started: started})
 
 	out, _, err := runAgentLs(t, "-o", "json")
 	require.NoError(t, err)
@@ -322,8 +316,7 @@ func TestAgentLsJSON(t *testing.T) {
 	require.Len(t, raw, 1)
 	assert.Equal(t, map[string]any{"repo": "o/r", "box": "r-fix", "state": "failed", "started": started.Format(time.RFC3339), "error": "no pr"}, raw[0])
 
-	srv = fakeRunsBoxes(t, []boxesapi.VM{})
-	withProvider(t, &cloud.ProviderBoxes{Client: boxesapi.New(srv.URL, "t")})
+	withRuns(t)
 	out, stderr, err := runAgentLs(t, "-o", "json")
 	require.NoError(t, err)
 	assert.Equal(t, "[]", strings.TrimSpace(out))
@@ -333,15 +326,14 @@ func TestAgentLsJSON(t *testing.T) {
 	require.Error(t, err, "an unknown format fails before anything is listed")
 }
 
-// onctl agent ls is on the service like onctl agent: with no provider
-// named it uses boxes, even when another one was saved in the tui, while
-// other commands follow the saved one.
-func TestAgentLsDefaultsToBoxes(t *testing.T) {
+// onctl agent ls follows the provider saved in the tui like every other
+// command when none is named. It used to go to the boxes service instead,
+// so it listed the sessions of a service the user hadn't picked.
+func TestAgentLsFollowsTheSavedProvider(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Chdir(t.TempDir())
 	t.Setenv("ONCTL_CLOUD", "")
-	t.Setenv("ONCTL_BOXES_TOKEN", "t")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".onctl"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".onctl", "onctl.yaml"), []byte("ac:\n"), 0o644))
 	saveTUIProvider("ac")
@@ -351,7 +343,7 @@ func TestAgentLsDefaultsToBoxes(t *testing.T) {
 	for _, tc := range []struct {
 		cmd  *cobra.Command
 		want string
-	}{{claudeLsCmd, "boxes"}, {listCmd, "ac"}} {
+	}{{claudeLsCmd, "ac"}, {listCmd, "ac"}} {
 		providerFlag = ""
 		t.Setenv("ONCTL_CLOUD", "")
 		withProvider(t, nil)
@@ -365,49 +357,119 @@ func TestRepoBoxPrefixAzureDevOps(t *testing.T) {
 	assert.Equal(t, "app", repoBoxPrefix("https://ado.corp/DefaultCollection/Proj/_git/app"))
 }
 
-// A run started on a command line has to show in :runs like one started
-// there: off the boxes provider the registry is the only way it's found.
-// On boxes the service lists it, and nothing is written.
-func TestTaskIsRemembered(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	saved := startTask
-	t.Cleanup(func() { startTask = saved })
-	startTask = func(context.Context, boxrun.Options, boxrun.Task) error { return nil }
-	cmd := &cobra.Command{}
-	cmd.SetContext(context.Background())
-	start := func(box string) {
-		_ = captureStdout(t, func() {
-			require.NoError(t, runTask(cmd, boxrun.Options{Box: box, Repos: []string{"acme/web", "acme/api"}}, boxrun.Task{}))
-		})
-	}
+// An Apple container's status comes over the socket `container` publishes
+// of it, as a Firecracker box's over vsock: the Board must follow it there
+// rather than ask over ssh, and the box must listen on the very path the
+// provider publishes.
+func TestACBoxesHaveAStatusStream(t *testing.T) {
+	assert.Equal(t, cloud.ACStatusSocket, boxrun.StatusSocket, "the box listens where the provider publishes")
+	assert.Contains(t, boxrun.StatusListenScript, "UNIX-LISTEN:"+cloud.ACStatusSocket+",unlink-early", "a stopped box's old socket file is in the way otherwise")
 
-	withProvider(t, &cloud.ProviderBoxes{})
-	start("hosted")
-	assert.Empty(t, boxrun.ReadRegistry())
+	withProvider(t, &cloud.ProviderAC{})
+	assert.Same(t, boxStatusStreams, statusStreams())
+	_, err := boxStatusStreams.Dial(t.Context(), "sb1")
+	assert.ErrorContains(t, err, "no status socket", "asked of the ac provider, which has none configured here")
 
-	withProvider(t, &tuiFakeProvider{})
-	start("web-fix")
-	assert.Equal(t, map[string]string{"web-fix": "acme/web,acme/api"}, boxrun.ReadRegistry())
+	withProvider(t, &cloud.ProviderCH{})
+	assert.Nil(t, statusStreams(), "a Cloud Hypervisor VM is asked over ssh")
 }
 
-// An unattended run shows as its own status has it: herdr sees a command,
-// not an agent, and gh knows nothing of an Azure DevOps pull request. One
-// that isn't on the run's repository isn't shown -- o would open it.
-func TestPollRunsShowsATasksStatus(t *testing.T) {
-	const repo = "https://ado.internal/c/p/_git/web"
-	root, _, _ := fakeRunBox(t)
-	boxProject(t, root)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "herdr.json"), []byte(herdrBlocked), 0o600))
-	withCloudProvider(t, "fc")
-	withProvider(t, &tuiFakeProvider{vms: []cloud.Vm{{Name: "web", Status: "running"}}})
-	require.NoError(t, boxrun.AddToRegistry("web", repo))
-
-	for pr, want := range map[string]string{repo + "/pullrequest/7": repo + "/pullrequest/7", "https://evil.example/pullrequest/7": ""} {
-		write(t, filepath.Join(root, "boxctl", "goals", "latest", "status.json"), `{"status":"done","pr_url":"`+pr+`"}`)
-		runs, err := pollRuns()
-		require.NoError(t, err)
-		require.Len(t, runs, 1)
-		assert.Equal(t, "done", runs[0].Status)
-		assert.Equal(t, want, runs[0].PR)
+// The two ends of an Apple container's status stream have to meet: the
+// box's listener (StatusListenScript's socat on run.StatusSocket, running
+// onctl-status-watch) and the Board's dialer (ProviderAC.DialStatus,
+// through Streams), with `container` relaying the box's socket to the
+// Mac's between them. Both ends run here, on this machine, with a symlink
+// standing in for the relay; what only a Mac can check is listed in
+// docs/plans/agent-status-push.md. A second session on the box must not
+// start a second listener, and the socket file a stopped box leaves
+// behind must not keep the next session's listener off the path.
+func TestACBoxStatusStreamEndToEnd(t *testing.T) {
+	if _, err := exec.LookPath("socat"); err != nil {
+		t.Skip("needs socat, as a box has")
 	}
+	dir, err := os.MkdirTemp("/tmp", "acs") // short: Unix socket paths
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	home := filepath.Join(dir, "home")
+	guest := filepath.Join(dir, "run") // the box's /run/onctl, which acBootstrap makes
+	mac := filepath.Join(dir, "ac")    // ~/.onctl/ac on the Mac
+	for _, d := range []string{home, guest, mac} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	guestSock := filepath.Join(guest, "status.sock")
+	// The script listens where the box has /run/onctl; here that is guest.
+	listen := strings.ReplaceAll(boxrun.StatusListenScript, filepath.Dir(boxrun.StatusSocket), guest)
+	require.NotEqual(t, boxrun.StatusListenScript, listen)
+	listeners := func() int {
+		out, _ := exec.Command("pgrep", "-fc", "^socat UNIX-LISTEN:"+guestSock).Output()
+		n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+		return n
+	}
+	t.Cleanup(func() { _ = exec.Command("pkill", "-f", "^socat UNIX-LISTEN:"+guestSock).Run() })
+	sh := func(script string) {
+		t.Helper()
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+	}
+	sh(boxrun.AgentStatusSetupScript())
+	// StatusScript reads /root's files, which only a box has: stand in for
+	// it with the part that changes here.
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".boxctl", "bin", "onctl-status-all"),
+		[]byte(`echo "dir=/root/web"; echo "mux=tmux"; echo "agent=$(cat "$HOME/.boxctl/agent-status.json")"`+"\n"), 0o644))
+	sh(listen)
+	require.Eventually(t, func() bool { fi, err := os.Stat(guestSock); return err == nil && fi.Mode()&os.ModeSocket != 0 }, 5*time.Second, 20*time.Millisecond, "the box listens on its socket")
+
+	// What `container --publish-socket` does: the box's socket, at the
+	// Mac's path.
+	require.NoError(t, os.Symlink(guestSock, filepath.Join(mac, "sb1.sock")))
+	withProvider(t, &cloud.ProviderAC{Config: cloud.ACConfig{SocketDir: mac}})
+	changed := make(chan struct{}, 8)
+	streams := &controlplane.Streams{Dial: boxStatusStreams.Dial, Changed: func() { changed <- struct{}{} }}
+	said := func() {
+		t.Helper()
+		select {
+		case <-changed:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the box said nothing")
+		}
+	}
+	status := func() string {
+		t.Helper()
+		raw, ok := streams.Latest("sb1")
+		require.True(t, ok, "nothing heard")
+		r, ok := boxrun.ParseStatus("sb1", raw)
+		require.True(t, ok, "not a status: %q", raw)
+		return r.Status
+	}
+	_, ok := streams.Latest("sb1")
+	assert.False(t, ok, "nothing heard yet: the stream is being opened")
+	said()
+	assert.Equal(t, "idle", status(), "what a fresh session's box says at once")
+
+	sh(`"$HOME/.boxctl/bin/onctl-status" blocked`)
+	said()
+	assert.Equal(t, "blocked", status(), "the agent's change, without a tick")
+
+	// A second session set up on the box: no second listener. (The open
+	// stream has a socat of its own, forked from the listener's.)
+	n := listeners()
+	sh(listen)
+	assert.Equal(t, n, listeners())
+
+	// The box stopped and started again (container stop/start, a reboot):
+	// its listener is gone, its socket file isn't, and the Board's stream
+	// ended. The next session's listener takes the path over.
+	require.NoError(t, exec.Command("pkill", "-f", "^socat UNIX-LISTEN:"+guestSock).Run())
+	require.Eventually(t, func() bool { return listeners() == 0 }, 5*time.Second, 20*time.Millisecond)
+	require.Eventually(t, func() bool { _, ok := streams.Latest("sb1"); return !ok }, 5*time.Second, 20*time.Millisecond, "the stream ended with the box")
+	_ = os.Remove(guestSock)
+	dead, err := net.Listen("unix", guestSock)
+	require.NoError(t, err)
+	dead.(*net.UnixListener).SetUnlinkOnClose(false)
+	require.NoError(t, dead.Close())
+	sh(listen)
+	require.Eventually(t, func() bool { _, ok := streams.Latest("sb1"); return ok }, 10*time.Second, 50*time.Millisecond, "the box is heard again")
+	assert.Equal(t, "blocked", status(), "what it said last, from its file")
 }

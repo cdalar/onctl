@@ -13,7 +13,7 @@ export default function Lifecycle(): ReactNode {
             <Heading as="h2" id="vms">It's a VM tool too</Heading>
             <p>
               The same command makes plain VMs: Firecracker and Cloud Hypervisor on Linux,
-              Apple containers on a Mac, and AWS, Azure, GCP, Hetzner and OVH.{' '}
+              Apple containers on a Mac, and hosted boxes.{' '}
               <Link to="/docs/getting-started">What each one needs</Link>
             </p>
           </div>
@@ -21,13 +21,13 @@ export default function Lifecycle(): ReactNode {
             <TerminalWindow
               title="~/onctl"
               lines={[
-                { type: 'prompt', text: 'onctl create -n my-box -p aws' },
-                { type: 'output', text: 'Server IP: 3.68.140.22', dim: true },
+                { type: 'prompt', text: 'onctl create -n my-box -p fc' },
+                { type: 'output', text: 'Server IP: 172.16.0.2', dim: true },
                 { type: 'prompt', text: 'onctl ssh my-box' },
                 { type: 'output', text: 'root@my-box:~#', dim: true },
                 { type: 'prompt', text: 'onctl ls' },
                 { type: 'output', text: 'CLOUD  NAME    PUBLIC IP     STATE', dim: true },
-                { type: 'output', text: 'aws    my-box  3.68.140.22   running', dim: true },
+                { type: 'output', text: 'fc     my-box  172.16.0.2    running', dim: true },
                 { type: 'prompt', text: 'onctl destroy my-box' },
                 { type: 'output', text: 'my-box destroyed.', dim: true },
               ]}

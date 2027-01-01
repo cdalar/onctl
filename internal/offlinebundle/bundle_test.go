@@ -80,7 +80,7 @@ func testSources(t *testing.T, override map[string][]byte) Sources {
 		"/proxy.tgz":                       proxy,
 		"/rel/v1/onctl-linux-amd64.tar.gz": onctl,
 		"/rel/v1/checksums.txt":            []byte(sum(onctl) + "  onctl-linux-amd64.tar.gz\n"),
-		"/catalog/boxctl-kernel.json":      manifest("boxctl-kernel", "kernel", "k.zst", []byte("kernel")),
+		"/catalog/onctl-kernel.json":       manifest("onctl-kernel", "kernel", "k.zst", []byte("kernel")),
 		"/catalog/claude-agent.json":       manifest("claude-agent", "rootfs", "c.zst", image),
 		"/catalog/alpine.json":             manifest("alpine", "rootfs", "a.zst", []byte("alpine")),
 		"/k.zst":                           zst(t, []byte("kernel")),
@@ -169,6 +169,60 @@ func TestBuildThenInstall(t *testing.T) {
 	assert.Contains(t, *ran, "systemctl enable sandbox-proxy", "the proxy has to come back after a reboot")
 }
 
+// RHEL's firewalld refuses the boxes' connections to the proxy, so without
+// this no agent run works there. Only the proxy's port may be opened, and a
+// firewall the operator set up for the bridge isn't ours to change.
+func TestInstallOpensFirewalldForTheProxyOnly(t *testing.T) {
+	const getZone = "firewall-cmd --permanent --get-zone-of-interface=fcbr0"
+	o := buildOptions(t, nil)
+	_, err := Build(context.Background(), o)
+	require.NoError(t, err)
+	opened := []string{
+		"firewall-cmd --permanent --new-zone=onctl",
+		"firewall-cmd --permanent --zone=onctl --add-port=3128/tcp",
+		"firewall-cmd --permanent --zone=onctl --add-interface=fcbr0",
+		"firewall-cmd --reload",
+	}
+	for name, c := range map[string]struct {
+		absent bool
+		fails  string
+		want   []string
+	}{
+		"running":           {fails: getZone, want: opened},
+		"not installed":     {absent: true},
+		"not running":       {fails: "firewall-cmd --state"},
+		"bridge has a zone": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			i, ran := host(t)
+			if c.absent {
+				i.LookPath = func(b string) (string, error) {
+					if b == "firewall-cmd" {
+						return "", errors.New("no")
+					}
+					return b, nil
+				}
+			}
+			run := i.Run
+			i.Run = func(ctx context.Context, name string, args ...string) error {
+				if name+" "+strings.Join(args, " ") == c.fails {
+					return errors.New("no")
+				}
+				return run(ctx, name, args...)
+			}
+			_, err := i.Install(context.Background(), o.Out, "x86_64")
+			require.NoError(t, err)
+			var changes []string
+			for _, r := range *ran {
+				if strings.HasPrefix(r, "firewall-cmd") && r != "firewall-cmd --state" && r != getZone {
+					changes = append(changes, r)
+				}
+			}
+			assert.Equal(t, c.want, changes)
+		})
+	}
+}
+
 // The instructions take onctl out with tar and run it, on a host that may
 // have no zstd; the rest is compressed, because the bundle is big.
 func TestOnlyOnctlIsNotCompressed(t *testing.T) {
@@ -240,7 +294,7 @@ func TestInstallChangesNothingWhenItCannotFinish(t *testing.T) {
 				}
 				return b, nil
 			}
-		}, "apt-get install nftables"},
+		}, "apt-get install nftables; RHEL: dnf install nftables"},
 		"no systemd": {good, "x86_64", func(i *Installer) { _ = os.RemoveAll(i.Root + "/run") }, "systemd"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -272,7 +326,7 @@ func TestBuildRefusesBadParts(t *testing.T) {
 		"tampered proxy":       {nil, func(_ *testing.T, o *BuildOptions) { o.Sources.SandboxProxySHA256 = sum(nil) }, "wrong checksum"},
 		"tampered onctl":       {map[string][]byte{"/rel/v1/checksums.txt": []byte(sum(nil) + "  onctl-linux-amd64.tar.gz\n")}, nil, "wrong checksum"},
 		"unknown image":        {nil, func(_ *testing.T, o *BuildOptions) { o.Images = []string{"nope"} }, "onctl images -p fc"},
-		"kernel as image":      {nil, func(_ *testing.T, o *BuildOptions) { o.Images = []string{"boxctl-kernel"} }, "not a rootfs"},
+		"kernel as image":      {nil, func(_ *testing.T, o *BuildOptions) { o.Images = []string{"onctl-kernel"} }, "not a rootfs"},
 		"not a Linux binary": {nil, func(t *testing.T, o *BuildOptions) {
 			o.SandboxProxy = filepath.Join(t.TempDir(), "mac")
 			require.NoError(t, os.WriteFile(o.SandboxProxy, []byte("\xcf\xfa\xed\xfe macOS, not ELF"), 0o755))
@@ -305,4 +359,100 @@ func TestInstallRefusesPathsInNames(t *testing.T) {
 	i, _ := host(t)
 	_, err = i.Install(context.Background(), path, "x86_64")
 	require.ErrorContains(t, err, "bad file name")
+}
+
+// A host that was installed has to pass its own check, and one whose proxy
+// stopped, or whose firewalld was turned on later, has to be told that:
+// agent runs fail there with nothing that points at the cause.
+func TestChecksAfterInstall(t *testing.T) {
+	o := buildOptions(t, nil)
+	_, err := Build(context.Background(), o)
+	require.NoError(t, err)
+	i, _ := host(t)
+	_, err = i.Install(context.Background(), o.Out, "x86_64")
+	require.NoError(t, err)
+
+	problems := func(fails string) map[string]string {
+		c := i
+		c.Run = func(_ context.Context, name string, args ...string) error {
+			if name+" "+strings.Join(args, " ") == fails {
+				return errors.New("no")
+			}
+			return nil
+		}
+		got := map[string]string{}
+		for _, check := range c.Checks(context.Background()) {
+			got[check.Name] = check.Problem
+		}
+		return got
+	}
+	assert.Equal(t, map[string]string{"packages": "", "egress proxy": "", "firewall": "", "internet for boxes": ""}, problems(""))
+	assert.Contains(t, problems("systemctl is-active --quiet onctl-nat")["internet for boxes"], "no network")
+	assert.Contains(t, problems("systemctl is-active --quiet sandbox-proxy")["egress proxy"], "isn't running")
+	assert.Contains(t, problems("firewall-cmd --permanent --get-zone-of-interface=fcbr0")["firewall"], "fcbr0")
+
+	require.NoError(t, os.Remove(i.Root+proxyCA))
+	assert.Contains(t, problems("")["egress proxy"], "ca.crt")
+	require.NoError(t, os.Remove(i.Root+"/usr/local/bin/sandbox-proxy"))
+	assert.Contains(t, problems("")["egress proxy"], "/usr/local/bin/sandbox-proxy")
+}
+
+// A host with internet access needs no bundle: what it lacks is downloaded
+// and checked, and it then passes the same check as a host set up from
+// one. What it has already is the operator's and isn't downloaded over:
+// a second run, or a host with its own kernel, must not lose anything.
+func TestInstallMissing(t *testing.T) {
+	src := testSources(t, nil)
+	i, ran := host(t)
+	i.LookPath = func(b string) (string, error) {
+		if b == "firecracker" || b == proxyName {
+			return "", errors.New("no")
+		}
+		return "/bin/x", nil
+	}
+	require.NoError(t, os.MkdirAll(i.Root+imagesDir, 0o755))
+	require.NoError(t, os.WriteFile(i.Root+imagesDir+"/vmlinux", []byte("my kernel"), 0o644))
+
+	require.NoError(t, i.InstallMissing(context.Background(), src, "claude-agent"))
+	assert.Equal(t, "fc", read(t, i.Root+"/usr/local/bin/firecracker"))
+	assert.Equal(t, "released proxy", read(t, i.Root+"/usr/local/bin/sandbox-proxy"))
+	assert.Equal(t, "my kernel", read(t, i.Root+"/opt/fc/images/vmlinux"))
+	assert.Equal(t, string(image), read(t, i.Root+"/opt/fc/images/rootfs.ext4"))
+	assert.Contains(t, *ran, "systemctl enable sandbox-proxy")
+	left, err := filepath.Glob(i.Root + imagesDir + "/.download-*")
+	require.NoError(t, err)
+	assert.Empty(t, left, "the downloads are gone")
+	for _, c := range i.Checks(context.Background()) {
+		assert.Empty(t, c.Problem, c.Name)
+	}
+
+	// firewalld runs here (host's LookPath finds it), and its zone keeps
+	// boxes to the proxy: an install mustn't route around it.
+	assert.NoFileExists(t, i.Root+natUnit)
+
+	// Without it, boxes get the host's internet access: a box that isn't
+	// behind the proxy can't even resolve a name otherwise, and its first
+	// git clone fails.
+	open, ran := host(t)
+	open.LookPath = func(b string) (string, error) {
+		if b == "firewall-cmd" {
+			return "", errors.New("no")
+		}
+		return "/bin/x", nil
+	}
+	require.NoError(t, open.InstallMissing(context.Background(), src, "claude-agent"))
+	assert.Contains(t, read(t, open.Root+natRules), "ip saddr 172.16.0.0/24 oifname != \"fcbr0\" masquerade")
+	assert.Contains(t, read(t, open.Root+natUnit), "ip_forward")
+	assert.Contains(t, *ran, "systemctl enable onctl-nat")
+	assert.Contains(t, *ran, "systemctl restart onctl-nat")
+
+	// Again, with nothing to download from.
+	require.NoError(t, i.InstallMissing(context.Background(), Sources{Catalog: "http://127.0.0.1:1"}, "claude-agent"))
+
+	// A download that isn't what was published installs nothing.
+	bad, _ := host(t)
+	bad.LookPath = i.LookPath
+	src.FirecrackerSHA256 = strings.Repeat("0", 64)
+	require.Error(t, bad.InstallMissing(context.Background(), src, "claude-agent"))
+	assert.NoFileExists(t, bad.Root+"/usr/local/bin/firecracker")
 }

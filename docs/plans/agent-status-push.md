@@ -1,6 +1,8 @@
 # Agent status: the box says it, onctl listens
 
-Status: step 1 and 1b built, 2026-12-17; steps 2 and 3 to come.
+Status: step 1 and 1b built, 2026-12-17; the vsock stream for `-p fc`
+(below) built 2026-12-25, and the same stream for `-p ac` 2026-12-27;
+steps 2 and 3 to come for the other providers.
 
 ## Problem
 
@@ -125,12 +127,57 @@ report too and the server path stops asking any box over ssh. That
 closes the open item in [control-plane-interface.md](control-plane-interface.md):
 "It goes once attended runs report herdr's status too".
 
+### Built first: the stream over vsock, on `-p fc`
+
+A Firecracker box has a vsock device, so its stream needs no ssh. The
+box listens on vsock port 1025 (`socat`, started when the session is set
+up) and runs `onctl-status-watch` for each connection: `StatusScript`'s
+output now, again within a second of the agent's or an unattended run's
+status changing, and every 15 seconds for what has no file to watch.
+
+The connection still goes out from onctl: it connects to the box's
+vsock socket on the host and asks for the port (`ProviderFC.DialGuest`),
+so nothing on the host has to be listening while no Board is open, and a
+Board that has just started gets the status at once.
+`controlplane.Streams` keeps one stream per box; `Polled` uses what a
+box said last and asks over ssh only the boxes without a stream (made
+before this, rebooted since, or on another provider). The tui refreshes
+when a box says something new instead of waiting for its tick.
+
+### The same on `-p ac`
+
+An Apple container is a VM with a vsock device too, but `container`
+gives the host no way to dial a port on it. What it has is
+`--publish-socket`: a Unix socket in the container, published on the Mac
+over that vsock. So a new sandbox gets `/run/onctl/status.sock`
+published as `~/.onctl/ac/<name>.sock`; the box listens there (`socat`,
+the same `onctl-status-watch`) when its `/run/onctl` exists, which the
+sandbox's bootstrap makes; and onctl dials the path
+(`ProviderAC.DialStatus`). A sandbox made before this has no socket and
+is asked over ssh, as is one whose path is too long for a Unix socket.
+`container` removes the Mac's socket when the sandbox stops and makes it
+again when it starts; the box's own socket file outlives a stop, so the
+listener unlinks it first. A socket file left on the Mac (a `container`
+that went down with the sandbox) would make `container run` refuse the
+path, so a new sandbox removes one first.
+
+Checked on Linux, 2026-12-30 (`TestACBoxStatusStreamEndToEnd`): the box's
+listener and `DialStatus` meet, with a symlink in place of `container`'s
+relay, and the Board gets idle and then blocked without a tick; a second
+session adds no listener, and a stopped box's socket file doesn't keep the
+next one off the path. Apple's relay (containerization's
+`UnixSocketRelay`, direction outOf) listens on the Mac's path and dials
+the guest's per connection, and removes the Mac's socket when the sandbox
+stops, as assumed. Still to check on a Mac with `container`: that a
+connection made while nothing in the box listens yet ends at once (the
+Board then asks over ssh, as `Streams` does on an ended stream), and the
+stream against a real sandbox.
+
 ### Not now
 
-- A vsock listener in `onctl host-agent` for fc/ch on the same host. The
-  stream covers them already, over ssh to the guest. A host-local socket
-  is an optimisation for many boxes on one host, and can come later
-  behind the same `Streamed` interface.
+- The same for `-p ch`: Cloud Hypervisor has the same vsock device and
+  host socket (`--vsock cid=3,socket=...`), but onctl's ch provider
+  doesn't attach one yet.
 
 ## Steps
 

@@ -37,7 +37,6 @@ var (
 	// Generic VM flags bound to viper keys (see init below). Kept as package
 	// vars only to satisfy cobra's StringVar; the values are read via viper.
 	flagType             string
-	flagLocation         string
 	flagUsername         string
 	flagCloudInitTimeout string
 	// Firecracker-specific flags bound to fc.* viper keys (see init
@@ -59,17 +58,6 @@ var (
 	// Apple container-specific flag bound to ac.binPath (see init below).
 	// --vcpu/--memory/--username/--image are shared with fc/ch above.
 	flagACBinary string
-	// GCP-specific flag bound to gcp.project (see init below). This replaces
-	// the placeholder in onctl.yaml's gcp.project (the one GCP setting with
-	// no static default; it's account-specific).
-	flagGCPProject string
-	// Azure account-specific flags (moved to persistent in root so resolve
-	// works for ls/destroy/ssh too, not just create). Bound to azure.* .
-	flagAzureSubscriptionID string
-	flagAzureResourceGroup  string
-	// OVH account-specific flag (persistent in root, same reasoning as
-	// Azure's above). Bound to ovh.serviceName.
-	flagOvhServiceName string
 )
 
 func parseConfigFile(configFile string) (*cmdCreateOptions, error) {
@@ -103,49 +91,12 @@ func init() {
 	createCmd.Flags().StringVarP(&opt.ConfigFile, "file", "f", "", "Path to configuration YAML file")
 	createCmd.Flags().StringVar(&opt.Vm.Image, "image", "", "OS image to use (e.g. ubuntu-22.04, fedora-42)")
 
-	// Generic VM flags, bound to the viper key the rest of the code already
-	// reads. The hetzner.* defaults live in internal/files/init/onctl.yaml,
-	// written by `onctl init`; these flag defaults only act as a last-resort
-	// fallback if that file is somehow missing.
-	createCmd.Flags().StringVar(&flagType, "type", "cpx21", "instance type (provider-specific; Hetzner default cpx21)")
-	createCmd.Flags().StringVar(&flagLocation, "location", "fsn1", "location/region for the VM")
+	// Generic VM flags. --username is bound per provider below; --type is
+	// read off the flag, for boxes (see the create run).
+	createCmd.Flags().StringVar(&flagType, "type", "", "box size (boxes only; onctl sizes lists them)")
 	createCmd.Flags().StringVar(&flagUsername, "username", "root", "ssh username on the VM")
-	createCmd.Flags().StringVar(&flagCloudInitTimeout, "cloud-init-timeout", "3m", "max wait for cloud-init (e.g. 3m, 180s)")
-	_ = viper.BindPFlag("hetzner.vm.type", createCmd.Flags().Lookup("type"))
-	_ = viper.BindPFlag("hetzner.location", createCmd.Flags().Lookup("location"))
-	_ = viper.BindPFlag("hetzner.vm.username", createCmd.Flags().Lookup("username"))
+	createCmd.Flags().StringVar(&flagCloudInitTimeout, "cloud-init-timeout", "3m", "max wait for the VM's ssh (e.g. 3m, 180s)")
 	_ = viper.BindPFlag("vm.cloud-init.timeout", createCmd.Flags().Lookup("cloud-init-timeout"))
-	// --image keeps an empty flag default (so the image guard below and
-	// opt.Vm.Image stay empty when unset); onctl.yaml supplies the real default.
-	_ = viper.BindPFlag("hetzner.vm.image", createCmd.Flags().Lookup("image"))
-
-	// AWS. Same generic flags, bound to the aws.* keys read by
-	// provideraws/pkg/cloud/aws.go. Defaults live in onctl.yaml's aws: section.
-	_ = viper.BindPFlag("aws.vm.type", createCmd.Flags().Lookup("type"))
-	_ = viper.BindPFlag("aws.location", createCmd.Flags().Lookup("location"))
-	_ = viper.BindPFlag("aws.vm.username", createCmd.Flags().Lookup("username"))
-	_ = viper.BindPFlag("aws.vm.image", createCmd.Flags().Lookup("image"))
-
-	// GCP. Bind the shared generic flags to gcp.* (gcp.project is bound as
-	// a root persistent flag so it is available to ls/ssh/destroy etc.).
-	// --type/--location/--username work the same as for other providers.
-	_ = viper.BindPFlag("gcp.zone", createCmd.Flags().Lookup("location"))
-	_ = viper.BindPFlag("gcp.type", createCmd.Flags().Lookup("type"))
-	_ = viper.BindPFlag("gcp.vm.username", createCmd.Flags().Lookup("username"))
-
-	// Azure. Bind the shared generic flags (account-specific ones are bound
-	// as root persistent flags for availability outside create).
-	_ = viper.BindPFlag("azure.location", createCmd.Flags().Lookup("location"))
-	_ = viper.BindPFlag("azure.vm.type", createCmd.Flags().Lookup("type"))
-	_ = viper.BindPFlag("azure.vm.username", createCmd.Flags().Lookup("username"))
-
-	// OVH. Same generic flags, bound to the ovh.* keys read by
-	// internal/providerovh/pkg/cloud/ovh.go. ovh.serviceName is bound as a
-	// root persistent flag (see --service-name) since it's needed outside create too.
-	_ = viper.BindPFlag("ovh.vm.type", createCmd.Flags().Lookup("type"))
-	_ = viper.BindPFlag("ovh.location", createCmd.Flags().Lookup("location"))
-	_ = viper.BindPFlag("ovh.vm.username", createCmd.Flags().Lookup("username"))
-	_ = viper.BindPFlag("ovh.vm.image", createCmd.Flags().Lookup("image"))
 
 	// Firecracker-specific flags, each bound to the fc.* key read by
 	// providerfc.GetConfig. Defaults live in onctl.yaml's fc: section (and
@@ -169,8 +120,7 @@ func init() {
 	_ = viper.BindPFlag("fc.cacheImage", createCmd.Flags().Lookup("cache-image"))
 	_ = viper.BindPFlag("fc.cacheSizeMib", createCmd.Flags().Lookup("cache-size"))
 
-	// boxes. Only --username is bound: --type's default is Hetzner's
-	// (cpx21), which isn't a box size, so the create run takes --type for
+	// boxes. Only --username is bound: the create run takes --type for
 	// boxes only when it's given explicitly, and --image directly.
 	_ = viper.BindPFlag("boxes.vm.username", createCmd.Flags().Lookup("username"))
 
@@ -223,13 +173,6 @@ var createCmd = &cobra.Command{
 
 			// Use the new MergeConfig function
 			MergeConfig(&opt, config)
-			// AWS reads the image purely through the aws.vm.image viper key
-			// (see provideraws.GetImages), not opt.Vm.Image, so a config-file
-			// vm.image needs to be copied across; the --image flag already
-			// binds to both via viper.BindPFlag.
-			if cloudProvider == "aws" && opt.Vm.Image != "" {
-				viper.Set("aws.vm.image", opt.Vm.Image)
-			}
 		}
 		if cloudProvider == "boxes" && cmd.Flags().Changed("type") {
 			opt.Vm.Type = flagType

@@ -2,13 +2,16 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"os/exec"
 	"runtime"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/cdalar/onctl/pkg/controlplane"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
@@ -98,7 +101,45 @@ var runsSource = func() controlplane.Runs {
 		},
 		Ours:    func(name string) (string, bool) { repo, ok := reg[name]; return repo, ok },
 		Connect: func(ctx context.Context, name string) *boxSSH { return agentConn(ctx, name) },
+		Streams: statusStreams(),
 	}
+}
+
+// boxStatusStreams are the status streams of this host's own boxes,
+// which say what they are doing without ssh: a Firecracker box over its
+// vsock device (boxrun.StatusPort), an Apple container over the socket
+// `container` publishes of it (cloud.ACStatusSocket); statusChanged is
+// told when one says something new.
+var (
+	boxStatusStreams = &controlplane.Streams{
+		Dial: func(ctx context.Context, name string) (net.Conn, error) {
+			switch p := provider.(type) {
+			case *cloud.ProviderFC:
+				return p.DialGuest(ctx, name, boxrun.StatusPort)
+			case *cloud.ProviderAC:
+				return p.DialStatus(ctx, name)
+			}
+			return nil, errors.New("not a box with a status stream")
+		},
+		Changed: func() {
+			select {
+			case statusChanged <- struct{}{}:
+			default: // one is waiting to be read already
+			}
+		},
+	}
+	statusChanged = make(chan struct{}, 1)
+)
+
+// statusStreams is where running boxes' statuses come from without ssh:
+// on -p fc and -p ac, their streams; elsewhere nil, and every box is
+// asked.
+func statusStreams() *controlplane.Streams {
+	switch provider.(type) {
+	case *cloud.ProviderFC, *cloud.ProviderAC:
+		return boxStatusStreams
+	}
+	return nil
 }
 
 // notifyDesktop shows a desktop notification. A variable for tests.

@@ -79,7 +79,8 @@ Rows: a key does its meaning, or nothing.
 | `+` | add to project | a repo: asks which project, a run adds it (2026-12-17) | | |
 | `ctrl-d` | delete | | close a task, or destroy a session's box (asks) | destroy (asks) |
 
-`d` stays on VMs: describe (enter is the shell there, since 2026-12-15).
+`d` stays on VMs: describe (enter is the shell there, since 2026-12-15),
+and is the Board's too since 2026-12-30: a task's details (enter is its agent).
 
 Removed: `d` elsewhere (same as `enter`), `c` (`n`), VMs' `r` (`p` toggles), `t`
 restart and `b` build (fc only; the CLI has them), `space` marks and

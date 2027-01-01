@@ -41,8 +41,8 @@ const (
 	MetaFile = "harness.json"
 	// None, as a harness's name, is no harness at all.
 	None = "none"
-	// PROnly is an unattended run's harness, by name: pull request,
-	// never merge.
+	// PROnly is the published harness for work that ends in a pull
+	// request and is never merged by the agent.
 	PROnly = "pr-only"
 )
 
@@ -61,9 +61,6 @@ type Harness struct {
 	Size    int64
 	// Model is the path of its model.json, "" without one.
 	Model string
-	// ModelFrom names the harness Model came from when it isn't this
-	// one: a model-only harness under pr-only.
-	ModelFrom string
 }
 
 // Rules says whether the harness has anything for the box -- rules for
@@ -161,60 +158,32 @@ func (h *Harness) Apply(ctx context.Context, box *run.SSH, progress io.Writer, u
 //
 //	none                 none
 //	<dir|name[@ref]>     that one (Resolve)
-//	<Store.Dir>/default  your default, for every run
-//	an unattended run    pr-only, by name: it runs with nobody to ask,
-//	                     so it is the run that most needs a guardrail
-//	                     you didn't have to ask for
+//	<Store.Dir>/default  your default, for every run, which is noted
 //
-// A harness with nothing but a model.json has no rules, so for an
-// unattended run it doesn't stand in for pr-only: its model and
-// pr-only's rules both apply (withRules). Whatever is picked besides an
-// explicit one is noted, and so is pr-only under one.
-
-// Pick is the harness a run gets for arg (--harness's, or a backlog
-// item's), as the table above says: nil for none.
-func (s *Store) Pick(ctx context.Context, arg string, unattended bool) (*Harness, error) {
+// Pick is the harness a run gets for arg (--harness's), as the table
+// above says: nil for none.
+func (s *Store) Pick(ctx context.Context, arg string) (*Harness, error) {
 	switch {
 	case arg == None:
 		return nil, nil
 	case arg != "":
-		h, err := s.Open(ctx, arg)
-		if err != nil {
-			return nil, err
-		}
-		return s.withRules(ctx, h, "--harness "+h.Label, unattended)
+		return s.Open(ctx, arg)
 	}
 	dir := filepath.Join(s.Dir, "default")
-	if st, err := os.Stat(dir); err == nil && st.IsDir() {
-		h, err := Load(dir)
-		if err != nil {
-			return nil, err
-		}
-		if h.Rules() || !unattended {
-			s.note("Using your default harness %s (--harness %s to skip it)", dir, None)
-		}
-		return s.withRules(ctx, h, "your default harness "+dir, unattended)
-	}
-	if !unattended {
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return nil, nil
 	}
-	h, err := s.openPROnly(ctx)
+	h, err := Load(dir)
 	if err != nil {
-		return nil, fmt.Errorf("an unattended run gets the %s harness (--harness %s to skip it): %w", PROnly, None, err)
+		return nil, err
 	}
-	s.note("An unattended run gets the %s harness: pull request, never merge (--harness %s to skip it, or --harness <dir|name> for another)", h.Label, None)
+	s.note("Using your default harness %s (--harness %s to skip it)", dir, None)
 	return h, nil
 }
 
 // Open resolves and loads arg.
 func (s *Store) Open(ctx context.Context, arg string) (*Harness, error) {
 	return s.load(s.Resolve(ctx, arg))
-}
-
-// openPROnly loads the harness an unattended run gets unasked, by name
-// only (see resolveName).
-func (s *Store) openPROnly(ctx context.Context) (*Harness, error) {
-	return s.load(s.resolveName(ctx, PROnly))
 }
 
 func (s *Store) load(dir, label string, err error) (*Harness, error) {
@@ -226,21 +195,5 @@ func (s *Store) load(dir, label string, err error) (*Harness, error) {
 		return nil, err
 	}
 	h.Label = label
-	return h, nil
-}
-
-// withRules keeps a model-only harness own (named by what) from standing
-// in for an unattended run's rules: pr-only takes its place, carrying
-// its model. Anything else comes back as it is.
-func (s *Store) withRules(ctx context.Context, own *Harness, what string, unattended bool) (*Harness, error) {
-	if own.Rules() || !unattended {
-		return own, nil
-	}
-	h, err := s.openPROnly(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("%s has no rules, so this unattended run needs the %s harness too: %w", what, PROnly, err)
-	}
-	h.Model, h.ModelFrom = own.Model, own.Label
-	s.note("Using the %s of %s, which has no rules, so this unattended run also gets the %s harness: pull request, never merge (--harness %s to skip both)", ModelFile, what, h.Label, None)
 	return h, nil
 }

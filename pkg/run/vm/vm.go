@@ -21,7 +21,7 @@ import (
 // at their address with the key they were made with. Everything on a VM
 // runs as root, like on a box, so the project goes to the same absolute
 // path and the box-side scripts stay the same: where the provider's user
-// isn't root (aws's ubuntu, gcp, azure), Open's first connection uses
+// isn't root, Open's first connection uses
 // that user to let root in with the same key.
 type Boxes struct {
 	Client *box.Client
@@ -32,7 +32,7 @@ type Boxes struct {
 	// ReadyTimeout is how long a VM has to answer ssh.
 	ReadyTimeout time.Duration
 	// Where is where the VM is, for the progress line Open prints when it
-	// makes one ("in the cloud on Hetzner Cloud").
+	// makes one ("as a Firecracker microVM on this machine").
 	Where string
 	// Progress gets the lines a CLI prints as it goes; Stderr is the SSH's.
 	// Nil for none.
@@ -43,6 +43,12 @@ type Boxes struct {
 // wait.
 var SSHPoll = 3 * time.Second
 
+// minDiskMiB is the least disk a new box gets where its image sets the
+// size (fc): the published agent images are 4 GiB, which a build or an
+// npm install fills. The disk is sparse, so the room costs the host
+// nothing until the box writes to it.
+const minDiskMiB = 16 << 10
+
 // hostOS is this machine's OS; tests set it.
 var hostOS = runtime.GOOS
 
@@ -50,7 +56,7 @@ var hostOS = runtime.GOOS
 // answers.
 func (v *Boxes) Open(ctx context.Context, name string, spec run.BoxSpec, create bool) (*run.SSH, bool, error) {
 	id := v.Client.ID()
-	vm, created, err := v.ensure(name, spec, create)
+	vm, created, err := v.ensure(ctx, name, spec, create)
 	if err != nil {
 		return nil, false, err
 	}
@@ -131,7 +137,7 @@ func (v *Boxes) ssh(name, user, host string, port int) (*run.SSH, error) {
 // ensure returns the provider's VM named name: the existing one, a paused
 // one resumed, or -- when create is set -- a new one from spec, where it
 // says, else the provider's configured defaults.
-func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm, created bool, err error) {
+func (v *Boxes) ensure(ctx context.Context, name string, spec run.BoxSpec, create bool) (vm cloud.Vm, created bool, err error) {
 	// Stopped VMs some providers list with the running ones (by the
 	// statuses they declare) are in paused, beside Hetzner-style
 	// snapshots: they have no address until resumed.
@@ -185,7 +191,11 @@ func (v *Boxes) ensure(name string, spec run.BoxSpec, create bool) (vm cloud.Vm,
 	if err != nil {
 		return cloud.Vm{}, false, err
 	}
+	want.MinDiskMiB = minDiskMiB
 	want.EgressProxy, want.EgressAllow, want.EgressSecrets = spec.EgressProxy, spec.EgressAllow, spec.EgressSecrets
+	if err := v.waitForRoom(ctx, want); err != nil {
+		return cloud.Vm{}, false, err
+	}
 	say(v.Progress, "Creating %s %s...", name, v.Where)
 	vm, err = v.Client.Create(want)
 	if err != nil {

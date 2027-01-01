@@ -11,12 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cdalar/onctl/internal/ui"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/spf13/viper"
 )
 
 // PublicCatalogURL is where the images an fc microVM can boot are published
-// (github.com/boxctl-io/boxctl-images): root filesystems and the
+// (github.com/cdalar/onctl-images): root filesystems and the
 // kernel they boot with, each a zstd-compressed file anyone can download
 // and hand to `onctl create -p fc --rootfs-image/--kernel-image`.
 const PublicCatalogURL = "https://images.onctl.sh"
@@ -88,7 +89,7 @@ func (l CatalogLister) ListImages() ([]cloud.CloudImage, error) {
 			Name:     m.Name,
 			Type:     m.Kind,
 			OSFlavor: m.OS,
-			Size:     formatMiB(m.Current.SizeBytes),
+			Size:     ui.FormatMiB(m.Current.SizeBytes),
 			URL:      base + "/" + m.Current.Key,
 		})
 	}
@@ -138,14 +139,4 @@ func (l CatalogLister) getJSON(ctx context.Context, url string, v any) error {
 		return fmt.Errorf("%s: %w", url, err)
 	}
 	return nil
-}
-
-// formatMiB is an image's unpacked size the way its definition states
-// it: whole MiB, or GiB once it is that big.
-func formatMiB(bytes int64) string {
-	const mib, gib = 1 << 20, 1 << 30
-	if bytes >= gib {
-		return fmt.Sprintf("%.1f GiB", float64(bytes)/gib)
-	}
-	return fmt.Sprintf("%d MiB", bytes/mib)
 }

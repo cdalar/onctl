@@ -103,6 +103,12 @@ jobs:
         if: ${{ inputs.skipTests }}
         run: go test -exec /bin/true ./...
 
+      - name: Install socat
+        # A box's status stream is served by socat; its end-to-end test
+        # (cmd, TestACBoxStatusStreamEndToEnd) skips without one.
+        if: ${{ !inputs.skipTests }}
+        run: command -v socat >/dev/null || sudo apt-get install -y -qq socat
+
       - name: Go Test
         if: ${{ !inputs.skipTests }}
         run: go test -v -count=1 -race -shuffle=on -coverprofile=coverage.txt ./...
@@ -114,7 +120,7 @@ jobs:
 
       - name: Upload Coverage
         if: ${{ !inputs.skipTests }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         continue-on-error: true
         with:
           token: ${{secrets.CODECOV_TOKEN}}

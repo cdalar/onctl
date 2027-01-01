@@ -138,7 +138,7 @@ func TestLLMClaudeSetup_PointsClaudeAtTheHostsModel(t *testing.T) {
 	for _, k := range []string{"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL"} {
 		assert.Equal(t, "gemma-x", settings.Env[k], k)
 	}
-	assert.Equal(t, "65536", settings.Env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "262144 over 4 slots")
+	assert.Equal(t, "262144", settings.Env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "/props' n_ctx is one slot's already: not divided by the 4 slots")
 
 	var state map[string]any
 	b, err = os.ReadFile(filepath.Join(home, ".claude.json"))
@@ -186,7 +186,7 @@ func TestLLMSessionImage(t *testing.T) {
 	assert.Equal(t, "claude-agent", llmSessionImage(""))
 }
 
-// In the page, enter on a repository in :repos is a local LLM session:
+// In the page, picking a repository is a local LLM session:
 // `onctl agent` can't run there.
 func TestReposEnterInPageStartsASession(t *testing.T) {
 	var got string
@@ -200,9 +200,6 @@ func TestReposEnterInPageStartsASession(t *testing.T) {
 	m := listed(t, tuiFixture(), 140, 40)
 	m.repos = []ghRepo{{FullName: "o/one"}, {FullName: "o/two"}}
 	m.push(page{kind: pageTable, view: reposView})
-	for _, key := range []string{"enter", "a"} {
-		got = ""
-		_, _ = press(t, m, key)
-		assert.Equal(t, "o/one", got, key)
-	}
+	_, _ = press(t, m, "enter")
+	assert.Equal(t, "o/one", got)
 }

@@ -3,6 +3,8 @@ package cloud
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -107,6 +109,12 @@ func (f *fakeACRunner) Run(args ...string) ([]byte, error) {
 				return []byte("[]"), nil
 			}
 			return nil, errors.New("not found")
+		case "ls":
+			var list []map[string]any
+			for name := range f.images {
+				list = append(list, map[string]any{"configuration": map[string]any{"name": name, "creationDate": "2026-04-16T23:53:24Z"}})
+			}
+			return json.Marshal(list)
 		case "pull":
 			if f.images == nil {
 				f.images = map[string]bool{}
@@ -517,4 +525,88 @@ func TestAC_ParseContainers_StatusObject(t *testing.T) {
 		assert.Equal(t, "stopped", list[1].Status)
 		assert.Equal(t, "", list[1].ip())
 	}
+}
+
+// onctl images -p ac, and Settings' image pick, list what is pulled on this
+// Mac: under configuration.name, or reference as container 0.x had it.
+func TestAC_ListImages(t *testing.T) {
+	f := &fakeACRunner{images: map[string]bool{"ghcr.io/me/agent:1": true}}
+	images, err := newTestAC(t, f).ListImages()
+	require.NoError(t, err)
+	require.Len(t, images, 1)
+	assert.Equal(t, "ghcr.io/me/agent:1", images[0].Name)
+	assert.Equal(t, "pulled on this Mac, built 2026-04-16", images[0].Description)
+
+	old := ProviderAC{CLI: acOutput(`[{"reference":"docker.io/library/alpine:3.20"}]`)}
+	images, err = old.ListImages()
+	require.NoError(t, err)
+	require.Len(t, images, 1)
+	assert.Equal(t, "docker.io/library/alpine:3.20", images[0].Name)
+
+	_, err = ProviderAC{CLI: acOutput("not json")}.ListImages()
+	assert.ErrorContains(t, err, "container CLI")
+}
+
+// acOutput is a container CLI that prints the same thing whatever it's asked.
+type acOutput string
+
+func (o acOutput) Run(...string) ([]byte, error) { return []byte(o), nil }
+func (o acOutput) Stream(...string) error        { return nil }
+
+// A sandbox's status reaches the Board without ssh only if `container`
+// publishes its status socket on this Mac: Deploy must ask for it, at the
+// path DialStatus dials, and a sandbox whose socket path can't be a Unix
+// socket must still be made -- it is asked over ssh instead.
+func TestAC_StatusSocket(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "acs") // short: a Unix socket path
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	f := &fakeACRunner{ipAfterLists: 1}
+	p := newTestAC(t, f)
+	p.Config.SocketDir = filepath.Join(dir, "ac")
+	// A socket a `container` that went down left at the path, which
+	// `container run` would refuse to publish over.
+	sock := filepath.Join(dir, "ac", "sb1.sock")
+	require.NoError(t, os.MkdirAll(filepath.Dir(sock), 0o700))
+	stale, err := net.Listen("unix", sock)
+	require.NoError(t, err)
+	stale.(*net.UnixListener).SetUnlinkOnClose(false)
+	require.NoError(t, stale.Close())
+	_, err = p.Deploy(Vm{Name: "sb1"})
+	require.NoError(t, err)
+	_, err = os.Lstat(sock)
+	assert.True(t, os.IsNotExist(err), "the stale socket is out of container's way")
+	args := f.callsTo("run")[0]
+	assert.Equal(t, sock+":"+ACStatusSocket, argAfter(args, "--publish-socket"))
+	assert.Equal(t, []string{"-c", acBootstrap}, args[len(args)-2:], "sh's arguments still come last")
+	assert.Contains(t, acBootstrap, "mkdir -p "+filepath.Dir(ACStatusSocket), "the box listens only where its directory is")
+
+	// What `container` does with the path: something answers on it.
+	l, err := net.Listen("unix", sock)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		if c, err := l.Accept(); err == nil {
+			_, _ = c.Write([]byte("status=done\n"))
+			_ = c.Close()
+		}
+	}()
+	conn, err := p.DialStatus(t.Context(), "sb1")
+	require.NoError(t, err)
+	said, _ := io.ReadAll(conn)
+	assert.Equal(t, "status=done\n", string(said))
+
+	_, err = p.DialStatus(t.Context(), "made-before-sockets")
+	assert.Error(t, err, "a sandbox without the socket has nothing to dial")
+
+	long := strings.Repeat("n", 100)
+	_, err = p.Deploy(Vm{Name: long})
+	require.NoError(t, err)
+	runs := f.callsTo("run")
+	assert.NotContains(t, runs[len(runs)-1], "--publish-socket", "no room for the path in a Unix socket")
+
+	p.Config.SocketDir = ""
+	_, err = p.DialStatus(t.Context(), "sb1")
+	assert.ErrorContains(t, err, "no status socket")
 }

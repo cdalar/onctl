@@ -35,6 +35,9 @@ type Polled struct {
 	// boxes the CLI never touched.
 	Ours    func(name string) (repo string, ok bool)
 	Connect Connect
+	// Streams, when set, is where a running box's status comes from
+	// while it has a stream there; the others are asked over ssh.
+	Streams *Streams
 }
 
 func (p *Polled) List(ctx context.Context) ([]run.Run, error) {
@@ -43,31 +46,41 @@ func (p *Polled) List(ctx context.Context) ([]run.Run, error) {
 		return nil, err
 	}
 	var names []string
-	var down []run.Run
+	var known []run.Run // from a stream, or paused or dead: not asked
 	repos := map[string]string{}
 	for _, b := range boxes {
 		repo, ok := p.Ours(b.Name)
 		switch {
 		case !ok:
 		case b.State == "running":
-			names = append(names, b.Name)
 			repos[b.Name] = repo
+			if p.Streams != nil {
+				if raw, ok := p.Streams.Latest(b.Name); ok {
+					if r, ok := run.ParseStatus(b.Name, raw); ok {
+						if !run.IsPRURL(r.PR, repo) {
+							r.PR = ""
+						}
+						known = append(known, r)
+					}
+					continue
+				}
+			}
+			names = append(names, b.Name)
 		case b.State == run.Paused || b.State == run.Dead:
 			// Its run can be continued: listed, and left as it is.
-			down = append(down, run.Run{Box: b.Name, Repo: repo, Status: b.State})
+			known = append(known, run.Run{Box: b.Name, Repo: repo, Status: b.State})
 		}
 	}
-	runs := append(pollAll(ctx, p.Connect, names, func(name string) run.Run { return run.Run{Box: name, Repo: repos[name]} }), down...)
+	runs := append(pollAll(ctx, p.Connect, names, func(name string) run.Run { return run.Run{Box: name, Repo: repos[name]} }), known...)
 	sortRuns(runs)
 	return runs, nil
 }
 
 // Server finds runs on a boxes server: its boxes labelled with a run
-// (run.LabelRun), what they say from their labels, and the status an
-// unattended run's box reports (its run_status) -- so a paused box's run
-// is there too, and nothing is connected to. A running box that reports
-// nothing (an attended run, in herdr) is asked over ssh, if Connect is
-// set: that's how its agent's status (working, blocked, done) is known.
+// (run.LabelRun), and what they say from their labels. A running box is
+// asked over ssh, if Connect is set: that's how its agent's status
+// (working, blocked, done) is known. One that isn't running is listed
+// with its state, and nothing is connected to.
 type Server struct {
 	Client  *boxesapi.Client
 	Connect Connect
@@ -86,19 +99,12 @@ func (s *Server) List(ctx context.Context) ([]run.Run, error) {
 			continue
 		}
 		r := fromLabels(vm)
-		st, err := run.ParseReportedStatus(vm.RunStatus)
-		switch {
-		case err != nil:
-			r.Err = "its reported status: " + err.Error()
-		case st != nil:
-			withReported(&r, st)
-		case vm.State == "running" && s.Connect != nil:
+		if vm.State == "running" && s.Connect != nil {
 			labelled[vm.Name] = r
 			ask = append(ask, vm.Name)
 			continue
-		default:
-			r.Status = vm.State
 		}
+		r.Status = vm.State
 		runs = append(runs, r)
 	}
 	asked := pollAll(ctx, s.Connect, ask, func(name string) run.Run { return labelled[name] })
@@ -132,20 +138,11 @@ func fromLabels(vm boxesapi.VM) run.Run {
 	return r
 }
 
-// withReported fills r in from what its box reported.
-func withReported(r *run.Run, st *run.ReportedStatus) {
-	r.Status, r.Err = st.Status, st.Error
-	if st.Branch != "" {
-		r.Branch = st.Branch
-	}
-	if run.IsPRURL(st.PRURL, r.Repo) {
-		r.PR = st.PRURL
-	}
-}
-
 // pollAll asks the boxes named over ssh, at once, for their runs. A box
 // that can't be reached isn't listed; one that can but fails is listed
-// with its error, on top of what unasked says about it.
+// with its error, and one that answers with no project on it as a run
+// whose agent never started (its making was cut off before the clone),
+// both on top of what unasked says about it.
 func pollAll(ctx context.Context, connect Connect, names []string, unasked func(name string) run.Run) []run.Run {
 	var (
 		mu  sync.Mutex
@@ -162,12 +159,13 @@ func pollAll(ctx context.Context, connect Connect, names []string, unasked func(
 			}
 			raw, err := b.Output(ctx, run.StatusScript())
 			r, ok := run.ParseStatus(name, string(raw))
-			if err != nil {
-				r, ok = unasked(name), true
+			switch {
+			case err != nil:
+				r = unasked(name)
 				r.Err = lastLine(err.Error())
-			}
-			if !ok {
-				return
+			case !ok:
+				r = unasked(name)
+				r.Status = run.NotStarted
 			}
 			if !run.IsPRURL(r.PR, unasked(name).Repo) {
 				r.PR = ""

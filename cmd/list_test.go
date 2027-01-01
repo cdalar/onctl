@@ -40,7 +40,7 @@ func TestListCmd_FlagDefaults(t *testing.T) {
 // ListPaused) renders through TabWriter without error — the separate PAUSED table.
 func TestListCmd_PausedRowRenders(t *testing.T) {
 	paused := cloud.VmList{List: []cloud.Vm{{
-		Provider:  "hetzner",
+		Provider:  "boxes",
 		ID:        "392931438",
 		Name:      "api",
 		Location:  "fsn1",
@@ -54,19 +54,19 @@ func TestListCmd_PausedRowRenders(t *testing.T) {
 	assert.NotPanics(t, func() { TabWriter(paused, tmpl) })
 }
 
-// TestListVMs_SnapshotHiddenWhileServerExists: mid pause/resume Hetzner has
-// both the server and its snapshot, so List and ListPaused both return the
-// name; the server is the current record and must be the only row. A
-// server powered off ("off", Hetzner's word for it) is paused too.
+// TestListVMs_SnapshotHiddenWhileServerExists: when List and ListPaused
+// both return a name, the one in List is the current record and must be
+// the only row. A VM List reports with the provider's paused status is
+// paused too.
 func TestListVMs_SnapshotHiddenWhileServerExists(t *testing.T) {
 	p := &tuiFakeProvider{
-		vms:    []cloud.Vm{{Name: "api", Status: "initializing"}, {Name: "db", Status: "off"}},
+		vms:    []cloud.Vm{{Name: "api", Status: "initializing"}, {Name: "db", Status: "paused"}},
 		paused: []cloud.Vm{{Name: "api", Status: "paused"}, {Name: "web", Status: "paused"}},
 	}
-	running, paused, err := box.Wrap("hetzner", p).List()
+	running, paused, err := box.Wrap("boxes", p).List()
 	assert.NoError(t, err)
 	assert.Equal(t, []cloud.Vm{{Name: "api", Status: "initializing"}}, running.List)
-	assert.Equal(t, []cloud.Vm{{Name: "db", Status: "off"}, {Name: "web", Status: "paused"}}, paused.List)
+	assert.Equal(t, []cloud.Vm{{Name: "db", Status: "paused"}, {Name: "web", Status: "paused"}}, paused.List)
 }
 
 // TestListCmd_ProviderErrorIsTheResult: a provider that can't list (the

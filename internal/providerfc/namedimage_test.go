@@ -74,16 +74,3 @@ func TestResolveNamedImage_LeavesNothingOnFailure(t *testing.T) {
 		})
 	}
 }
-
-// Half a gigabyte takes a while: it has to say so, but not a line per read.
-func TestDownloadProgress(t *testing.T) {
-	var out bytes.Buffer
-	p := &downloadProgress{r: strings.NewReader(strings.Repeat("x", 1000)), out: &out, name: "alpine", total: 1000}
-	for buf := make([]byte, 10); ; {
-		if _, err := p.Read(buf); err != nil {
-			break
-		}
-	}
-	assert.Equal(t, 6, strings.Count(out.String(), "\n"), out.String())
-	assert.Contains(t, out.String(), "100%")
-}

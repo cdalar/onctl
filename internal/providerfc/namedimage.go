@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/cdalar/onctl/internal/ui"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -66,7 +67,7 @@ func downloadImage(ctx context.Context, name string, img CatalogImage, dst strin
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s", res.Status)
 	}
-	zr, err := zstd.NewReader(&downloadProgress{r: res.Body, out: os.Stderr, name: name, total: res.ContentLength})
+	zr, err := zstd.NewReader(ui.NewDownload(res.Body, name, res.ContentLength))
 	if err != nil {
 		return err
 	}
@@ -89,25 +90,4 @@ func downloadImage(ctx context.Context, name string, img CatalogImage, dst strin
 		return err
 	}
 	return os.Rename(tmp, dst)
-}
-
-// downloadProgress reports a download's start and every fifth of it, a
-// line each: `onctl create`'s spinner is running on the line below.
-type downloadProgress struct {
-	r           io.Reader
-	out         io.Writer
-	name        string
-	total, read int64
-	next        int64 // the percentage to report next
-}
-
-func (p *downloadProgress) Read(b []byte) (int, error) {
-	n, err := p.r.Read(b)
-	p.read += int64(n)
-	if p.total > 0 && p.read*100/p.total >= p.next {
-		pct := p.read * 100 / p.total
-		_, _ = fmt.Fprintf(p.out, "\r\033[KDownloading %s (%s): %d%%\n", p.name, formatMiB(p.total), pct)
-		p.next = pct - pct%20 + 20
-	}
-	return n, err
 }

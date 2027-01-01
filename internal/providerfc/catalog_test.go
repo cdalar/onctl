@@ -64,11 +64,6 @@ func TestCatalogListerFailsLoudly(t *testing.T) {
 	assert.Contains(t, err.Error(), "catalog/gone.json")
 }
 
-func TestFormatMiB(t *testing.T) {
-	assert.Equal(t, "4.0 GiB", formatMiB(4<<30))
-	assert.Equal(t, "512 MiB", formatMiB(512<<20))
-}
-
 // TestCatalogListerImage: an offline bundle is checked against this
 // checksum, and must not be made with an image that was withdrawn.
 func TestCatalogListerImage(t *testing.T) {

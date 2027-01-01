@@ -97,7 +97,7 @@ Parts of them are built. This document starts from what exists.
   - Firecracker and Cloud Hypervisor (plus `CLOUDHV.fd`) from GitHub
   - a kernel and rootfs from AWS S3 (Firecracker CI)
   - onctl via `get.sh`
-  - An air-gapped RHEL 9 variant exists (`firecracker-host-setup-rhel9-airgapped.sh`, with a `BUNDLE_DIR` and an internal dnf repository). For Debian/Ubuntu there is `onctl offline-bundle` (see wave 3).
+  - An air-gapped RHEL 9 variant exists (`firecracker-host-setup-rhel9-airgapped.sh`, with a `BUNDLE_DIR` and an internal dnf repository). For Debian/Ubuntu there is `onctl host bundle` and `onctl host install` (see wave 3).
 - **The control plane's on-prem kit** downloads, on the host:
   - packages from apt
   - Firecracker from GitHub
@@ -201,7 +201,7 @@ Tested end to end on 2026-12-12 against a local Azure DevOps Server 20.0 (onctl-
 
 **Wave 2: agent and LLM, done**
 
-Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) and the local Azure DevOps Server. `onctl -p fc claude --egress proxy --agent opencode --llm-base-url http://<host>:8080 --repo <azure devops url> --task "..."` ended in a pull request, and so did the same run with Claude Code. vLLM itself has not been tried.
+Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) and the local Azure DevOps Server. `onctl -p fc claude --egress proxy --agent opencode --llm-base-url http://<host>:8080 --repo <azure devops url> --task "..."` ended in a pull request, and so did the same run with Claude Code. vLLM was tried on 2026-12-23 (see wave 4).
 
 - **Agents:** `--agent claude-code|opencode`. OpenCode is pinned to 2.5.1 and needs `--llm-base-url`.
 - **LLM:** `--llm-base-url` takes the server's URL as the box reaches it. `--llm-model` is needed only when the server has several models. The context window comes from vLLM's `max_model_len` or llama-server's `/props`, and is 32768 when neither says.
@@ -216,7 +216,7 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 **Wave 3: air gap and egress**
 
 - **Egress:** `--egress proxy` already reaches the LLM and the forge of a run (waves 1 and 2). A box's DNS servers: `fc.network.nameservers` in onctl.yaml, written into its `/etc/resolv.conf`. Under `--egress proxy` a box needs none (the proxy resolves names, and DNS from the box is dropped); a box without it, on the site's network, does.
-- **Offline bundle: done** (`onctl offline-bundle build` and `install`, x86_64 only, as the image catalog is). One tarball holds onctl, Firecracker 1.18.0, the egress proxy, the kernel, the images (`claude-agent` unless `--image` says otherwise), OpenCode and the harness repository.
+- **Offline bundle: done** (`onctl host bundle` and `onctl host install`, x86_64 only, as the image catalog is). One tarball holds onctl, Firecracker 1.18.0, the egress proxy, the kernel, the images (`claude-agent` unless `--image` says otherwise), OpenCode and the harness repository.
   - Tested end to end on 2026-12-13: a Debian 13 host without a network was set up from the bundle in 4 seconds and booted a box. Given only the lab's LLM and Azure DevOps Server, it then took an OpenCode `--task` to a pull request.
   - **Published** at `https://images.onctl.sh/offline/latest/onctl-offline-x86_64.tar`. boxctl-images' `offline-bundle.yml` makes it again when an image or the kernel changes, and first installs it on a fresh Ubuntu machine and boots a box from it.
   - RHEL has not been tried.
@@ -227,7 +227,7 @@ Tested end to end on 2026-12-12 on a real fc host, against llama-server (gemma) 
 - **Audit log: done** (`audit.file`, `ONCTL_AUDIT_FILE`). A JSON-lines file on the host, recording who, repo/branch, box, commands and PR. Tested end to end on 2026-12-17: an OpenCode `--task` on a real fc host, under the proxy, on the local LLM and Azure DevOps Server. Format and limits: [agent.md](docs/agent.md#audit-log).
 - **Host reboots: done.** A box under `--egress proxy` gets its sandbox file back when it starts again: onctl keeps the box's rules in its directory, and its credentials there encrypted with `systemd-creds`. Tested on 2026-12-17: an Ubuntu 24.04 host without internet, set up from the published bundle, was rebooted, and its box reached the repository and the LLM again, and still nothing else. The agent's run doesn't survive the reboot.
 
-**Wave 4: demo, script and rehearsal done.** [DEMO.md](DEMO.md), with the example repository in [`demo-repo/`](demo-repo). Left: the same on vLLM with the pilot's model.
+**Wave 4: demo, script and rehearsal done.** [DEMO.md](DEMO.md), with the example repository in [`demo-repo/`](demo-repo). Done on vLLM with Gemma 4 31B on 2026-12-23. Left: a rehearsal on the pilot's own servers.
 
 **Wave 5: onctl.sh page.** As in the handoff.
 

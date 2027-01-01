@@ -12,7 +12,7 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 )
 
-// A local LLM session, what enter on :repos starts in the browser build
+// A local LLM session, what picking a repo (n on the Board) starts in the browser build
 // (browserrepos_js.go): a new box on boxes -- which run on aimax, next
 // to its llama-server -- with the repository cloned on a new branch and
 // Claude Code set up to talk to that llama-server instead of Anthropic's
@@ -55,12 +55,12 @@ func llmSessionScript(repo, branch, token string) string {
 
 // llmDetect finds the host's llama-server, at the box's default gateway,
 // and sets llm (its URL), model (the one it serves) and window (the
-// context a request gets: one slot's share of llama-server's).
+// context a request gets: /props' n_ctx, which is one slot's already).
 var llmDetect = fmt.Sprintf(`gw=$(ip route | awk '/^default/ {print $3; exit}')
 llm="http://$gw:%d"
 models=$(curl -fsS -m 10 "$llm/v1/models") || { echo "aimax's local LLM didn't answer at $llm" >&2; exit 3; }
 model=$(printf '%%s' "$models" | jq -r '.data[0].id')
-window=$(curl -fsS -m 10 "$llm/props" | jq -r '(.default_generation_settings.n_ctx / (.total_slots // 1)) | floor' 2>/dev/null) || window=
+window=$(curl -fsS -m 10 "$llm/props" | jq -r '.default_generation_settings.n_ctx | floor' 2>/dev/null) || window=
 case $window in ''|*[!0-9]*|0) window=32768 ;; esac
 `, llmPort)
 

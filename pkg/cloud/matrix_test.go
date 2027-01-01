@@ -12,7 +12,7 @@ import (
 // Callers look providers up by the ids box.Providers lists; a provider with
 // no row would leave them guessing, and a stray row would describe nothing.
 func TestMatrixHasOneRowPerProvider(t *testing.T) {
-	want := []string{"ac", "aws", "azure", "boxes", "ch", "fc", "gcp", "hetzner", "openshell", "ovh", "static"}
+	want := []string{"ac", "boxes", "ch", "fc"}
 	var got []string
 	for _, c := range Matrix() {
 		got = append(got, c.Provider)
@@ -31,21 +31,37 @@ func TestCapabilitiesOfUnknownProvider(t *testing.T) {
 // Enumerating one provider's row is how an embedder learns what it can do
 // without probing it.
 func TestCellsOfOneProvider(t *testing.T) {
-	c, err := CapabilitiesOf("hetzner")
+	c, err := CapabilitiesOf("fc")
 	require.NoError(t, err)
 	pause, ok := c.Cell("pause")
 	require.True(t, ok)
-	assert.Equal(t, PauseSnapshotDelete, pause.Value)
-	snap, ok := c.Cell("destroy-snapshot")
+	assert.Equal(t, PauseSnapshotMemory, pause.Value)
+	restart, ok := c.Cell("restart")
 	require.True(t, ok)
-	assert.Equal(t, true, snap.Value)
-	assert.Len(t, c.Cells(), 14)
+	assert.Equal(t, true, restart.Value)
+	assert.Len(t, c.Cells(), 15)
 }
 
 // Enumerating across providers answers "who can do X".
 func TestProvidersWithACapability(t *testing.T) {
-	assert.ElementsMatch(t, []string{"boxes", "openshell"}, ProvidersWith("dial", true))
+	assert.ElementsMatch(t, []string{"boxes"}, ProvidersWith("dial", true))
 	assert.ElementsMatch(t, []string{"ch", "fc"}, ProvidersWith("reports-dead", true))
+}
+
+// Callers ask the matrix which providers make their VMs on this machine,
+// and which OS it has to be, in place of naming fc, ch and ac: a provider
+// missing here is offered on a host that can't run it, and its idle
+// sessions are never paused.
+func TestLocalProvidersAndTheirHost(t *testing.T) {
+	assert.ElementsMatch(t, []string{"ch", "fc"}, ProvidersWith("host-os", "linux"))
+	assert.ElementsMatch(t, []string{"ac"}, ProvidersWith("host-os", "darwin"))
+	var local []string
+	for _, c := range Matrix() {
+		if c.Local() {
+			local = append(local, c.Provider)
+		}
+	}
+	assert.ElementsMatch(t, []string{"ac", "ch", "fc"}, local)
 }
 
 // The verdicts are the contract suite's whole judgment: a wrong declaration
@@ -54,7 +70,7 @@ func TestCompare(t *testing.T) {
 	proven := NamedCell{Name: "pause", Value: PauseStop, Proven: true}
 	unproven := NamedCell{Name: "pause", Value: PauseStop}
 
-	// hetzner declared as stopping when its fake shows a snapshot and delete
+	// a provider declared as stopping when its fake shows a snapshot and delete
 	assert.Equal(t, Disagree, Compare(proven, true, PauseSnapshotDelete))
 	assert.Equal(t, Agree, Compare(proven, true, PauseStop))
 	assert.Equal(t, Unbacked, Compare(proven, false, nil))

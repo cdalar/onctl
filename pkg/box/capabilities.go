@@ -35,6 +35,13 @@ func (c *Client) Images() ([]cloud.CloudImage, error) {
 	return nil, c.unsupported("listing images")
 }
 
+// ListsImages reports whether Images works on the provider id: it has an
+// ImageLister, or it is fc, whose images are the catalog Images reads.
+func ListsImages(id string) bool {
+	caps, err := cloud.CapabilitiesOf(id)
+	return id == "fc" || (err == nil && caps.ListImages.Value)
+}
+
 // Sizes is the VM sizes Create takes (Vm.Type) on this provider. fc, ch
 // and ac have none: their VMs are sized by vCPU and memory.
 func (c *Client) Sizes() ([]cloud.CloudSize, error) {
@@ -61,7 +68,7 @@ func (c *Client) Restart(name string, opts cloud.RestartOptions) (cloud.Vm, erro
 }
 
 // Tunneled reports whether this provider's VMs have no address of their
-// own (boxes, openshell): Dial goes through the provider, and a VM's IP
+// own (boxes): Dial goes through the provider, and a VM's IP
 // isn't something to show or connect to.
 func (c *Client) Tunneled() bool {
 	_, ok := c.p.(cloud.Dialer)

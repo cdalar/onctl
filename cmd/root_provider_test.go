@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"github.com/cdalar/onctl/internal/tools"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,24 +32,10 @@ func withViper(t *testing.T, key string, value any) {
 	t.Cleanup(func() { viper.Set(key, nil) })
 }
 
-// ovh has no CLI to auto-resolve the service name from, so both an unset
-// value and the untouched init-template placeholder must be rejected.
-func TestResolveOvhServiceName(t *testing.T) {
-	for _, bad := range []string{"", "<service-name>"} {
-		withViper(t, "ovh.serviceName", bad)
-		err := resolveOvhServiceName()
-		require.Error(t, err, "value %q must be rejected", bad)
-		assert.Contains(t, err.Error(), "--service-name")
-	}
-
-	withViper(t, "ovh.serviceName", "abc123")
-	assert.NoError(t, resolveOvhServiceName())
-}
-
 // Shell completion calls ensureProvider on every keystroke; an already-built
 // provider must be reused, never rebuilt (that would re-read config/creds).
 func TestEnsureProvider_KeepsExisting(t *testing.T) {
-	existing := &cloud.ProviderStatic{InventoryPath: "/nonexistent"}
+	existing := &cloud.ProviderFC{}
 	withProvider(t, existing)
 
 	ensureProvider()
@@ -63,7 +48,7 @@ func TestEnsureProvider_KeepsExisting(t *testing.T) {
 func TestEnsureProvider_HonorsProviderFlag(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("ONCTL_CLOUD", "static")
+	t.Setenv("ONCTL_CLOUD", "fc")
 	t.Chdir(t.TempDir())
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".onctl"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".onctl", "onctl.yaml"), []byte("ac:\n"), 0o644))
@@ -79,7 +64,7 @@ func TestEnsureProvider_HonorsProviderFlag(t *testing.T) {
 	assert.True(t, ok, "got %T, want the -p provider, not ONCTL_CLOUD's", provider)
 }
 
-// The local providers (fc, ch, static) need no credentials, so their
+// The local providers (fc, ch, ac) need no credentials, so their
 // construction can be checked without network access.
 func TestInitProvider_LocalProviders(t *testing.T) {
 	withViper(t, "fc.binPath", "/opt/bin/firecracker")
@@ -121,16 +106,6 @@ func TestInitProvider_LocalProviders(t *testing.T) {
 		assert.NotNil(t, ac.CLI)
 	})
 
-	t.Run("static", func(t *testing.T) {
-		withProvider(t, nil)
-		initProvider("static")
-		st, ok := provider.(*cloud.ProviderStatic)
-		require.True(t, ok, "got %T", provider)
-		want, err := tools.OnctlSSHConfigPath()
-		require.NoError(t, err)
-		assert.Equal(t, want, st.InventoryPath)
-	})
-
 	t.Run("unknown leaves provider unset", func(t *testing.T) {
 		withProvider(t, nil)
 		initProvider("nope")
@@ -156,17 +131,12 @@ func TestFindSingleFile_EmbeddedFallback(t *testing.T) {
 }
 
 // A provider picked in the tui must stick for the commands that follow
-// (onctl ls, ssh, ...), not only the next tui: before, ls went back to
-// guessing from credentials (hetzner here, from HCLOUD_TOKEN) and showed
-// another cloud's VMs. -p and ONCTL_CLOUD still win.
+// (onctl ls, ssh, ...), not only the next tui. -p and ONCTL_CLOUD still
+// win.
 func TestSavedProviderIsTheDefault(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Chdir(t.TempDir())
-	for _, k := range []string{"AWS_ACCESS_KEY_ID", "AWS_PROFILE", "AZURE_CLIENT_ID", "GOOGLE_CREDENTIALS", "OVH_APPLICATION_KEY"} {
-		t.Setenv(k, "")
-	}
-	t.Setenv("HCLOUD_TOKEN", "guess-me")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".onctl"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".onctl", "onctl.yaml"), []byte("ac:\n"), 0o644))
 	saveTUIProvider("ac")
@@ -180,20 +150,45 @@ func TestSavedProviderIsTheDefault(t *testing.T) {
 		require.NoError(t, rootCmd.PersistentPreRunE(listCmd, nil))
 		return cloudProvider
 	}
-	t.Run("saved pick beats the credentials guess", func(t *testing.T) {
+	t.Run("the saved pick is used", func(t *testing.T) {
 		assert.Equal(t, "ac", run(t, "", ""))
 	})
 	t.Run("ONCTL_CLOUD wins over the saved pick", func(t *testing.T) {
-		assert.Equal(t, "static", run(t, "", "static"))
+		assert.Equal(t, "fc", run(t, "", "fc"))
 	})
 	t.Run("-p wins over the saved pick", func(t *testing.T) {
-		assert.Equal(t, "static", run(t, "static", ""))
+		assert.Equal(t, "fc", run(t, "fc", ""))
 	})
 	t.Run("shell completion uses it too", func(t *testing.T) {
 		t.Setenv("ONCTL_CLOUD", "")
 		providerFlag = ""
 		withProvider(t, nil)
 		ensureProvider()
+		assert.Equal(t, "ac", cloudProvider)
+	})
+}
+
+// onctl agent used to reach for the boxes service (boxctl.io) whenever
+// neither -p nor ONCTL_CLOUD named a provider, so a bare `onctl agent`
+// made a hosted box on a machine whose owner never chose that service.
+// It must pick its provider the way every other command does: -p,
+// ONCTL_CLOUD, then the tui's saved pick -- and never boxes on its own.
+func TestAgentHasNoProviderOfItsOwn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(t.TempDir())
+	t.Setenv("ONCTL_CLOUD", "")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".onctl"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".onctl", "onctl.yaml"), []byte("ac:\n"), 0o644))
+	origFlag, origCloud := providerFlag, cloudProvider
+	t.Cleanup(func() { providerFlag, cloudProvider = origFlag, origCloud })
+
+	saveTUIProvider("ac")
+	t.Run("agent takes the tui's saved pick, not boxes", func(t *testing.T) {
+		t.Setenv("ONCTL_CLOUD", "")
+		providerFlag = ""
+		withProvider(t, nil)
+		require.NoError(t, rootCmd.PersistentPreRunE(claudeCmd, nil))
 		assert.Equal(t, "ac", cloudProvider)
 	})
 }
