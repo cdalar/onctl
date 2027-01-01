@@ -125,8 +125,7 @@ onctl board restart 3 --size 2vcpu-4096mb --image claude-agent-go
 and `--image` each default to what Settings has. The agent, LLM and model
 are written into the task (`agent`, `llm`, `model` in `board.json`) and stay
 its own when it is continued, whatever Settings say by then. The box it was
-on stays, with what its agent did there, until you delete it (`onctl
-destroy`).
+on is deleted first, with whatever on it isn't pushed.
 
 All of the project's repositories are cloned side by side on the project's own
 box, `claude-shop-project`, on the same new branch. The same command comes back
