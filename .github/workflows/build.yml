@@ -113,6 +113,7 @@ jobs:
         if: ${{ !inputs.skipTests }}
         shell: bash
         run: |
+          set +e +o pipefail
           go test -v -count=1 -race -shuffle=on -coverprofile=coverage.txt ./... 2>&1 | tee /tmp/gotest.txt; rc=${PIPESTATUS[0]}
           grep -E '^(--- FAIL|FAIL|panic|-test.shuffle)|_test.go:[0-9]+:' /tmp/gotest.txt | head -40 | while IFS= read -r l; do echo "::error::$l"; done
           exit $rc
