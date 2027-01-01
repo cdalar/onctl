@@ -808,6 +808,12 @@ func TestRestartingTask(t *testing.T) {
 		"todo as when it was added, its harness kept")
 	assert.Equal(t, openNewBox, howToOpen(task.Box, nil, false))
 
+	_, err = restartingTask(1, restartPick{agent: agentOpenCode, llm: "http://llm:8080/v1", harness: " pr-only ", harnessSet: true})
+	require.NoError(t, err)
+	assert.Equal(t, "pr-only", loadTasks(t, path)[0].Harness, "picked at the restart")
+	_, err = restartingTask(1, restartPick{agent: agentOpenCode, llm: "http://llm:8080/v1", harnessSet: true})
+	require.NoError(t, err)
+	assert.Empty(t, loadTasks(t, path)[0].Harness, "emptied: Settings' again")
 	_, err = restartingTask(1, restartPick{agent: agentOpenCode, llm: "Anthropic"})
 	assert.ErrorContains(t, err, "needs an LLM server")
 	_, err = restartingTask(1, restartPick{agent: "gpt"})
@@ -915,16 +921,24 @@ func TestRestartFlags(t *testing.T) {
 		t.Helper()
 		c := &cobra.Command{}
 		c.Flags().AddFlagSet(boardRestartCmd.LocalFlags())
-		t.Cleanup(func() {
-			boardAgent, boardLLM, boardModel, boardSize, boardImage = "", "", "", "", ""
+		// The flags are the command's own: one call's must not count as
+		// given in the next.
+		reset := func() {
+			boardAgent, boardLLM, boardModel, boardSize, boardImage, boardHarness = "", "", "", "", "", ""
 			boardRestartCmd.LocalFlags().VisitAll(func(f *pflag.Flag) { f.Changed = false })
-		})
+		}
+		reset()
+		t.Cleanup(reset)
 		require.NoError(t, c.Flags().Parse(args))
 		return restartFlags(c)
 	}
 	assert.Equal(t, restartPick{agent: agentOpenCode, llm: "http://llm:8080/v1", model: "gemma"}, set(), "Settings'")
 	assert.Equal(t, restartPick{agent: agentClaude, llm: "anthropic", size: "large"},
 		set("--agent", agentClaude, "--llm", "anthropic", "--size", "large"), "gemma is the local server's, not Anthropic's")
+	pick := set("--harness", "pr-merge")
+	assert.True(t, pick.harnessSet)
+	assert.Equal(t, "pr-merge", pick.harness)
+	assert.False(t, set().harnessSet, "left out, the task keeps its harness")
 }
 
 func TestTUIBoardEmptyKeys(t *testing.T) {
