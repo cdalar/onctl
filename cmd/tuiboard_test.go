@@ -1824,8 +1824,10 @@ func TestTUIBoardStopDeletesBoxKeepsTask(t *testing.T) {
 
 	m.top().selected = "1"
 	m, _ = press(t, m, "s")
-	assert.Contains(t, m.flash, "has no box to stop")
-	assert.Nil(t, m.dialog)
+	require.NotNil(t, m.dialog)
+	assert.True(t, m.dialog.alert, "said, not asked")
+	assert.Contains(t, m.View(), "has no box to stop")
+	m = ack(t, m)
 
 	m.top().selected = "2"
 	m, _ = press(t, m, "s")
