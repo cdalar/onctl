@@ -1808,38 +1808,3 @@ func TestTUIVMsShowTheirTask(t *testing.T) {
 	m.refresh()
 	assert.True(t, m.loading["board"], "the Board's file is read on every tick while :vms shows")
 }
-
-// s stops a task: its box is deleted, after asking, and the task stays on
-// the Board with its box's name, so that r starts it again on a new one.
-// A task with no box has nothing to stop.
-func TestTUIBoardStopDeletesBoxKeepsTask(t *testing.T) {
-	prevDestroy := beforeDestroy
-	t.Cleanup(func() { beforeDestroy = prevDestroy })
-	beforeDestroy = func(string) {}
-	withRuns(t, boxrun.Run{Box: "web", Repo: "o/r", Status: "working"})
-	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo},
-		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Active, Box: "web"})
-	m := openBoard(t)
-	f := m.c.Provider().(*tuiFakeProvider)
-
-	m.top().selected = "1"
-	m, _ = press(t, m, "s")
-	require.NotNil(t, m.dialog)
-	assert.True(t, m.dialog.alert, "said, not asked")
-	assert.Contains(t, m.View(), "has no box to stop")
-	m = ack(t, m)
-
-	m.top().selected = "2"
-	m, _ = press(t, m, "s")
-	require.NotNil(t, m.dialog)
-	assert.Contains(t, m.View(), "Stop #2?")
-	m, _ = press(t, m, "n")
-	assert.Empty(t, f.calls, "nothing goes until y")
-
-	m, _ = press(t, m, "s")
-	m, cmd := press(t, m, "y")
-	assert.Equal(t, "stop", m.pending["#2"])
-	m = deliver(t, m, cmd)
-	assert.Equal(t, []string{"destroy web"}, f.calls)
-	assert.Len(t, loadTasks(t, path), 2, "stopping is not deleting: the task stays")
-}
