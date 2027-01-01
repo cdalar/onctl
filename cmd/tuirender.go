@@ -481,6 +481,9 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 				cells[i], coloured[i] = st.Render(cells[i]), true
 			}
 		}
+		if row.picture != "" {
+			cells[len(cells)-1] = paintPicture(cells[len(cells)-1], row.picture)
+		}
 		if row.dim {
 			for i := range cells {
 				if !coloured[i] {

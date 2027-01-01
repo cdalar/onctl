@@ -155,6 +155,12 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   given no more memory than the machine has, and 20 GiB of disk is free.
   vCPUs are shared, so they don't limit it. Only the selected provider's
   boxes are counted.
+
+  In the pictures a circle is a box: `●` taken, `○` free, `✘` free memory a
+  new box can't have yet. The gauges show how much is used: green, yellow
+  from 70%, red from 90%.
+
+  ![The Capacity view](/img/tui/capacity.png)
 - `:board` is the tasks in `~/.onctl/board.json`, one row each, in the
   file's order, and nothing else (`onctl board` is the same file on the
   command line). A task is a repository and what to do there; STATE is the
