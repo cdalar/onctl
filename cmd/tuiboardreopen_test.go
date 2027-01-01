@@ -34,7 +34,7 @@ func TestTUIBoardReopensADoneTask(t *testing.T) {
 		m = deliver(t, next.(tuiModel), cmd)
 	}
 
-	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
 	m = deliver(t, next.(tuiModel), cmd)
 	assert.Contains(t, m.flash, "#1 is active again, web stays")
 	poll()
