@@ -135,10 +135,10 @@ func TestTUIBoardShowsTheFile(t *testing.T) {
 
 	assert.Equal(t, "1 2 3 4", keys(m.rows()))
 	rows := m.rows()
-	assert.Equal(t, []string{"1", "fix the bug", "o/r", "○ todo", "-", "-", "-", "pr-only"}, rows[0].cells, "the task's first line")
+	assert.Equal(t, []string{"1", "fix the bug", "o/r", "○ todo", "-", "-", "pr-only"}, rows[0].cells, "the task's first line")
 	// STATE is the task's and AGENT its agent's: an agent that waits for
 	// you says nothing of whether the task is done.
-	assert.Equal(t, []string{"2", "bump Go", "o/r", "◐ active", "▲ asking you", "r-bump", "#5", "pr-only"}, rows[1].cells)
+	assert.Equal(t, []string{"2", "bump Go", "o/r", "◐ active", "▲ asking you", "#5", "pr-only"}, rows[1].cells, "no BOX: d describes the task's box")
 	assert.Equal(t, []string{"◐ active", "✘ box gone"}, rows[2].cells[3:5])
 	assert.Equal(t, []string{"✔ done", "-"}, rows[3].cells[3:5], "a done task's agent isn't the Board's business")
 	assert.NotContains(t, m.View(), "NEEDS YOU", "no groups")
@@ -408,7 +408,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 	task := loadTasks(t, path)[0]
 	assert.Equal(t, board.Active, task.State)
 	assert.True(t, strings.HasPrefix(task.Box, "r-"), task.Box)
-	assert.Equal(t, task.Box, m.rows()[0].cells[5], "on the row at once")
+	assert.Equal(t, task.Box, m.boardTask("1").Box, "on the Board at once")
 	assert.Contains(t, boxrun.ReadRegistry(), task.Box, "remembered as o/r's, so the poll finds it")
 
 	// It never got made: todo again, and why is said.
@@ -501,7 +501,7 @@ func TestTUIBoardRecordsPR(t *testing.T) {
 	next, more := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "r-t", PR: "https://github.com/o/r/pull/9"}}})
 	m = deliver(t, next.(tuiModel), more)
 	assert.Equal(t, "https://github.com/o/r/pull/9", loadTasks(t, path)[0].PR)
-	assert.Equal(t, "#9", m.rows()[0].cells[6])
+	assert.Equal(t, "#9", m.rows()[0].cells[5])
 }
 
 // A task's row is headed by what its agent's session is about, once the
@@ -780,7 +780,7 @@ func TestTUIBoardRestart(t *testing.T) {
 	assert.Empty(t, task.Session)
 	assert.Equal(t, "fix the flaky test", task.Task, "the same task, as the first message again")
 	assert.Equal(t, []string{agentClaude, board.Anthropic, "opus"}, []string{task.Agent, task.LLM, task.Model})
-	assert.Equal(t, task.Box, m.rows()[0].cells[5], "on the row at once")
+	assert.Equal(t, task.Box, m.boardTask("1").Box, "on the Board at once")
 	assert.Equal(t, agentOpenCode, currentAgent(), "Settings are as they were: the pick is the task's")
 
 	// A task with no box has nothing to start again from.
@@ -1117,7 +1117,7 @@ func TestBoardHarnessColumnOnlyWhenTasksDiffer(t *testing.T) {
 	assert.NotContains(t, v, "HARNESS", "every task works under pr-only: the column says nothing")
 	assert.NotContains(t, v, "pr-only")
 	assert.Contains(t, v, "#5", "the columns before it stay")
-	assert.Equal(t, "pr-only", m.rows()[0].cells[7], "the row keeps what the agent works under")
+	assert.Equal(t, "pr-only", m.rows()[0].cells[6], "the row keeps what the agent works under")
 
 	m.tasks[0].Harness = "pr-merge"
 	v = m.View()
@@ -1153,7 +1153,7 @@ func TestBoardRulesKey(t *testing.T) {
 	m = deliver(t, m, cmd)
 	assert.Equal(t, boardView, m.top().view, "typed: back on the Board")
 	assert.Equal(t, "merge", loadTasks(t, path)[0].Harness)
-	assert.Equal(t, "merge", m.rows()[0].cells[7], "the Board says which harness a task has")
+	assert.Equal(t, "merge", m.rows()[0].cells[6], "the Board says which harness a task has")
 }
 
 // A pull request's number is read from GitHub's URLs and Azure DevOps'.
@@ -1689,10 +1689,10 @@ func TestTUIBoardFollowsPR(t *testing.T) {
 	assert.Equal(t, board.Active, tasks[4].State, "its merged pull request is of an earlier branch")
 	assert.Equal(t, "https://github.com/o/r/pull/9", tasks[4].PR)
 	assert.Equal(t, "✔ done", m.rows()[0].cells[3], "and the Board shows it without waiting for the next tick")
-	assert.Equal(t, "✔ #9", m.rows()[0].cells[6], "a merged pull request is told apart")
-	assert.Equal(t, "pr-merged", m.rows()[0].colours[6])
-	assert.Equal(t, "○ #12", m.rows()[2].cells[6], "from one still open")
-	assert.Equal(t, "-", m.rows()[3].cells[6])
+	assert.Equal(t, "✔ #9", m.rows()[0].cells[5], "a merged pull request is told apart")
+	assert.Equal(t, "pr-merged", m.rows()[0].colours[5])
+	assert.Equal(t, "○ #12", m.rows()[2].cells[5], "from one still open")
+	assert.Equal(t, "-", m.rows()[3].cells[5])
 }
 
 // A task is done when its agent says so and has ended its turn: no forge
@@ -1758,7 +1758,7 @@ func TestTUIBoardFollowsPRWithNoBox(t *testing.T) {
 	assert.Equal(t, board.PRClosed, tasks[1].PRState)
 	assert.Equal(t, board.Done, tasks[1].State)
 	assert.True(t, tasks[0].Done.Equal(done), "done since when it was")
-	assert.Equal(t, "✘ #2", m.rows()[1].cells[6])
+	assert.Equal(t, "✘ #2", m.rows()[1].cells[5])
 }
 
 // :vms says which task of the Board a VM is for, so a box is told from

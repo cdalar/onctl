@@ -106,7 +106,7 @@ func TestBoardRulesPick(t *testing.T) {
 	m = deliver(t, m, cmd)
 	assert.Equal(t, boardView, m.top().view, "picked: back on the Board")
 	assert.Equal(t, "docs", loadTasks(t, path)[0].Harness)
-	assert.Equal(t, "docs", m.rows()[0].cells[7], "the Board says which harness a task has")
+	assert.Equal(t, "docs", m.rows()[0].cells[6], "the Board says which harness a task has")
 	assert.Equal(t, "pr-only", agentFileSettings()["harness"], "Settings keep theirs")
 
 	m, cmd = press(t, m, "h")

@@ -41,7 +41,7 @@ var boardView = &tableView{
 	name:       "board",
 	title:      "Board",
 	resource:   "board",
-	columns:    []string{"ID", "TASK", "REPO", "STATE", "AGENT", "BOX", "PR", "HARNESS"},
+	columns:    []string{"ID", "TASK", "REPO", "STATE", "AGENT", "PR", "HARNESS"},
 	stateCol:   4,
 	lastVaries: true,
 	empty:      "Nothing on the board. Press n to add a task.",
@@ -56,11 +56,11 @@ var boardView = &tableView{
 			}
 			colours := map[int]string{3: string(t.State)}
 			if t.PR != "" {
-				colours[6] = prColour(t.PRState)
+				colours[5] = prColour(t.PRState)
 			}
 			rows = append(rows, tableRow{key: strconv.Itoa(t.ID), state: colour, colours: colours, dim: t.State == board.Done, cells: []string{
 				strconv.Itoa(t.ID), truncateLine(boardTitle(t), boardTaskWidth), orDash(repoLabel(t.Repo)),
-				stateCell(t.State), orDash(m.agentWithProgress(t, agentCell(agent, colour))), orDash(t.Box), orDash(prCell(t)), orDash(taskHarness(t, unasked)),
+				stateCell(t.State), orDash(m.agentWithProgress(t, agentCell(agent, colour))), orDash(prCell(t)), orDash(taskHarness(t, unasked)),
 			}})
 		}
 		return rows
