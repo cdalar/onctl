@@ -68,7 +68,7 @@ func (c *Client) Restart(name string, opts cloud.RestartOptions) (cloud.Vm, erro
 }
 
 // Tunneled reports whether this provider's VMs have no address of their
-// own (boxes, openshell): Dial goes through the provider, and a VM's IP
+// own (boxes): Dial goes through the provider, and a VM's IP
 // isn't something to show or connect to.
 func (c *Client) Tunneled() bool {
 	_, ok := c.p.(cloud.Dialer)

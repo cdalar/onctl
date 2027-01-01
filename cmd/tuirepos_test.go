@@ -26,7 +26,7 @@ func pickingRepo(t *testing.T, m tuiModel) tuiModel {
 // repository like any other, with no group under it, and no project keys
 // (u, +, → ←).
 func TestTUIReposFlat(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	withProjects(t, []ghRepo{{FullName: "acme/shop-project"}, {FullName: "acme/web"}}, map[string]string{"acme/shop-project:project.yaml": shopYAML("shop")})
 
 	m := listed(t, tuiFixture(), 160, 40)

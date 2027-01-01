@@ -168,7 +168,7 @@ func TestWatchesThisHostsBoxes(t *testing.T) {
 	for _, p := range []string{"ac", "fc", "ch"} {
 		assert.True(t, watches(p), p)
 	}
-	for _, p := range []string{"aws", "hetzner", "boxes", ""} {
+	for _, p := range []string{"boxes", ""} {
 		assert.False(t, watches(p), p)
 	}
 }

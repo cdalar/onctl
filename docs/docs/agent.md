@@ -25,13 +25,13 @@ Claude exits, whatever it did comes back as git branches (`box/*`, see
 ## Where it runs
 
 The box is a VM of the provider you pick, the same way as for every other
-command: `-p`, else `ONCTL_CLOUD`, else the provider last used in the tui,
-else the one your credentials point at. Nothing is picked for you: without
+command: `-p`, else `ONCTL_CLOUD`, else the provider last used in the tui.
+Nothing is picked for you: without
 one, `onctl agent` says so and stops, and never makes a box on a service you
 didn't choose.
 
 ```bash
-onctl -p hetzner agent    # your own Hetzner VM (or aws, gcp, azure, ovh, fc, ch)
+onctl -p fc agent         # a Firecracker microVM on this machine (or ch)
 onctl -p ac agent         # an Apple container, from the claude-agent image
 onctl -p boxes agent      # a hosted box (see [Hosted boxes](./boxes))
 ```
@@ -675,7 +675,7 @@ agent:
 ```
 
 The image is set per provider, as `<provider>Image` (`acImage`, `fcImage`,
-`hetznerImage`), since each provider has its own images; Settings' "Default
+`boxesImage`), since each provider has its own images; Settings' "Default
 image" row writes the one for the provider in use. It is the default: one
 session can be made from another image with `--image`, `onctl board start
 <id> --image`, or enter on a todo task in the tui's Board, which asks (r there
@@ -687,7 +687,7 @@ project with a `go.mod` no longer gets the `-go` image in its place. `--image`
 beats it, and boxes that exist keep the image they were made from.
 
 The size is set per provider the same way, as `<provider>Size` (`fcSize`,
-`boxesSize`, `hetznerSize`), since each names its sizes its own way: Settings'
+`boxesSize`), since each names its sizes its own way: Settings'
 "Default size" row writes the one for the provider in use, typed in. On `fc`,
 `ch` and `ac` a size is vCPUs and memory, `<vcpus>vcpu-<MiB>mb`; on `boxes`
 it is `small`, `medium` or `large`; on a cloud it is a VM type (`onctl sizes`

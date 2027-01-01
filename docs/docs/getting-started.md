@@ -29,118 +29,41 @@ the global ones). Either way you end up with a directory that looks like this:
 
 `onctl.yaml` is the single source of truth for every configurable parameter
 for every provider: global settings (`vm`, `ssh`, `actions`), then a section
-each for `hetzner`, `aws`, `gcp`, `azure`, `ovh`, `fc`, `ch`, `ac` and `openshell`,
-pre-filled with working defaults. Edit the values you want to change; CLI flags
-(`onctl create --help`) still override whatever is in this file.
-`gcp.project`, `azure.subscriptionId` and `ovh.serviceName` ship as
-placeholders and must be set to use those providers.
+each for `fc`, `ch` and `ac`, pre-filled with working defaults. Edit the
+values you want to change; CLI flags (`onctl create --help`) still override
+whatever is in this file.
 
 ## Pick a provider
 
 Set `ONCTL_CLOUD`, or pass `-p`/`--provider` on any command:
 
 ```bash
-export ONCTL_CLOUD=hetzner
+export ONCTL_CLOUD=fc
 # or, per command
-onctl -p hetzner ls
+onctl -p fc ls
 ```
 
 | Provider | What it is | What it needs |
 |---|---|---|
-| `hetzner` | Hetzner Cloud | `HCLOUD_TOKEN` |
-| `aws` | Amazon EC2 | the usual AWS credentials (`AWS_PROFILE`, or `AWS_ACCESS_KEY_ID` and friends) |
-| `azure` | Azure VMs | an `az login`; `azure.subscriptionId` and a resource group (`--subscription-id`, `--resource-group`, or the `az` CLI's defaults) |
-| `gcp` | Google Compute Engine | `gcloud` credentials (or `GOOGLE_CREDENTIALS`); `gcp.project`, or `--gcp-project`, falling back to `gcloud config get-value project` |
-| `ovh` | OVH Public Cloud | a one-time consumer key from [api.ovh.com/createToken](https://api.ovh.com/createToken/), then `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY`, and `ovh.serviceName` (or `--service-name`) |
 | `boxes` | hosted microVMs from [boxctl.io](https://boxctl.io), no cloud account and no host to run | `onctl login` once: it opens your browser for approval (`ONCTL_BOXES_TOKEN` overrides the saved token, for CI); see [Hosted boxes](./boxes) |
 | `fc` | local [Firecracker](https://firecracker-microvm.github.io) microVMs | Linux with KVM, the `firecracker` binary, a kernel and rootfs image (`fc.kernelImage`, `fc.rootfsImage`) |
 | `ch` | local [Cloud Hypervisor](https://github.com/cloud-hypervisor/cloud-hypervisor) microVMs | Linux with KVM, the `cloud-hypervisor` binary, a kernel and rootfs image (`ch.kernelImage`, `ch.rootfsImage`); no pause/resume yet |
 | `ac` | local sandboxes on a Mac with [Apple container](https://github.com/apple/container): each a lightweight Linux VM on Virtualization.framework | macOS 26+, the `container` CLI and `container system start`; any OCI image via `--image` (default `ubuntu:24.04`), sshd set up on first boot; `pause`/`resume` are `container stop`/`start` |
-| `openshell` | sandboxes on an [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateway, with its policy enforced (outbound connections denied by default) | a gateway registered with the `openshell` CLI (`openshell gateway add`; the `openshell` template in [onctl-templates](https://github.com/cdalar/onctl-templates) sets one up on a VM); sandboxes are unprivileged, so software comes from `--image`, not `-a`; `pause`/`resume` stop and start the sandbox |
-| `static` | servers onctl didn't create, registered with `onctl import` | ssh access to them |
 
 :::note
 With `ONCTL_CLOUD` unset and no `-p`, onctl uses the provider you last
 picked in the [tui](tui.md) (saved in `~/.onctl/tui-provider`). Before
-you've picked one, it uses the first provider whose credentials it finds in
-the environment, in this order: aws, azure, gcp, hetzner, ovh. The local and
-hosted providers (`fc`, `ch`, `ac`, `boxes`, `openshell`, `static`) have to
-be named or picked. `onctl agent` is the exception: with nothing set it
-uses `boxes`.
+you've picked one, a provider has to be named.
 :::
-
-### fc and ch without a Linux box
-
-No bare-metal Linux with KVM? Create a GCP VM with nested virtualization
-(`gcp.vm.nestedVirtualization: true`) and set it up as a Firecracker host:
-
-```bash
-onctl -p gcp create -n fc-host -a firecracker/firecracker-host-setup.sh
-onctl ssh fc-host   # then, on it: ONCTL_CLOUD=fc onctl create -n my-microvm
-```
 
 `ch` also boots **Windows guests** with `--ch-os windows` (UEFI); see
 [TESTING-ch-windows.md](https://github.com/cdalar/onctl/blob/main/TESTING-ch-windows.md)
 for preparing the base image. It hasn't been tried on real hardware yet.
 
-### An OpenShell gateway on a Mac
-
-onctl only talks to the gateway: whether a sandbox is a container or a
-microVM is the gateway's compute driver, set in its own config. With the
-Homebrew gateway (`brew services start openshell`) that's
-`/opt/homebrew/var/openshell/gateway.toml`; restart it after a change with
-`brew services restart openshell`. Pick one of the two drivers below.
-
-**Docker** (Docker Desktop running). Out of the box every sandbox ends in
-`Error`: its supervisor calls the gateway back at `127.0.0.1` over host
-networking, which on Docker Desktop is the Linux VM's, not the Mac's.
-Point it at the bridge instead:
-
-```toml
-[openshell.gateway]
-guest_tls_ca = "/opt/homebrew/var/openshell/tls/ca.crt"
-
-[openshell.drivers.docker]
-supervisor_network_mode = "bridge"
-grpc_endpoint = "https://host.docker.internal:17670"
-```
-
-`guest_tls_ca` belongs under `[openshell.gateway]`; under the driver's
-table the gateway refuses to start.
-
-**MicroVMs** (libkrun on Hypervisor.framework, a kernel per sandbox, no
-Docker). Needs `brew install e2fsprogs`, which builds each VM's disk:
-
-```toml
-[openshell.gateway]
-guest_tls_ca = "/opt/homebrew/var/openshell/tls/ca.crt"
-compute_driver = "vm"
-
-[openshell.drivers.vm]
-driver_dir = "/opt/homebrew/opt/openshell/libexec"
-state_dir = "/opt/homebrew/var/openshell/vm-driver"
-grpc_endpoint = "https://127.0.0.1:17670"
-default_image = "nvcr.io/nvidia/base/ubuntu:24.04"
-```
-
-A sandbox gets the driver's size (2 vCPUs, 2 GB by default): onctl doesn't
-ask for one.
-
-:::caution
-Switching drivers drops the sandboxes the old one was running from the
-gateway, though their containers or VMs stay behind. Destroy them first.
-:::
-
 ## Create a VM
 
 ```
-❯ onctl create -n onctl-test
-Using: hetzner
-Creating SSHKey: onctl-xxx...
-SSH Key already exists (onctl-xxx)
-Starting server...
-Server IP: x.x.x.x
-Vm started.
+❯ onctl -p fc create -n onctl-test
 ```
 
 `up` and `start` are aliases. The useful flags:
@@ -148,9 +71,8 @@ Vm started.
 | | |
 |---|---|
 | `-n`, `--name` | the VM's name (a random one otherwise) |
-| `--type` | its size; `onctl sizes` lists what the provider offers, with prices |
+| `--type` | a hosted box's size; `onctl sizes -p boxes` lists them (`fc`, `ch` and `ac` take `--vcpu` and `--memory`) |
 | `--image` | its OS image; `onctl images` lists them (on `ac`, any OCI image) |
-| `--location` | region (Hetzner default `fsn1`) |
 | `-a`, `--apply-file` | bash script(s) to run on it once it's up, see [Templates](./templates) |
 | `-i`, `--cloud-init` | a cloud-init file to boot it with |
 | `-u`, `--upload` / `-d`, `--download` | files to copy up before the scripts, or down after |
@@ -235,7 +157,6 @@ VM's disk is the image plus some 250 MB; `--rootfs-size` (or
 
 ```
 ❯ onctl ssh onctl-test
-Using: hetzner
 root@onctl-test:~#
 ```
 
@@ -257,8 +178,8 @@ onctl pf my-vm 5432:db.internal:5432       # through the VM, to a host only it c
 
 ```bash
 onctl ls                 # running VMs, then paused ones; -o json|yaml|puppet|ansible
-onctl pause my-vm        # snapshot the disk, keep the IP, delete the server: no compute cost
-onctl resume my-vm       # recreate it from the snapshot, IP re-attached where the provider allows
+onctl pause my-vm        # stop it, keeping its disk (and on fc and ch its memory)
+onctl resume my-vm       # bring it back where it was
 onctl destroy my-vm      # gone, after asking (-f skips the question)
 onctl restart my-vm      # fc only: cold-boot it from its own disk, optionally --kernel-image a new kernel
 onctl restart --dead     # fc only: every VM whose process died, as after a host reboot
@@ -268,8 +189,7 @@ To have an fc host start its VMs again whenever it boots, turn on
 "Start at boot" in the [tui](tui.md)'s Settings (`,`).
 
 `pause --hot` snapshots without shutting down first (faster, crash-consistent).
-On `ac`, pause and resume stop and start the container, and on `openshell`
-the sandbox. On `ch`, as on `fc`, a paused VM keeps its memory in a snapshot
+On `ac`, pause and resume stop and start the container. On `ch`, as on `fc`, a paused VM keeps its memory in a snapshot
 on the disk, and goes on where it was.
 
 ## The rest
@@ -282,11 +202,6 @@ on the disk, and goes on where it was.
 - **[Hosted boxes](./boxes)**: `onctl login`, and the commands only hosted
   boxes have: `onctl exec` and `onctl expose`. `onctl cp` copies
   files to and from a box.
-- **Import a server onctl didn't create**, a Hetzner auction box say, so
-  `ls` and `ssh` work on it too: `onctl import NAME --ip 1.2.3.4 --user root
-  --key ~/.ssh/key`, then `onctl -p static ssh NAME`. It's written to
-  `~/.ssh/onctl_config`, so plain `ssh NAME` works as well. `destroy` on an
-  imported host only forgets it locally.
 - **Actions**: `onctl action NAME` downloads and runs a binary from the
   `cdalar/onctl-action-NAME` repository (`--github-owner` for another), with
   `-j params.json` on its stdin.

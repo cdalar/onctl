@@ -81,7 +81,7 @@ func TestTUIAutoStartNeedsRoomHere(t *testing.T) {
 
 	readMachine = func() vm.Machine { return vm.Machine{MemMiB: 64 << 10, DiskFreeMiB: 100 << 10} }
 	require.NotNil(t, looked(m))
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	assert.Nil(t, looked(m), "a cloud")
 	assert.Equal(t, board.Todo, loadTasks(t, path)[0].State)
 }

@@ -20,7 +20,7 @@ import (
 // and not at once. A box the provider no longer lists needs nothing.
 func TestTUIBoardDeletesADoneTasksBox(t *testing.T) {
 	useOnctlHome(t)
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	reg := t.TempDir()
 	prevReg, prevDestroy := boxrun.RegistryPath, beforeDestroy
 	t.Cleanup(func() { boxrun.RegistryPath, beforeDestroy = prevReg, prevDestroy })
@@ -64,7 +64,7 @@ func TestTUIBoardDeletesADoneTasksBox(t *testing.T) {
 // one with work only on the box keeps its 30 minutes.
 func TestTUIBoardDeletesAPushedDoneBoxAtOnce(t *testing.T) {
 	useOnctlHome(t)
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	reg := t.TempDir()
 	prevReg, prevDestroy := boxrun.RegistryPath, beforeDestroy
 	t.Cleanup(func() { boxrun.RegistryPath, beforeDestroy = prevReg, prevDestroy })

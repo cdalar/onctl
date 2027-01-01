@@ -54,33 +54,19 @@ type harness func(t *testing.T) map[string]any
 // harnesses has one entry per provider with a fake to drive. Interface
 // presence is checked for every provider, by interfacesOf.
 var harnesses = map[string]harness{
-	"ac":        acHarness,
-	"aws":       awsHarness,
-	"azure":     azureHarness,
-	"boxes":     boxesHarness,
-	"ch":        chHarness,
-	"fc":        fcHarness,
-	"gcp":       gcpHarness,
-	"hetzner":   hetznerHarness,
-	"openshell": openshellHarness,
-	"ovh":       ovhHarness,
-	"static":    staticHarness,
+	"ac":    acHarness,
+	"boxes": boxesHarness,
+	"ch":    chHarness,
+	"fc":    fcHarness,
 }
 
 // providers are each provider's concrete type, as pkg/box builds it, for
 // the optional-interface checks.
 var providers = map[string]any{
-	"ac":        &ProviderAC{},
-	"aws":       &ProviderAws{},
-	"azure":     &ProviderAzure{},
-	"boxes":     &ProviderBoxes{},
-	"ch":        &ProviderCH{},
-	"fc":        &ProviderFC{},
-	"gcp":       &ProviderGcp{},
-	"hetzner":   &ProviderHetzner{},
-	"openshell": &ProviderOpenShell{},
-	"ovh":       &ProviderOvh{},
-	"static":    &ProviderStatic{},
+	"ac":    &ProviderAC{},
+	"boxes": &ProviderBoxes{},
+	"ch":    &ProviderCH{},
+	"fc":    &ProviderFC{},
 }
 
 // interfacesOf observes which optional interfaces the provider implements.

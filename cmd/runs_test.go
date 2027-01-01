@@ -175,7 +175,7 @@ func TestPollRunsOnlyTouchesItsOwnVMs(t *testing.T) {
 	root, _, connected := fakeRunBox(t)
 	dir, _ := boxProject(t, root)
 	assert.NoError(t, os.WriteFile(filepath.Join(root, "herdr.json"), []byte(herdrBlocked), 0o600))
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	saved := provider
 	t.Cleanup(func() { provider = saved })
 	provider = &tuiFakeProvider{
@@ -370,8 +370,8 @@ func TestACBoxesHaveAStatusStream(t *testing.T) {
 	_, err := boxStatusStreams.Dial(t.Context(), "sb1")
 	assert.ErrorContains(t, err, "no status socket", "asked of the ac provider, which has none configured here")
 
-	withProvider(t, &cloud.ProviderHetzner{})
-	assert.Nil(t, statusStreams(), "a cloud VM is asked over ssh")
+	withProvider(t, &cloud.ProviderCH{})
+	assert.Nil(t, statusStreams(), "a Cloud Hypervisor VM is asked over ssh")
 }
 
 // The two ends of an Apple container's status stream have to meet: the

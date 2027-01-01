@@ -36,7 +36,7 @@ func TestPrepareRunsAVMsSetupFirst(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		boxes Boxes
-	}{{"vm", fakeVMs("hetzner")}, {"box", &ServiceBoxes{}}} {
+	}{{"vm", fakeVMs("fc")}, {"box", &ServiceBoxes{}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			logged := sshLogging(t)
 			s := &Session{o: Options{GitHub: GitHubOff}, boxes: tc.boxes, Name: "b", Dir: "/w/app", Box: NewSSH("b", "root@b"), Mux: Tmux{}}

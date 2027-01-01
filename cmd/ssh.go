@@ -149,18 +149,7 @@ var sshCmd = &cobra.Command{
 		log.Println("[DEBUG] privateKeyFile:", privateKeyFile)
 
 		isDirectSSH := sshOpt.ConfigFile == "" && len(applyFileFound) == 0 && len(sshOpt.DownloadFiles) == 0 && len(sshOpt.UploadFiles) == 0
-		if cloudProvider == "openshell" {
-			if err := openShellSSHCheck(applyFileFound, sshOpt.UploadFiles, sshOpt.DownloadFiles); err != nil {
-				log.Fatalln(err)
-			}
-		}
-		// Imported (static) hosts carry their own key/port from `onctl
-		// import`; box.Connect uses them unless -k/--port say otherwise.
-		usesImportedKey := cloudProvider == "static" && sshOpt.Key == ""
 		sshPort := sshOpt.Port
-		if cloudProvider == "static" && !cmd.Flags().Changed("port") {
-			sshPort = 0
-		}
 		vm, err := boxClient().Get(args[0])
 		if err != nil {
 			log.Fatalln(err)
@@ -199,11 +188,7 @@ var sshCmd = &cobra.Command{
 		// -u/-d/-a/-f; previously it only ran on a bare `ssh VM` invocation, so
 		// it was silently dropped whenever those flags were also present.
 		if shouldSSHInto(isDirectSSH, remoteCmd) {
-			sshKey := privateKeyFile
-			if usesImportedKey {
-				sshKey = ""
-			}
-			code, err := boxClient().SSH(args[0], sshPort, sshKey, remoteCmd, cloud.Stdio{})
+			code, err := boxClient().SSH(args[0], sshPort, privateKeyFile, remoteCmd, cloud.Stdio{})
 			if err != nil {
 				log.Fatalln(err)
 			}

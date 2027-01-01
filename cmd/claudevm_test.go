@@ -30,8 +30,8 @@ func TestVMClaudeImage(t *testing.T) {
 	provider = &cloud.ProviderAC{}
 	assert.Equal(t, acClaudeImage, vmClaudeImage())
 	assert.True(t, strings.HasPrefix(acClaudeImage, "ghcr.io/"), "ac needs an OCI image reference, got %q", acClaudeImage)
-	provider = &cloud.ProviderHetzner{}
-	assert.Equal(t, "", vmClaudeImage(), "a cloud VM takes its provider's configured image")
+	provider = &cloud.ProviderFC{}
+	assert.Equal(t, "", vmClaudeImage(), "a microVM takes its provider's configured image")
 	assert.False(t, onAC())
 }
 
@@ -112,15 +112,15 @@ func TestClaudeSetupScriptInstallsOnlyWhatIsMissing(t *testing.T) {
 // which provider it is on and how to switch, instead of calling an API
 // that isn't there.
 func TestRequireBoxes(t *testing.T) {
-	withProvider(t, &cloud.ProviderHetzner{})
+	withProvider(t, &cloud.ProviderFC{})
 	orig := cloudProvider
 	t.Cleanup(func() { cloudProvider = orig })
-	cloudProvider = "hetzner"
+	cloudProvider = "fc"
 	client, err := requireBoxes("exec")
 	assert.Nil(t, client)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, box.ErrUnsupported)
-	assert.Contains(t, err.Error(), "hetzner")
+	assert.Contains(t, err.Error(), "fc")
 	assert.Contains(t, err.Error(), "-p boxes")
 
 	service := &cloud.ProviderBoxes{Client: boxesapi.New("http://example.invalid", "t")}
@@ -149,8 +149,8 @@ func TestBoxImageFromSettings(t *testing.T) {
 	assert.Equal(t, "other", boxImage("other", true, goMod), "--image wins")
 
 	withProvider(t, nil)
-	withCloudProvider(t, "hetzner")
-	assert.Empty(t, boxImage(claudeDefaultImage, false, noGoMod), "ac's image isn't hetzner's")
+	withCloudProvider(t, "boxes")
+	assert.Empty(t, boxImage(claudeDefaultImage, false, noGoMod), "ac's image isn't boxes'")
 }
 
 // Settings' Agent image row writes the image for the provider in use,
@@ -191,8 +191,8 @@ func TestBoxSizeFromSettings(t *testing.T) {
 	assert.Equal(t, "4vcpu-16384mb", boxSize("", false))
 	assert.Equal(t, "1vcpu-1024mb", boxSize("1vcpu-1024mb", true), "--size wins")
 
-	withCloudProvider(t, "hetzner")
-	assert.Empty(t, boxSize("", false), "fc's size isn't hetzner's, whose default is its own type")
+	withCloudProvider(t, "boxes")
+	assert.Empty(t, boxSize("", false), "fc's size isn't boxes', whose default is its own type")
 
 	withProvider(t, &cloud.ProviderBoxes{})
 	withCloudProvider(t, "boxes")
@@ -225,9 +225,9 @@ func TestTUISettingsAgentSize(t *testing.T) {
 	_, _ = nm.saveSetting(sizeSetting, "")
 	assert.Empty(t, agentFileSettings()["fcSize"], "empty is the default")
 
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	_, _ = nm.saveSetting(sizeSetting, "cpx31")
-	assert.Equal(t, "cpx31", agentFileSettings()["hetznerSize"], "a cloud's type is taken as it is")
+	assert.Equal(t, "cpx31", agentFileSettings()["boxesSize"], "a cloud's type is taken as it is")
 }
 
 // enter on Settings' Agent image opens a pick of the provider's images,
@@ -236,7 +236,7 @@ func TestTUISettingsAgentSize(t *testing.T) {
 // an image the provider doesn't list.
 func TestTUISettingsImagePick(t *testing.T) {
 	withAgentConfig(t)
-	withCloudProvider(t, "hetzner") // the fixture's: it lists images
+	withCloudProvider(t, "boxes") // the fixture's: it lists images
 	m := listed(t, tuiFixture(), 160, 40)
 	_ = m.openView(settingsView)
 	m.top().selected = imageSetting
@@ -248,7 +248,7 @@ func TestTUISettingsImagePick(t *testing.T) {
 
 	m.top().selected = "ubuntu-24.04"
 	m, _ = press(t, m, "enter")
-	assert.Equal(t, "ubuntu-24.04", agentFileSettings()["hetznerImage"])
+	assert.Equal(t, "ubuntu-24.04", agentFileSettings()["boxesImage"])
 	assert.Equal(t, settingsView, m.top().view, "picked: back on Settings")
 
 	m.top().selected = imageSetting
@@ -262,7 +262,7 @@ func TestTUISettingsImagePick(t *testing.T) {
 	}
 	m = typeIn(t, m, "my-snapshot")
 	m, _ = press(t, m, "enter")
-	assert.Equal(t, "my-snapshot", agentFileSettings()["hetznerImage"])
+	assert.Equal(t, "my-snapshot", agentFileSettings()["boxesImage"])
 	assert.Equal(t, settingsView, m.top().view)
 
 	m.top().selected = imageSetting
@@ -270,10 +270,10 @@ func TestTUISettingsImagePick(t *testing.T) {
 	assert.Equal(t, []string{"other…", "my-snapshot", "*"}, m.rows()[1].cells, "one the list doesn't have is on the other row")
 	m.top().selected = imagePickDefault
 	m, _ = press(t, m, "enter")
-	assert.Empty(t, agentFileSettings()["hetznerImage"])
+	assert.Empty(t, agentFileSettings()["boxesImage"])
 
 	// A provider that can't list its images: the name is typed at once.
-	withCloudProvider(t, "aws")
+	withCloudProvider(t, "ch")
 	m.top().selected = imageSetting
 	m, _ = press(t, m, "enter")
 	assert.True(t, m.tasking)
@@ -292,7 +292,7 @@ func TestClaudeBoxesSayNothingUnderTheTUI(t *testing.T) {
 		return v.Progress, v.Stderr
 	}
 	saved := cloudProvider
-	cloudProvider = "hetzner"
+	cloudProvider = "boxes"
 	t.Cleanup(func() { cloudProvider = saved })
 
 	progress, stderr := said()

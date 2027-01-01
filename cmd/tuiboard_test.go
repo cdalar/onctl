@@ -294,7 +294,7 @@ func TestTUIBoardNewIsShown(t *testing.T) {
 // with no first message.
 func TestTUIBoardNewWithNoTask(t *testing.T) {
 	path := useBoard(t)
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	withAgentConfig(t)
 	m := openBoard(t)
 	m.repos = []ghRepo{{FullName: "o/r"}}
@@ -393,7 +393,7 @@ func TestTUIBoardEdit(t *testing.T) {
 // task working, for detaching ends `onctl agent` too.
 func TestTUIBoardOpenStarts(t *testing.T) {
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo})
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	reg := t.TempDir()
 	prevReg := boxrun.RegistryPath
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
@@ -434,7 +434,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 // reached says so. A box that can't be remembered isn't started: off the
 // boxes provider it would never be polled.
 func TestTUIBoardOpenAttaches(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	fakeRunBox(t)
 	path := seedBoard(t,
 		&board.Task{ID: 1, Repo: "acme/web", Task: "t", State: board.Active, Box: "web"},
@@ -469,7 +469,7 @@ func TestTUIBoardOpenAttaches(t *testing.T) {
 // agent on that same box instead of attaching to no session. Failing
 // again, the task stays on its box, and enter tries again.
 func TestTUIBoardOpenNotStarted(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: boxrun.NotStarted})
 	m := openBoard(t)
@@ -726,7 +726,7 @@ func TestTUIBoardRestart(t *testing.T) {
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Active, Box: "r-old",
 			PR: "https://github.com/o/r/pull/7", Session: "Flaky test"},
 		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Todo})
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	reg := t.TempDir()
 	prevReg := boxrun.RegistryPath
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
@@ -823,12 +823,12 @@ func TestRestartingTask(t *testing.T) {
 // nothing, and a box that can't be deleted keeps its task.
 func TestTUIBoardRestartDeletesBox(t *testing.T) {
 	withAgentConfig(t)
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Active, Box: "web"})
 	withRuns(t, boxrun.Run{Box: "web", Repo: "o/r", Status: "working"})
 	f := tuiFixture()
 	m := listed(t, f, 160, 40)
-	m.c = box.Wrap("hetzner", f) // no audit of a box that isn't there
+	m.c = box.Wrap("boxes", f) // no audit of a box that isn't there
 	m = deliver(t, m, m.openView(boardView))
 	m.top().selected = "1"
 	restart := func(m tuiModel) (tuiModel, tuiRestartMsg) {
@@ -909,7 +909,7 @@ func TestRestartFlags(t *testing.T) {
 	require.NoError(t, saveAgentSetting("name", agentOpenCode))
 	require.NoError(t, saveAgentSetting("llmBaseURL", "http://llm:8080/v1"))
 	require.NoError(t, saveAgentSetting("llmModel", "gemma"))
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	t.Setenv(envClaudeModel, "")
 	set := func(args ...string) restartPick {
 		t.Helper()
@@ -1216,7 +1216,7 @@ func TestContinueArgsKeepsTheTasksHarness(t *testing.T) {
 // fails leaves the task on that box too, even while the box isn't listed
 // among the sessions: putting it back to todo would lose the session.
 func TestTUIBoardOpenPaused(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: boxrun.Paused})
 	m := openBoard(t)
@@ -1240,7 +1240,7 @@ func TestTUIBoardOpenPaused(t *testing.T) {
 // keeps ssh waiting. Enter mustn't do that between two keys: the tui
 // would take no key and draw nothing until ssh gave up.
 func TestTUIBoardEnterReachesTheBoxBehindTheScreen(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"},
 		&board.Task{ID: 2, Repo: "o/r", Task: "u", State: board.Active, Box: "r-u"})
@@ -1346,12 +1346,12 @@ func TestBoardOpening(t *testing.T) {
 func TestTUIBoardOpenAsksTheImage(t *testing.T) {
 	withAgentConfig(t)
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo})
-	withCloudProvider(t, "hetzner") // the fixture's: it lists images
+	withCloudProvider(t, "boxes") // the fixture's: it lists images
 	reg := t.TempDir()
 	prevReg := boxrun.RegistryPath
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
 	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
-	require.NoError(t, saveAgentSetting(agentImageKey("hetzner"), "debian-12"))
+	require.NoError(t, saveAgentSetting(agentImageKey("boxes"), "debian-12"))
 	m := openBoard(t)
 
 	m.top().selected = "1"
@@ -1367,7 +1367,7 @@ func TestTUIBoardOpenAsksTheImage(t *testing.T) {
 	require.NotNil(t, cmd, "onctl agent, behind the screen")
 	assert.Equal(t, boardView, m.top().view)
 	assert.Equal(t, board.Active, loadTasks(t, path)[0].State)
-	assert.Equal(t, "debian-12", agentFileSettings()["hetznerImage"], "the default stays")
+	assert.Equal(t, "debian-12", agentFileSettings()["boxesImage"], "the default stays")
 
 	assert.Equal(t, []string{"--image", "ubuntu-24.04"}, imageArgs("ubuntu-24.04"))
 	assert.Empty(t, imageArgs(""), "the default: onctl agent takes Settings'")
@@ -1375,7 +1375,7 @@ func TestTUIBoardOpenAsksTheImage(t *testing.T) {
 
 	// A provider that can't list its images: enter starts it, as before.
 	seedBoard(t, &board.Task{ID: 2, Repo: "o/r", Task: "t", State: board.Todo})
-	withCloudProvider(t, "aws")
+	withCloudProvider(t, "ch")
 	m = openBoard(t)
 	m.top().selected = "2"
 	m, cmd = press(t, m, "enter")
@@ -1386,7 +1386,7 @@ func TestTUIBoardOpenAsksTheImage(t *testing.T) {
 // r on a task whose agent is running starts nothing, and doesn't go to
 // it: that is enter's.
 func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: "working"})
 	m := openBoard(t)
@@ -1403,7 +1403,7 @@ func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
 func TestTUIBoardOpenAfterItsBoxIsDeleted(t *testing.T) {
 	withAgentConfig(t)
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Active, Box: "r-gone-1234"})
-	withCloudProvider(t, "hetzner") // the fixture's: it lists images
+	withCloudProvider(t, "boxes") // the fixture's: it lists images
 	reg := t.TempDir()
 	prevReg := boxrun.RegistryPath
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
@@ -1542,7 +1542,7 @@ func TestTUIBoardMarksAndColours(t *testing.T) {
 // (Attaching to an agent is different: that needs the terminal.)
 func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo})
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	reg := t.TempDir()
 	prevReg := boxrun.RegistryPath
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
@@ -1597,7 +1597,7 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 // as stuck. It says the task waits for room, and why.
 func TestTUIBoardStartWaitingForRoom(t *testing.T) {
 	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo})
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	reg := t.TempDir()
 	prevReg := boxrun.RegistryPath
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
@@ -1620,7 +1620,7 @@ func TestTUIBoardStartWaitingForRoom(t *testing.T) {
 // enter on a task whose agent is running attaches: that needs the
 // terminal, so the screen is left for it, and nothing is pending.
 func TestTUIBoardAttachLeavesTheScreen(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	fakeRunBox(t)
 	seedBoard(t, &board.Task{ID: 1, Repo: "acme/web", Task: "t", State: board.Active, Box: "web"})
 	withRuns(t, boxrun.Run{Box: "web", Repo: "acme/web", Mux: "herdr"})
@@ -1768,7 +1768,7 @@ func TestTUIBoardFollowsPRWithNoBox(t *testing.T) {
 // The file is read again on every tick while :vms shows, as on the
 // Board, so a task started elsewhere shows up on its box.
 func TestTUIVMsShowTheirTask(t *testing.T) {
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug in the login form, which is long enough to be cut", State: board.Active, Box: "db"},
 		&board.Task{ID: 2, Repo: "o/r", Task: "old work", State: board.Done, Box: "web"},

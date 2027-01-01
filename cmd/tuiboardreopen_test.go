@@ -16,7 +16,7 @@ import (
 // box isn't deleted, and what made it done before doesn't at once again.
 func TestTUIBoardReopensADoneTask(t *testing.T) {
 	useOnctlHome(t)
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	before := time.Now().Add(-10 * time.Minute)
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "x", State: board.Done, Box: "web", Done: before})
 	run := boxrun.Run{Box: "web", Status: "done", TaskDone: true, TaskDoneAt: before, Branches: []string{"b"}}

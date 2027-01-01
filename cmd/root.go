@@ -7,14 +7,11 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/cdalar/onctl/internal/providerazure"
-	"github.com/cdalar/onctl/internal/providergcp"
 	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 var (
@@ -86,9 +83,6 @@ var (
 			if err := initState(); err != nil {
 				return err
 			}
-			if isClaudeCommand(cmd) && cloudProvider == "openshell" {
-				return errClaudeOnOpenShell
-			}
 			// The images command initializes its own provider lazily.
 			if cmd.Name() != "images" {
 				initProvider(cloudProvider)
@@ -111,17 +105,8 @@ func checkCloudProvider() string {
 			os.Exit(1)
 		}
 	} else { // ONCTL_CLOUD is not set
-		cloudProvider = tools.WhichCloudProvider()
-		if cloudProvider != "none" {
-			err := os.Setenv("ONCTL_CLOUD", cloudProvider)
-			if err != nil {
-				log.Println(err)
-			}
-			return cloudProvider
-		} else {
-			fmt.Println("No Cloud Provider Set.\nPlease set the ONCTL_CLOUD environment variable to one of the following: " + strings.Join(cloudProviderList, ","))
-			os.Exit(1)
-		}
+		fmt.Println("No Cloud Provider Set.\nPlease set the ONCTL_CLOUD environment variable to one of the following: " + strings.Join(cloudProviderList, ","))
+		os.Exit(1)
 	}
 	return cloudProvider
 }
@@ -155,97 +140,24 @@ func flagError(c *cobra.Command, err error) error {
 
 // initState resolves the cloud provider and loads its config. The onctl.yaml
 // written by `onctl init` is the source of truth (see internal/files/init/onctl.yaml).
-// A missing file is fatal. For gcp (and later azure) we additionally resolve
-// account-specific placeholders using the cloud CLIs after loading.
+// A missing file is fatal.
 func initState() error {
 	cloudProvider = checkCloudProvider()
 	log.Println("[DEBUG] Cloud: " + cloudProvider)
 	if err := ReadConfig(); err != nil {
-		// boxes and openshell need no onctl.yaml: their defaults are
-		// built in, and their credentials come from `onctl login` and the
-		// openshell CLI's gateway registration.
+		// boxes needs no onctl.yaml: its defaults are built in, and its
+		// credentials come from `onctl login`.
 		if !configOptional(cloudProvider) {
 			return err
 		}
 		log.Println("[DEBUG] "+cloudProvider+": no onctl.yaml, using defaults:", err)
-	}
-	if cloudProvider == "gcp" {
-		if err := resolveGCPProject(); err != nil {
-			return err
-		}
-	}
-	if cloudProvider == "azure" {
-		if err := resolveAzureIdentifiers(); err != nil {
-			return err
-		}
-	}
-	if cloudProvider == "ovh" {
-		if err := resolveOvhServiceName(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// resolveOvhServiceName just validates ovh.serviceName is set. Unlike GCP/
-// Azure, OVH has no local CLI (gcloud/az) already configured with a default
-// project to fall back to, so there's nothing to auto-resolve here.
-func resolveOvhServiceName() error {
-	name := viper.GetString("ovh.serviceName")
-	if name == "" || name == "<service-name>" {
-		return fmt.Errorf(`ovh.serviceName is required: set --service-name or edit .onctl/onctl.yaml`)
-	}
-	return nil
-}
-
-// resolveGCPProject fills gcp.project from the gcloud CLI's active project
-// when the value loaded from onctl.yaml is still the placeholder
-// ("<project-id>") or empty. This keeps the single onctl.yaml usable out of
-// the box for users who have gcloud configured. If still unset it returns a
-// clear actionable error.
-func resolveGCPProject() error {
-	proj := viper.GetString("gcp.project")
-	if proj != "" && proj != "<project-id>" {
-		return nil
-	}
-	if project := providergcp.GCloudDefaultProject(); project != "" {
-		viper.Set("gcp.project", project)
-		log.Printf("[DEBUG] resolved gcp.project from gcloud: %s", project)
-		return nil
-	}
-	return fmt.Errorf(`gcp.project is required: set --gcp-project, edit .onctl/onctl.yaml, or run "gcloud config set project <id>"`)
-}
-
-// resolveAzureIdentifiers fills azure.subscriptionId and azure.resourceGroup
-// from az CLI when the onctl.yaml still has the placeholders. Both are
-// required to talk to Azure; the resource group one may legitimately stay
-// empty for users who always pass it or set it in az defaults.
-func resolveAzureIdentifiers() error {
-	sub := viper.GetString("azure.subscriptionId")
-	if sub == "" || sub == "<subscription-id>" {
-		if id := providerazure.AzureCLISubscriptionID(); id != "" {
-			viper.Set("azure.subscriptionId", id)
-			log.Printf("[DEBUG] resolved azure.subscriptionId from az: %s", id)
-		} else {
-			return fmt.Errorf(`azure.subscriptionId is required: set --subscription-id, edit .onctl/onctl.yaml, or run "az login"`)
-		}
-	}
-
-	rg := viper.GetString("azure.resourceGroup")
-	if rg == "" {
-		// Only fill from az default if no value was provided in onctl.yaml
-		// (respect an explicit "test" or other name the user may have set).
-		if group := providerazure.AzureCLIDefaultResourceGroup(); group != "" {
-			viper.Set("azure.resourceGroup", group)
-			log.Printf("[DEBUG] resolved azure.resourceGroup from az: %s", group)
-		}
 	}
 	return nil
 }
 
 // configOptional reports whether provider works without an onctl.yaml.
 func configOptional(provider string) bool {
-	return provider == "boxes" || provider == "openshell"
+	return provider == "boxes"
 }
 
 // isClaudeCommand reports whether cmd is onctl agent or one of its
@@ -269,8 +181,7 @@ func isBoardCommand(cmd *cobra.Command) bool {
 }
 
 // useSavedProvider makes the provider last picked in the tui the one a
-// command uses when neither -p nor ONCTL_CLOUD names one, ahead of
-// guessing one from credentials (tools.WhichCloudProvider). onctl agent
+// command uses when neither -p nor ONCTL_CLOUD names one. onctl agent
 // and board open pick theirs the same way: no provider is reached for
 // on its own, so a bare onctl agent never makes a box on a service
 // (boxes) the user hasn't chosen.
@@ -337,21 +248,7 @@ func boxClient() *box.Client {
 func init() {
 	rootCmd.PersistentFlags().StringVarP(&providerFlag, "provider", "p", "", "cloud provider: "+strings.Join(cloudProviderList, ", ")+" (overrides ONCTL_CLOUD)")
 	rootCmd.PersistentFlags().StringVarP(&flagConfigFile, "config", "c", "", "Path to onctl.yaml configuration file (overrides the .onctl directory lookup)")
-	// GCP project and Azure account-specific settings are needed for many
-	// commands (ls, ssh, destroy...), not just create. Register as persistent
-	// so resolve runs and flags are available everywhere.
-	rootCmd.PersistentFlags().StringVar(&flagGCPProject, "gcp-project", "", "GCP: project ID (falls back to `gcloud config get-value project` when the onctl.yaml placeholder is present)")
 	rootCmd.SetFlagErrorFunc(flagError)
-	rootCmd.PersistentFlags().StringVar(&flagAzureSubscriptionID, "subscription-id", "", "Azure: subscription ID (required for the azure provider; falls back to `az account show`)")
-	rootCmd.PersistentFlags().StringVar(&flagAzureResourceGroup, "resource-group", "", "Azure: resource group (required for the azure provider; falls back to the az CLI's configured default group, if any)")
-	rootCmd.PersistentFlags().StringVar(&flagOvhServiceName, "service-name", "", "OVH: Public Cloud project service name (required for the ovh provider)")
-
-	// Bind the account-specific global flags early (persistent on root) so
-	// viper sees the CLI values in initState/resolve for all commands.
-	_ = viper.BindPFlag("gcp.project", rootCmd.PersistentFlags().Lookup("gcp-project"))
-	_ = viper.BindPFlag("azure.subscriptionId", rootCmd.PersistentFlags().Lookup("subscription-id"))
-	_ = viper.BindPFlag("azure.resourceGroup", rootCmd.PersistentFlags().Lookup("resource-group"))
-	_ = viper.BindPFlag("ovh.serviceName", rootCmd.PersistentFlags().Lookup("service-name"))
 
 	rootCmd.AddCommand(versionCmd)
 	rootCmd.AddCommand(initCmd)

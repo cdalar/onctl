@@ -41,8 +41,7 @@ var imagesCmd = &cobra.Command{
 
 // imagesTemplate is the images table, without the columns no image fills
 // in: providers know different things about an image (boxes: a name and
-// a description; Hetzner: its OS flavor and version too; fc: a size and
-// the URL to download it from).
+// a description; fc: a size and the URL to download it from).
 func imagesTemplate(images []cloud.CloudImage) string {
 	cols := []struct {
 		header, field string

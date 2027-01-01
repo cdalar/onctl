@@ -18,9 +18,8 @@ Check 🌍 https://onctl.sh for detailed documentation
 ## What onctl brings 
 
 - 🌍 Simple intuitive CLI to run VMs in seconds.
-- ⛅️ One CLI for aws, azure, gcp, hetzner and ovh, plus local microVMs with Firecracker (`fc`), Cloud Hypervisor (`ch`) and, on a Mac, Apple containers (`ac`) -- no cloud account needed for those three.
+- ⛅️ One CLI for local microVMs with Firecracker (`fc`), Cloud Hypervisor (`ch`) and, on a Mac, Apple containers (`ac`) -- no cloud account needed.
 - 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run. `onctl login` once, then `onctl create -p boxes`. See [Hosted boxes](./boxes).
-- 🛡️ Policy-enforced sandboxes with the `openshell` provider: `onctl create -p openshell` makes a sandbox on an [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) gateway registered with the `openshell` CLI, with outbound connections denied by default. The `openshell` template sets up a gateway on any VM.
 - 🤖 `onctl agent`: run a coding agent (Claude Code, or OpenCode) on a box instead of your laptop, with your project on it, and get the work back as git branches. See [A coding agent on a box](./agent).
 - 🖥️ `onctl`: your VMs and agents in a k9s-style terminal UI -- shell, Claude, create, pause, resume, destroy, GitHub repos. See [Terminal UI](./tui).
 - 🚀 Sets your public key and gives you SSH access with `onctl ssh <vm-name>`; `onctl port-forward` brings the VM's ports here.
@@ -28,7 +27,6 @@ Check 🌍 https://onctl.sh for detailed documentation
 - ✨ Cloud-init support: `onctl create -n qwe --cloud-init <cloud.init.file>`.
 - 🤖 Ready-to-use templates to configure your VM, from [onctl-templates](https://github.com/cdalar/onctl-templates): `onctl create -n qwe -a k3s/k3s-server.sh`.
 - 🗂️ Your own local or HTTP-accessible scripts, on a new VM or an existing one: `onctl ssh qwe -a <my_local_script.sh>`.
-- 📥 Import a server onctl didn't create (a Hetzner auction box, say) so `ssh`/`ls` work on it too: `onctl import <name> --ip <ip>`.
 
 ## Quick Start
 
@@ -176,11 +174,7 @@ Available Commands:
 Flags:
   -c, --config string                             Path to onctl.yaml configuration file (overrides the .onctl directory lookup)
   -h, --help                                      help for onctl
-      --gcp-project gcloud config get-value project   GCP: project ID (falls back to gcloud config get-value project when the onctl.yaml placeholder is present)
-  -p, --provider string                           cloud provider: aws, hetzner, azure, gcp, ovh, fc, ch, ac, static, boxes, openshell (overrides ONCTL_CLOUD)
-      --resource-group string                     Azure: resource group (required for the azure provider; falls back to the az CLI's configured default group, if any)
-      --service-name string                       OVH: Public Cloud project service name (required for the ovh provider)
-      --subscription-id az account show           Azure: subscription ID (required for the azure provider; falls back to az account show)
+  -p, --provider string                           cloud provider: fc, ch, ac, boxes (overrides ONCTL_CLOUD)
 
 Use "onctl [command] --help" for more information about a command.
 ```

@@ -134,7 +134,7 @@ type Options struct {
 	// deleted when it ends (End), or when Open fails.
 	Ephemeral bool
 	// Command is the agent's command as the user runs it ("onctl agent",
-	// "onctl -p hetzner agent"), and Destroy the one that deletes a box
+	// "onctl -p fc agent"), and Destroy the one that deletes a box
 	// ("onctl destroy"), for the hints in what's said. AttachHint, when
 	// set, is the command that comes back to this run, in place of
 	// Command's --box form (--repo has its own).

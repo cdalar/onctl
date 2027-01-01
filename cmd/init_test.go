@@ -335,8 +335,8 @@ func TestWarnLegacyProviderConfigFiles_WarnsWhenPresent(t *testing.T) {
 
 	// Simulate a pre-single-yaml .onctl directory: a legacy per-provider file
 	// alongside the current onctl.yaml. ReadConfig only reads onctl.yaml, so
-	// settings left in gcp.yaml would otherwise be silently ignored.
-	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "gcp.yaml"), []byte("project: my-project\n"), 0644))
+	// settings left in fc.yaml would otherwise be silently ignored.
+	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "fc.yaml"), []byte("binPath: firecracker\n"), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, onctlYamlFile), []byte("vm:\n  name: onctl-vm\n"), 0644))
 
 	r, w, err := os.Pipe()
@@ -353,7 +353,7 @@ func TestWarnLegacyProviderConfigFiles_WarnsWhenPresent(t *testing.T) {
 	require.NoError(t, err)
 
 	output := buf.String()
-	assert.Contains(t, output, "gcp.yaml")
+	assert.Contains(t, output, "fc.yaml")
 	assert.Contains(t, output, "no longer reads")
 }
 
@@ -416,7 +416,7 @@ func TestInitializeOnctlEnv_RepairsMissingOnctlYamlInExistingHomeDir(t *testing.
 	// pre-migration install would have left it.
 	homeOnctlPath := filepath.Join(tempHome, onctlDirName)
 	require.NoError(t, os.MkdirAll(homeOnctlPath, os.ModePerm))
-	require.NoError(t, os.WriteFile(filepath.Join(homeOnctlPath, "gcp.yaml"), []byte("project: my-project\n"), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(homeOnctlPath, "fc.yaml"), []byte("binPath: firecracker\n"), 0644))
 
 	_, err = os.Stat(filepath.Join(homeOnctlPath, onctlYamlFile))
 	require.True(t, os.IsNotExist(err), "onctl.yaml should not exist before repair")
