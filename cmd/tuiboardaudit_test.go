@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,7 +26,8 @@ func TestTaskAuditShowsOnlyItsBoxsRequests(t *testing.T) {
 	t.Cleanup(func() { proxyAuditFile = old })
 
 	out := strings.Join(taskAuditLines(7, "box-a"), "\n")
-	assert.Contains(t, out, "2 requests, 1 denied")
+	assert.Contains(t, out, "2 requests")
+	assert.Contains(t, out, "1 denied")
 	assert.Contains(t, out, "api.github.com/graphql")
 	assert.Contains(t, out, "(no rule)")
 	assert.NotContains(t, out, "other.example")
@@ -51,4 +53,47 @@ func TestReadProxyAuditKeepsTheNewestWhenTheFileIsLong(t *testing.T) {
 	reqs, err := readProxyAudit(path, "b")
 	require.NoError(t, err)
 	assert.Len(t, reqs, proxyAuditMax)
+}
+
+// A retry loop is noise: the same request, refused again and again in one
+// second, is one line with its count; a different second is its own line.
+func TestGroupRequestsFoldsTheSameRequestInTheSameSecond(t *testing.T) {
+	at := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	deny := proxyRequest{at: at, decision: "deny", method: "POST", target: "api.github.com/graphql"}
+	later := deny
+	later.at = at.Add(time.Second)
+	other := deny
+	other.target = "example.com/"
+	in := []proxyRequest{deny, {at: at.Add(300 * time.Millisecond), decision: "deny", method: "POST", target: "api.github.com/graphql"}, other, later}
+	got := groupRequests(in)
+	require.Len(t, got, 3)
+	assert.Equal(t, 2, got[0].n)
+	assert.Equal(t, 1, got[1].n)
+	assert.Equal(t, 1, got[2].n)
+}
+
+// Denials are what the operator is looking for: they get their own mark
+// (and the red of a failure where the terminal has colour), so they stand
+// out from the allowed requests, and a burst shows its count.
+func TestAuditPageMarksDenials(t *testing.T) {
+	at := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	page := auditPage("box-a", []proxyRequest{
+		{at: at, decision: "allow", method: "GET", target: "github.com/x"},
+		{at: at.Add(time.Minute), decision: "deny", method: "GET", target: "evil.example/"},
+		{at: at.Add(time.Minute), decision: "deny", method: "GET", target: "evil.example/"},
+	})
+	var allow, deny string
+	for _, l := range page {
+		switch {
+		case strings.Contains(l, "github.com/x"):
+			allow = l
+		case strings.Contains(l, "evil.example"):
+			deny = l
+		}
+	}
+	assert.Contains(t, allow, "✔")
+	assert.NotContains(t, allow, "✖")
+	assert.Contains(t, deny, "✖")
+	assert.Contains(t, deny, "×2")
+	assert.Contains(t, page[0], "2 denied")
 }
