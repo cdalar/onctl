@@ -15,47 +15,15 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// An imported host connects with what `onctl import` recorded (user,
-// port, key), not the provider defaults; only an explicit port overrides
-// the inventory's. A host missing from the inventory is an error, not a
-// root@ guess.
-func TestConnect_StaticUsesInventory(t *testing.T) {
-	home := t.TempDir()
-	key := filepath.Join(home, "imported_key")
-	require.NoError(t, os.WriteFile(key, []byte("PRIVATE"), 0o600))
-	require.NoError(t, os.WriteFile(key+".pub", []byte("ssh-ed25519 AAAA"), 0o644))
-	sp := &cloud.ProviderStatic{InventoryPath: filepath.Join(home, "onctl_config")}
-	require.NoError(t, sp.SaveInventory(cloud.StaticInventory{Hosts: []cloud.StaticHost{
-		{Name: "legacy", IP: "10.0.0.5", Username: "ubuntu", SSHPort: 2222, PrivateKey: key},
-	}}))
-	c := Wrap("static", sp)
-	vm := cloud.Vm{Name: "legacy", IP: "10.0.0.5"}
-
-	conn, err := c.Connect(vm, ConnectOptions{})
-	require.NoError(t, err)
-	assert.Equal(t, "ubuntu", conn.r.Username)
-	assert.Equal(t, 2222, conn.r.SSHPort, "the inventory's port when none is asked for")
-	assert.Equal(t, "10.0.0.5", conn.r.IPAddress)
-	assert.Equal(t, "PRIVATE", conn.r.PrivateKey)
-
-	conn, err = c.Connect(vm, ConnectOptions{Port: 2200})
-	require.NoError(t, err)
-	assert.Equal(t, 2200, conn.r.SSHPort, "an explicit port wins over the inventory")
-
-	_, err = c.Connect(cloud.Vm{Name: "ghost"}, ConnectOptions{})
-	assert.Error(t, err)
-}
-
-// Elsewhere the user is the provider's configured one, else root, and
-// the port 22.
+// The user is the provider's configured one, else root, and the port 22.
 func TestConnect_Defaults(t *testing.T) {
 	key := filepath.Join(t.TempDir(), "id")
 	require.NoError(t, os.WriteFile(key, []byte("PRIVATE"), 0o600))
 	vm := cloud.Vm{Name: "web", IP: "10.0.0.2"}
 
-	viper.Set("aws.vm.username", "ubuntu")
-	t.Cleanup(func() { viper.Set("aws.vm.username", nil) })
-	conn, err := Wrap("aws", cloud.ProviderAws{}).Connect(vm, ConnectOptions{KeyFile: key})
+	viper.Set("ch.vm.username", "ubuntu")
+	t.Cleanup(func() { viper.Set("ch.vm.username", nil) })
+	conn, err := Wrap("ch", cloud.ProviderCH{}).Connect(vm, ConnectOptions{KeyFile: key})
 	require.NoError(t, err)
 	assert.Equal(t, "ubuntu", conn.User())
 	assert.Equal(t, 22, conn.r.SSHPort)

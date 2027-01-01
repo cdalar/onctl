@@ -21,10 +21,9 @@ const (
 
 // legacyProviderConfigFiles lists the per-provider YAML files written by
 // onctl releases prior to the single onctl.yaml config. They are no longer
-// read by ReadConfig, so any settings in them (e.g. a custom gcp.project or
-// azure subscription) are silently ignored once a .onctl directory has an
-// onctl.yaml of the current format.
-var legacyProviderConfigFiles = []string{"aws.yaml", "azure.yaml", "fc.yaml", "gcp.yaml", "hetzner.yaml"}
+// read by ReadConfig, so any settings in them are silently ignored once a
+// .onctl directory has an onctl.yaml of the current format.
+var legacyProviderConfigFiles = []string{"fc.yaml"}
 
 // skipInteractivePrompt is used to skip interactive prompts during testing
 var skipInteractivePrompt = false
@@ -129,8 +128,7 @@ func isInteractive() bool {
 
 // warnLegacyProviderConfigFiles warns when configDir still has per-provider
 // YAML files from before the single onctl.yaml config. ReadConfig only reads
-// onctl.yaml, so settings left in these files (e.g. a custom gcp.project)
-// are silently ignored; surface that instead of failing quietly.
+// onctl.yaml, so settings left in these files are silently ignored; surface that instead of failing quietly.
 func warnLegacyProviderConfigFiles(configDir string) {
 	var found []string
 	for _, name := range legacyProviderConfigFiles {

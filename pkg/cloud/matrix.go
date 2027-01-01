@@ -240,8 +240,6 @@ func Compare(cell NamedCell, checked bool, observed any) Verdict {
 func declared[T any](v T) Cell[T] { return Cell[T]{Value: v} }
 
 func request() Cell[Source]               { return declared(Source{Kind: FromRequest}) }
-func config(key string) Cell[Source]      { return declared(Source{Kind: FromConfig, Key: key}) }
-func unsupported() Cell[Source]           { return declared(Source{Kind: Unsupported}) }
 func statuses(s ...string) Cell[[]string] { return declared(s) }
 
 // matrix holds every provider's row, taken from its code. The contract
@@ -257,26 +255,6 @@ var matrix = []Capabilities{
 		Size:           request(),
 		Image:          request(),
 		ListImages:     declared(true),
-	},
-	{
-		Provider:       "aws",
-		Pause:          declared(PauseStop),
-		StoppedIn:      declared(InList),
-		PausedStatuses: statuses("stopped"),
-		SSHReady:       declared(ReadyNever),
-		Size:           request(),
-		Image:          config("aws.vm.image"),
-	},
-	{
-		Provider:       "azure",
-		Pause:          declared(PauseStop),
-		StoppedIn:      declared(InList),
-		PausedStatuses: statuses("VM deallocated"),
-		SSHReady:       declared(ReadyNever),
-		Size:           config("azure.vm.type"),
-		// The image is four keys (azure.vm.image.publisher, offer, sku,
-		// version); a single image name has nowhere to go.
-		Image: unsupported(),
 	},
 	{
 		Provider:       "boxes",
@@ -317,62 +295,6 @@ var matrix = []Capabilities{
 		Image:          request(),
 		Restart:        declared(true),
 	},
-	{
-		Provider:       "gcp",
-		Pause:          declared(PauseStop),
-		StoppedIn:      declared(InList),
-		PausedStatuses: statuses("TERMINATED"),
-		SSHReady:       declared(ReadyNever),
-		Size:           config("gcp.type"),
-		Image:          unsupported(), // Deploy always uses its own image
-		ListSizes:      declared(true),
-	},
-	{
-		// A server powered off outside onctl stays in List as "off"; it has
-		// no pause snapshot, so Resume can't bring it back.
-		Provider:        "hetzner",
-		Pause:           declared(PauseSnapshotDelete),
-		StoppedIn:       declared(InListPaused),
-		PausedStatuses:  statuses("off"),
-		SSHReady:        declared(ReadyNever),
-		Size:            request(),
-		Image:           request(),
-		ListImages:      declared(true),
-		ListSizes:       declared(true),
-		DestroySnapshot: declared(true),
-	},
-	{
-		Provider:       "openshell",
-		Pause:          declared(PauseStop),
-		StoppedIn:      declared(InList),
-		PausedStatuses: statuses("paused"),
-		SSHReady:       declared(ReadyFromStatus),
-		ConfigOptional: declared(true),
-		Size:           unsupported(), // sandboxes have no size
-		Image:          request(),
-		Dial:           declared(true),
-	},
-	{
-		// A shelved instance is in both List and ListPaused.
-		Provider:       "ovh",
-		Pause:          declared(PauseStop),
-		StoppedIn:      declared(InBoth),
-		PausedStatuses: statuses("SHELVED", "SHELVED_OFFLOADED"),
-		SSHReady:       declared(ReadyNever),
-		Size:           request(),
-		Image:          request(),
-		ListSizes:      declared(true),
-	},
-	{
-		// Imported hosts: onctl doesn't make, pause or resume them.
-		Provider:       "static",
-		Pause:          declared(PauseUnsupported),
-		StoppedIn:      declared(InNeither),
-		PausedStatuses: statuses(),
-		SSHReady:       declared(ReadyNever),
-		Size:           unsupported(),
-		Image:          unsupported(),
-	},
 }
 
 // interfaceCells are the optional-interface cells, which the contract
@@ -383,17 +305,10 @@ var interfaceCells = []string{"list-images", "list-sizes", "restart", "destroy-s
 // against its fake. The suite fails when this list and its checks
 // disagree in either direction.
 var provenCells = map[string][]string{
-	"ac":        {"pause", "stopped-in", "paused-statuses", "ssh-ready", "size", "image"},
-	"aws":       {"pause", "stopped-in", "paused-statuses", "ssh-ready"},
-	"azure":     {"pause", "stopped-in", "paused-statuses", "ssh-ready"},
-	"boxes":     {"stopped-in", "paused-statuses", "ssh-ready", "size", "image"},
-	"ch":        {"pause", "stopped-in", "paused-statuses", "reports-dead"},
-	"fc":        {"pause", "stopped-in", "paused-statuses", "ssh-ready", "reports-dead"},
-	"gcp":       {"pause"},
-	"hetzner":   {"pause", "stopped-in", "paused-statuses"},
-	"openshell": {"pause", "stopped-in", "paused-statuses", "ssh-ready"},
-	"ovh":       {"pause", "stopped-in", "paused-statuses", "ssh-ready"},
-	"static":    {"pause", "stopped-in", "size", "image"},
+	"ac":    {"pause", "stopped-in", "paused-statuses", "ssh-ready", "size", "image"},
+	"boxes": {"stopped-in", "paused-statuses", "ssh-ready", "size", "image"},
+	"ch":    {"pause", "stopped-in", "paused-statuses", "reports-dead"},
+	"fc":    {"pause", "stopped-in", "paused-statuses", "ssh-ready", "reports-dead"},
 }
 
 func init() {

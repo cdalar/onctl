@@ -89,12 +89,12 @@ func TestSaveAgentSettingKeepsTheFile(t *testing.T) {
 	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 	text := string(b)
-	for _, want := range []string{"# ---- Hetzner Cloud ----", "# datacenter location", "#   harnessRepo: cdalar/onctl-harnesses", "agent:\n  llmBaseURL: http://10.0.0.1:8080"} {
+	for _, want := range []string{"# ---- Firecracker (fc) ----", "# path to the firecracker binary", "#   harnessRepo: cdalar/onctl-harnesses", "agent:\n  llmBaseURL: http://10.0.0.1:8080"} {
 		assert.Contains(t, text, want)
 	}
 	var f map[string]any
 	require.NoError(t, yaml.Unmarshal(b, &f))
-	assert.Equal(t, "fsn1", f["hetzner"].(map[string]any)["location"])
+	assert.Equal(t, "firecracker", f["fc"].(map[string]any)["binPath"])
 
 	require.NoError(t, saveAgentSetting("llmModel", "qwen"))
 	require.NoError(t, saveAgentSetting("llmBaseURL", ""))
@@ -129,7 +129,7 @@ func TestTUISettings(t *testing.T) {
 	m = typeIn(t, m, "settings")
 	m, _ = press(t, m, "enter")
 	require.Equal(t, settingsView, m.top().view)
-	assert.Equal(t, "g:Boxes provider egress idlePause boot g:Agent name mux harness agentBin image size g:LLM llmBaseURL llmModel apiKey g:Repos reposFrom azureDevOps azureLogin g:Config file", keys(m.rows()))
+	assert.Equal(t, "g:Boxes provider egress idlePause boot g:Agent name mux harness agentBin image size g:LLM llm llmBaseURL llmModel apiKey g:Repos reposFrom azureDevOps azureLogin g:Config file", keys(m.rows()))
 	assert.Equal(t, "provider", m.currentRow().key, "the cursor starts past the first heading")
 	assert.Contains(t, m.View(), path, "the file it writes is shown")
 
@@ -188,7 +188,7 @@ func TestTUISettingsBoxes(t *testing.T) {
 		{"h", "egress", "left: Boxes, on the same line"},
 		{"j", "idlePause", ""},
 		{"j", "boot", ""},
-		{"j", "llmBaseURL", "down past a box's end: the box below (LLM), not the one beside"},
+		{"j", "llm", "down past a box's end: the box below (LLM), not the one beside"},
 		{"k", "boot", "and back up into the end of the box above"},
 		{"tab", "name", "tab: the next box"},
 		{"shift+tab", "provider", ""},
@@ -297,4 +297,96 @@ func TestCurrentLLM(t *testing.T) {
 	m := listed(t, tuiFixture(), 160, 40)
 	assert.Contains(t, m.View(), "LLM:")
 	assert.Contains(t, m.View(), "gemma at http://10.0.0.5:8080")
+}
+
+// The LLM row picks which LLM the agent talks to, Anthropic or the LLM
+// server, and the server's URL and model stay in onctl.yaml under either:
+// going from OpenCode on the server to Claude Code on Anthropic and back
+// is picks, not typing the URL in again. A run gets the server only when
+// it is picked -- the tui's, `onctl agent`'s, the Board's restarts -- and
+// the header says which.
+func TestLLMPickKeepsTheServer(t *testing.T) {
+	withAgentConfig(t)
+	require.NoError(t, saveAgentSetting("llmBaseURL", "http://10.0.0.1:8080"))
+	require.NoError(t, saveAgentSetting("llmModel", "gemma"))
+	saved := map[string]string{}
+	for _, s := range agentSettings {
+		saved[s.key] = *s.arg
+		*s.arg = ""
+	}
+	t.Cleanup(func() {
+		for _, s := range agentSettings {
+			*s.arg = saved[s.key]
+		}
+	})
+	m := listed(t, tuiFixture(), 200, 40)
+	_ = m.openView(settingsView)
+	assert.Regexp(t, `LLM\s+LLM server \(the LLM server row's\)\s+default \(a server is set\)`, m.View(), "unset: the server, as before the row")
+
+	// Anthropic picked: the server stays in the file, out of every run.
+	m.top().selected = llmKey
+	m, _ = press(t, m, "enter")
+	require.NotNil(t, m.dialog)
+	m, _ = press(t, m, "1")
+	assert.Equal(t, llmPickAnthropic, agentFileSettings()[llmKey])
+	assert.Equal(t, "http://10.0.0.1:8080", agentFileSettings()["llmBaseURL"], "kept")
+	assert.Contains(t, m.flash, "kept for when you pick the LLM server again")
+	assert.NotContains(t, strings.Join(tuiAgentArgs(), " "), "--llm-", "the tui's runs don't get it")
+	applyAgentSettings(&cobra.Command{})
+	assert.Empty(t, claudeLLMBaseURL, "nor onctl agent")
+	assert.Empty(t, claudeLLMModel)
+	assert.Equal(t, "Anthropic", currentLLM())
+	assert.Empty(t, settingsPick().llm, "nor the Board's restarts")
+	assert.Regexp(t, `LLM\s+Anthropic \(Claude's login\)\s+onctl.yaml`, m.View())
+	assert.Regexp(t, `LLM server\s+http://10.0.0.1:8080 \(not in use: Anthropic is picked\)`, m.View())
+
+	// A URL typed in meanwhile is kept too, not used: Anthropic was picked.
+	next, _ := m.saveSetting("llmBaseURL", "http://10.0.0.2:8080")
+	m = next.(tuiModel)
+	assert.Equal(t, llmPickAnthropic, agentFileSettings()[llmKey])
+	assert.Contains(t, m.flash, "the LLM row still picks Anthropic")
+	assert.Equal(t, "Anthropic", currentLLM())
+
+	// The server picked again: the URL and model that were kept.
+	m.top().selected = llmKey
+	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "2")
+	assert.Equal(t, llmPickServer, agentFileSettings()[llmKey])
+	args := strings.Join(tuiAgentArgs(), " ")
+	assert.Contains(t, args, "--llm-base-url http://10.0.0.2:8080")
+	assert.Contains(t, args, "--llm-model gemma")
+	assert.Equal(t, "gemma at http://10.0.0.2:8080", currentLLM())
+	assert.Equal(t, "http://10.0.0.2:8080", settingsPick().llm)
+
+	// OpenCode talks to the server only: picked as the agent while the
+	// LLM is Anthropic, it brings the server along; Anthropic can't be
+	// picked while it is the agent.
+	require.NoError(t, saveAgentSetting(llmKey, llmPickAnthropic))
+	m.top().selected = "name"
+	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "2")
+	assert.Equal(t, agentOpenCode, agentFileSettings()["name"])
+	assert.Equal(t, llmPickServer, agentFileSettings()[llmKey])
+	assert.Contains(t, m.flash, "OpenCode talks to it only")
+	m.top().selected = llmKey
+	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "1")
+	assert.True(t, m.flashErr)
+	assert.Contains(t, m.flash, "pick claude-code on the Agent row first")
+	m = ack(t, m)
+	assert.Equal(t, llmPickServer, agentFileSettings()[llmKey], "not changed")
+
+	// A server removed takes its pick with it, and none can be picked
+	// before there is one.
+	next, _ = m.saveSetting("llmBaseURL", "")
+	m = next.(tuiModel)
+	assert.Empty(t, agentFileSettings()[llmKey])
+	assert.Equal(t, "Anthropic", currentLLM())
+	m.top().selected = llmKey
+	m, _ = press(t, m, "enter")
+	m, _ = press(t, m, "2")
+	assert.True(t, m.flashErr)
+	assert.Contains(t, m.flash, "enter its URL on the LLM server row first")
+	m = ack(t, m)
+	assert.Empty(t, agentFileSettings()[llmKey])
 }

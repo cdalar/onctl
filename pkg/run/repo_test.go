@@ -98,6 +98,17 @@ func TestRepoBranch(t *testing.T) {
 	}
 }
 
+// The first message ends every task's instructions, and the agent follows
+// it over its rules: ending it at the pull request left pr-merge's agents
+// with green pull requests they never merged.
+func TestPRInstructionLeavesMergingToTheHarness(t *testing.T) {
+	for _, repo := range []string{"acme/web", "https://ado.internal/DefaultCollection/proj/_git/web"} {
+		if got := PRInstructionFor(repo); !strings.Contains(got, "opening it doesn't end the task") {
+			t.Errorf("%s: the task ends at the pull request: %q", repo, got)
+		}
+	}
+}
+
 // A Board task ends in a pull request the agent opens itself. gh only
 // knows GitHub, so on Azure DevOps the agent is told how to open it over
 // that repository's REST API, and where the pull request will be.

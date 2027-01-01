@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/cdalar/onctl/pkg/controlplane"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -146,6 +148,18 @@ func TestRunStatusScriptOnABox(t *testing.T) {
 	assert.Equal(t, boxrun.Run{Box: "web", Repo: "acme/web", Dir: dir, Branch: "onctl/abc", Mux: "herdr",
 		Status: "blocked", PR: "https://github.com/acme/web/pull/1", OthersBusy: true}, s)
 
+	// Back on its first branch after work on another, as an agent is on
+	// main once it merged: the branch it left is still named, after the
+	// one it is on, so its pull request can be found.
+	for _, args := range [][]string{{"checkout", "-q", "-b", "feat/x"}, {"checkout", "-q", "onctl/abc"}} {
+		o, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		assert.NoError(t, err, "git %v: %s", args, o)
+	}
+	out, err = b.Output(context.Background(), boxrun.StatusScript())
+	assert.NoError(t, err)
+	s, _ = boxrun.ParseStatus("web", string(out))
+	assert.Equal(t, []string{"onctl/abc", "feat/x"}, s.Branches)
+
 	assert.NoError(t, os.Remove(filepath.Join(root, "boxctl", "project")))
 	out, err = b.Output(context.Background(), boxrun.StatusScript())
 	assert.NoError(t, err)
@@ -161,7 +175,7 @@ func TestPollRunsOnlyTouchesItsOwnVMs(t *testing.T) {
 	root, _, connected := fakeRunBox(t)
 	dir, _ := boxProject(t, root)
 	assert.NoError(t, os.WriteFile(filepath.Join(root, "herdr.json"), []byte(herdrBlocked), 0o600))
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	saved := provider
 	t.Cleanup(func() { provider = saved })
 	provider = &tuiFakeProvider{
@@ -219,7 +233,7 @@ func TestAttachCommandForwardsGitHub(t *testing.T) {
 	boxrun.GHToken = func(_ context.Context, host string) (string, error) { return "tok-" + host, nil }
 
 	var progress strings.Builder
-	c, done, err := attachCommand(boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
+	c, done, err := attachCommand(context.Background(), boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
 	require.NoError(t, err)
 
 	var local string
@@ -270,7 +284,7 @@ func runAgentLs(t *testing.T, args ...string) (stdout, stderr string, err error)
 // going is on top, then the newest. A box no session made is not one.
 func TestAgentLsListsSessions(t *testing.T) {
 	now := time.Now()
-	seedBoard(t, &board.Task{ID: 14, Repo: "o/r", Task: "fix", State: board.Doing, Box: "r-fix"})
+	seedBoard(t, &board.Task{ID: 14, Repo: "o/r", Task: "fix", State: board.Active, Box: "r-fix"})
 	withRuns(t,
 		boxrun.Run{Box: "r-fix", Repo: "o/r", Status: "done", Started: now.Add(-2 * time.Hour)},
 		boxrun.Run{Box: "x-new", Repo: "o/x", Status: "working", Started: now.Add(-30 * time.Minute)},
@@ -356,6 +370,106 @@ func TestACBoxesHaveAStatusStream(t *testing.T) {
 	_, err := boxStatusStreams.Dial(t.Context(), "sb1")
 	assert.ErrorContains(t, err, "no status socket", "asked of the ac provider, which has none configured here")
 
-	withProvider(t, &cloud.ProviderHetzner{})
-	assert.Nil(t, statusStreams(), "a cloud VM is asked over ssh")
+	withProvider(t, &cloud.ProviderCH{})
+	assert.Nil(t, statusStreams(), "a Cloud Hypervisor VM is asked over ssh")
+}
+
+// The two ends of an Apple container's status stream have to meet: the
+// box's listener (StatusListenScript's socat on run.StatusSocket, running
+// onctl-status-watch) and the Board's dialer (ProviderAC.DialStatus,
+// through Streams), with `container` relaying the box's socket to the
+// Mac's between them. Both ends run here, on this machine, with a symlink
+// standing in for the relay; what only a Mac can check is listed in
+// docs/plans/agent-status-push.md. A second session on the box must not
+// start a second listener, and the socket file a stopped box leaves
+// behind must not keep the next session's listener off the path.
+func TestACBoxStatusStreamEndToEnd(t *testing.T) {
+	if _, err := exec.LookPath("socat"); err != nil {
+		t.Skip("needs socat, as a box has")
+	}
+	dir, err := os.MkdirTemp("/tmp", "acs") // short: Unix socket paths
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	home := filepath.Join(dir, "home")
+	guest := filepath.Join(dir, "run") // the box's /run/onctl, which acBootstrap makes
+	mac := filepath.Join(dir, "ac")    // ~/.onctl/ac on the Mac
+	for _, d := range []string{home, guest, mac} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	guestSock := filepath.Join(guest, "status.sock")
+	// The script listens where the box has /run/onctl; here that is guest.
+	listen := strings.ReplaceAll(boxrun.StatusListenScript, filepath.Dir(boxrun.StatusSocket), guest)
+	require.NotEqual(t, boxrun.StatusListenScript, listen)
+	listeners := func() int {
+		out, _ := exec.Command("pgrep", "-fc", "^socat UNIX-LISTEN:"+guestSock).Output()
+		n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+		return n
+	}
+	t.Cleanup(func() { _ = exec.Command("pkill", "-f", "^socat UNIX-LISTEN:"+guestSock).Run() })
+	sh := func(script string) {
+		t.Helper()
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+	}
+	sh(boxrun.AgentStatusSetupScript())
+	// StatusScript reads /root's files, which only a box has: stand in for
+	// it with the part that changes here.
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".boxctl", "bin", "onctl-status-all"),
+		[]byte(`echo "dir=/root/web"; echo "mux=tmux"; echo "agent=$(cat "$HOME/.boxctl/agent-status.json")"`+"\n"), 0o644))
+	sh(listen)
+	require.Eventually(t, func() bool { fi, err := os.Stat(guestSock); return err == nil && fi.Mode()&os.ModeSocket != 0 }, 5*time.Second, 20*time.Millisecond, "the box listens on its socket")
+
+	// What `container --publish-socket` does: the box's socket, at the
+	// Mac's path.
+	require.NoError(t, os.Symlink(guestSock, filepath.Join(mac, "sb1.sock")))
+	withProvider(t, &cloud.ProviderAC{Config: cloud.ACConfig{SocketDir: mac}})
+	changed := make(chan struct{}, 8)
+	streams := &controlplane.Streams{Dial: boxStatusStreams.Dial, Changed: func() { changed <- struct{}{} }}
+	said := func() {
+		t.Helper()
+		select {
+		case <-changed:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the box said nothing")
+		}
+	}
+	status := func() string {
+		t.Helper()
+		raw, ok := streams.Latest("sb1")
+		require.True(t, ok, "nothing heard")
+		r, ok := boxrun.ParseStatus("sb1", raw)
+		require.True(t, ok, "not a status: %q", raw)
+		return r.Status
+	}
+	_, ok := streams.Latest("sb1")
+	assert.False(t, ok, "nothing heard yet: the stream is being opened")
+	said()
+	assert.Equal(t, "idle", status(), "what a fresh session's box says at once")
+
+	sh(`"$HOME/.boxctl/bin/onctl-status" blocked`)
+	said()
+	assert.Equal(t, "blocked", status(), "the agent's change, without a tick")
+
+	// A second session set up on the box: no second listener. (The open
+	// stream has a socat of its own, forked from the listener's.)
+	n := listeners()
+	sh(listen)
+	assert.Equal(t, n, listeners())
+
+	// The box stopped and started again (container stop/start, a reboot):
+	// its listener is gone, its socket file isn't, and the Board's stream
+	// ended. The next session's listener takes the path over.
+	require.NoError(t, exec.Command("pkill", "-f", "^socat UNIX-LISTEN:"+guestSock).Run())
+	require.Eventually(t, func() bool { return listeners() == 0 }, 5*time.Second, 20*time.Millisecond)
+	require.Eventually(t, func() bool { _, ok := streams.Latest("sb1"); return !ok }, 5*time.Second, 20*time.Millisecond, "the stream ended with the box")
+	_ = os.Remove(guestSock)
+	dead, err := net.Listen("unix", guestSock)
+	require.NoError(t, err)
+	dead.(*net.UnixListener).SetUnlinkOnClose(false)
+	require.NoError(t, dead.Close())
+	sh(listen)
+	require.Eventually(t, func() bool { _, ok := streams.Latest("sb1"); return ok }, 10*time.Second, 50*time.Millisecond, "the box is heard again")
+	assert.Equal(t, "blocked", status(), "what it said last, from its file")
 }

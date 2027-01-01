@@ -4,7 +4,7 @@ import TerminalWindow from '@site/src/components/TerminalWindow';
 import styles from './styles.module.css';
 
 // `onctl tui`, shown rather than described: the screenshot is the real
-// view (cmd/tuirender.go) rendered against sample Hetzner data at
+// view (cmd/tuirender.go) rendered against sample data at
 // 110x18, so the hotkeys, columns and colours are what the command
 // actually draws.
 export default function Tui(): ReactNode {

@@ -140,7 +140,9 @@ func fromLabels(vm boxesapi.VM) run.Run {
 
 // pollAll asks the boxes named over ssh, at once, for their runs. A box
 // that can't be reached isn't listed; one that can but fails is listed
-// with its error, on top of what unasked says about it.
+// with its error, and one that answers with no project on it as a run
+// whose agent never started (its making was cut off before the clone),
+// both on top of what unasked says about it.
 func pollAll(ctx context.Context, connect Connect, names []string, unasked func(name string) run.Run) []run.Run {
 	var (
 		mu  sync.Mutex
@@ -157,12 +159,13 @@ func pollAll(ctx context.Context, connect Connect, names []string, unasked func(
 			}
 			raw, err := b.Output(ctx, run.StatusScript())
 			r, ok := run.ParseStatus(name, string(raw))
-			if err != nil {
-				r, ok = unasked(name), true
+			switch {
+			case err != nil:
+				r = unasked(name)
 				r.Err = lastLine(err.Error())
-			}
-			if !ok {
-				return
+			case !ok:
+				r = unasked(name)
+				r.Status = run.NotStarted
 			}
 			if !run.IsPRURL(r.PR, unasked(name).Repo) {
 				r.PR = ""
