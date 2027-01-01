@@ -2,7 +2,6 @@ package cmd
 
 import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -33,7 +32,7 @@ func TestStateStyle(t *testing.T) {
 
 	// A provider's own stopped status is paused-yellow (its capabilities
 	// declare it).
-	for provider, s := range map[string]string{"aws": "stopped", "ovh": "SHELVED", "azure": "VM deallocated"} {
+	for provider, s := range map[string]string{"ac": "stopped", "boxes": "paused"} {
 		withCloudProvider(t, provider)
 		st, ok := stateStyle(s)
 		require.True(t, ok, s)
@@ -62,7 +61,7 @@ func TestClaudeOptionsHintsNameTheProvider(t *testing.T) {
 	assert.Equal(t, "onctl -p boxes agent", o.Command)
 	assert.Equal(t, "onctl -p boxes destroy", o.Destroy)
 
-	withProvider(t, &cloud.ProviderStatic{})
+	withProvider(t, &cloud.ProviderAC{})
 	cloudProvider = "ac"
 	o = claudeOptions(claudeCmd, "", "", nil)
 	assert.Equal(t, "onctl -p ac agent", o.Command)
@@ -75,19 +74,4 @@ func TestClaudeTokenPath(t *testing.T) {
 	p, err := boxrun.ClaudeTokenPath()
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(home, ".onctl", "claude", boxrun.ClaudeTokenFile), p)
-}
-
-// With ONCTL_CLOUD unset, the provider is inferred from the credentials
-// in the environment and exported, so later code that reads ONCTL_CLOUD
-// (and child processes) sees the same answer.
-func TestCheckCloudProvider_AutoDetectsAndExports(t *testing.T) {
-	orig := cloudProvider
-	t.Cleanup(func() { cloudProvider = orig })
-	for _, k := range []string{"ONCTL_CLOUD", "AWS_ACCESS_KEY_ID", "AWS_PROFILE", "AZURE_CLIENT_ID", "GOOGLE_CREDENTIALS", "OVH_APPLICATION_KEY"} {
-		t.Setenv(k, "")
-	}
-	t.Setenv("HCLOUD_TOKEN", "x")
-
-	assert.Equal(t, "hetzner", checkCloudProvider())
-	assert.Equal(t, "hetzner", os.Getenv("ONCTL_CLOUD"))
 }

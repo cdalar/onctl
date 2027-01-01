@@ -6,6 +6,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/cdalar/onctl/pkg/box"
 	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/spf13/cobra"
 )
@@ -28,7 +29,7 @@ paused VM is listed, how ssh readiness is known, and so on. There, a value
 marked ? is declared from the provider's code but not yet proven by the
 contract suite (go test -tags contract ./pkg/cloud/).`,
 	Example: `  onctl capabilities
-  onctl capabilities hetzner
+  onctl capabilities fc
   onctl capabilities --all
   onctl capabilities --markdown`,
 	Args:      cobra.MaximumNArgs(1),
@@ -85,13 +86,11 @@ const (
 )
 
 // summaryRow is one provider's row: a check for each command it supports.
-// onctl images lists fc's public catalog, though the provider itself has
-// no ImageLister (see box.Client.Images).
 func summaryRow(c cloud.Capabilities) []string {
 	row := []string{c.Provider}
 	for _, has := range []bool{
 		c.Pause.Value != cloud.PauseUnsupported,
-		c.ListImages.Value || c.Provider == "fc",
+		box.ListsImages(c.Provider),
 		c.ListSizes.Value,
 		c.Restart.Value,
 	} {
@@ -151,6 +150,7 @@ var detailColumns = []struct{ heading, cell string }{
 	{"SSH READY", "ssh-ready"},
 	{"DEAD", "reports-dead"},
 	{"NO CONFIG", "config-optional"},
+	{"HOST", "host-os"},
 	{"--SIZE", "size"},
 	{"--IMAGE", "image"},
 	{"IMAGES", "list-images"},
@@ -198,6 +198,11 @@ func detailValue(c cloud.NamedCell) string {
 		}
 	case []string:
 		s = strings.Join(v, ", ")
+		if s == "" {
+			s = "-"
+		}
+	case string:
+		s = v
 		if s == "" {
 			s = "-"
 		}

@@ -1,7 +1,6 @@
 package box
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -10,8 +9,7 @@ import (
 
 // fc and ch need KVM, which only Linux has: elsewhere they're refused
 // before anything is made, and a Mac user is told what works there.
-// Every other provider is a remote API (or ac, Apple containers) and runs
-// anywhere.
+// boxes is a remote API and ac is Apple containers: neither needs KVM.
 func TestLocalVMMCheck(t *testing.T) {
 	for _, id := range []string{"fc", "ch"} {
 		assert.NoError(t, LocalVMMCheck(id, "linux"))
@@ -23,30 +21,14 @@ func TestLocalVMMCheck(t *testing.T) {
 		assert.Contains(t, err.Error(), "-p ac", "a Mac user should be told what does work there")
 		assert.Error(t, LocalVMMCheck(id, "windows"))
 	}
-	for _, id := range []string{"aws", "hetzner", "ac", "boxes"} {
+	for _, id := range []string{"ac", "boxes"} {
 		assert.NoError(t, LocalVMMCheck(id, "darwin"), id)
 	}
 }
 
-// An OpenShell sandbox has no root and no file transfer: CheckSetup
-// refuses those before the sandbox is made.
-func TestCheckSetup_OpenShell(t *testing.T) {
-	c := Wrap("openshell", &cloud.ProviderOpenShell{})
-	assert.NoError(t, c.CheckSetup(cloud.Vm{}, Setup{}))
-	for name, s := range map[string]Setup{
-		"apply":    {ApplyFiles: []string{"x.sh"}},
-		"upload":   {Uploads: []Transfer{{Local: "a", Remote: "b"}}},
-		"download": {Downloads: []Transfer{{Local: "a", Remote: "b"}}},
-	} {
-		assert.True(t, errors.Is(c.CheckSetup(cloud.Vm{}, s), cloud.ErrOpenShellApplyFiles), name)
-	}
-	assert.ErrorIs(t, c.CheckSetup(cloud.Vm{CloudInitFile: "ci.yaml"}, Setup{}), cloud.ErrOpenShellApplyFiles)
-}
-
-// An image can only be chosen where the provider's Create takes one.
+// Every provider left takes an image, so CheckSetup lets one through.
 func TestCheckSetup_Image(t *testing.T) {
-	assert.Error(t, Wrap("gcp", cloud.ProviderGcp{}).CheckSetup(cloud.Vm{Image: "debian-12"}, Setup{}))
-	assert.NoError(t, Wrap("hetzner", cloud.ProviderHetzner{}).CheckSetup(cloud.Vm{Image: "debian-12"}, Setup{}))
+	assert.NoError(t, Wrap("boxes", &cloud.ProviderBoxes{}).CheckSetup(cloud.Vm{Image: "debian-12"}, Setup{}))
 }
 
 // A failed upload or apply doesn't stop the steps after it: each is

@@ -415,7 +415,8 @@ ask() { printf 'Authorization: Bearer %s\n' "${key:-` + llmNoKey + `}" | curl -f
 
 // llmPickModel settles model -- the one the server has, when none is named
 // -- and window, its context: vLLM says it with the model, llama-server in
-// /props (one slot's share). fail says why on stdout, which is all of the
+// /props, where n_ctx is already what one slot gets: dividing it by the
+// slots gave a quarter of the context. fail says why on stdout, which is all of the
 // script's output a box's run keeps (useRunModel puts it in its error),
 // and exits 3.
 const llmPickModel = `fail() { echo "$*"; exit 3; }
@@ -432,7 +433,7 @@ else
   fail "the LLM didn't answer at $llm/v1/models"
 fi
 window=$(printf '%s' "$models" | jq -r --arg m "$model" 'first(.data[] | select(.id == $m) | .max_model_len // empty)')
-[ -n "$window" ] || window=$(ask /props 2>/dev/null | jq -r '(.default_generation_settings.n_ctx / (.total_slots // 1)) | floor' 2>/dev/null) || window=
+[ -n "$window" ] || window=$(ask /props 2>/dev/null | jq -r '.default_generation_settings.n_ctx | floor' 2>/dev/null) || window=
 case $window in ''|*[!0-9]*|0) window=32768 ;; esac
 `
 

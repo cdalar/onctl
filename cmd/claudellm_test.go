@@ -176,7 +176,9 @@ func TestLLMSetupOpenCode(t *testing.T) {
 		".claude/CLAUDE.md": "@AGENTS.md\nmine: be brief", ".claude/AGENTS.md": "imported rule",
 	})
 	require.NoError(t, err, out)
-	assert.Equal(t, "org/gemma-x (65536 tokens of context)\n", out)
+	// llama-server's /props n_ctx is one slot's context already: divided
+	// by its four slots, the agent compacted at a quarter of what it had.
+	assert.Equal(t, "org/gemma-x (262144 tokens of context)\n", out)
 
 	b, err := os.ReadFile(filepath.Join(home, ".config/opencode/opencode.jsonc"))
 	require.NoError(t, err)
@@ -200,7 +202,7 @@ func TestLLMSetupOpenCode(t *testing.T) {
 	p := cfg.Providers["local"]
 	assert.Equal(t, []string{envLLMAPIKey}, p.Env)
 	assert.True(t, strings.HasSuffix(p.Settings.BaseURL, "/v1"), p.Settings.BaseURL)
-	assert.Equal(t, 65536, p.Models["org/gemma-x"].Limit.Context)
+	assert.Equal(t, 262144, p.Models["org/gemma-x"].Limit.Context)
 	assert.Equal(t, 8192, p.Models["org/gemma-x"].Limit.Output)
 
 	rules, err := os.ReadFile(filepath.Join(home, ".config/opencode/AGENTS.md"))

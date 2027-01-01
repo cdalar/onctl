@@ -40,6 +40,8 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleDialogKey(msg)
 	case m.create != nil:
 		return m.handleCreateKey(msg)
+	case m.restartForm != nil:
+		return m.handleRestartKey(msg)
 	}
 	// Keys typed quickly (or held) can arrive as one message with
 	// several runes; each is a keypress of its own here.
@@ -53,11 +55,8 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return next, tea.Batch(cmds...)
 	}
-	switch m.top().kind {
-	case pageText:
+	if m.top().kind == pageText {
 		return m.handleTextKey(msg)
-	case pageHome:
-		return m.handleHomeKey(msg)
 	}
 	return m.handleTableKey(msg)
 }
@@ -89,7 +88,7 @@ func (m tuiModel) handleCommandKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // tuiCommands is what tab completes at the `:` prompt: the views' names
 // and the other commands.
 func tuiCommands() []string {
-	names := []string{"help", "provider", "q"}
+	names := []string{"help", "provider", "q", "update"}
 	for _, v := range tuiViews {
 		names = append(names, v.name)
 	}
@@ -141,7 +140,7 @@ func (m tuiModel) completeCommand(step int) (tea.Model, tea.Cmd) {
 }
 
 // runCommand is a `:` command: a view's name (words after it filter
-// it), provider [name], help or q.
+// it), provider [name], update, help or q.
 func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 	words := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), ":"))
 	if len(words) == 0 {
@@ -149,7 +148,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 	}
 	if m.picking {
 		switch words[0] {
-		case "q", "quit", "help", "provider":
+		case "q", "quit", "help", "provider", "update":
 		default:
 			return m, m.fail("pick a provider first (enter on one)")
 		}
@@ -165,6 +164,8 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 			return m.switchProvider(words[1])
 		}
 		return m, m.openView(providersView)
+	case "update":
+		return m.askUpdate()
 	}
 	if v := findView(words[0]); v == settingsView {
 		return m, m.openSettings()
@@ -176,7 +177,7 @@ func (m tuiModel) runCommand(line string) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	return m, m.fail("unknown command %q (try :board, :vms, :settings, :provider, :help, :q)", words[0])
+	return m, m.fail("unknown command %q (try :board, :vms, :capacity, :settings, :provider, :help, :q)", words[0])
 }
 
 // --- the / filter ---------------------------------------------------------
@@ -331,6 +332,8 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.filter.SetValue("")
 		case t.view == vmsView && len(m.markedVMs()) > 0:
 			clear(m.marked)
+		case t.view == vmsView && m.vmOnly != "":
+			m.vmOnly = ""
 		case len(m.pages) > 1:
 			m.pop()
 		}
@@ -353,6 +356,10 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case t.view == providersView:
 			return m.switchProvider(r.key)
+		case t.view == imagePickView:
+			return m.pickImage(r.key)
+		case t.view == harnessPickView:
+			return m.pickHarness(r.key)
 		case t.view == vmsView:
 			// On a VM, enter opens its shell, as s does; d describes it.
 			return m.ssh(r.key)
@@ -360,6 +367,13 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if t.view == vmsView {
+		if only, ok := vmFilters[key]; ok {
+			if only == m.vmOnly {
+				only = "" // the same key again: all of them
+			}
+			m.vmOnly = only
+			return m, nil
+		}
 		switch key {
 		case "n":
 			return m.openCreate("", "")
@@ -372,15 +386,6 @@ func (m tuiModel) handleTableKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 					m.marked[r.key] = true
 				}
 				m.move(1)
-			}
-			return m, nil
-		case "x":
-			m.showAgents = !m.showAgents
-			if !m.showAgents {
-				// ctrl-d mustn't be about VMs just put out of sight.
-				for name := range m.agentVMs {
-					delete(m.marked, name)
-				}
 			}
 			return m, nil
 		case "d":
@@ -551,84 +556,6 @@ func (m tuiModel) handleTextKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// pushHelp shows the keys: the view's hotkeys, the common ones, and the
-// sort letters.
-func (m *tuiModel) pushHelp() {
-	v := vmsView
-	for i := len(m.pages) - 1; i >= 0; i-- {
-		if m.pages[i].kind == pageTable {
-			v = m.pages[i].view
-			break
-		}
-	}
-	lines := []string{"General", ""}
-	general := [][2]string{
-		{":<view> [text]", "switch view: board, vms, settings (`:vms web` filters too)"},
-		{":provider [name]", "switch cloud provider (a list to pick from without a name)"},
-		{":help", "this page"}, {":q", "quit (ctrl-c too)"},
-		{", (comma)", "Settings, over the page you're on; esc comes back to it (:settings too)"},
-		{"tab", "complete the command; again for the next (`:se` -> `:settings `)"},
-		{"/text", "filter the rows; esc clears"},
-		{"j/k ↑/↓", "move; ctrl-f/ctrl-b page; g/G top/bottom"},
-		{"esc", "back to the previous page, and from a view to Home"}, {"R", "refresh now (the VMs also every " + tuiRefreshEvery.String() + ")"},
-		{"q", "quit (on a page: back)"},
-	}
-	for _, g := range general {
-		lines = append(lines, fmt.Sprintf("  %-18s %s", g[0], g[1]))
-	}
-	lines = append(lines, "", v.title, "")
-	for _, h := range v.hotkeys {
-		lines = append(lines, fmt.Sprintf("  %-14s %s", h.key, h.label))
-	}
-	if v == reposView {
-		lines = append(lines, "", "Repos",
-			"  n on the Board brought you here, to pick the repository the task is on: type to filter, enter",
-			"  picks, esc goes back. The repositories are those of Settings' Repos from: gh's account's (gh api",
-			"  user/repos), or the Azure DevOps collections' in Settings, one flat list, newest push first.",
-			"  The lists are cached (~/.onctl/repos.json, projects.json) and asked of GitHub again when an hour old, or with R.")
-	}
-	if v == boardView {
-		lines = append(lines, "", "Board",
-			"  The tasks in ~/.onctl/board.json (`onctl board`), one row each, and nothing else. STATE is the file's:",
-			"  todo (no box yet), working (a box is on it), done; on a working task, what its box says too:",
-			"  waiting for you, or box gone. Nothing starts on its own.",
-			"  enter takes you to the task's agent: attached to its box when that's there, else a new box with",
-			"  the task as the agent's first message, written into the file, and attached (herdr: ctrl-q",
-			"  detaches; the agent keeps working). n adds a task: pick its repo from the list, type it (or leave it",
-			"  empty for a session with nothing asked of the agent yet), then pick its harness. h gives a todo task a",
-			"  harness of its own later (`onctl harness ls`, or none) in place of Settings' Harness. o opens the pull",
-			"  request the agent opened, which its box reports and the Board writes into the task; ctrl-d takes",
-			"  a task off the Board (asking first; its box stays, for :vms). Once the Board has been opened the",
-			"  boxes are polled on every refresh, and a desktop notification goes out when an agent starts waiting.")
-	}
-	if v == settingsView {
-		lines = append(lines, "", "Settings",
-			"  Where boxes are made and what runs on them. FROM says where each value comes from: a flag of",
-			"  `onctl agent` beats an environment variable (ONCTL_AGENT, ONCTL_LLM_BASE_URL, ONCTL_LLM_MODEL,",
-			"  ONCTL_EGRESS, ONCTL_AGENT_BIN), which beats the agent: section of the onctl.yaml on the File row.",
-			"  enter changes a row: the Provider opens the provider pick (as :provider), the rest are written",
-			"  to onctl.yaml, its comments kept. The API key is ONCTL_LLM_API_KEY's only: never written to a file.",
-			"  Repos from is whose repositories the Board's n lists: GitHub's or Azure DevOps'.",
-			"  Azure DevOps is the collections whose repositories it lists. Its login is this terminal's: ONCTL_ADO_PAT,",
-			"  else the one git has stored for the server, else az login's; enter on that row checks it.")
-	}
-	if v == vmsView {
-		lines = append(lines, "", "VMs",
-			"  The VMs `onctl agent` ran on are under AI SESSIONS, the rest under OTHER VMS (no headings without sessions).",
-			"  The sessions are hidden, only counted, until x shows them (x again hides them); / finds them either way.",
-			"  Running first, newest first. enter and s run `onctl ssh <vm>`; d describes the VM;",
-			"  a runs `onctl agent --box <vm>` (a coding agent on the VM, with this directory's project;",
-			"  on an AI session, with --continue: back to its conversation, the box resumed if it's paused);",
-			"  n runs `onctl create` in the foreground with what the form asks;",
-			"  p pauses a running VM, after asking (`onctl pause`: a snapshot, then the server is deleted, on Hetzner),",
-			"  and resumes a paused one (`onctl resume`); ctrl-d is `onctl destroy`, and asks first.",
-			"  space selects a VM (* before its name), space again unselects it, esc unselects all; with VMs selected,",
-			"  ctrl-d destroys those, asking once, instead of the one under the cursor. The other keys stay the cursor's.",
-			"  ctrl-r restarts a VM from its own disk (`onctl restart`, fc only): a dead one at once, any other after asking.")
-	}
-	m.push(page{kind: pageText, title: "help", lines: lines})
-}
-
 // --- actions --------------------------------------------------------------
 
 // describe pushes the page's VM as a describe page.
@@ -642,10 +569,10 @@ func (m tuiModel) describe() (tea.Model, tea.Cmd) {
 		return m, nil // already there
 	}
 	name := vm.Name
-	m.push(page{kind: pageText, title: name, vm: name, lines: describeVM(*vm),
+	m.push(page{kind: pageText, title: name, vm: name, lines: m.describeVMPage(*vm),
 		refresh: func(m *tuiModel) []string {
 			if vm := m.vm(name); vm != nil {
-				return describeVM(*vm)
+				return m.describeVMPage(*vm)
 			}
 			return nil
 		}})
@@ -836,7 +763,9 @@ func (m tuiModel) claude(name string) (tea.Model, tea.Cmd) {
 	if m.agentVMs[name] {
 		args = append(args, "--continue") // its session, not a new one
 	}
-	return m.runChild("claude", name, args)
+	return m.sayingDetachKey("the VMs", func(m tuiModel) (tea.Model, tea.Cmd) {
+		return m.runChild("claude", name, args)
+	})
 }
 
 // claudeArgs is the `onctl agent` command line for the box named name.
@@ -862,7 +791,7 @@ func (m tuiModel) switchProvider(name string) (tea.Model, tea.Cmd) {
 	if name == cloudProvider {
 		return m, m.say("already on %s", name)
 	}
-	// boxes and openshell need no onctl.yaml (see initState); the others
+	// boxes needs no onctl.yaml (see initState); the others
 	// fail without a .onctl directory, so offer the `onctl init` they ask
 	// for.
 	if !configOptional(name) && tuiNeedsInit() {
@@ -942,8 +871,8 @@ var childInProcess func(verb, name string, args []string) tea.Cmd
 
 // tuiChildArgs is the argument list for an `onctl` child: the
 // subcommand and its args, then the provider this tui resolved and
-// every root flag given to it (--config, --gcp-project, ...), so the child
-// lands on the same cloud and account.
+// every root flag given to it (--config, ...), so the child lands on the
+// same provider and configuration.
 func tuiChildArgs(args ...string) []string {
 	args = append(args, "--provider", cloudProvider)
 	rootCmd.PersistentFlags().VisitAll(func(f *pflag.Flag) {

@@ -13,18 +13,18 @@ package cmd
 //
 // write(Uint8Array) is the tui's output for xterm.write, exit(error) is
 // called when it quits ("" when it quit cleanly), and env holds the
-// variables a provider takes its credentials from (HCLOUD_TOKEN,
-// ONCTL_BOXES_TOKEN) and ONCTL_CLOUD, the provider to open on.
+// variable a provider takes its credentials from (ONCTL_BOXES_TOKEN)
+// and ONCTL_CLOUD, the provider to open on.
 //
 // A browser can't start processes, open ssh connections or read
 // ~/.onctl, and only reaches APIs that answer cross-origin requests, so:
-// the providers are demo (an in-memory one, browserdemo_js.go), hetzner
-// and boxes; the config is the built-in onctl.yaml; create runs in this
+// the providers are demo (an in-memory one, browserdemo_js.go) and
+// boxes; the config is the built-in onctl.yaml; create runs in this
 // process, on demo and boxes; ssh on a demo VM boots Linux in the page,
 // and on a box is the service's terminal (browserShell); n on the Board lists
 // GitHub's answer, and enter there is a local LLM session on a new box
-// (browserrepos_js.go); ssh on a Hetzner server, claude, the backlog and
-// creating a Hetzner server say they need onctl installed.
+// (browserrepos_js.go); claude and the backlog say they need onctl
+// installed.
 
 import (
 	"context"
@@ -47,14 +47,13 @@ import (
 )
 
 // browserProviders are the providers that work from a web page.
-var browserProviders = []string{"demo", "hetzner", "boxes"}
+var browserProviders = []string{"demo", "boxes"}
 
 // browserCredential is, per provider, the variable its token is in and
 // what to tell someone who hasn't given one: the page has a field for
 // each, and a button that gets the boxes one by a login on boxctl.io.
 var browserCredential = map[string]struct{ env, need string }{
-	"hetzner": {"HCLOUD_TOKEN", "a Hetzner Cloud API token: add it above the terminal and start again"},
-	"boxes":   {"ONCTL_BOXES_TOKEN", "a boxctl.io token: press Connect boxctl.io above the terminal"},
+	"boxes": {"ONCTL_BOXES_TOKEN", "a boxctl.io token: press Connect boxctl.io above the terminal"},
 }
 
 // browserTerm is the page's terminal: where output goes, and the input
@@ -294,14 +293,14 @@ func runBrowserTUI(env map[string]string) error {
 			flash, flashErr = err.Error(), true
 		}
 	}
-	start := startHome
+	start := startBoard
 	for {
 		m := newTUI(provider)
 		if provider == nil {
 			m.picking = true
 			m.pages = []page{{kind: pageTable, view: providersView}}
-		} else if start == startHome {
-			m.goHome()
+		} else if start == startBoard {
+			m.goBoard()
 		}
 		m.startFlash, m.startFlashErr = flash, flashErr
 
@@ -359,7 +358,7 @@ func browserSwitch(name string) error {
 	switch name {
 	case "demo":
 		p = demoProvider
-	case "hetzner", "boxes":
+	case "boxes":
 		cred := browserCredential[name]
 		if os.Getenv(cred.env) == "" {
 			return fmt.Errorf("%s needs %s", name, cred.need)
@@ -377,13 +376,8 @@ func browserSwitch(name string) error {
 }
 
 // browserResumeKey is resumeKey for the page: a box and a demo VM come
-// back as they were, with no key to attach; a Hetzner server is made
-// again from its snapshot with your SSH key on it, and there is none in
-// a page.
+// back as they were, with no key to attach.
 func browserResumeKey(*box.Client) (string, error) {
-	if cloudProvider == "hetzner" {
-		return "", errors.New("resuming a server on hetzner needs your SSH key, which a web page can't read: install onctl (onctl.sh)")
-	}
 	return "", nil
 }
 

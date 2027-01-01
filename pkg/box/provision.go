@@ -19,8 +19,7 @@ type Transfer struct {
 // Setup is what Provision does to a VM once Create has it, in this order:
 // wait until it's ready, Uploads, ApplyFiles, then Downloads.
 type Setup struct {
-	// ReadyTimeout is how long to wait for the VM: for cloud-init to
-	// finish where the provider runs it, else for ssh. 0 skips the wait.
+	// ReadyTimeout is how long to wait for the VM's ssh. 0 skips the wait.
 	ReadyTimeout time.Duration
 	Uploads      []Transfer
 	// ApplyFiles are scripts run on the VM as root, each in its own apply
@@ -57,14 +56,9 @@ type Step struct {
 	Err error
 }
 
-// cloudInitProviders are the providers whose VMs run cloud-init, so
-// ready means cloud-init finished; elsewhere it means ssh answers.
-var cloudInitProviders = map[string]bool{"aws": true, "azure": true, "gcp": true, "hetzner": true, "ovh": true}
-
 // CheckSetup is what Create and Provision would refuse for vm and s on
 // this provider, before anything is made: an image where it can't be
-// chosen, an fc/ch microVM on a host without KVM, files for an OpenShell
-// sandbox.
+// chosen, an fc/ch microVM on a host without KVM.
 func (c *Client) CheckSetup(vm cloud.Vm, s Setup) error {
 	if vm.Image != "" {
 		// An id with no declared row gets the zero row: the image on the Vm,
@@ -75,9 +69,6 @@ func (c *Client) CheckSetup(vm cloud.Vm, s Setup) error {
 	}
 	if err := LocalVMMCheck(c.id, runtime.GOOS); err != nil {
 		return err
-	}
-	if c.id == "openshell" && (len(s.ApplyFiles) > 0 || len(s.Uploads) > 0 || len(s.Downloads) > 0 || vm.CloudInitFile != "") {
-		return cloud.ErrOpenShellApplyFiles
 	}
 	return nil
 }
@@ -109,11 +100,7 @@ func (c *Client) Provision(conn *Conn, s Setup) error {
 	if s.ReadyTimeout > 0 {
 		ready := Step{Kind: StepReady, Item: vm.Name}
 		report(ready)
-		if cloudInitProviders[c.id] {
-			ready.Err = conn.WaitForCloudInit(s.ReadyTimeout)
-		} else {
-			ready.Err = conn.WaitForSSH(s.ReadyTimeout)
-		}
+		ready.Err = conn.WaitForSSH(s.ReadyTimeout)
 		ready.Done = true
 		report(ready)
 		if ready.Err != nil {
@@ -154,7 +141,8 @@ func (c *Client) Provision(conn *Conn, s Setup) error {
 // preparing the rootfs and fails on a missing debugfs, which reads as
 // "install e2fsprogs" when no package would make it work.
 func LocalVMMCheck(id, goos string) error {
-	if (id != "fc" && id != "ch") || goos == "linux" {
+	caps, err := cloud.CapabilitiesOf(id)
+	if err != nil || caps.HostOS.Value != "linux" || goos == "linux" {
 		return nil
 	}
 	hint := ""

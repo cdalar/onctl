@@ -1,7 +1,8 @@
 # Agent status: the box says it, onctl listens
 
 Status: step 1 and 1b built, 2026-12-17; the vsock stream for `-p fc`
-(below) built 2026-12-25; steps 2 and 3 to come for the other providers.
+(below) built 2026-12-25, and the same stream for `-p ac` 2026-12-27;
+steps 2 and 3 to come for the other providers.
 
 ## Problem
 
@@ -142,6 +143,35 @@ Board that has just started gets the status at once.
 box said last and asks over ssh only the boxes without a stream (made
 before this, rebooted since, or on another provider). The tui refreshes
 when a box says something new instead of waiting for its tick.
+
+### The same on `-p ac`
+
+An Apple container is a VM with a vsock device too, but `container`
+gives the host no way to dial a port on it. What it has is
+`--publish-socket`: a Unix socket in the container, published on the Mac
+over that vsock. So a new sandbox gets `/run/onctl/status.sock`
+published as `~/.onctl/ac/<name>.sock`; the box listens there (`socat`,
+the same `onctl-status-watch`) when its `/run/onctl` exists, which the
+sandbox's bootstrap makes; and onctl dials the path
+(`ProviderAC.DialStatus`). A sandbox made before this has no socket and
+is asked over ssh, as is one whose path is too long for a Unix socket.
+`container` removes the Mac's socket when the sandbox stops and makes it
+again when it starts; the box's own socket file outlives a stop, so the
+listener unlinks it first. A socket file left on the Mac (a `container`
+that went down with the sandbox) would make `container run` refuse the
+path, so a new sandbox removes one first.
+
+Checked on Linux, 2026-12-30 (`TestACBoxStatusStreamEndToEnd`): the box's
+listener and `DialStatus` meet, with a symlink in place of `container`'s
+relay, and the Board gets idle and then blocked without a tick; a second
+session adds no listener, and a stopped box's socket file doesn't keep the
+next one off the path. Apple's relay (containerization's
+`UnixSocketRelay`, direction outOf) listens on the Mac's path and dials
+the guest's per connection, and removes the Mac's socket when the sandbox
+stops, as assumed. Still to check on a Mac with `container`: that a
+connection made while nothing in the box listens yet ends at once (the
+Board then asks over ssh, as `Streams` does on an ended stream), and the
+stream against a real sandbox.
 
 ### Not now
 

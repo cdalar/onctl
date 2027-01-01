@@ -68,7 +68,7 @@ func TestApplyEgressRefuses(t *testing.T) {
 		provider         cloud.CloudProviderInterface
 		o                boxrun.Options
 	}{
-		{"another provider", claudeAuthAuto, "needs -p fc", &cloud.ProviderHetzner{}, boxrun.Options{}},
+		{"another provider", claudeAuthAuto, "needs -p fc", &cloud.ProviderCH{}, boxrun.Options{}},
 		{"/login on the VM", claudeAuthLogin, "onctl agent login", nil, boxrun.Options{}},
 		{"--github store", claudeAuthAuto, "--github store", nil, boxrun.Options{GitHub: boxrun.GitHubStore, GitHubSet: true}},
 	}

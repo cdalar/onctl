@@ -39,7 +39,7 @@ func useProvider(t *testing.T, id string, p cloud.CloudProviderInterface) {
 
 // A provider that can't list images gets a message, not an error exit.
 func TestImagesCmd_UnsupportedProvider(t *testing.T) {
-	useProvider(t, "aws", imagesOnly{&tuiFakeProvider{}})
+	useProvider(t, "ch", imagesOnly{&tuiFakeProvider{}})
 	out := captureStdout(t, func() { imagesCmd.Run(imagesCmd, nil) })
 	assert.Contains(t, out, "does not support listing images")
 }

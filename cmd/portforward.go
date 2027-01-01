@@ -58,11 +58,7 @@ Local ports listen on 127.0.0.1 unless --address says otherwise.`,
 		if err != nil {
 			return err
 		}
-		port := pfSSHPort
-		if cloudProvider == "static" && !cmd.Flags().Changed("ssh-port") {
-			port = 0 // the imported host's own
-		}
-		conn, err := connect(vm, pfKey, port, nil)
+		conn, err := connect(vm, pfKey, pfSSHPort, nil)
 		if err != nil {
 			return err
 		}
