@@ -160,7 +160,7 @@ var helpMeanings = map[*tableView]map[string]string{
 	boardView: {
 		"enter":  "go to the task's agent: attached to its box, or started on a new one (ctrl-q comes back; it keeps working)",
 		"d":      "the task in full: its text, repo, state, agent, box, pull request and harness",
-		"r":      "start its agent now, asking nothing; on a done task that has its box, pick the task up again",
+		"s":      "start its agent now, asking nothing; on a done task that has its box, pick the task up again",
 		"ctrl-r": "delete its box and start it over on a new one: a form asks for the agent, its LLM and model, and the box's size and image",
 		"n":      "add a task: pick its repository, then say what to do (or nothing, for a blank session)",
 		"h":      "give the task a harness of its own; a started task moves to a new box under it",
@@ -267,7 +267,7 @@ func (m *tuiModel) pushHelp() {
 		add(helpBox{title: "The way of a task", styled: true, keys: [][2]string{
 			{k9s.hotKey.Render("n"), "add it: pick the repository, say what to do"},
 			{k9s.dim.Render("↓"), ""},
-			{k9s.hotKey.Render("enter") + " / " + k9s.hotKey.Render("r"), "start it: a box is made and the agent begins; you can watch, or leave it"},
+			{k9s.hotKey.Render("enter") + " / " + k9s.hotKey.Render("s"), "start it: a box is made and the agent begins; you can watch, or leave it. On fc, ch and ac a todo task starts by itself when there is room"},
 			{k9s.dim.Render("↓"), ""},
 			{helpMark("●", "", "running") + "→ " + helpMark(waitingIcon, "", "blocked"), "it works; when it asks, or its turn ends, it waits for you: enter takes you to it"},
 			{k9s.dim.Render("↓"), ""},

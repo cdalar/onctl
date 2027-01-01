@@ -50,31 +50,42 @@ type capacitySection struct {
 // configured one.
 var capacitySizes = []int64{2, 4, 8, 16}
 
+// agentBoxSize is the size of a new agent's box on this machine.
+func agentBoxSize() (cpus, mib int64) {
+	size := microVMDefaultSize
+	if sizedInVCPUs(cloudProvider) {
+		if s := boxSize("", false); vcpuSizePattern.MatchString(s) {
+			size = s
+		}
+	}
+	_, _ = fmt.Sscanf(size, "%dvcpu-%dmb", &cpus, &mib)
+	return cpus, mib
+}
+
+// runningBoxes are the boxes that take room on this machine.
+func runningBoxes(c *box.Client) ([]cloud.Vm, error) {
+	list, _, err := c.List()
+	var running []cloud.Vm
+	for _, v := range list.List {
+		if !c.IsDead(v) {
+			running = append(running, v)
+		}
+	}
+	return running, err
+}
+
 // capacityReport is the board, for the provider c is of. A listing that
 // fails is said on it: the machine's own numbers still stand.
 func capacityReport(c *box.Client) []capacitySection {
 	m := readMachine()
 	local := sizedInVCPUs(cloudProvider)
 
-	size := microVMDefaultSize
-	if local {
-		if s := boxSize("", false); vcpuSizePattern.MatchString(s) {
-			size = s
-		}
-	}
-	var cpus, boxMiB int64
-	_, _ = fmt.Sscanf(size, "%dvcpu-%dmb", &cpus, &boxMiB)
+	cpus, boxMiB := agentBoxSize()
 
 	var running []cloud.Vm
 	var listErr error
 	if local {
-		list, _, err := c.List()
-		listErr = err
-		for _, v := range list.List {
-			if !c.IsDead(v) {
-				running = append(running, v)
-			}
-		}
+		running, listErr = runningBoxes(c)
 	}
 
 	more, total, why := vm.Fit(m, running, boxMiB)

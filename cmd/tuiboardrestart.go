@@ -211,7 +211,7 @@ func (f *tuiRestartForm) lines(width int) []string {
 			k9s.hotKey.Render("<esc>")+" "+k9s.hotLabel.Render("cancel"),
 		"",
 		" "+k9s.dim.Render("A new box, the task as the agent's first message. Filled in with Settings'; the agent, LLM and model stay the task's own."),
-		" "+k9s.dim.Render("Its conversation isn't carried over: to carry on with it, esc, then r."),
+		" "+k9s.dim.Render("Its conversation isn't carried over: to carry on with it, esc, then s."),
 		" "+k9s.dim.Render(f.box+" is deleted, with whatever on it isn't pushed."))
 }
 
