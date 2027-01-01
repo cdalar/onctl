@@ -207,7 +207,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   the agent once it is there. Nothing you start takes the screen while a
   box is slow to answer. Detach
   (`ctrl-q`, in herdr and in tmux) and the agent keeps working; `enter` again comes
-  back. A start that ends with no box puts the task back to `todo`, with
+  back. Before it takes you in, the tui says so: `enter` goes in, `d` goes in
+  and doesn't show it again, `esc` stays. `a` on a VM says it too. To have it
+  back, delete `~/.onctl/no-detach-notice`. A start that ends with no box puts the task back to `todo`, with
   why. `o` opens the pull request the agent opened:
   its box reports it, and the Board writes it into the task, so it stays
   when the box goes. TASK is the task's first line until the agent's

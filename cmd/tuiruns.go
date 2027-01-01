@@ -134,13 +134,15 @@ func (m tuiModel) attachRun(s boxrun.Run) (tea.Model, tea.Cmd) {
 	if m.attaching != "" {
 		return m, m.say("going to %s: wait for it to answer", m.attaching)
 	}
-	m.attaching = s.Box
-	return m, tea.Batch(func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), attachReach)
-		defer cancel()
-		c, done, err := attachCommand(ctx, s, nil)
-		return tuiAttachMsg{box: s.Box, cmd: c, done: done, err: err}
-	}, m.say("going to %s...", s.Box))
+	return m.sayingDetachKey("the Board", func(m tuiModel) (tea.Model, tea.Cmd) {
+		m.attaching = s.Box
+		return m, tea.Batch(func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), attachReach)
+			defer cancel()
+			c, done, err := attachCommand(ctx, s, nil)
+			return tuiAttachMsg{box: s.Box, cmd: c, done: done, err: err}
+		}, m.say("going to %s...", s.Box))
+	})
 }
 
 // gotAttach hands the terminal to the ssh attachRun made ready. Not when
