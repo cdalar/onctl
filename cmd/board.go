@@ -263,8 +263,8 @@ Each flag left out takes what Settings has now. The agent, LLM and model
 are written into the task, which keeps them when it is continued later,
 whatever Settings say then.
 
-The box the task was on stays, with what its agent did there: onctl
-destroy deletes it.`,
+The box the task was on is deleted first, with whatever on it isn't
+pushed.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := boardID(args[0])
@@ -272,12 +272,11 @@ destroy deletes it.`,
 			return err
 		}
 		p := restartFlags(cmd)
-		old, err := restartingTask(id, p)
-		if err != nil {
+		if err := deleteRestartedBox(id, p, func(name string) error { return boxClient().Destroy(name) }); err != nil {
 			return err
 		}
-		if old != "" {
-			fmt.Printf("#%d is off %s, which stays: onctl destroy %s deletes it.\n", id, old, old)
+		if _, err := restartingTask(id, p); err != nil {
+			return err
 		}
 		boardSize = p.size
 		t, _, how, runs, err := boardOpening(args[0])
@@ -290,6 +289,31 @@ destroy deletes it.`,
 		fmt.Printf("onctl board open %d attaches.\n", t.ID)
 		return nil
 	},
+}
+
+// deleteRestartedBox deletes, with destroy, the box task id is on, for a
+// restart with p. A pick that can't run deletes nothing, and a box that
+// is gone already needs nothing.
+func deleteRestartedBox(id int, p restartPick, destroy func(name string) error) error {
+	if err := p.check(); err != nil {
+		return err
+	}
+	t, err := boardTask(id)
+	if err != nil || t.Box == "" {
+		return err
+	}
+	there, err := boxExists(t.Box)
+	if err != nil {
+		return fmt.Errorf("listing the boxes: %w", err)
+	}
+	if !there {
+		return nil
+	}
+	fmt.Printf("Deleting %s, the box #%d was on.\n", t.Box, id)
+	if err := destroy(t.Box); err != nil {
+		return fmt.Errorf("deleting %s: %w; #%d stays on it", t.Box, err, id)
+	}
+	return nil
 }
 
 // restartPick is what a task started again runs on: its agent, LLM and
@@ -354,7 +378,7 @@ func (p *restartPick) check() error {
 // restartingTask takes task id off its box, which it returns: todo again,
 // with no box, pull request or session title, as when it was added, so
 // starting it makes a new box -- and with p's agent, LLM and model as its
-// own from here on. The box itself stays.
+// own from here on. Deleting the box is the caller's.
 func restartingTask(id int, p restartPick) (old string, err error) {
 	if err := p.check(); err != nil {
 		return "", err
