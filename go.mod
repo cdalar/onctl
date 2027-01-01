@@ -11,7 +11,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph v0.10.0
 	github.com/NVIDIA/OpenShell/sdk/go v0.1.8
 	github.com/aws/aws-sdk-go-v2 v1.51.3
-	github.com/aws/aws-sdk-go-v2/config v1.34.3
+	github.com/aws/aws-sdk-go-v2/config v1.34.4
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.4
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.1
 	github.com/aws/smithy-go v1.33.0
