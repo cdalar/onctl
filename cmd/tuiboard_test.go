@@ -789,7 +789,7 @@ func TestTUIBoardRestart(t *testing.T) {
 	assert.Nil(t, m.restartForm)
 	require.NotNil(t, m.dialog)
 	assert.True(t, m.dialog.alert, "said, not asked")
-	assert.Contains(t, m.View(), "s starts it")
+	assert.Contains(t, m.View(), "r starts it")
 	assert.Equal(t, board.Todo, loadTasks(t, path)[1].State)
 }
 

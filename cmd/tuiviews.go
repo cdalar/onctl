@@ -94,9 +94,11 @@ var rowKeys = map[string]string{
 }
 
 // boardKeys are the keys that mean something else on the Board: a task
-// has no shell, and s is the start you'd reach for.
+// has no shell, so s stops it (its box is deleted) and r starts it, or
+// starts it again.
 var boardKeys = map[string]string{
-	"s": "start", // a task's agent, without going to it
+	"s": "stop",
+	"r": "start/restart", // a task's agent, without going to it
 }
 
 // tuiViews are the views `:name` opens. providersView isn't one: it is
