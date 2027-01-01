@@ -111,12 +111,7 @@ jobs:
 
       - name: Go Test
         if: ${{ !inputs.skipTests }}
-        shell: bash
-        run: |
-          set +e +o pipefail
-          go test -v -count=1 -race -shuffle=on -coverprofile=coverage.txt ./... 2>&1 | tee /tmp/gotest.txt; rc=${PIPESTATUS[0]}
-          grep -E '^(--- FAIL|FAIL|panic)|Error Trace|Error:|expected|actual' /tmp/gotest.txt | head -40 | while IFS= read -r l; do echo "::error::$l"; done
-          exit $rc
+        run: go test -v -count=1 -race -shuffle=on -coverprofile=coverage.txt ./...
 
       - name: Go Benchmark
         # Not on PRs: it only smoke-runs benchmarks (1x) and main/schedule cover it.
