@@ -37,6 +37,16 @@ func useBoard(t *testing.T) string {
 	prev := boardPath
 	boardPath = func() string { return path }
 	t.Cleanup(func() { boardPath = prev })
+	// The harnesses a new task can be given: not the network's.
+	prevList := listHarnesses
+	listHarnesses = func(context.Context) ([]harness.Entry, error) {
+		return []harness.Entry{
+			{Name: "pr-only", Description: "pull request, never merge", Source: "r/h"},
+			{Name: "broken", Error: "no CLAUDE.md"},
+			{Name: "pr-merge", Source: "r/h"},
+		}, nil
+	}
+	t.Cleanup(func() { listHarnesses = prevList })
 	return path
 }
 
@@ -61,7 +71,7 @@ func deliver(t *testing.T, m tuiModel, cmd tea.Cmd) tuiModel {
 	t.Helper()
 	for _, msg := range runCmd(cmd) {
 		switch msg.(type) {
-		case tuiListMsg, tuiActionMsg, tuiFlashMsg:
+		case tuiListMsg, tuiActionMsg, tuiFlashMsg, tuiHarnessMsg:
 			next, more := m.Update(msg)
 			m = deliver(t, next.(tuiModel), more)
 		}
@@ -211,6 +221,11 @@ func TestTUIBoardNew(t *testing.T) {
 	assert.Contains(t, m.View(), "New task on o/r")
 	m, cmd := press(t, m, "enter")
 	m = deliver(t, m, cmd)
+	require.NotNil(t, m.dialog, "the harness is picked after the task")
+	assert.Contains(t, strings.Join(m.dialog.body, "\n"), "2  pr-only - pull request, never merge")
+	assert.NotContains(t, strings.Join(m.dialog.body, "\n"), "broken", "one that can't be used isn't offered")
+	m, cmd = press(t, m, "1")
+	m = deliver(t, m, cmd)
 
 	assert.Equal(t, boardView, m.top().view, "back on the Board")
 	assert.Len(t, m.pages, 1, "the pick is gone: esc stays on the Board, not back to it")
@@ -226,6 +241,8 @@ func TestTUIBoardNew(t *testing.T) {
 	m = typeIn(t, next.(tuiModel), "fix the build")
 	m, cmd = press(t, m, "enter")
 	m = deliver(t, m, cmd)
+	m, cmd = press(t, m, "1")
+	m = deliver(t, m, cmd)
 	assert.False(t, m.flashErr, m.flash)
 	assert.Len(t, loadTasks(t, path), 2)
 
@@ -234,6 +251,47 @@ func TestTUIBoardNew(t *testing.T) {
 	m, _ = press(t, m, "esc")
 	assert.Equal(t, boardView, m.top().view)
 	assert.Len(t, loadTasks(t, path), 2)
+}
+
+// The harness picked after the task's text is the task's own, which wins
+// over Settings' when its agent starts; the first choice leaves it to
+// Settings', and esc leaves the task unadded.
+func TestTUIBoardNewPicksHarness(t *testing.T) {
+	path := useBoard(t)
+	withCloudProvider(t, "hetzner")
+	withAgentConfig(t)
+	m := openBoard(t)
+	next, _ := m.askBoardTask("o/r")
+	m = typeIn(t, next.(tuiModel), "tidy the docs")
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	require.NotNil(t, m.dialog)
+	m, cmd = press(t, m, "3") // pr-merge: 1 is Settings', 2 pr-only
+	m = deliver(t, m, cmd)
+
+	tasks := loadTasks(t, path)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, "pr-merge", tasks[0].Harness)
+	assert.Equal(t, "pr-merge", m.rows()[0].cells[7], "shown in the HARNESS column")
+	assert.Contains(t, strings.Join(sessionArgs("o/r", "r-x", "tidy the docs", tasks[0].Harness), " "), "--harness pr-merge")
+
+	next, _ = m.askBoardTask("o/r")
+	m = typeIn(t, next.(tuiModel), "another")
+	m, cmd = press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	m, _ = press(t, m, "esc")
+	assert.Len(t, loadTasks(t, path), 1, "esc on the pick adds nothing")
+
+	// Nothing to pick from (the harness repository is out of reach and
+	// there are none of yours): the task is added under Settings'.
+	listHarnesses = func(context.Context) ([]harness.Entry, error) { return nil, errors.New("offline") }
+	next, _ = m.askBoardTask("o/r")
+	m = typeIn(t, next.(tuiModel), "offline task")
+	m, cmd = press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	tasks = loadTasks(t, path)
+	require.Len(t, tasks, 2)
+	assert.Empty(t, tasks[1].Harness)
 }
 
 // The task added is the one under the cursor, so enter starts it, as the
@@ -247,6 +305,10 @@ func TestTUIBoardNewIsShown(t *testing.T) {
 		many = append(many, &board.Task{ID: i, Repo: "o/r", Task: "older " + strconv.Itoa(i), State: board.Todo})
 	}
 	path := seedBoard(t, many...)
+	// No harness to pick from: the task is added as it is typed.
+	prevList := listHarnesses
+	listHarnesses = func(context.Context) ([]harness.Entry, error) { return nil, nil }
+	t.Cleanup(func() { listHarnesses = prevList })
 	m := openBoard(t)
 	m.repos = []ghRepo{{FullName: "o/r"}}
 	m.loaded["repos"] = true
@@ -306,6 +368,8 @@ func TestTUIBoardNewWithNoTask(t *testing.T) {
 	require.True(t, m.tasking)
 	assert.Contains(t, m.View(), "empty: a session with no task")
 	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	m, cmd = press(t, m, "1")
 	m = deliver(t, m, cmd)
 
 	tasks := loadTasks(t, path)

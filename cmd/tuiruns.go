@@ -115,7 +115,7 @@ func (m tuiModel) handleTaskKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			id, _ := strconv.Atoi(m.taskRepo)
 			return m.setTaskText(id, task)
 		}
-		return m.addTask(m.taskRepo, task)
+		return m.pickTaskHarness(m.taskRepo, task)
 	}
 	var cmd tea.Cmd
 	m.task, cmd = m.task.Update(msg)

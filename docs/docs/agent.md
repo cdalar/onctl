@@ -524,7 +524,9 @@ Without `--harness`:
   `none` in the tui's Settings turns that off.
 - Any other session gets no harness.
 
-A task can have a harness of its own, which wins over Settings': `h` on a todo
+A task can have a harness of its own, which wins over Settings': pick it when
+you add the task with `n` in the Board (after typing the task, a list of your
+harnesses and the harness repository's; `1` leaves it to Settings'). `h` on a todo
 task in the Board opens a pick of the harnesses -- yours, the harness
 repository's, `none`, or one typed in -- and `onctl board add --harness <name>`
 takes it on the command line. The Board's `HARNESS` column shows which harness

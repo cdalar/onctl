@@ -875,6 +875,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.say("%s", result), m.refresh(), relist)
 
+	case tuiHarnessMsg:
+		return m.harnessDialog(msg)
+
 	case tuiChildDoneMsg:
 		if msg.verb == "init" {
 			name := m.initThen
