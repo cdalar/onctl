@@ -328,6 +328,7 @@ type page struct {
 
 	title  string   // pageText: the crumb
 	vm     string   // pageText: the VM it describes, "" when not about one
+	task   int      // pageText: the Board task it describes (a shows its proxy audit), 0 when not about one
 	lines  []string // pageText
 	scroll int
 	// tail: the page opens at its end and stays there as lines are added

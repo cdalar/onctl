@@ -454,6 +454,10 @@ jq -r 'select(.event=="run.command") | [.box, .tool, .command] | @tsv' /var/log/
   its own log. Under `--egress proxy`, sandbox-proxy's audit log has every
   request the box made, with the box's name as `sandbox`, and the box can't
   touch that one.
+- In the tui, `d` on a Board task opens its details, and `a` there shows that
+  box's lines of sandbox-proxy's audit log (`/var/log/sandbox-proxy/audit.jsonl`):
+  each request, whether it was allowed, and how many were denied. The host
+  has to keep the log and onctl has to be able to read it.
 - A command is recorded as it was run, up to 4096 characters, secrets in it
   included. The file is readable by its owner only. onctl doesn't rotate it;
   `logrotate` can.
