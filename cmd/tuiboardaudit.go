@@ -141,27 +141,85 @@ func taskAuditLines(id int, box string) []string {
 	if len(reqs) == 0 {
 		return []string{"No request of " + box + " in " + proxyAuditFile + "."}
 	}
-	denied := 0
-	lines := make([]string, 0, len(reqs)+2)
+	return auditPage(box, reqs)
+}
+
+// auditGroup is the same request made n times in the same second.
+type auditGroup struct {
+	proxyRequest
+	n int
+}
+
+// groupRequests folds neighbours that are the same request in the same
+// second into one, counted, so a burst of retries is one line.
+func groupRequests(reqs []proxyRequest) []auditGroup {
+	var out []auditGroup
 	for _, r := range reqs {
-		if strings.HasPrefix(strings.ToLower(r.decision), "deny") {
+		if n := len(out); n > 0 {
+			g := &out[n-1]
+			same := g.at.Unix() == r.at.Unix() && g.decision == r.decision && g.method == r.method &&
+				g.target == r.target && g.status == r.status && g.reason == r.reason
+			if same {
+				g.n++
+				continue
+			}
+		}
+		out = append(out, auditGroup{r, 1})
+	}
+	return out
+}
+
+// isDenied is whether the proxy refused the request.
+func (r proxyRequest) isDenied() bool {
+	return strings.HasPrefix(strings.ToLower(r.decision), "deny")
+}
+
+// auditPage draws the requests: a header with the allowed and denied
+// counts, then a line per group, denied ones in red, allowed in green.
+func auditPage(box string, reqs []proxyRequest) []string {
+	denied := 0
+	for _, r := range reqs {
+		if r.isDenied() {
 			denied++
 		}
+	}
+	red, green := k9s.state["failed"], k9s.state["running"]
+	head := k9s.title.Render(box) + k9s.dim.Render(fmt.Sprintf("  %d requests  ", len(reqs))) +
+		green.Render(fmt.Sprintf("✔ %d allowed", len(reqs)-denied))
+	if denied > 0 {
+		head += "  " + red.Bold(true).Render(fmt.Sprintf("✖ %d denied", denied))
+	}
+	lines := []string{head, ""}
+	day := ""
+	for _, g := range groupRequests(reqs) {
+		if d := g.at.Local().Format("Mon 2 Jan 2006"); !g.at.IsZero() && d != day {
+			if day != "" {
+				lines = append(lines, "")
+			}
+			lines = append(lines, k9s.dim.Render("── "+d+" ──"))
+			day = d
+		}
 		when := "--:--:--"
-		if !r.at.IsZero() {
-			when = r.at.Local().Format("01-02 15:04:05")
+		if !g.at.IsZero() {
+			when = g.at.Local().Format("15:04:05")
 		}
-		line := fmt.Sprintf("%-14s %-6s %-5s %s", when, orDash(r.decision), r.method, r.target)
-		if r.status != "" {
-			line += "  " + r.status
+		mark, style := green.Render("✔"), k9s.text
+		if g.isDenied() {
+			mark, style = red.Render("✖"), red
 		}
-		if r.reason != "" {
-			line += "  (" + r.reason + ")"
+		line := k9s.dim.Render(when) + " " + mark + " " + style.Render(fmt.Sprintf("%-6s%s", g.method, g.target))
+		if g.status != "" {
+			line += "  " + style.Render(g.status)
+		}
+		if g.n > 1 {
+			line += "  " + k9s.count.Render(fmt.Sprintf("×%d", g.n))
+		}
+		if g.reason != "" {
+			line += "  " + k9s.dim.Render("("+g.reason+")")
 		}
 		lines = append(lines, line)
 	}
-	head := fmt.Sprintf("%s: %d requests, %d denied (newest last)", box, len(reqs), denied)
-	return append([]string{head, ""}, lines...)
+	return lines
 }
 
 // openTaskAudit is a on t's details page: the proxy's audit log for its
