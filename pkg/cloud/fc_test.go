@@ -1,11 +1,13 @@
 package cloud
 
 import (
+	"bufio"
 	"crypto/ed25519"
 	"crypto/md5"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -429,6 +431,53 @@ func TestProviderFC_Deploy_PerVMKernelAndDisk(t *testing.T) {
 	meta, err := loadFCMetadata(p.metadataPath("test-vm"))
 	require.NoError(t, err)
 	assert.Equal(t, "/images/boxctl-kernel.vmlinux", meta.KernelImage)
+}
+
+// MinDiskMiB is a floor under an image that sets the size, never a
+// replacement for a size someone named, and never a reason to refuse an
+// image that is bigger already.
+func TestProviderFC_Deploy_MinDisk(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		configured, min int64
+		want            string
+	}{
+		{name: "grows a small image", min: 16384, want: ":16384"},
+		{name: "configured size wins, smaller too", configured: 8192, min: 16384, want: ":8192"},
+		{name: "no minimum leaves the image's size"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, _, _, rootfs := newTestFCProvider(t)
+			p.Config.RootfsSizeMib = tc.configured
+
+			_, err := p.Deploy(Vm{Name: "test-vm", MinDiskMiB: tc.min})
+			require.NoError(t, err)
+			if tc.want == "" {
+				assert.Empty(t, rootfs.growCalls)
+				return
+			}
+			assert.Equal(t, []string{filepath.Join(p.vmDir("test-vm"), "rootfs.ext4") + tc.want}, rootfs.growCalls)
+		})
+	}
+}
+
+// bigRootfs prepares a sparse 2 MiB rootfs.
+type bigRootfs struct{ *fakeRootfsPreparer }
+
+func (bigRootfs) Prepare(_, destPath, _, _, _ string) error {
+	if err := os.WriteFile(destPath, nil, 0600); err != nil {
+		return err
+	}
+	return os.Truncate(destPath, 2<<20)
+}
+
+func TestProviderFC_Deploy_MinDiskLeavesABiggerImage(t *testing.T) {
+	p, _, _, _, rootfs := newTestFCProvider(t)
+	p.Rootfs = bigRootfs{rootfs}
+
+	_, err := p.Deploy(Vm{Name: "test-vm", MinDiskMiB: 1})
+	require.NoError(t, err)
+	assert.Empty(t, rootfs.growCalls)
 }
 
 func TestProviderFC_Deploy_GrowFailureCleansUp(t *testing.T) {
@@ -1320,4 +1369,47 @@ func TestProviderFC_Deploy_NamedImage(t *testing.T) {
 			assert.Equal(t, []string{filepath.Join(p.Config.StateDir, "images")}, named.cacheDirs)
 		})
 	}
+}
+
+// DialGuest speaks Firecracker's side of a vsock device: a Unix socket
+// that takes "CONNECT <port>" and answers "OK <port>" before the guest's
+// own bytes -- none of which may be lost to the handshake -- or hangs up
+// when nothing in the guest listens there.
+func TestFCDialGuest(t *testing.T) {
+	p := ProviderFC{Config: FCConfig{StateDir: t.TempDir()}}
+	dir, err := os.MkdirTemp("/tmp", "fcv") // short: a Unix socket path
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "v.sock")
+	require.NoError(t, os.MkdirAll(p.vmDir("web"), 0o755))
+	require.NoError(t, saveFCMetadata(p.metadataPath("web"), fcVM{Name: "web", VsockPath: sock}))
+	ln, err := net.Listen("unix", sock)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			line, _ := bufio.NewReader(c).ReadString('\n')
+			if line == "CONNECT 1025\n" {
+				_, _ = c.Write([]byte("OK 4242\nhello\n"))
+			}
+			_ = c.Close()
+		}
+	}()
+
+	conn, err := p.DialGuest(t.Context(), "web", 1025)
+	require.NoError(t, err)
+	got, err := io.ReadAll(conn)
+	require.NoError(t, err)
+	assert.Equal(t, "hello\n", string(got))
+
+	_, err = p.DialGuest(t.Context(), "web", 9)
+	assert.ErrorContains(t, err, "listening on vsock port 9")
+
+	require.NoError(t, saveFCMetadata(p.metadataPath("web"), fcVM{Name: "web"}))
+	_, err = p.DialGuest(t.Context(), "web", 1025)
+	assert.ErrorContains(t, err, "no vsock device")
 }

@@ -100,7 +100,7 @@ func (f *fakeProvider) GetByName(name string) (cloud.Vm, error) {
 }
 
 // snapshotProvider is a provider whose paused VMs are only snapshots
-// (Hetzner's), which Destroy can't reach.
+// which Destroy can't reach.
 type snapshotProvider struct {
 	*fakeProvider
 	snapshotsDeleted []string
@@ -195,14 +195,14 @@ func TestList_ReportsFailure(t *testing.T) {
 	assert.Equal(t, []string{"web"}, names(paused))
 }
 
-// A Hetzner paused VM is only a snapshot: Destroy deletes the snapshot,
-// not a server (there is none), and a live VM still goes through Destroy.
+// Where a paused VM is only a snapshot, Destroy deletes the snapshot, not
+// a server (there is none), and a live VM still goes through Destroy.
 func TestDestroy_PausedSnapshot(t *testing.T) {
 	p := &snapshotProvider{fakeProvider: &fakeProvider{
 		vms:    []cloud.Vm{{Name: "api", Status: "running"}},
 		paused: []cloud.Vm{{Name: "web", Status: "paused"}},
 	}}
-	c := box.Wrap("hetzner", p)
+	c := box.Wrap("fake", p)
 
 	require.NoError(t, c.Destroy("web"))
 	assert.Equal(t, []string{"web"}, p.snapshotsDeleted)
@@ -266,23 +266,14 @@ func TestPausedStatus(t *testing.T) {
 // provider's declared statuses; one from ListPaused carries "paused".
 func TestIsPaused_AgreesWithListsSplit(t *testing.T) {
 	inList := map[string][]string{
-		"ac":        {"stopped", "running"},
-		"aws":       {"stopped", "running"},
-		"azure":     {"VM deallocated", "VM running"},
-		"boxes":     {"paused", "running"},
-		"ch":        {"running", "dead"},
-		"fc":        {"running", "dead"},
-		"gcp":       {"TERMINATED", "RUNNING"},
-		"hetzner":   {"off", "running"},
-		"openshell": {"paused", "running"},
-		"ovh":       {"SHELVED", "SHELVED_OFFLOADED", "ACTIVE"},
-		"static":    {"imported"},
+		"ac":    {"stopped", "running"},
+		"boxes": {"paused", "running"},
+		"ch":    {"running", "dead"},
+		"fc":    {"running", "dead"},
 	}
 	inListPaused := map[string][]string{
-		"ch":      {"paused"},
-		"fc":      {"paused"},
-		"hetzner": {"paused"},
-		"ovh":     {"SHELVED"},
+		"ch": {"paused"},
+		"fc": {"paused"},
 	}
 	for _, id := range box.Providers {
 		for _, s := range inList[id] {
@@ -300,7 +291,7 @@ func TestIsPaused_AgreesWithListsSplit(t *testing.T) {
 // provider: fc's "dead" is gone for good, and a stray "stopped" from a
 // provider that never stops VMs isn't something to resume.
 func TestIsPaused_IsPerProvider(t *testing.T) {
-	assert.True(t, box.IsPaused("aws", "stopped"))
+	assert.True(t, box.IsPaused("ac", "stopped"))
 	assert.False(t, box.IsPaused("fc", "stopped"))
 	assert.False(t, box.IsPaused("fc", "dead"))
 	assert.False(t, box.IsPaused("ch", "dead"))
@@ -351,17 +342,12 @@ func names(l cloud.VmList) []string {
 // service builds Clients per request; a provider that exits the process on
 // a missing token would take the whole service down with it.
 func TestNew_MissingCredentialsIsAnError(t *testing.T) {
-	t.Setenv("HCLOUD_TOKEN", "")
-	c, err := box.New(box.Options{Provider: "hetzner"})
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ONCTL_BOXES_TOKEN", "")
+	c, err := box.New(box.Options{Provider: "boxes"})
 	require.Error(t, err)
 	assert.Nil(t, c)
-	assert.Contains(t, err.Error(), "HCLOUD_TOKEN")
-}
-
-// Deploying with a key ID Hetzner can't take must fail the call, not exit.
-func TestHetznerDeploy_BadKeyIDIsAnError(t *testing.T) {
-	_, err := (cloud.ProviderHetzner{}).Deploy(cloud.Vm{Name: "x", SSHKeyID: "not-a-number"})
-	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "onctl login")
 }
 
 // A provider without a capability says so with ErrUnsupported, which the
@@ -403,11 +389,11 @@ func TestDial_DirectLooksUpTheIP(t *testing.T) {
 	assert.Equal(t, "SSH-2.0-fake\r\n", string(got))
 }
 
-// A stopped openshell sandbox or boxes VM is listed with status "paused";
+// A stopped boxes VM is listed with status "paused";
 // counting it as running sends callers to ssh into a box that isn't up
 // instead of resuming it.
 func TestList_PausedStatusOfTheProvider(t *testing.T) {
-	for _, id := range []string{"openshell", "boxes"} {
+	for _, id := range []string{"boxes"} {
 		p := &fakeProvider{vms: []cloud.Vm{{Name: "web", Status: "paused"}, {Name: "api", Status: "running"}}}
 		running, paused, err := box.Wrap(id, p).List()
 		require.NoError(t, err)
@@ -416,30 +402,23 @@ func TestList_PausedStatusOfTheProvider(t *testing.T) {
 	}
 }
 
-// A stopped AWS instance was paused before the declarations took over,
-// and must stay so: resume is how it comes back.
-func TestList_StoppedAWSIsPaused(t *testing.T) {
+// A stopped Apple container is paused: resume is how it comes back.
+func TestList_StoppedACIsPaused(t *testing.T) {
 	p := &fakeProvider{vms: []cloud.Vm{{Name: "web", Status: "stopped"}}}
-	running, paused, err := box.Wrap("aws", p).List()
+	running, paused, err := box.Wrap("ac", p).List()
 	require.NoError(t, err)
 	assert.Empty(t, running.List)
 	assert.Equal(t, []string{"web"}, names(paused))
 }
 
-// Outside openshell and boxes, moving classification to the declarations
+// Outside boxes, moving classification to the declarations
 // must not move any VM between running and paused: each status a provider
 // emits lands where PausedStatus put it.
 func TestList_DeclaredStatusesMatchPausedStatus(t *testing.T) {
 	emitted := map[string][]string{
-		"azure":   {"VM deallocated", "VM running"},
-		"gcp":     {"TERMINATED", "RUNNING"},
-		"hetzner": {"off", "running"},
-		"ovh":     {"SHELVED", "SHELVED_OFFLOADED", "ACTIVE"},
-		"ac":      {"stopped", "running"},
-		"aws":     {"stopped", "running"},
-		"fc":      {"running", "dead"},
-		"ch":      {"running", "dead"},
-		"static":  {"imported"},
+		"ac": {"stopped", "running"},
+		"fc": {"running", "dead"},
+		"ch": {"running", "dead"},
 	}
 	for id, statuses := range emitted {
 		for _, s := range statuses {
@@ -451,51 +430,18 @@ func TestList_DeclaredStatusesMatchPausedStatus(t *testing.T) {
 	}
 }
 
-// gcp's Deploy reads the machine type from gcp.type, not the Vm: a size
-// asked for has to land there, or the VM silently gets the default.
-func TestWithSizeAndImage_GCPSizeGoesToConfig(t *testing.T) {
-	t.Cleanup(func() { viper.Set("gcp.type", nil) })
-	_, err := box.Wrap("gcp", &fakeProvider{}).WithSizeAndImage(cloud.Vm{Name: "web"}, "e2-small", "")
-	require.NoError(t, err)
-	assert.Equal(t, "e2-small", viper.GetString("gcp.type"))
-}
-
-// hetzner takes the size off the Vm; writing a config key too would leak
+// boxes takes the size off the Vm; writing a config key too would leak
 // one box's size into every later create in the process.
-func TestWithSizeAndImage_HetznerSizeOnTheVm(t *testing.T) {
-	t.Cleanup(func() { viper.Set("hetzner.vm.type", nil) })
-	vm, err := box.Wrap("hetzner", &fakeProvider{}).WithSizeAndImage(cloud.Vm{Name: "web"}, "cx22", "")
+func TestWithSizeAndImage_SizeOnTheVm(t *testing.T) {
+	t.Cleanup(func() { viper.Set("boxes.vm.type", nil) })
+	vm, err := box.Wrap("boxes", &fakeProvider{}).WithSizeAndImage(cloud.Vm{Name: "web"}, "medium", "")
 	require.NoError(t, err)
-	assert.Equal(t, "cx22", vm.Type)
-	assert.False(t, viper.IsSet("hetzner.vm.type"), "no config key is written")
-}
-
-// A size or image the provider can't take used to be dropped without a
-// word, so the caller got a box unlike the one asked for. It must fail,
-// say which provider and value, and be ErrUnsupported so callers can tell
-// it from a provider failure -- before any config key is written.
-func TestWithSizeAndImage_UnsupportedFails(t *testing.T) {
-	t.Cleanup(func() {
-		viper.Set("gcp.type", nil)
-		viper.Set("azure.vm.image", nil)
-	})
-	for _, tc := range []struct{ id, size, image, named string }{
-		{"gcp", "e2-small", "debian-12", "debian-12"},
-		{"azure", "", "ubuntu-24.04", "ubuntu-24.04"},
-		{"openshell", "large", "", "large"},
-		{"static", "large", "", "large"},
-	} {
-		_, err := box.Wrap(tc.id, &fakeProvider{}).WithSizeAndImage(cloud.Vm{Name: "web"}, tc.size, tc.image)
-		require.ErrorIs(t, err, box.ErrUnsupported, tc.id)
-		assert.ErrorContains(t, err, tc.id)
-		assert.ErrorContains(t, err, tc.named)
-	}
-	assert.False(t, viper.IsSet("gcp.type"), "the gcp size isn't applied when its image fails")
-	assert.False(t, viper.IsSet("azure.vm.image"))
+	assert.Equal(t, "medium", vm.Type)
+	assert.False(t, viper.IsSet("boxes.vm.type"), "no config key is written")
 }
 
 // No size or image asked for means the provider's defaults: nothing on the
-// Vm, no config written, no error even where choosing one is unsupported.
+// Vm, and no error.
 func TestWithSizeAndImage_EmptyChangesNothing(t *testing.T) {
 	for _, id := range box.Providers {
 		in := cloud.Vm{Name: "web"}
@@ -503,9 +449,6 @@ func TestWithSizeAndImage_EmptyChangesNothing(t *testing.T) {
 		require.NoError(t, err, id)
 		assert.Equal(t, in, vm, id)
 	}
-	assert.False(t, viper.IsSet("gcp.type"))
-	assert.False(t, viper.IsSet("azure.vm.type"))
-	assert.False(t, viper.IsSet("aws.vm.image"))
 }
 
 // box.Wrap takes ids with no declaration (tests' fakes, callers' own
@@ -523,7 +466,7 @@ func TestUndeclaredProviderKeepsOldBehavior(t *testing.T) {
 
 	assert.True(t, c.IsDead(cloud.Vm{Provider: "fc", Status: "dead"}))
 	assert.True(t, c.IsDead(cloud.Vm{Provider: "ch", Status: "dead"}))
-	assert.False(t, c.IsDead(cloud.Vm{Provider: "aws", Status: "dead"}))
+	assert.False(t, c.IsDead(cloud.Vm{Provider: "ac", Status: "dead"}))
 
 	vm, err := c.WithSizeAndImage(cloud.Vm{Name: "web"}, "big", "img")
 	require.NoError(t, err)
@@ -537,6 +480,6 @@ func TestIsDead_FromTheDeclaration(t *testing.T) {
 	dead := cloud.Vm{Name: "web", Status: "dead"}
 	assert.True(t, box.Wrap("fc", &fakeProvider{}).IsDead(dead))
 	assert.True(t, box.Wrap("ch", &fakeProvider{}).IsDead(dead))
-	assert.False(t, box.Wrap("aws", &fakeProvider{}).IsDead(dead))
+	assert.False(t, box.Wrap("ac", &fakeProvider{}).IsDead(dead))
 	assert.False(t, box.Wrap("fc", &fakeProvider{}).IsDead(cloud.Vm{Name: "web", Status: "running"}))
 }

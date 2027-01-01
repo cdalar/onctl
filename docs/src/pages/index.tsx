@@ -15,12 +15,12 @@ function HomepageHeader() {
       <div className="container">
         <div className={styles.heroText}>
           <Heading as="h1" className={styles.heroTitle}>
-            Six ways to boot a VM.
+            Four ways to boot a box.
             <br />
             One command.
           </Heading>
           <p className={styles.heroSubtitle}>
-            AWS, Azure, GCP, Hetzner, or a Firecracker microVM on your own machine --
+            A Firecracker or Cloud Hypervisor microVM, an Apple container, or a hosted box --
             same CLI, same config file.
           </p>
           <div className={styles.ctaRow}>
@@ -52,9 +52,9 @@ function HomepageHeader() {
               { type: 'prompt', text: 'curl -fsSL https://onctl.sh/get.sh | bash' },
               { type: 'output', text: '# or, latest main (edge build):', dim: true },
               { type: 'prompt', text: 'curl -fsSL https://onctl.sh/get-edge.sh | bash' },
-              { type: 'prompt', text: 'onctl create -n my-box -p aws' },
-              { type: 'output', text: 'Using: aws', dim: true },
-              { type: 'output', text: 'Server IP: 3.68.140.22', dim: true },
+              { type: 'prompt', text: 'onctl create -n my-box -p fc' },
+              { type: 'output', text: 'Using: fc', dim: true },
+              { type: 'output', text: 'Server IP: 172.16.0.2', dim: true },
               { type: 'output', text: 'Vm started.', dim: true },
               { type: 'prompt', text: 'onctl ssh my-box' },
               { type: 'output', text: 'root@my-box:~#', dim: true },
@@ -73,7 +73,7 @@ export default function Home(): ReactNode {
     // title === siteConfig.title, so passing "onctl" here would render
     // the tab title as "onctl | onctl". Omitting it falls back to
     // siteConfig.title alone, which is exactly what the homepage wants.
-    <Layout description="A single CLI to manage VMs across AWS, Azure, GCP, Hetzner, and local Firecracker/Cloud Hypervisor microVMs.">
+    <Layout description="A single CLI to manage local Firecracker and Cloud Hypervisor microVMs, Apple containers and hosted boxes.">
       <HomepageHeader />
       <main>
         <ConfigPanel />

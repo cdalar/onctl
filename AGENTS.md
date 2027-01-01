@@ -1,7 +1,7 @@
 # Agent Instructions
 
 ## Overview
-`onctl` is a Go-based CLI and TUI for managing VMs across multi-cloud (AWS, Azure, GCP, etc.) and local microVMs (Firecracker, etc.). It includes an AI Agent Sandbox (`onctl agent`) for orchestrating coding sessions.
+`onctl` is a Go-based CLI and TUI for managing local microVMs and containers (Firecracker, Cloud Hypervisor, Apple container) and hosted boxes. It includes an AI Agent Sandbox (`onctl agent`) for orchestrating coding sessions.
 
 ## Development Workflow
 
@@ -21,7 +21,7 @@ Build with `make`, not a bare `go build`. Before opening a PR, run:
 
 ## Project Structure
 - `cmd/`: CLI commands (Cobra) and TUI logic.
-- `internal/`: Core business logic and provider adapters (`provideraws/`, `providerfc/`, etc.).
+- `internal/`: Core business logic and provider adapters (`providerfc/`, `providerch/`, etc.).
 - `pkg/cloud/`: Shared cloud interfaces.
 - `docs/`: Project documentation.
 

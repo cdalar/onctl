@@ -16,6 +16,10 @@ import (
 
 // GitHubMode is how the agent on a box gets GitHub credentials.
 //
+//   - GitHubEnv: this machine's token (Options.GitHubToken) is in the
+//     agent's environment on the box, as GH_TOKEN, and git there asks gh
+//     for it. It is never written to the box's disk, and it works while
+//     nobody is attached.
 //   - GitHubForward: while you're attached, a server here answers the
 //     box's requests for a token with `gh auth token`, over a Unix socket
 //     the attach's ssh forwards to the box. The claude-agent image's git
@@ -29,6 +33,7 @@ import (
 type GitHubMode string
 
 const (
+	GitHubEnv     GitHubMode = "env"
 	GitHubForward GitHubMode = "forward"
 	GitHubStore   GitHubMode = "store"
 	GitHubOff     GitHubMode = "off"
@@ -108,6 +113,14 @@ type Options struct {
 	// Handoff is a session here to carry on with on the box: its
 	// transcript is copied, and the agent resumes it.
 	Handoff string
+	// HandoffFrom is where Handoff's transcript is, as SaveConversations
+	// left a box's: a conversation saved from a box that is gone. Empty
+	// is this machine's own ~/.claude/projects.
+	HandoffFrom string
+	// Work is a directory of work saved from a box that is gone
+	// (SaveWork): put back on a project cloned for this run, so the agent
+	// finds the branch and the uncommitted changes it had there.
+	Work string
 	// Prompt is a new session's first message; Args are the agent's own.
 	Prompt string
 	Args   []string
@@ -121,7 +134,7 @@ type Options struct {
 	// deleted when it ends (End), or when Open fails.
 	Ephemeral bool
 	// Command is the agent's command as the user runs it ("onctl agent",
-	// "onctl -p hetzner agent"), and Destroy the one that deletes a box
+	// "onctl -p fc agent"), and Destroy the one that deletes a box
 	// ("onctl destroy"), for the hints in what's said. AttachHint, when
 	// set, is the command that comes back to this run, in place of
 	// Command's --box form (--repo has its own).
@@ -158,6 +171,8 @@ type Session struct {
 	Workspace  Workspace
 	ephemeral  bool
 	transcript string
+	// githubEnv is GitHubEnv's token, as the shell lines that export it.
+	githubEnv string
 }
 
 func (o *Options) agent() *Agent {
@@ -187,11 +202,16 @@ func Open(ctx context.Context, b Boxes, o Options) (*Session, error) {
 		s.Name = BoxName(s.Dir)
 	}
 	if o.Handoff != "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
+		from := o.HandoffFrom
+		if from == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, err
+			}
+			from = filepath.Join(home, ".claude", "projects")
 		}
-		if s.transcript, err = FindTranscript(filepath.Join(home, ".claude", "projects"), o.Handoff); err != nil {
+		var err error
+		if s.transcript, err = FindTranscript(from, o.Handoff); err != nil {
 			return nil, err
 		}
 	}
@@ -362,7 +382,7 @@ func (s *Session) Prepare(ctx context.Context) error {
 			}
 		},
 		func() {
-			if err := s.Box.Run(ctx, AgentStatusSetupScript(), nil); err != nil {
+			if err := s.Box.Run(ctx, AgentStatusSetupScript()+StatusListenScript, nil); err != nil {
 				say(s.o.Progress, "warning: couldn't set up the agent's status on %s, so the Board won't see it: %v", s.Name, err)
 			}
 		},
@@ -379,7 +399,19 @@ func (s *Session) Prepare(ctx context.Context) error {
 		wg.Add(1)
 		go func() { defer wg.Done(); f() }()
 	}
+	cloned := s.NeedsCopy
 	err := s.putProject(ctx)
+	if err == nil && cloned && s.o.Work != "" {
+		// After the clone, so the work lands on it; a warning, not an
+		// error, as with the conversation: the agent goes on without it.
+		dirs := s.RepoDirs
+		if len(dirs) == 0 {
+			dirs = []string{s.Dir}
+		}
+		if werr := s.restoreWork(ctx, dirs); werr != nil {
+			say(s.o.Progress, "warning: couldn't put the last box's work back on %s, so the agent starts from the clone: %v", s.Name, werr)
+		}
+	}
 	if err == nil && s.Workspace.Name != "" {
 		if werr := s.Box.Run(ctx, WorktreeScript(s.Dir, s.Workspace.Name), nil); werr != nil {
 			err = fmt.Errorf("making the %s worktree on %s: %w", s.Workspace.Name, s.Name, werr)
@@ -401,6 +433,10 @@ func (s *Session) Prepare(ctx context.Context) error {
 // where it doesn't -- the helpers are what the forwarded socket is for.
 // Boxes always have them.
 func (s *Session) resolveGitHub(ctx context.Context) {
+	if s.o.GitHub == GitHubEnv {
+		s.resolveGitHubEnv()
+		return
+	}
 	vms, ok := s.boxes.(interface{ Provider() string })
 	if !ok || s.o.GitHub != GitHubForward || s.Box.Run(ctx, ForwardHelpersCheck, nil) == nil {
 		return
@@ -412,6 +448,46 @@ func (s *Session) resolveGitHub(ctx context.Context) {
 		say(s.o.Progress, "%s on %s gets no GitHub credentials (--github store keeps a token there).", s.o.agent().Title, id)
 	}
 	s.o.GitHub = GitHubOff
+}
+
+// resolveGitHubEnv reads this machine's token for GitHubEnv; without one
+// the mode becomes off, and the run goes on.
+func (s *Session) resolveGitHubEnv() {
+	if s.githubEnv != "" {
+		return
+	}
+	token := ""
+	if s.o.GitHubToken != nil {
+		token, _ = s.o.GitHubToken(s.Name, strings.Join(s.o.Repos, ", "))
+	}
+	if token == "" {
+		say(s.o.Progress, "No GitHub token on this machine (gh auth login, or ONCTL_GITHUB_TOKEN), so %s on %s gets no GitHub credentials.", s.o.agent().Title, s.Name)
+		s.o.GitHub = GitHubOff
+		return
+	}
+	s.githubEnv = GitHubEnvLines(token)
+}
+
+// GitHubEnvLines are the shell lines that give a process on the box the
+// token: GH_TOKEN for gh, and for git a credential helper that asks gh,
+// set in the environment so nothing is written to a config file. The
+// empty first value drops the helpers the image configured.
+func GitHubEnvLines(token string) string {
+	const key = "credential.https://github.com.helper"
+	return "export GH_TOKEN=" + ShellQuote(token) + "\n" +
+		"export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=" + key + " GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=" + key + " GIT_CONFIG_VALUE_1='!gh auth git-credential'\n"
+}
+
+// runWithGitHub runs script on the box with this run's GitHub
+// credentials: GitHubEnv's token read from ssh's stdin -- never on a
+// command line, where ps would show it -- or GitHubForward's socket.
+func (s *Session) runWithGitHub(ctx context.Context, script string) error {
+	if s.githubEnv != "" {
+		return s.Box.Run(ctx, `eval "$(cat)"`+"\n"+script, strings.NewReader(s.githubEnv))
+	}
+	extra, done := s.forwardGitHub(ctx, GitHubSocket)
+	defer done()
+	return s.Box.RunWith(ctx, extra, script)
 }
 
 // storeGitHubToken logs the token GitHubToken gives in to gh on the box,
@@ -521,8 +597,8 @@ func hasRemote(urls, repo string) bool {
 }
 
 // cloneRepo clones repo (from GitHub, or its Azure DevOps URL) to dir on
-// the box, on Branch, lending it this machine's GitHub token for the
-// clone (GitHubForward).
+// the box, on Branch, with this machine's GitHub token for the clone
+// (GitHubEnv, GitHubForward).
 func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
 	say(s.o.Progress, "Cloning %s on %s...", repo, s.Name)
 	url := RepoCloneURL(repo)
@@ -530,9 +606,7 @@ func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
 	if s.o.BranchExists {
 		script = CloneBranchScript(url, dir, s.o.Branch)
 	}
-	extra, done := s.forwardGitHub(ctx, GitHubSocket)
-	defer done()
-	if err := s.Box.RunWith(ctx, extra, script); err != nil {
+	if err := s.runWithGitHub(ctx, script); err != nil {
 		if s.o.GitHub == GitHubOff && s.o.AzureDevOps == nil {
 			return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", repo, s.Name, err)
 		}
@@ -542,12 +616,10 @@ func (s *Session) cloneRepo(ctx context.Context, repo, dir string) error {
 }
 
 // clone clones the project from url on the box, on a new Branch, lending
-// it this machine's GitHub token for the clone (GitHubForward).
+// it this machine's GitHub token for the clone (GitHubEnv, GitHubForward).
 func (s *Session) clone(ctx context.Context, url string) error {
 	say(s.o.Progress, "Cloning %s on %s...", url, s.Name)
-	extra, done := s.forwardGitHub(ctx, GitHubSocket)
-	defer done()
-	if err := s.Box.RunWith(ctx, extra, CloneScript(url, s.Dir, s.o.Branch)); err != nil {
+	if err := s.runWithGitHub(ctx, CloneScript(url, s.Dir, s.o.Branch)); err != nil {
 		if s.o.GitHub == GitHubOff && s.o.AzureDevOps == nil {
 			return fmt.Errorf("cloning %s on %s: %w (a private repository needs --github store, a token kept on the box)", url, s.Name, err)
 		}
@@ -643,7 +715,7 @@ func (s *Session) Start(ctx context.Context) error {
 	}
 	err := s.start(ctx, running, args)
 	if err == nil && s.ephemeral && !s.o.Detach {
-		// Detaching (Ctrl-q in herdr, Ctrl-b d in tmux) returns here
+		// Detaching (Ctrl-q, in herdr and in tmux) returns here
 		// with the agent still running -- maybe mid-task -- so the box
 		// isn't this run's to end: kept, work and all.
 		sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -680,7 +752,7 @@ func (s *Session) start(ctx context.Context, running bool, args []string) error 
 		if s.o.Env == "" && s.o.LoginHint != "" {
 			say(s.o.Progress, "%s", s.o.LoginHint)
 		}
-		if err := StageEnv(ctx, s.Box, ws, s.o.Env); err != nil {
+		if err := StageEnv(ctx, s.Box, ws, s.o.Env+s.githubEnv); err != nil {
 			return fmt.Errorf("passing %s its credentials: %w", a.Title, err)
 		}
 	}
@@ -876,15 +948,35 @@ func UnpushedScript(dirs []string) string {
 	}
 	return `for d in ` + strings.Join(quoted, " ") + `; do
   [ -d "$d/.git" ] || continue
-  ( cd "$d" || exit
+` + unpushedIn + `
+done`
+}
+
+// unpushedIn is UnpushedScript's lines for the clone in $d.
+const unpushedIn = `  ( cd "$d" || exit
     [ -z "$(git status --porcelain)" ] || echo "$d: uncommitted changes"
     [ -z "$(git stash list)" ] || echo "$d: stashed changes"
     git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
       n=$(git rev-list --count "refs/heads/$b" --not --remotes=origin)
       [ "$n" = 0 ] || echo "$d: $n commit(s) on $b not pushed"
-    done )
-done`
-}
+    done )`
+
+// unpushedCountScript prints how many things in the project at $d -- a
+// clone, or a directory of clones -- are only on the box, as
+// UnpushedScript counts them. A project with no clone, or one git can't
+// read, counts as one: what it holds is nowhere else.
+const unpushedCountScript = `( p=$d; found=
+for d in "$p" "$p"/*/; do
+  [ -d "$d/.git" ] || continue
+  found=1
+  git -C "$d" rev-parse HEAD >/dev/null 2>&1 || { echo "$d: unreadable"; continue; }
+` + unpushedIn + `
+done
+[ -n "$found" ] || echo "$p: not a clone" ) 2>/dev/null | wc -l | tr -d ' '`
+
+// unpushedLine is StatusScript's line of it. The space after $( matters:
+// "$((" starts arithmetic.
+const unpushedLine = `echo "unpushed=$( ` + unpushedCountScript + ` )"`
 
 // discard deletes this run's box.
 func (s *Session) discard() {

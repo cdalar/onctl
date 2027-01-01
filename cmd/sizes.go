@@ -18,9 +18,8 @@ var sizesCmd = &cobra.Command{
 	Long: `Lists the VM sizes --type accepts for the current provider, with vCPUs,
 memory and disk -- and, where the provider publishes them, prices for the
 configured location. The default size is marked with *.`,
-	Example: `  onctl sizes -p hetzner
-  onctl sizes -p boxes`,
-	Args: cobra.NoArgs,
+	Example: `  onctl sizes -p boxes`,
+	Args:    cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
 		sizes, err := boxClient().Sizes()
 		if errors.Is(err, box.ErrUnsupported) {
@@ -41,15 +40,8 @@ configured location. The default size is marked with *.`,
 // sizesUnsupported explains, for a provider without a SizeLister, why
 // there's no list and where to find what --type takes instead.
 func sizesUnsupported(provider string) string {
-	switch provider {
-	case "fc", "ch", "ac":
+	if sizedInVCPUs(provider) {
 		return "The " + provider + " provider has no fixed sizes: set --vcpu and --memory on create."
-	case "static":
-		return "Imported (static) hosts already exist: there are no sizes to choose."
-	case "aws":
-		return "onctl sizes doesn't list AWS instance types yet. Pass one with --type (e.g. t3.medium); see them with:\n  aws ec2 describe-instance-types --query 'InstanceTypes[].InstanceType'"
-	case "azure":
-		return "onctl sizes doesn't list Azure VM sizes yet. Pass one with --type (e.g. Standard_B2s); see them with:\n  az vm list-sizes --location <location> -o table"
 	}
 	return "onctl sizes doesn't support the " + provider + " provider yet."
 }

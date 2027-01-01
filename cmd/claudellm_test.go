@@ -74,24 +74,23 @@ func TestResolveAgentRefuses(t *testing.T) {
 // The on-prem run: OpenCode on an LLM and an Azure DevOps repository of
 // your own. The box reaches the LLM's port and the repository, nothing at
 // Anthropic -- and no Claude login is needed, or looked at.
-func TestTaskWithOpenCodeAndLLM(t *testing.T) {
-	withTaskRun(t)
+func TestSessionWithOpenCodeAndLLM(t *testing.T) {
+	withRepoRun(t)
 	withEgress(t, egressProxy, claudeAuthAuto)
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
 	t.Setenv("ONCTL_GITHUB_TOKEN", "")
 	t.Setenv("ONCTL_ADO_PAT", "ado-pat-real")
 	t.Setenv(envLLMAPIKey, "")
-	claudeRepos, claudeTask = []string{"https://ado.internal/DefaultCollection/proj/_git/web"}, "fix the login bug"
+	claudeRepos = []string{"https://ado.internal/DefaultCollection/proj/_git/web"}
 	require.NoError(t, withLLM(t, agentOpenCode, "http://172.16.0.1:8080/v1", "gemma"))
 
-	o, task, err := repoRun(claudeCmd, nil)
+	o, err := repoRun(claudeCmd, nil)
 	require.NoError(t, err)
 	assert.Same(t, boxrun.OpenCode, o.Agent)
 	assert.NotNil(t, o.Provide, "the box can't download it")
-	assert.Equal(t, "export ONCTL_LLM_API_KEY=local\n", strings.ReplaceAll(task.Env, "'", ""))
-	assert.Empty(t, task.Args, "--append-system-prompt is Claude's")
+	assert.Equal(t, "export ONCTL_LLM_API_KEY=local\n", strings.ReplaceAll(o.Env, "'", ""))
+	assert.Empty(t, o.Args, "--append-system-prompt is Claude's")
 	assert.Equal(t, "gemma", o.ExtraLabels[boxrun.LabelModel])
-	assert.Equal(t, "opencode", o.Spec.Labels[boxrun.LabelAgent])
 
 	require.Len(t, o.Spec.EgressAllow, 2)
 	assert.Equal(t, map[string]any{"host": "172.16.0.1", "ports": []int{8080}}, o.Spec.EgressAllow[0])
@@ -136,7 +135,8 @@ func TestLLMOnTheRepositorysHost(t *testing.T) {
 }
 
 // runLLMSetup runs llmSetupScript as a box would, against a server that
-// answers models with models, and returns its output and home directory.
+// answers models with models, and returns its stdout -- all a box's run
+// keeps of it, so a failure's why must be there -- and home directory.
 func runLLMSetup(t *testing.T, a *boxrun.Agent, model, key, models string, files map[string]string) (string, string, error) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +162,12 @@ func runLLMSetup(t *testing.T, a *boxrun.Agent, model, key, models string, files
 	c := exec.Command("bash", "-c", llmSetupScript(llmServer{Base: srv.URL, Model: model}, a))
 	c.Env = append(os.Environ(), "HOME="+home, "http_proxy=", "HTTP_PROXY=")
 	c.Stdin = strings.NewReader(key)
-	out, err := c.CombinedOutput()
+	var stderr strings.Builder
+	c.Stderr = &stderr
+	out, err := c.Output()
+	if stderr.Len() > 0 {
+		t.Logf("stderr: %s", stderr.String())
+	}
 	return string(out), home, err
 }
 
@@ -171,7 +176,9 @@ func TestLLMSetupOpenCode(t *testing.T) {
 		".claude/CLAUDE.md": "@AGENTS.md\nmine: be brief", ".claude/AGENTS.md": "imported rule",
 	})
 	require.NoError(t, err, out)
-	assert.Equal(t, "org/gemma-x (65536 tokens of context)\n", out)
+	// llama-server's /props n_ctx is one slot's context already: divided
+	// by its four slots, the agent compacted at a quarter of what it had.
+	assert.Equal(t, "org/gemma-x (262144 tokens of context)\n", out)
 
 	b, err := os.ReadFile(filepath.Join(home, ".config/opencode/opencode.jsonc"))
 	require.NoError(t, err)
@@ -195,7 +202,7 @@ func TestLLMSetupOpenCode(t *testing.T) {
 	p := cfg.Providers["local"]
 	assert.Equal(t, []string{envLLMAPIKey}, p.Env)
 	assert.True(t, strings.HasSuffix(p.Settings.BaseURL, "/v1"), p.Settings.BaseURL)
-	assert.Equal(t, 65536, p.Models["org/gemma-x"].Limit.Context)
+	assert.Equal(t, 262144, p.Models["org/gemma-x"].Limit.Context)
 	assert.Equal(t, 8192, p.Models["org/gemma-x"].Limit.Output)
 
 	rules, err := os.ReadFile(filepath.Join(home, ".config/opencode/AGENTS.md"))

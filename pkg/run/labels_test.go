@@ -64,17 +64,3 @@ func TestRunLabelsLeaveOutWhatsTooLong(t *testing.T) {
 	assert.NotContains(t, got, LabelProject)
 	assert.NotContains(t, got, LabelRepo, "no repository is no label, not an empty one")
 }
-
-// A box reports its run's status as status.json; one that reported
-// nothing has no status, and junk is an error, not a blank status.
-func TestParseReportedStatus(t *testing.T) {
-	s, err := ParseReportedStatus([]byte(`{"status":"done","pr_url":"https://github.com/acme/api/pull/7"}`))
-	require.NoError(t, err)
-	assert.Equal(t, "done", s.Status)
-	assert.Equal(t, "https://github.com/acme/api/pull/7", s.PRURL)
-	s, err = ParseReportedStatus([]byte(" \n"))
-	assert.Nil(t, s)
-	assert.NoError(t, err)
-	_, err = ParseReportedStatus([]byte("{"))
-	assert.Error(t, err)
-}

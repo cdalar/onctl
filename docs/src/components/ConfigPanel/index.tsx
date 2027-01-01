@@ -8,21 +8,15 @@ import styles from './styles.module.css';
 // filler. Real content in place of a provider-logo grid: the point being
 // made ("every backend, one config") is demonstrated rather than claimed.
 const CONFIG_EXCERPT = `# onctl.yaml
-aws:
-  vm:
-    type: t2.micro
-azure:
-  vm:
-    type: Standard_D4s_v3
-gcp:
-  type: n1-standard-1
-hetzner:
-  vm:
-    type: cpx21
 # no cloud account needed
 fc:
   vcpuCount: 1
-  memSizeMib: 2048`;
+  memSizeMib: 2048
+ch:
+  vcpuCount: 1
+  memSizeMib: 2048
+ac:
+  image: docker.io/library/ubuntu:24.04`;
 
 export default function ConfigPanel(): ReactNode {
   return (

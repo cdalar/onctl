@@ -20,7 +20,7 @@ task's agent.
   into the file and attaches. A start that leaves no box puts the task
   back to `todo`.
 - **Keys:** `enter`, `n` (new task, repo picked in `:repos`), `o` (open
-  the PR), `ctrl-d` (take the task off the Board, asked; the box stays),
+  the PR), `ctrl-d` (take the task off the Board and delete its box, asked),
   plus the common `R`.
 - **The PR** the agent opens is reported by its box and written into the
   task by the Board. Nothing is asked of GitHub.

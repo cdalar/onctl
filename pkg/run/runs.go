@@ -27,12 +27,42 @@ const ProjectMarker = "/root/.boxctl/project"
 
 // PRInstruction is added to every task's description: making the PR
 // is the point of the run, and writing its title and body is Claude's to do.
-const PRInstruction = "\n\nWhen the task is done: commit your work on the current branch, push it to origin, and open a pull request with `gh pr create`, with a clear title and a body that says what changed and why. Then reply with the pull request's URL."
+// Where the task ends is the harness's to say (pr-merge goes on to merge),
+// so the message, which the agent would follow over its rules, must not
+// end it at the pull request.
+const PRInstruction = "\n\nWhen the task is done: commit your work on the current branch, push it to origin, and open a pull request with `gh pr create`, with a clear title and a body that says what changed and why." + afterPR + "Reply with the pull request's URL when you're finished."
+
+// afterPR hands what follows the pull request to the box's rules.
+const afterPR = " If your rules on this box say what comes next, such as waiting for its checks and merging it, carry on and do that: opening it doesn't end the task. "
+
+// PRInstructionFor is PRInstruction for repo: GitHub's, or for an Azure
+// DevOps repository, which has no gh, how to open the pull request over
+// its REST API -- curl on the box sends the login already
+// (StoreAzureDevOpsLogin).
+func PRInstructionFor(repo string) string {
+	if !IsAzureDevOps(repo) {
+		return PRInstruction
+	}
+	api := AzureDevOpsAPI(repo)
+	return "\n\nWhen the task is done: commit your work on the current branch and push it to origin. Then open a pull request with Azure DevOps' REST API (there is no gh for it; curl on this box sends the login already): get the default branch with `curl -fsS '" + api + "?api-version=7.0'` (its defaultBranch), then POST to '" + api + "/pullrequests?api-version=7.0' with Content-Type: application/json and a body of sourceRefName (refs/heads/<your branch>), targetRefName (the default branch), title, and description (what changed and why, at most 4000 characters)." + afterPR + "Reply with the pull request's URL when you're finished: " + repo + "/pullrequest/<the pullRequestId in the answer>."
+}
 
 // Run is a run: a box with a Claude project on it, as the list shows
 // it. (Not `run`: the package's tests have a run helper.)
 type Run struct {
 	Box, Repo, Dir, Branch, Mux, Status, PR, Err string
+	// Branches is the branches the project was on, the last one first, as
+	// git's reflog has them: Branch is back on main once the agent merged
+	// its pull request, and this still names the branch it was made from.
+	Branches []string
+	// TaskDone: the agent said its task is finished (TaskDoneBin).
+	TaskDone bool
+	// TaskDoneAt is when it said so, by the box's clock.
+	TaskDoneAt time.Time
+	// Pushed: nothing in the project is only on the box -- no uncommitted
+	// or stashed changes, no commit that isn't on a remote-tracking
+	// branch. False when the box couldn't tell.
+	Pushed bool
 	// Title is what the agent's session is about, in the agent's own
 	// words; "" when it has none yet.
 	Title string
@@ -43,6 +73,10 @@ type Run struct {
 	// last changed what it says it is doing, as the box wrote it.
 	Attached, OthersBusy bool
 	Said                 string
+	// Activity is what the agent is at just now, as its hooks wrote it
+	// (agentstatus.go): "thinking", or the name of the tool it is using;
+	// "" when it says nothing.
+	Activity string
 }
 
 // Waiting reports whether Claude needs you: herdr's blocked (asking for
@@ -84,12 +118,14 @@ echo "mux=$(cat ` + MuxMarker + ` 2>/dev/null)"
 echo "origin=$(git -C "$d" remote get-url origin 2>/dev/null)"
 echo "branch=$(git -C "$d" branch --show-current 2>/dev/null)"
 echo "pr=$(cd "$d" && timeout 5 "$gh" pr view --json url -q .url 2>/dev/null)"
+echo "branches=$(git -C "$d" reflog --format=%gs 2>/dev/null | sed -n 's/^checkout: moving from .* to //p' | awk '!seen[$0]++' | head -5 | tr '\n' ',')"
 echo "herdr=$(herdr workspace list 2>/dev/null | tr -d '\n')"
 echo "agent=$(cat ` + AgentStatusFile + ` 2>/dev/null | tr -d '\n')"
+` + unpushedLine + `
+echo "taskdone=$(cat ` + TaskDoneFile + ` 2>/dev/null | tr -d '\n')"
 echo "title=$(` + sessionTitleScript + `)"
 echo "sessions=$(tmux ls 2>/dev/null | wc -l)"
-echo "tty=$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep -c '^sshd.*[@]pts/[0-9]')"
-echo "task=$(cat ` + TasksDir + `/latest/status.json 2>/dev/null | tr -d '\n')"`
+echo "tty=$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep -c '^sshd.*[@]pts/[0-9]')"`
 }
 
 // sessionTitleScript prints the title line of the box's newest Claude
@@ -125,7 +161,8 @@ func sessionTitle(raw string) string {
 }
 
 // NotStarted is the status of a run whose agent never started: the box
-// holds the project but no multiplexer session -- nothing to attach to.
+// holds the project but no multiplexer session -- nothing to attach to --
+// or not even the project, when its making was cut off before the clone.
 const NotStarted = "not started"
 
 // The statuses of a run whose agent isn't running: Stopped, on a box that
@@ -152,7 +189,14 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 		s.Attached = kv["tty"] != "" && kv["tty"] != "0"
 		s.OthersBusy = othersBusy(s.Mux, kv["herdr"], kv["sessions"])
 		s.Said = agentSaid(kv["agent"])
+		s.Activity = agentActivity(kv["agent"])
 		s.Title = sessionTitle(kv["title"])
+		s.Pushed = kv["unpushed"] == "0"
+		s.TaskDone = kv["taskdone"] != ""
+		s.TaskDoneAt, _ = time.Parse(time.RFC3339, kv["taskdone"])
+		if b := strings.Trim(kv["branches"], ","); b != "" {
+			s.Branches = strings.Split(b, ",")
+		}
 	}()
 	s = Run{Box: box, Dir: kv["dir"], Branch: kv["branch"], Mux: kv["mux"], PR: kv["pr"], Repo: originRepo(kv["origin"])}
 	switch s.Mux {
@@ -171,16 +215,6 @@ func ParseStatus(box, out string) (s Run, ok bool) {
 	if s.Status != "stopped" && s.Mux != "" {
 		if st := agentStatus(kv["agent"]); st != "" {
 			s.Status = st
-		}
-	}
-	// An unattended run's own status says more than its multiplexer, which
-	// sees a command running, not an agent.
-	if st, err := ParseReportedStatus([]byte(kv["task"])); err != nil {
-		s.Err = "its run's status: " + err.Error()
-	} else if st != nil {
-		s.Status, s.Err = st.Status, st.Error
-		if st.PRURL != "" {
-			s.PR = st.PRURL
 		}
 	}
 	return s, true

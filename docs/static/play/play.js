@@ -12,7 +12,7 @@ const boxterm = await import(`./boxterm.js${V}`);
 const connect = await import(`./connect.mjs${V}`);
 
 const $ = (id) => document.getElementById(id);
-const TOKENS = ["HCLOUD_TOKEN", "ONCTL_BOXES_TOKEN", "ONCTL_GITHUB_TOKEN"];
+const TOKENS = ["ONCTL_BOXES_TOKEN", "ONCTL_GITHUB_TOKEN"];
 const STORE = "onctl-play";
 
 // Tokens and the provider: kept only when "remember" is ticked.

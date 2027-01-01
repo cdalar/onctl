@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/gofrs/uuid/v5"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
@@ -151,48 +149,6 @@ func TestPrettyPrint(t *testing.T) {
 	expected := "{\n  \"key\": \"value\"\n}\n"
 	if output != expected {
 		t.Errorf("expected %q, got %q", expected, output)
-	}
-}
-
-func TestGetNameFromTags(t *testing.T) {
-	tests := []struct {
-		name     string
-		tags     []types.Tag
-		expected string
-	}{
-		{
-			name: "Tag with Name key",
-			tags: []types.Tag{
-				{Key: aws.String("Name"), Value: aws.String("test-vm")},
-				{Key: aws.String("Environment"), Value: aws.String("prod")},
-			},
-			expected: "test-vm",
-		},
-		{
-			name: "No Name tag",
-			tags: []types.Tag{
-				{Key: aws.String("Environment"), Value: aws.String("prod")},
-				{Key: aws.String("Owner"), Value: aws.String("admin")},
-			},
-			expected: "",
-		},
-		{
-			name:     "Empty tags",
-			tags:     []types.Tag{},
-			expected: "",
-		},
-		{
-			name:     "Nil tags",
-			tags:     nil,
-			expected: "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := getNameFromTags(tt.tags)
-			assert.Equal(t, tt.expected, result)
-		})
 	}
 }
 
@@ -481,16 +437,14 @@ func TestOpenbrowser(t *testing.T) {
 func TestTabWriter_WithFunctions(t *testing.T) {
 	// Test TabWriter with template functions
 	data := struct {
-		Tags      []types.Tag
+		Name      string
 		CreatedAt time.Time
 	}{
-		Tags: []types.Tag{
-			{Key: aws.String("Name"), Value: aws.String("test-vm")},
-		},
+		Name:      "test-vm",
 		CreatedAt: time.Now().Add(-time.Hour),
 	}
 
-	templateStr := "{{getNameFromTags .Tags}}\t{{durationFromCreatedAt .CreatedAt}}\n"
+	templateStr := "{{.Name}}\t{{durationFromCreatedAt .CreatedAt}}\n"
 
 	// Redirect stdout to capture the output
 	r, w, _ := os.Pipe()

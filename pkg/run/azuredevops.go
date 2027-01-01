@@ -17,8 +17,8 @@ type AzureDevOpsLogin struct {
 }
 
 // StoreAzureDevOpsLogin sets git and curl on the box up to send l.Token
-// to the hosts of l.Repos, and to no other: the runner and the agent use
-// both as they are (TaskRunner.REST, FollowUpPrompt). It stays there
+// to the hosts of l.Repos, and to no other: the agent uses
+// both as they are (PRInstructionFor). It stays there
 // until the box is destroyed.
 func StoreAzureDevOpsLogin(ctx context.Context, box *SSH, l AzureDevOpsLogin) error {
 	script, err := azureDevOpsLoginScript(l)

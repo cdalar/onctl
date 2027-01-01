@@ -150,10 +150,10 @@ func TestExecNeedsBoxesProvider(t *testing.T) {
 	f := &fakeExecService{}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	withProvider(t, &cloud.ProviderHetzner{})
+	withProvider(t, &cloud.ProviderFC{})
 	saved := cloudProvider
 	t.Cleanup(func() { cloudProvider = saved })
-	cloudProvider = "hetzner"
+	cloudProvider = "fc"
 
 	err := execCmd.RunE(execCmd, []string{"true"})
 	require.Error(t, err)

@@ -84,7 +84,7 @@ func TestTUISettingsAzureDevOps(t *testing.T) {
 	assert.Regexp(t, `Azure DevOps\s+https://ado.internal/C, https://dev.azure.com/acme\s+onctl.yaml`, m.View())
 	b, err := os.ReadFile(path)
 	require.NoError(t, err)
-	assert.Contains(t, string(b), "# datacenter location", "the file's comments stay")
+	assert.Contains(t, string(b), "# path to the firecracker binary", "the file's comments stay")
 	assert.NotContains(t, string(b)+m.View(), "git-secret")
 
 	assert.Equal(t, tuiFlashMsg{text: "https://ado.internal/C: signed in with git's login, 1 repo"}, checkAzureLogin(want[:1])())

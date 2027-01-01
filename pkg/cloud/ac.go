@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,6 +75,7 @@ fi
 ssh-keygen -A >/dev/null 2>&1 || true
 h=$(hostname 2>/dev/null) && [ -n "$h" ] && ! grep -q " $h$" /etc/hosts 2>/dev/null && echo "127.0.1.1 $h" >> /etc/hosts || true
 mkdir -p /run/sshd
+mkdir -p /run/onctl && chmod 1777 /run/onctl
 if [ "$user" = root ]; then
   home=/root
 else
@@ -102,6 +104,46 @@ type ACConfig struct {
 	Username string
 	// BinPath is the path to the `container` CLI.
 	BinPath string
+	// SocketDir is the directory on this Mac a new sandbox's status
+	// socket is published in (statusSocket); empty for none.
+	SocketDir string
+}
+
+// ACStatusSocket is the Unix socket in a sandbox that `container`
+// publishes on this Mac, over the VM's vsock: what listens on it there
+// (onctl's status stream, run.StatusSocket) is reached with DialStatus,
+// without the network or ssh. acBootstrap makes its directory, which is
+// how a box knows it has one.
+const ACStatusSocket = "/run/onctl/status.sock"
+
+// acSocketMax is the longest Unix socket path macOS accepts
+// (sizeof(sun_path) - 1).
+const acSocketMax = 103
+
+// statusSocket is where the sandbox named name has ACStatusSocket on this
+// Mac, "" for nowhere: no SocketDir, or a path too long for a Unix socket.
+func (p ProviderAC) statusSocket(name string) string {
+	if p.Config.SocketDir == "" {
+		return ""
+	}
+	path := filepath.Join(p.Config.SocketDir, name+".sock")
+	if len(path) > acSocketMax {
+		log.Println("[DEBUG] no status socket: " + path + " is too long for a Unix socket path")
+		return ""
+	}
+	return path
+}
+
+// DialStatus connects to what listens on ACStatusSocket in the sandbox
+// named name. One made without the socket (before onctl published it)
+// has none to dial.
+func (p ProviderAC) DialStatus(ctx context.Context, name string) (net.Conn, error) {
+	path := p.statusSocket(name)
+	if path == "" {
+		return nil, fmt.Errorf("%s has no status socket", name)
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, "unix", path)
 }
 
 // ACRunner runs Apple's `container` CLI.
@@ -259,6 +301,45 @@ func (p ProviderAC) listAll() ([]acContainer, error) {
 	return managed, nil
 }
 
+var _ ImageLister = ProviderAC{}
+
+// ListImages is the images pulled on this Mac (`container image ls`),
+// which a container starts from without a download. Any other reference
+// is an image too: Deploy pulls it.
+func (p ProviderAC) ListImages() ([]CloudImage, error) {
+	out, err := p.CLI.Run("image", "ls", "--format", "json")
+	if err != nil {
+		return nil, err
+	}
+	// The name is configuration.name; container 0.x had it as reference.
+	var list []struct {
+		Reference     string `json:"reference"`
+		Configuration struct {
+			Name         string `json:"name"`
+			CreationDate string `json:"creationDate"`
+		} `json:"configuration"`
+	}
+	if err := json.Unmarshal(out, &list); err != nil {
+		return nil, fmt.Errorf("unexpected output from the container CLI: %w", err)
+	}
+	var images []CloudImage
+	for _, i := range list {
+		name := i.Configuration.Name
+		if name == "" {
+			name = i.Reference
+		}
+		if name == "" {
+			continue
+		}
+		description := "pulled on this Mac"
+		if day, _, ok := strings.Cut(i.Configuration.CreationDate, "T"); ok {
+			description += ", built " + day
+		}
+		images = append(images, CloudImage{Name: name, Description: description})
+	}
+	return images, nil
+}
+
 // find returns the named container, or nil if onctl has none by that name.
 func (p ProviderAC) find(name string) (*acContainer, error) {
 	all, err := p.listAll()
@@ -387,9 +468,22 @@ func (p ProviderAC) Deploy(server Vm) (Vm, error) {
 		"--memory", strconv.FormatInt(mem, 10) + "M",
 		"--env", acEnvPublicKey + "=" + sshPublicKey,
 		"--env", acEnvUser + "=" + username,
-		"--entrypoint", "/bin/sh",
-		image, "-c", acBootstrap,
 	}
+	if sock := p.statusSocket(server.Name); sock != "" {
+		if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+			return Vm{}, fmt.Errorf("failed to make the status socket's directory: %w", err)
+		}
+		// `container` refuses to publish over a socket file that is there.
+		// No sandbox of this name exists (above), so one is a leftover: a
+		// `container` that went down with it, where stopping removes it.
+		if fi, err := os.Lstat(sock); err == nil && fi.Mode()&os.ModeSocket != 0 {
+			if err := os.Remove(sock); err != nil {
+				return Vm{}, fmt.Errorf("failed to remove the stale status socket %s: %w", sock, err)
+			}
+		}
+		args = append(args, "--publish-socket", sock+":"+ACStatusSocket)
+	}
+	args = append(args, "--entrypoint", "/bin/sh", image, "-c", acBootstrap)
 	if _, err := p.CLI.Run(args...); err != nil {
 		return Vm{}, fmt.Errorf("failed to start container %q: %w", server.Name, err)
 	}

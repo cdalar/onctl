@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/cdalar/onctl/pkg/cloud"
@@ -47,7 +48,18 @@ func GetConfig() cloud.ACConfig {
 		MemSizeMib: mem,
 		Username:   username,
 		BinPath:    binPath,
+		SocketDir:  socketDir(),
 	}
+}
+
+// socketDir is where sandboxes' status sockets are published:
+// ~/.onctl/ac, "" (no sockets) without a home directory.
+func socketDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".onctl", "ac")
 }
 
 // cliRunner runs Apple's `container` CLI as a subprocess.

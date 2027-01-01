@@ -66,7 +66,7 @@ func TestExtractTarSkipsLinksAndRefusesEscapes(t *testing.T) {
 // evidenceBox is a box whose evidence directory is a directory here.
 func evidenceBox(t *testing.T) (dir string) {
 	t.Helper()
-	root := taskFakeSSH(t)
+	root := fakeBoxSSH(t)
 	t.Setenv("COPYFILE_DISABLE", "1") // macOS tar: no ._ files
 	dir = filepath.Join(root, "evidence")
 	orig := boxEvidenceDir
@@ -102,7 +102,7 @@ func TestFetchEvidence(t *testing.T) {
 	dest := filepath.Join("evidence", "goal-web")
 	write(t, filepath.Join(dest, "stale.png"), "old")
 	var err error
-	stderr := captureStderr(t, func() { err = fetchEvidence(context.Background(), taskTestBox(), "goal-web", dest, true) })
+	stderr := captureStderr(t, func() { err = fetchEvidence(context.Background(), testBox(), "goal-web", dest, true) })
 	require.NoError(t, err)
 	assert.Equal(t, []string{evidenceMarker, "a.png", "sub/b.txt"}, evidenceFiles(t, dest), "the stale file is gone and the link skipped")
 	assert.Contains(t, stderr, "skipped etc")
@@ -112,14 +112,14 @@ func TestFetchEvidence(t *testing.T) {
 	// An empty evidence directory leaves the earlier fetch alone.
 	require.NoError(t, os.RemoveAll(ev))
 	require.NoError(t, os.MkdirAll(ev, 0o755))
-	err = fetchEvidence(context.Background(), taskTestBox(), "goal-web", dest, true)
+	err = fetchEvidence(context.Background(), testBox(), "goal-web", dest, true)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "is empty")
 	assert.Len(t, evidenceFiles(t, dest), 3)
 
 	// So does a box without one.
 	require.NoError(t, os.RemoveAll(ev))
-	err = fetchEvidence(context.Background(), taskTestBox(), "goal-web", dest, true)
+	err = fetchEvidence(context.Background(), testBox(), "goal-web", dest, true)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "goal-web has no "+ev)
 }
@@ -134,18 +134,18 @@ func TestFetchEvidenceIntoANamedDirectory(t *testing.T) {
 
 	mine := filepath.Join(work, "mine")
 	write(t, filepath.Join(mine, "keep.txt"), "x")
-	err := fetchEvidence(context.Background(), taskTestBox(), "goal-web", mine, false)
+	err := fetchEvidence(context.Background(), testBox(), "goal-web", mine, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "isn't an earlier evidence fetch")
 	assert.Equal(t, []string{"keep.txt"}, evidenceFiles(t, mine))
 
-	assert.Error(t, fetchEvidence(context.Background(), taskTestBox(), "goal-web", ".", false), "the current directory")
+	assert.Error(t, fetchEvidence(context.Background(), testBox(), "goal-web", ".", false), "the current directory")
 
 	out := filepath.Join(work, "out")
 	require.NoError(t, os.Mkdir(out, 0o755))
 	_ = captureStderr(t, func() {
-		require.NoError(t, fetchEvidence(context.Background(), taskTestBox(), "goal-web", out, false), "an empty directory")
-		require.NoError(t, fetchEvidence(context.Background(), taskTestBox(), "goal-web", out, false), "an earlier fetch")
+		require.NoError(t, fetchEvidence(context.Background(), testBox(), "goal-web", out, false), "an empty directory")
+		require.NoError(t, fetchEvidence(context.Background(), testBox(), "goal-web", out, false), "an earlier fetch")
 	})
 	assert.Equal(t, []string{evidenceMarker, "a.png"}, evidenceFiles(t, out))
 }
@@ -170,7 +170,7 @@ func TestFetchEvidenceRefusesAnEscapingEntry(t *testing.T) {
 	t.Chdir(work)
 	dest := filepath.Join("evidence", "goal-web")
 	write(t, filepath.Join(dest, "earlier.png"), "old")
-	err := fetchEvidence(context.Background(), taskTestBox(), "goal-web", dest, true)
+	err := fetchEvidence(context.Background(), testBox(), "goal-web", dest, true)
 	assert.ErrorIs(t, err, errTarEscape)
 	assert.Equal(t, []string{"evidence/goal-web/earlier.png"}, evidenceFiles(t, work))
 }

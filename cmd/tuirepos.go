@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,14 +18,15 @@ import (
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"golang.org/x/term"
 )
 
 // The repo pick: n on the Board asks which repository the task is on,
 // in a list of the ones you have access to -- on GitHub the ones you own,
 // collaborate on or reach through an organization, as `gh api user/repos`
 // lists them for the account gh is logged in as here, newest push first.
-// It opens with the filter ready, so typing narrows it and enter picks.
-// It is not a view of its own: there is no `:repos` and no tile on Home,
+// Enter picks; / filters the list, and enter in the filter picks at once.
+// It is not a view of its own: there is no `:repos`,
 // as with the provider pick. The list is cached in ~/.onctl/repos.json,
 // since it hardly changes and a page of 100 repositories takes gh a few
 // seconds: opening the pick shows the cache at once, asks GitHub again
@@ -361,7 +363,8 @@ func (t *tailBuffer) String() string {
 
 // claudeFailure is why `onctl agent` failed, from its stderr: the
 // "Error: ..." line cobra wrote (the last one; usage and main's log
-// line follow it), else the last line there is, else err itself.
+// line follow it), else the last line there is -- main's log line, less
+// its timestamp -- else err itself.
 func claudeFailure(stderr string, err error) string {
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -371,7 +374,7 @@ func claudeFailure(stderr string, err error) string {
 	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		if l := strings.TrimSpace(lines[i]); l != "" {
-			return l
+			return withoutLogTime(l)
 		}
 	}
 	return err.Error()
@@ -408,12 +411,15 @@ func (m *tuiModel) gotProjects(c *projectCache) {
 	m.loaded["projects"] = true
 }
 
-// claudeChildFor hands the terminal to `onctl <args>`, the agent of the
-// Board's task item (what names it), on box: a child process, as ssh is.
-// Its output -- the progress lines, then the agent itself over ssh -- goes
-// to the terminal the alternate screen gives back. The end of its stderr
-// is kept too, to say why it failed, since the tui's redraw hides what it
-// printed.
+// claudeChildFor runs `onctl <args>`, the agent of the Board's task item
+// (what names it), on box: a child process, as ssh is. One that starts the
+// agent and leaves it (--detach) never needs the terminal, so it runs
+// behind the screen: "starting #N" turns in the header, and each line of
+// its progress -- the box made, the repo cloned -- shows on the crumbs
+// line as it comes. One that attaches is handed the terminal, its output
+// going to the one the alternate screen gives back. The end of its stderr
+// is kept either way, to say why it failed, since the tui's redraw hides
+// what it printed.
 func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea.Model, tea.Cmd) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -421,8 +427,28 @@ func (m tuiModel) claudeChildFor(item int, what, box string, args []string) (tea
 	}
 	cmd := exec.Command(exe, args...)
 	tail := &tailBuffer{max: 4096}
-	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
-	return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
+	done := func(err error) tea.Msg {
 		return tuiClaudeDoneMsg{repo: what, box: box, item: item, err: err, stderr: tail.String()}
-	})
+	}
+	if item != 0 && slices.Contains(args, "--detach") {
+		cmd.Stderr = tail
+		m.pending[what] = "start" // taskStartDone's tuiActionMsg takes it off
+		delete(m.progress, what)  // an earlier start's last line isn't this one's
+		return m, tea.Batch(childInBackground(cmd, what, done), m.spinIfBusy(), m.say("starting %s...", what))
+	}
+	cmd.Stderr = io.MultiWriter(os.Stderr, tail)
+	cmd.Env = childEnv(os.Environ(), term.IsTerminal(int(os.Stderr.Fd())))
+	return m, tea.ExecProcess(cmd, done)
+}
+
+// withoutLogTime is line less the date and time the log package starts
+// it with (main logs the command's error), when it does.
+func withoutLogTime(line string) string {
+	const stamp = "2006/01/02 15:04:05 "
+	if len(line) > len(stamp) {
+		if _, err := time.Parse(stamp, line[:len(stamp)]); err == nil {
+			return line[len(stamp):]
+		}
+	}
+	return line
 }

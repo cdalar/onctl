@@ -29,7 +29,7 @@ func BootstrapPrompt(repo, dir string, targets []Target) string {
 ---
 Project notes: %s is a clone of %s, the notes for agents of the project these repositories make up. It has no %s yet: this run writes the first notes, which a person reviews in the notes pull request before they are merged.
 
-Read the code, then change only %s. Leave the other repositories alone: no commit, no push, no pull request file for them.
+Read the code, then change only %s. Leave the other repositories alone: no commit, no push, no pull request for them.
 
 Write %s, the project's manifest, in this form:
 
@@ -80,7 +80,7 @@ func AddReposPrompt(repo, dir string, targets []Target) string {
 ---
 Project notes: %s is a clone of %s, the notes for agents of a project. Its %s lists the project's repositories; this run adds the ones below to it, which a person reviews in the notes pull request before it is merged.
 
-Read the new repositories' code, then change only %s. Leave the other repositories alone: no commit, no push, no pull request file for them.
+Read the new repositories' code, then change only %s. Leave the other repositories alone: no commit, no push, no pull request for them.
 
 In %s, add one entry under repos: for each new repository, in this form, after the existing ones:
 

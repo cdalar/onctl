@@ -23,7 +23,7 @@ func TestCheckCloudProvider_WithValidProviders(t *testing.T) {
 	}()
 
 	// Test with valid cloud providers only
-	validProviders := []string{"aws", "hetzner", "azure", "gcp"}
+	validProviders := []string{"fc", "ch", "ac", "boxes"}
 	for _, provider := range validProviders {
 		_ = os.Setenv("ONCTL_CLOUD", provider)
 		result := checkCloudProvider()
