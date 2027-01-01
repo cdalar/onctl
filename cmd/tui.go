@@ -1203,6 +1203,8 @@ func presentTense(verb string) string {
 		return "destroying"
 	case "create":
 		return "creating"
+	case "stop":
+		return "stopping"
 	case "merge":
 		return "merging"
 	}
@@ -1215,6 +1217,8 @@ func pastTense(verb string) string {
 		return verb + "d"
 	case "destroy":
 		return "destroyed"
+	case "stop":
+		return "stopped"
 	}
 	return verb + "ed"
 }
