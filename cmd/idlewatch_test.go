@@ -162,7 +162,7 @@ func TestIdleWatchSetting(t *testing.T) {
 func TestIdlePausesOnlyOnThisHost(t *testing.T) {
 	assert.True(t, idlePauses("fc"))
 	assert.True(t, idlePauses("ch"))
-	for _, p := range []string{"ac", "aws", "hetzner", "boxes", ""} {
+	for _, p := range []string{"ac", "boxes", ""} {
 		assert.False(t, idlePauses(p), p)
 	}
 }

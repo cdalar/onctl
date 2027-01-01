@@ -6,6 +6,8 @@ import "errors"
 
 // The idle watch is for fc and ch, which need Linux.
 
+const canWatch = false
+
 var errNoIdleWatch = errors.New("not on this system")
 
 func startDetached(string, ...string) error { return errNoIdleWatch }

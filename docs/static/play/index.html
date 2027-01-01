@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>onctl in your browser</title>
-<meta name="description" content="onctl's terminal UI, compiled to WebAssembly: try it on demo VMs, or on your Hetzner Cloud servers, without installing anything.">
+<meta name="description" content="onctl's terminal UI, compiled to WebAssembly: try it on demo VMs, or on your boxctl.io boxes, without installing anything.">
 <link rel="icon" href="../img/favicon.ico">
 <link rel="stylesheet" href="vendor/xterm.css">
 <link rel="stylesheet" href="play.css?v=dev">
@@ -18,7 +18,6 @@
     <span>provider</span>
     <select id="provider">
       <option value="demo">demo: Alpine Linux in your browser</option>
-      <option value="hetzner">hetzner</option>
       <option value="boxes">boxes (boxctl.io)</option>
       <option value="">ask in the tui</option>
     </select>
@@ -45,14 +44,10 @@
 <section id="tokens" class="tokens" hidden>
   <p>
     Tokens stay in this page: onctl runs here, in WebAssembly, and sends each token only to its own
-    provider's API (api.hetzner.cloud, vms-backend.boxctl.io, api.github.com). Nothing goes to onctl.sh.
+    provider's API (vms-backend.boxctl.io, api.github.com). Nothing goes to onctl.sh.
     The GitHub token also goes, through boxctl.io, to a box that clones one of your private repositories
     for a local LLM session; it isn't saved there.
   </p>
-  <label class="field wide">
-    <span>Hetzner Cloud API token</span>
-    <input id="HCLOUD_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="from console.hetzner.cloud → Security → API tokens">
-  </label>
   <label class="field wide">
     <span>boxctl.io personal token</span>
     <input id="ONCTL_BOXES_TOKEN" type="password" autocomplete="off" spellcheck="false" placeholder="Connect boxctl.io fills this in, or paste one from boxctl.io/dashboard/tokens">
@@ -83,8 +78,8 @@
     On <b>boxes</b>, after <b>Connect boxctl.io</b>, creating a box makes a real one, and <kbd>s</kbd> opens
     its shell through boxctl.io. On <b>boxes</b>, <kbd>n</kbd> on <kbd>:board</kbd> lists your GitHub repositories (with a GitHub
     token under Tokens), and <kbd>Enter</kbd> on one starts a local LLM session: a box with it cloned and
-    Claude Code running on aimax's own model. A shell on a Hetzner server, Claude Code (<kbd>a</kbd>), the backlog and
-    creating Hetzner servers need onctl on your computer:
+    Claude Code running on aimax's own model. Claude Code (<kbd>a</kbd>) and the backlog
+    need onctl on your computer:
     <code>curl -fsSL https://onctl.sh/get.sh | bash</code>
   </span>
   <span id="version" class="dim"></span>

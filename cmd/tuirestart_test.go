@@ -87,7 +87,7 @@ func TestTUIRestart_Failure(t *testing.T) {
 // Providers without restart say so before asking anything.
 func TestTUIRestart_Unsupported(t *testing.T) {
 	m := listed(t, tuiFixture(), 160, 40)
-	withCloudProvider(t, "hetzner")
+	withCloudProvider(t, "boxes")
 	m.top().selected = "web"
 	m, _ = press(t, m, "ctrl+r")
 	assert.True(t, m.flashErr)

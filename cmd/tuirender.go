@@ -62,7 +62,16 @@ var k9s = struct {
 		// a session's state on the Board: green at work, yellow waiting for you.
 		"working": lipgloss.NewStyle().Foreground(lipgloss.Color("46")),
 		"blocked": lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Bold(true),
-		"done":    lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Bold(true),
+		// a task's state on the Board: white to do, blue under way, a
+		// quiet green once done; and the pull request it has: green open,
+		// purple merged, red closed, blue until GitHub said which.
+		"todo":      lipgloss.NewStyle().Foreground(lipgloss.Color("255")),
+		"active":    lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Bold(true),
+		"done":      lipgloss.NewStyle().Foreground(lipgloss.Color("71")),
+		"pr":        lipgloss.NewStyle().Foreground(lipgloss.Color("39")),
+		"pr-open":   lipgloss.NewStyle().Foreground(lipgloss.Color("46")),
+		"pr-merged": lipgloss.NewStyle().Foreground(lipgloss.Color("141")),
+		"pr-closed": lipgloss.NewStyle().Foreground(lipgloss.Color("203")),
 	},
 }
 
@@ -234,7 +243,7 @@ func (m tuiModel) infoBlock() []string {
 		kv("LLM", currentLLM()),
 		kv("VMs", vms),
 		kv("Refreshed", status),
-		kv("Rev", Version),
+		kv("Rev", Version) + m.updateNotice(),
 	}
 }
 
@@ -247,10 +256,7 @@ func (m tuiModel) hotkeyBlock(width int) []string {
 		v = t.view
 	}
 	keys := v.hotkeys
-	switch t.kind {
-	case pageHome:
-		keys = append([]hotkey{}, homeHotkeys...)
-	case pageText:
+	if t.kind == pageText {
 		keys = []hotkey{{"j/k", "scroll"}, {"g/G", "top/bottom"}, {"y", "json"}, {"s", "shell"}, {"a", "agent"}}
 	}
 	keys = append(keys, commonHotkeys...)
@@ -305,10 +311,21 @@ func (m tuiModel) boxView() string {
 	case m.create != nil:
 		title = "Create a VM"
 		lines = m.create.lines(w)
+	case m.restartForm != nil:
+		title = fmt.Sprintf("Restart #%d from the beginning", m.restartForm.id)
+		lines = m.restartForm.lines(w)
 	case m.top().kind == pageText:
 		title, lines = m.textPage(w, inner)
-	case m.top().kind == pageHome:
-		title, lines = m.homeView(w, inner)
+	case m.top().view == boardView:
+		// What the host lacks goes under the tasks, which give it the room.
+		notice := m.hostNotice(w)
+		room := max(inner-len(notice), 2)
+		if m.boardCards {
+			title, lines = m.boardCardsView(w, room)
+		} else {
+			title, lines = m.table(w, room)
+		}
+		lines = append(lines, notice...)
 	case m.top().view == settingsView:
 		title, lines = m.settingsBoxes(w, inner)
 	default:
@@ -343,6 +360,12 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 	t := m.top()
 	rows := m.rows()
 	title := k9s.title.Render(t.view.title)
+	if t.view == boardView && m.boardOnly != "" {
+		title += k9s.title.Render("<" + m.boardOnly + ">")
+	}
+	if t.view == vmsView && m.vmOnly != "" {
+		title += k9s.title.Render("<" + m.vmOnly + ">")
+	}
 	if f := m.filter.Value(); f != "" {
 		title += k9s.title.Render("</" + f + ">")
 	}
@@ -353,10 +376,11 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 		}
 	}
 	title += k9s.count.Render(fmt.Sprintf("[%d]", count))
-	if t.view == vmsView {
-		if n := len(m.markedVMs()); n > 0 {
-			title += k9s.count.Render(fmt.Sprintf(" %d selected", n))
-		}
+	if t.view == boardView {
+		title += m.boardTally()
+	}
+	if n := m.selectedCount(); n > 0 {
+		title += k9s.count.Render(fmt.Sprintf(" %d selected", n))
 	}
 	if len(rows) == 0 {
 		msg, resource := t.view.empty, t.view.resource
@@ -366,11 +390,22 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			msg = "Loading…"
 		} else if m.filter.Value() != "" {
 			msg = "No rows match the filter."
+		} else if t.view == boardView && m.boardOnly != "" && len(m.tasks) > 0 {
+			msg = fmt.Sprintf("No %s tasks. 0 shows them all.", m.boardOnly)
+		} else if t.view == vmsView && m.vmOnly != "" && len(m.vms) > 0 {
+			msg = fmt.Sprintf("No %s VMs. 0 shows them all.", m.vmOnly)
 		}
 		return title, []string{"", " " + k9s.dim.Render(msg)}
 	}
-	widths := make([]int, len(t.view.columns))
-	for i, col := range t.view.columns {
+	columns, stateCol := t.view.columns, t.view.stateCol
+	if t.view.lastVaries && sameLastCell(rows, len(columns)-1) {
+		columns = columns[:len(columns)-1]
+	}
+	if i := t.view.optionalCol; i > 0 && allDash(rows, i) {
+		columns, rows, stateCol = withoutColumn(columns, rows, i, stateCol)
+	}
+	widths := make([]int, len(columns))
+	for i, col := range columns {
 		widths[i] = lipgloss.Width(col)
 	}
 	for _, r := range rows {
@@ -383,8 +418,11 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			}
 		}
 	}
+	// Every column stays on the screen: the widest give up cells, down to
+	// their titles' width, until the row fits (the lead, two between).
+	fitWidths(widths, columns, w-1-2*(len(widths)-1))
 	var header []string
-	for i, col := range t.view.columns {
+	for i, col := range columns {
 		header = append(header, k9s.header.Render(padRight(col, widths[i])))
 	}
 	lines := []string{" " + strings.Join(header, "  ")}
@@ -414,15 +452,15 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			continue
 		}
 		var cells []string
-		for i := range t.view.columns {
+		for i := range columns {
 			c := ""
 			if i < len(row.cells) {
 				c = row.cells[i]
 			}
-			cells = append(cells, padRight(c, widths[i]))
+			cells = append(cells, padRight(clip(c, widths[i]), widths[i]))
 		}
 		lead := " "
-		if t.view == vmsView && m.marked[row.key] {
+		if m.rowMarked(row.key) {
 			lead = "*"
 		}
 		plain := lead + strings.Join(cells, "  ")
@@ -430,11 +468,27 @@ func (m tuiModel) table(w, inner int) (string, []string) {
 			lines = append(lines, k9s.selected.Render(padRight(fit(plain, w), w)))
 			continue
 		}
-		if i := t.view.stateCol; i >= 0 && i < len(cells) {
+		coloured := map[int]bool{}
+		if i := stateCol; i >= 0 && i < len(cells) {
 			if _, ok := m.pending[row.key]; ok {
-				cells[i] = k9s.title.Render(cells[i])
+				cells[i], coloured[i] = k9s.title.Render(cells[i]), true
 			} else if st, ok := stateStyle(row.state); ok {
-				cells[i] = st.Render(cells[i])
+				cells[i], coloured[i] = st.Render(cells[i]), true
+			}
+		}
+		for i, s := range row.colours {
+			if st, ok := stateStyle(s); ok && i < len(cells) && !coloured[i] {
+				cells[i], coloured[i] = st.Render(cells[i]), true
+			}
+		}
+		if row.picture != "" {
+			cells[len(cells)-1] = paintPicture(cells[len(cells)-1], row.picture)
+		}
+		if row.dim {
+			for i := range cells {
+				if !coloured[i] {
+					cells[i] = k9s.dim.Render(cells[i])
+				}
 			}
 		}
 		if lead == "*" {
@@ -581,11 +635,8 @@ func dialogKeys(d *tuiDialog) string {
 // pageTitle is the top page's own title, for a dialog over it.
 func (m tuiModel) pageTitle() string {
 	t := m.top()
-	switch t.kind {
-	case pageText:
+	if t.kind == pageText {
 		return t.title
-	case pageHome:
-		return "Home"
 	}
 	return t.view.title
 }
@@ -607,6 +658,9 @@ func (m tuiModel) crumbsView() string {
 	}
 	if m.create != nil {
 		chips = append(chips, k9s.crumbActive.Render(" <create> "))
+	}
+	if m.restartForm != nil {
+		chips = append(chips, k9s.crumbActive.Render(" <restart> "))
 	}
 	left := strings.Join(chips, " ")
 	// An error popup already says it; the flash below would repeat it.
@@ -634,6 +688,106 @@ func shortAgo(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dm ago", int(d.Minutes()))
 	}
+}
+
+// plural is "1 run", "3 images".
+func plural(n int, noun string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, noun)
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// withoutColumn is the table without column i: the titles, the rows'
+// cells and colours, and the state column's index, all with i gone (a
+// view's optionalCol, when every cell in it is "-").
+func withoutColumn(columns []string, rows []tableRow, i, stateCol int) ([]string, []tableRow, int) {
+	columns = append(append([]string{}, columns[:i]...), columns[i+1:]...)
+	out := make([]tableRow, len(rows))
+	for r, row := range rows {
+		if !row.heading && i < len(row.cells) {
+			row.cells = append(append([]string{}, row.cells[:i]...), row.cells[i+1:]...)
+		}
+		if len(row.colours) > 0 {
+			colours := map[int]string{}
+			for c, s := range row.colours {
+				switch {
+				case c < i:
+					colours[c] = s
+				case c > i:
+					colours[c-1] = s
+				}
+			}
+			row.colours = colours
+		}
+		out[r] = row
+	}
+	if stateCol > i {
+		stateCol--
+	}
+	return columns, out, stateCol
+}
+
+// allDash says whether every row (headings aside) has "-" in column i:
+// a column with nothing in it, left out by optionalCol.
+func allDash(rows []tableRow, i int) bool {
+	for _, r := range rows {
+		if !r.heading && (i >= len(r.cells) || r.cells[i] != "-") {
+			return false
+		}
+	}
+	return true
+}
+
+// sameLastCell says whether every row (headings aside) has the same cell
+// in column i: a column that says nothing, left out by lastVaries.
+func sameLastCell(rows []tableRow, i int) bool {
+	first, seen := "", false
+	for _, r := range rows {
+		if r.heading {
+			continue
+		}
+		c := ""
+		if i < len(r.cells) {
+			c = r.cells[i]
+		}
+		if seen && c != first {
+			return false
+		}
+		first, seen = c, true
+	}
+	return true
+}
+
+// fitWidths narrows the columns to avail cells in all: the widest loses
+// a cell at a time, never to less than its title, until they fit or
+// none can give. A column that's cut shows its cells clipped.
+func fitWidths(widths []int, columns []string, avail int) {
+	total := 0
+	for _, w := range widths {
+		total += w
+	}
+	for total > avail {
+		widest := -1
+		for i, w := range widths {
+			if w > lipgloss.Width(columns[i]) && (widest < 0 || w > widths[widest]) {
+				widest = i
+			}
+		}
+		if widest < 0 {
+			return
+		}
+		widths[widest]--
+		total--
+	}
+}
+
+// clip cuts s to w cells, the last one an ellipsis when it's cut.
+func clip(s string, w int) string {
+	if w <= 0 || lipgloss.Width(s) <= w {
+		return s
+	}
+	return fit(s, w-1) + "…"
 }
 
 // padRight pads s with spaces to w cells (no-op when it's wider).

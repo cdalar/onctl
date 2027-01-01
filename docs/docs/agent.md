@@ -25,20 +25,20 @@ Claude exits, whatever it did comes back as git branches (`box/*`, see
 ## Where it runs
 
 The box is a VM of the provider you pick, the same way as for every other
-command: `-p`, else `ONCTL_CLOUD`, else the provider last used in the tui,
-else the one your credentials point at. Nothing is picked for you: without
+command: `-p`, else `ONCTL_CLOUD`, else the provider last used in the tui.
+Nothing is picked for you: without
 one, `onctl agent` says so and stops, and never makes a box on a service you
 didn't choose.
 
 ```bash
-onctl -p hetzner agent    # your own Hetzner VM (or aws, gcp, azure, ovh, fc, ch)
+onctl -p fc agent         # a Firecracker microVM on this machine (or ch)
 onctl -p ac agent         # an Apple container, from the claude-agent image
 onctl -p boxes agent      # a hosted box (see [Hosted boxes](./boxes))
 ```
 
 On a cloud VM, `--size` and `--image` are the provider's type and image (unset,
 the `onctl.yaml` defaults), and onctl installs tmux, git and Claude Code on
-first use. The `ac` provider boots `ghcr.io/boxctl-io/claude-agent`, which has
+first use. The `ac` provider boots `ghcr.io/cdalar/claude-agent`, which has
 them baked in, so nothing is installed. A hosted box is paused after 24 hours
 unused (`--idle-ttl`); a VM is paused and resumed with `onctl pause`/`resume`, and on `fc` and `ch` also
 when its session is idle ([Idle sessions](#idle-sessions)).
@@ -93,18 +93,39 @@ is what the tui shows; `onctl agent` doesn't follow it.
 
 Tasks are on the Board, one file on this machine, `~/.onctl/board.json`,
 whatever the project: a task names its repository. Nothing of it is read from
-or written to GitHub or Azure DevOps. `onctl board start <id>` (or `r` on a
+or written to GitHub or Azure DevOps. `onctl board start <id>` (or `s` on a
 todo task in the tui's Board; `enter` asks for the box's image first) starts the task's agent on a new box, with the
 task as its first message, and leaves it working. `onctl board open <id>` (or
-`enter` on a working task) attaches to it.
+`enter` on a task that is active) attaches to it.
 
 ```bash
 onctl board                                        # the tasks
 onctl board add --repo owner/web "fix the login bug"
 onctl board start 3                                # start its agent, don't attach
 onctl board open 3                                 # attach (started first if need be)
+onctl board restart 3                              # from the beginning, on a new box
 onctl board done 3
 ```
+
+`onctl board start <id>` (or `s`) on a done task whose box is still there
+makes it `active` again, which keeps the box, with its conversation.
+
+`onctl board restart <id>` (or `ctrl-r` on the task in the tui's Board, which
+asks the same in a form) starts a task again from the beginning: a new box,
+with the task as the agent's first message. It is how a task started with
+one agent or model is given to another:
+
+```bash
+onctl board restart 3 --agent claude-code --llm anthropic --model opus
+onctl board restart 3 --agent opencode --llm http://10.0.0.5:8080/v1
+onctl board restart 3 --size 2vcpu-4096mb --image claude-agent-go
+```
+
+`--agent`, `--llm` (your LLM server's URL, or `anthropic`), `--model`, `--size`
+and `--image` each default to what Settings has. The agent, LLM and model
+are written into the task (`agent`, `llm`, `model` in `board.json`) and stay
+its own when it is continued, whatever Settings say by then. The box it was
+on is deleted first, with whatever on it isn't pushed.
 
 All of the project's repositories are cloned side by side on the project's own
 box, `claude-shop-project`, on the same new branch. The same command comes back
@@ -243,7 +264,13 @@ the server's REST API.
 Claude runs in [herdr](https://herdr.dev), so it keeps going when you detach
 (`Ctrl-q`, one key, no prefix) or the connection drops. herdr is a terminal workspace manager
 for coding agents: it shows every run on the box in one window, each marked
-working, blocked or idle. The message on detaching says how to come back:
+working, blocked or idle. The key is on the screen the whole time you're
+attached, at the right of herdr's tab bar (in tmux, of the status line):
+`Ctrl-q leaves; the agent keeps running`.
+
+![Attached to a session in herdr: the key is at the right of the tab bar](/img/agent/herdr-detach-hint.png)
+
+The message on detaching says how to come back:
 
 ```bash
 onctl agent --box <name>
@@ -286,16 +313,22 @@ agent:
   idlePause: 30m # at least 1m, or off
 ```
 
-`--mux tmux` runs Claude in tmux instead (`Ctrl-b d` detaches).
+`--mux tmux` runs Claude in tmux instead (`Ctrl-q` detaches there too, and
+tmux's own `Ctrl-b d` still does).
 `ONCTL_MUX=tmux` makes it the default. A box keeps using the one its sessions
 were started in.
+
+![Attached to a session in tmux: the key is at the right of the status line](/img/agent/tmux-detach-hint.png)
 
 Either way, the agent says what it is doing itself. onctl gives the box's
 Claude hooks, and OpenCode a plugin, that write `~/.boxctl/agent-status.json`
 on every change: working, blocked (a question for you), done
 (its turn ended). That is what `onctl agent ls` and the tui's Board show, so a
-session in tmux needs you on the Board too. Your own Claude hooks run programs
-on this machine and aren't copied to the box.
+session in tmux needs you on the Board too. The hooks and the plugin also say
+what the agent is at just then -- thinking, or the tool in its hand -- which
+the Board's cards (`v`) show in a word after the agent's state: reading,
+editing, running. Your own Claude hooks run programs on this machine and
+aren't copied to the box.
 
 ## Keeping a box
 
@@ -333,8 +366,8 @@ to. What differs is how it starts.
 | You do | What happens |
 |---|---|
 | `onctl agent --repo owner/name` | a session starts with no first message, and you are attached |
-| `onctl board start 3`, or `r` on a todo task in the tui's Board (`enter` asks for the image first) | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
-| `onctl board open 3`, or `enter` on a working task | you are attached to it |
+| `onctl board start 3`, or `s` on a todo task in the tui's Board (`enter` asks for the image first) | a session starts with the task's text as its first message, asked to end in a pull request; you are not attached |
+| `onctl board open 3`, or `enter` on a task that is active | you are attached to it |
 
 ```bash
 onctl board add --repo owner/name "fix the flaky auth test"
@@ -492,9 +525,15 @@ Without `--harness`:
 - Any other session gets no harness.
 
 A task can have a harness of its own, which wins over Settings': `h` on a todo
-task in the Board, or `onctl board add --harness <name>`. The Board's `HARNESS`
-column shows it. With `pr-merge` the agent merges its own pull request once the
-checks pass:
+task in the Board opens a pick of the harnesses -- yours, the harness
+repository's, `none`, or one typed in -- and `onctl board add --harness <name>`
+takes it on the command line. The Board's `HARNESS` column shows which harness
+each task's agent works under: the task's own, else Settings' or the one it
+falls back to. It is only there while the tasks shown differ in it; the cards
+(`v`) and `onctl board ls` say every task's. With `pr-merge` the agent merges
+its own pull request once the checks pass. The task's first message asks for a
+pull request and leaves what comes after it to the harness, and a continued
+session keeps the task's harness:
 
 ```bash
 onctl board add --repo owner/name --harness pr-merge "bump the linter"
@@ -594,10 +633,12 @@ onctl agent [flags] [-- agent-args...]
       --own-box            with --workspace: a box of its own instead of a worktree
   -f, --force              copy a project directory even if it isn't a git repository
   -d, --detach             start Claude on the box without attaching to it
+      --conversation string   continue the conversation saved in this directory from a box that is gone (the Board does, from ~/.onctl/conversations/<box>)
+      --work string        put the work saved in this directory from a box that is gone back on the clone: its branch, unpushed commits and uncommitted changes (the Board does, from ~/.onctl/work/<box>)
       --handoff string     continue this local Claude Code session (its ID) on the box
       --claude-auth string how Claude on the box logs in: auto, token, login or api-key
       --github string      GitHub credentials for the box: env, forward, store or off (default env)
-  -s, --size string        size of a box created for this (default medium)
+  -s, --size string        size of a box created for this (default Settings' Default size, else medium, or 2vcpu-8192mb on fc, ch and ac)
   -i, --image string       image of a box created for this (default claude-agent)
       --idle-ttl duration  pause the box after this long unused, 10m to 720h (default 24h)
       --mux string         herdr or tmux (default herdr, or $ONCTL_MUX)
@@ -623,16 +664,18 @@ agent:
   name: opencode                  # --agent, ONCTL_AGENT
   llmBaseURL: http://10.0.0.5:8080 # --llm-base-url, ONCTL_LLM_BASE_URL
   llmModel: qwen3-coder           # --llm-model, ONCTL_LLM_MODEL
+  llm: anthropic                  # Settings' LLM row: anthropic keeps llmBaseURL in the file but out of the run; server (the default with one set) uses it
   egress: proxy                   # --egress, ONCTL_EGRESS
   agentBin: /opt/agent/opencode   # --agent-bin, ONCTL_AGENT_BIN
   harness: pr-only                # --harness
   mux: tmux                       # --mux, ONCTL_MUX: herdr (the default) or tmux
   idlePause: 30m                  # pause idle sessions' boxes (fc, ch): 10m by default, or off
   acImage: ghcr.io/me/agent:latest # the image a new agent's box is made from on ac
+  fcSize: 4vcpu-16384mb           # the size a new agent's box is made in on fc
 ```
 
 The image is set per provider, as `<provider>Image` (`acImage`, `fcImage`,
-`hetznerImage`), since each provider has its own images; Settings' "Default
+`boxesImage`), since each provider has its own images; Settings' "Default
 image" row writes the one for the provider in use. It is the default: one
 session can be made from another image with `--image`, `onctl board start
 <id> --image`, or enter on a todo task in the tui's Board, which asks (r there
@@ -642,6 +685,20 @@ default and "other…", a name typed in, above them; on a provider that can't
 list its images the name is typed. It is used as it is: a
 project with a `go.mod` no longer gets the `-go` image in its place. `--image`
 beats it, and boxes that exist keep the image they were made from.
+
+The size is set per provider the same way, as `<provider>Size` (`fcSize`,
+`boxesSize`), since each names its sizes its own way: Settings'
+"Default size" row writes the one for the provider in use, typed in. On `fc`,
+`ch` and `ac` a size is vCPUs and memory, `<vcpus>vcpu-<MiB>mb`; on `boxes`
+it is `small`, `medium` or `large`; on a cloud it is a VM type (`onctl sizes`
+lists them). Unset, a new agent's box is `medium` on `boxes`, 2 vCPUs and
+8 GiB (`2vcpu-8192mb`) on `fc`, `ch` and `ac`, and the cloud's own default
+elsewhere. `--size` beats it, and boxes that exist keep their size.
+
+On `fc` a new agent's box also gets at least 16 GiB of disk, whatever size
+it is: its image's is 4 GiB for the published agent images. The disk is
+sparse, so it costs the host only what the box writes. `fc.rootfsSizeMib`
+in `onctl.yaml` sets another size, smaller ones too.
 
 The LLM server's API key goes only in `ONCTL_LLM_API_KEY`, never in this file.
 

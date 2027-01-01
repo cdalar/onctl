@@ -108,7 +108,7 @@ var imageRow = settingRow{key: imageSetting, label: "Default image",
 		if cloudProvider == "" {
 			return m, m.fail("pick a provider first: each has its own images")
 		}
-		if !listsImages(cloudProvider) {
+		if !box.ListsImages(cloudProvider) {
 			return m.askImage() // nothing to pick from
 		}
 		// Over Settings, as the provider pick is: esc comes back to them.
@@ -118,11 +118,68 @@ var imageRow = settingRow{key: imageSetting, label: "Default image",
 		return m, tea.Batch(m.list("images"), m.spinIfBusy())
 	}}
 
-// listsImages reports whether provider can say which images it has, as
-// `onctl images` shows them.
-func listsImages(provider string) bool {
-	caps, err := cloud.CapabilitiesOf(provider)
-	return provider == "fc" || (err == nil && caps.ListImages.Value)
+// sizeSetting is the row of the size an agent's box is made in. Its value
+// is in agent: under the provider's own key (agentSizeKey).
+const sizeSetting = "size"
+
+// defaultAgentSize is the size an agent's box gets on the provider in use
+// when Settings names none (boxSize).
+func defaultAgentSize() string {
+	switch {
+	case onBoxes():
+		return claudeDefaultSize
+	case sizedInVCPUs(cloudProvider):
+		return microVMDefaultSize + " (2 vCPUs, 8 GiB)"
+	}
+	return "- (" + cloudProvider + "'s own default)"
+}
+
+// sizeHint says how provider names a size.
+func sizeHint(provider string) string {
+	switch {
+	case provider == "boxes":
+		return "small, medium or large"
+	case sizedInVCPUs(provider):
+		return "<vcpus>vcpu-<MiB>mb, like " + microVMDefaultSize
+	}
+	return "its VM type (onctl sizes lists them)"
+}
+
+var agentSizeRow = settingRow{key: sizeSetting, label: "Default size",
+	value: func(*tuiModel) (string, string) {
+		if cloudProvider == "" {
+			return "- (pick a provider first)", ""
+		}
+		if v := agentSizeSetting(); v != "" {
+			return v, "onctl.yaml"
+		}
+		return defaultAgentSize(), "default"
+	},
+	change: func(m tuiModel) (tea.Model, tea.Cmd) {
+		if cloudProvider == "" {
+			return m, m.fail("pick a provider first: each has its own sizes")
+		}
+		next, cmd := m.askText(taskForSetting, sizeSetting, "The size a new agent's box is made in on "+cloudProvider+": "+sizeHint(cloudProvider)+". Boxes that exist keep theirs. (empty: the default)")
+		nm := next.(tuiModel)
+		nm.task.SetValue(agentSizeSetting())
+		nm.task.CursorEnd()
+		return nm, cmd
+	}}
+
+// saveSizeSetting writes the agent size for the provider in use. On fc,
+// ch and ac it has to be vCPUs and memory: anything else they'd silently
+// take as their defaults.
+func (m tuiModel) saveSizeSetting(value string) (tea.Model, tea.Cmd) {
+	if value != "" && sizedInVCPUs(cloudProvider) && !vcpuSizePattern.MatchString(strings.ToLower(value)) {
+		return m, m.fail("a size on %s is <vcpus>vcpu-<MiB>mb, like %s", cloudProvider, microVMDefaultSize)
+	}
+	if err := saveAgentSetting(agentSizeKey(cloudProvider), value); err != nil {
+		return m, m.fail("saving the setting: %v", err)
+	}
+	if value == "" {
+		return m, m.say("new agents on %s get the default size, %s", cloudProvider, defaultAgentSize())
+	}
+	return m, m.say("new agents on %s get %s", cloudProvider, value)
 }
 
 // The image pick's rows that aren't one of the provider's images.
@@ -223,6 +280,64 @@ func (m tuiModel) saveImageSetting(value string) (tea.Model, tea.Cmd) {
 	return m, m.say("new agents on %s get %s", cloudProvider, value)
 }
 
+// The LLM row's two picks (llmKey), as the row and its dialog name them.
+const (
+	llmAnthropicLabel = "Anthropic (Claude's login)"
+	llmServerLabel    = "LLM server (the LLM server row's)"
+)
+
+// llmRow is the row of which LLM the agent talks to: Anthropic's API, or
+// the LLM server row's server, which stays in onctl.yaml either way.
+var llmRow = settingRow{key: llmKey, label: "LLM",
+	value: func(*tuiModel) (string, string) {
+		file := agentFileSettings()
+		base, _ := findAgentSetting("llmBaseURL").value(file)
+		switch strings.TrimSpace(file[llmKey]) {
+		case llmPickAnthropic:
+			return llmAnthropicLabel, "onctl.yaml"
+		case llmPickServer:
+			if base == "" {
+				return llmAnthropicLabel + " (no LLM server is set)", "onctl.yaml"
+			}
+			return llmServerLabel, "onctl.yaml"
+		}
+		if base != "" {
+			return llmServerLabel, "default (a server is set)"
+		}
+		return llmAnthropicLabel, "default"
+	},
+	change: func(m tuiModel) (tea.Model, tea.Cmd) {
+		m.choose("LLM", []string{"Which LLM does the agent talk to? The LLM server's URL and model stay in onctl.yaml either way.", "",
+			"1  " + llmAnthropicLabel, "2  " + llmServerLabel + " (OpenCode talks to it only)"},
+			tuiChoice{key: "1", label: "Anthropic", do: func(m tuiModel) (tea.Model, tea.Cmd) { return m.saveLLMPick(llmPickAnthropic) }},
+			tuiChoice{key: "2", label: "LLM server", do: func(m tuiModel) (tea.Model, tea.Cmd) { return m.saveLLMPick(llmPickServer) }})
+		return m, nil
+	}}
+
+// saveLLMPick writes the LLM row's pick. The server can't be picked before
+// there is one, nor Anthropic while the agent is OpenCode, which talks to
+// an LLM server only.
+func (m tuiModel) saveLLMPick(pick string) (tea.Model, tea.Cmd) {
+	file := agentFileSettings()
+	base, _ := findAgentSetting("llmBaseURL").value(file)
+	switch {
+	case pick == llmPickServer && base == "":
+		return m, m.fail("no LLM server to pick: enter its URL on the LLM server row first")
+	case pick == llmPickAnthropic && currentAgent() == agentOpenCode:
+		return m, m.fail("OpenCode talks to an LLM server only: pick %s on the Agent row first", agentClaude)
+	}
+	if err := saveAgentSetting(llmKey, pick); err != nil {
+		return m, m.fail("saving the setting: %v", err)
+	}
+	if pick == llmPickServer {
+		return m, m.say("the agent talks to the LLM server at %s", base)
+	}
+	if base != "" {
+		return m, m.say("the agent talks to Anthropic; %s is kept for when you pick the LLM server again", base)
+	}
+	return m, m.say("the agent talks to Anthropic")
+}
+
 // settingGroup is a heading of Settings and the rows under it.
 type settingGroup struct {
 	title string
@@ -240,7 +355,7 @@ var settingGroups = []settingGroup{
 				return cloudProvider, providerSource()
 			},
 			change: func(m tuiModel) (tea.Model, tea.Cmd) {
-				// Over Settings, so esc comes back to them, not Home.
+				// Over Settings, so esc comes back to them, not the Board.
 				m.push(page{kind: pageTable, view: providersView})
 				return m, nil
 			}},
@@ -271,15 +386,28 @@ var settingGroups = []settingGroup{
 			chooseSetting("name", "Which coding agent runs on a box?", agentClaude, agentOpenCode)),
 		agentRow("mux", "Multiplexer", "herdr",
 			chooseSetting("mux", "What keeps a session running on its box between attaches? (the Board reads an agent's status from herdr only)", "herdr", "tmux")),
-		agentRow("harness", "Harness", "default (~/.onctl/harness/default, else pr-only for a task)",
-			askSetting("harness", "What the agent works under on the box: none, pr-only, pr-merge, another harness's name or a directory")),
+		agentRow("harness", "Harness", "default ("+defaultHarnessDescription+")",
+			func(m tuiModel) (tea.Model, tea.Cmd) { return m.openHarnessPick(0) }),
 		agentRow("agentBin", "Agent binary", "- (installed on the box)",
 			askSetting("agentBin", "The agent's binary, a path here, for boxes without internet")),
 		imageRow,
+		agentSizeRow,
 	}},
 	{"LLM", []settingRow{
-		agentRow("llmBaseURL", "LLM server", "- (Anthropic, on Claude's login)",
-			askSetting("llmBaseURL", "Your LLM server, http://host:port (Claude Code and OpenCode use it in place of Anthropic's API)")),
+		llmRow,
+		{key: "llmBaseURL", label: "LLM server",
+			value: func(*tuiModel) (string, string) {
+				file := agentFileSettings()
+				v, from := findAgentSetting("llmBaseURL").value(file)
+				switch {
+				case v == "":
+					return "- (none: Anthropic, on Claude's login)", "default"
+				case llmPickedAnthropic(file):
+					return v + " (not in use: Anthropic is picked)", from
+				}
+				return v, from
+			},
+			change: askSetting("llmBaseURL", "Your LLM server, http://host:port (Claude Code and OpenCode use it in place of Anthropic's API when the LLM row picks it)")},
 		agentRow("llmModel", "LLM model", "- (the server's only one)",
 			askSetting("llmModel", "Which of the LLM server's models?")),
 		{key: "apiKey", label: "API key",
@@ -548,6 +676,12 @@ func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
 	if key == imageSetting {
 		return m.saveImageSetting(value)
 	}
+	if key == sizeSetting {
+		return m.saveSizeSetting(value)
+	}
+	if key == "harness" {
+		return m.saveHarnessSetting(value)
+	}
 	if strings.HasPrefix(value, egressProxy+" ") {
 		value = egressProxy
 	}
@@ -567,7 +701,42 @@ func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
 	if s.env != "" && os.Getenv(s.env) != "" {
 		return m, m.say("saved %s in onctl.yaml, but %s in your shell still wins", shown, s.env)
 	}
+	if said, cmd := m.keepLLMInStep(key, value); said {
+		return m, cmd
+	}
 	return m, m.say("%s: %s", key, shown)
+}
+
+// keepLLMInStep follows a save of key with what the LLM row needs: an
+// LLM server typed in while it picks Anthropic isn't used until it is
+// picked, so that is said; a server removed takes its pick with it; and
+// OpenCode picked as the agent talks to the server only, so that is
+// picked too -- or asked for. said is false when key is none of these.
+func (m *tuiModel) keepLLMInStep(key, value string) (said bool, cmd tea.Cmd) {
+	file := agentFileSettings()
+	switch {
+	case key == "llmBaseURL" && value != "" && llmPickedAnthropic(file):
+		return true, m.say("llmBaseURL: %s; the LLM row still picks Anthropic: enter on it to use the server", value)
+	case key == "llmBaseURL" && value == "" && strings.TrimSpace(file[llmKey]) == llmPickServer:
+		if err := saveAgentSetting(llmKey, ""); err != nil {
+			return true, m.fail("saving the setting: %v", err)
+		}
+		return true, m.say("llmBaseURL: the default; the LLM is Anthropic, on Claude's login")
+	case key == "name" && value == agentOpenCode && llmPickedAnthropic(file):
+		base, _ := findAgentSetting("llmBaseURL").value(file)
+		pick := llmPickServer
+		if base == "" {
+			pick = "" // the default: the server, once one is set
+		}
+		if err := saveAgentSetting(llmKey, pick); err != nil {
+			return true, m.fail("saving the setting: %v", err)
+		}
+		if base == "" {
+			return true, m.say("name: %s; it talks to an LLM server only: enter one on the LLM server row", agentOpenCode)
+		}
+		return true, m.say("name: %s, on the LLM server at %s (OpenCode talks to it only)", agentOpenCode, base)
+	}
+	return false, nil
 }
 
 // saveIdlePause writes the idle limit; the watch reads it at its next
@@ -606,13 +775,14 @@ func providerSource() string {
 // providerUnavailable is why this host can't run the provider name, ""
 // when it can: fc and ch need Linux, ac a Mac.
 func providerUnavailable(name string) string {
-	if err := box.LocalVMMCheck(name, hostOS); err != nil {
-		return "needs a Linux host"
+	caps, err := cloud.CapabilitiesOf(name)
+	if err != nil || !caps.Local() || caps.HostOS.Value == hostOS {
+		return ""
 	}
-	if name == "ac" && hostOS != "darwin" {
+	if caps.HostOS.Value == "darwin" {
 		return "needs a Mac"
 	}
-	return ""
+	return "needs a Linux host"
 }
 
 // currentAgent is the agent onctl agent runs, for the header's Agent line.
@@ -630,7 +800,7 @@ func currentAgent() string {
 func currentLLM() string {
 	file := agentFileSettings()
 	base, _ := findAgentSetting("llmBaseURL").value(file)
-	if base == "" {
+	if base == "" || llmPickedAnthropic(file) {
 		return "Anthropic"
 	}
 	if model, _ := findAgentSetting("llmModel").value(file); model != "" {
@@ -650,7 +820,7 @@ func (m *tuiModel) openSettings() tea.Cmd {
 	return m.list(settingsView.resource)
 }
 
-// Settings are drawn as Home's tiles are: a box per group, laid out in
+// Settings are drawn as the Board's cards are: a box per group, laid out in
 // columns as the width allows, the arrows moving across them.
 const (
 	settingsBoxMin = 80 // a box's narrowest, borders included: room for a value and where it is from

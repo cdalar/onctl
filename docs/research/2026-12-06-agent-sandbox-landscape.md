@@ -7,6 +7,9 @@ boxes. Collected 2026-12-06 with Firecrawl (web search + page scrape).
 > cold-start figures and feature claims as vendor claims and verify against the
 > vendor's own docs and pricing pages before relying on them.
 
+> Checked against the vendors' own pages on 2026-12-28: several rows are wrong
+> or outdated. See [the corrections](2026-12-28-ai-sandbox-market.md#agent-sandbox-landscape-2026-12-06).
+
 ## Sources
 
 | # | Source | Takeaway |

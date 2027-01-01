@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/cloud"
 	boxrun "github.com/cdalar/onctl/pkg/run"
 
@@ -21,7 +22,8 @@ import (
 // they stop taking CPU and memory. Pausing keeps the session, agent and
 // all; opening it resumes the box (howToOpen). onctl starts one when a
 // session opens and with the tui; it ends when it has nothing to watch.
-// See docs/plans/idle-sessions.md.
+// See docs/plans/idle-sessions.md. It deletes the boxes of done tasks
+// too (idlewatchdone.go).
 
 const (
 	// idlePauseKey is the setting, under agent: in onctl.yaml: how long a
@@ -50,11 +52,8 @@ func init() {
 // on this host's own microVMs, where a pause keeps the memory and so the
 // agent.
 func idlePauses(provider string) bool {
-	if provider != "fc" && provider != "ch" {
-		return false
-	}
 	caps, err := cloud.CapabilitiesOf(provider)
-	return err == nil && caps.Pause.Value == cloud.PauseSnapshotMemory
+	return err == nil && caps.Local() && caps.Pause.Value == cloud.PauseSnapshotMemory
 }
 
 // parseIdlePause reads the setting: 0 for off, the default for "".
@@ -82,10 +81,7 @@ func idlePause() (time.Duration, error) { return parseIdlePause(agentFileSetting
 var startIdleWatch func()
 
 func spawnIdleWatch() {
-	if !idlePauses(cloudProvider) {
-		return
-	}
-	if limit, err := idlePause(); err != nil || limit == 0 {
+	if !watches(cloudProvider) {
 		return
 	}
 	exe, err := os.Executable()
@@ -107,8 +103,8 @@ func idleWatchFile(ext string) (string, error) {
 }
 
 func idleWatch(ctx context.Context) error {
-	if !idlePauses(cloudProvider) {
-		return fmt.Errorf("sessions on %s aren't paused when idle", cloudProvider)
+	if !watches(cloudProvider) {
+		return fmt.Errorf("%s makes no boxes on this machine to watch", cloudProvider)
 	}
 	path, err := idleWatchFile(".lock")
 	if err != nil {
@@ -132,10 +128,27 @@ func idleWatch(ctx context.Context) error {
 		boxes: func() ([]claudeVM, error) { return listClaudeVMs(ctx) },
 		runs:  pollRuns,
 		mine:  func(name string) bool { return boxrun.MadeForAgent()[name] == cloudProvider },
-		pause: func(name string) error { return c.Pause(name, false) },
 		limit: idlePause,
 		now:   time.Now,
 		log:   log,
+		tasks: func() ([]*board.Task, error) {
+			f, err := board.Load(boardPath())
+			if err != nil {
+				return nil, err
+			}
+			return f.Tasks, nil
+		},
+		doneNow: func(id int, now time.Time) error {
+			return board.Change(boardPath(), id, func(t *board.Task) {
+				if t.State == board.Done && t.Done.IsZero() {
+					t.Done = now
+				}
+			})
+		},
+		destroy: c.Destroy,
+	}
+	if idlePauses(cloudProvider) {
+		w.pause = func(name string) error { return c.Pause(name, false) }
 	}
 	exe, _ := os.Executable()
 	started, _ := os.Stat(exe)
@@ -159,11 +172,18 @@ func idleWatch(ctx context.Context) error {
 type idleWatcher struct {
 	boxes func() ([]claudeVM, error)
 	runs  func() ([]boxrun.Run, error)
-	mine  func(name string) bool // a box onctl made for an agent
-	pause func(name string) error
+	mine  func(name string) bool  // a box onctl made for an agent
+	pause func(name string) error // nil where idle sessions aren't paused
 	limit func() (time.Duration, error)
 	now   func() time.Time
 	log   io.Writer
+
+	// The Board's tasks, and what deleteDone does with them; nil tasks
+	// for none.
+	tasks   func() ([]*board.Task, error)
+	doneNow func(id int, now time.Time) error
+	destroy func(name string) error
+	failed  map[string]bool // boxes whose deletion failed
 
 	idle map[string]idleSpell
 	last time.Time // the last check
@@ -189,9 +209,19 @@ func isIdle(r boxrun.Run) bool {
 	return slices.Contains([]string{"done", "idle", "failed", boxrun.Stopped}, r.Status)
 }
 
-// check looks at every box once and pauses those idle for the limit. It is
-// false when there's nothing left to watch.
+// check does the watch's work once. It is false when there's nothing
+// left to watch.
 func (w *idleWatcher) check() bool {
+	more := w.deleteDone()
+	if w.pause != nil && w.pauseIdle() {
+		more = true
+	}
+	return more
+}
+
+// pauseIdle looks at every box once and pauses those idle for the limit.
+// It is false when there's no box left to pause.
+func (w *idleWatcher) pauseIdle() bool {
 	limit, err := w.limit()
 	if err != nil {
 		w.say("%v", err)

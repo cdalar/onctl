@@ -12,6 +12,8 @@ import (
 
 	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // fakeBoxes is the boxes API in memory: just enough of /api/vms* for the
@@ -221,4 +223,20 @@ func TestMapBoxesVMKeepsLabels(t *testing.T) {
 	if got := mapBoxesVM(boxesapi.VM{Name: "b", Labels: labels}).Labels["boxctl.run"]; got != "repo" {
 		t.Errorf("run label = %q, want repo", got)
 	}
+}
+
+func TestProviderBoxes_ListSizes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/sizes", r.URL.Path)
+		_, _ = w.Write([]byte(`[{"name":"small","vcpu":1,"mem_mib":1024,"disk_mib":10240},{"name":"medium","vcpu":2,"mem_mib":4096,"disk_mib":20480,"default":true}]`))
+	}))
+	defer srv.Close()
+	_, p := newFakeBoxes(t)
+	p.Client = newBoxesClient(srv.URL)
+	sizes, err := p.ListSizes()
+	require.NoError(t, err)
+	assert.Equal(t, []CloudSize{
+		{Name: "small", VCPU: 1, MemoryMiB: 1024, DiskGiB: 10},
+		{Name: "medium", VCPU: 2, MemoryMiB: 4096, DiskGiB: 20, Default: true},
+	}, sizes)
 }

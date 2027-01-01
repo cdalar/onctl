@@ -299,10 +299,10 @@ func runExpose(t *testing.T, stdin string, flags map[string]string, args ...stri
 // A command only the service can serve must refuse on another provider
 // without sending anything.
 func TestExposeNeedsBoxesProvider(t *testing.T) {
-	withProvider(t, &cloud.ProviderHetzner{})
+	withProvider(t, &cloud.ProviderFC{})
 	orig := cloudProvider
 	t.Cleanup(func() { cloudProvider = orig })
-	cloudProvider = "hetzner"
+	cloudProvider = "fc"
 	for name, run := range map[string]func() error{
 		"expose":    func() error { _, _, err := runExpose(t, "", nil, "web", "8080"); return err },
 		"expose ls": func() error { exposeLsCmd.SetContext(context.Background()); return exposeLsCmd.RunE(exposeLsCmd, nil) },

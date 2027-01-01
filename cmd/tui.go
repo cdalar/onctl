@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/cdalar/onctl/internal/tools"
 	"github.com/cdalar/onctl/pkg/board"
 	"github.com/cdalar/onctl/pkg/cloud"
+	"github.com/cdalar/onctl/pkg/harness"
 	bspinner "github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -46,9 +48,9 @@ func runTUI() error {
 	}
 	var flash string
 	var flashErr bool
-	// Where it opens: Home; after a provider switch, on that
-	// provider's VMs (or, when the switch was the first pick, Home).
-	start := startHome
+	// Where it opens: the Board; after a provider switch, on that
+	// provider's VMs (or, when the switch was the first pick, the Board).
+	start := startBoard
 	for {
 		m := newTUI(provider)
 		switch {
@@ -57,8 +59,8 @@ func runTUI() error {
 			// on the providers list, and enter on one restarts it there.
 			m.picking = true
 			m.pages = []page{{kind: pageTable, view: providersView}}
-		case start == startHome:
-			m.goHome()
+		case start == startBoard:
+			m.goBoard()
 		}
 		m.startFlash, m.startFlashErr = flash, flashErr
 		startIdleWatch()
@@ -94,8 +96,8 @@ func runTUI() error {
 // client are redone. A config that can't be loaded leaves the current
 // provider in place. It runs between two runs of the tui, with the
 // screen and the logs back to normal, because a provider's client
-// exits the process when its credentials are missing (hetzner without
-// HCLOUD_TOKEN, boxes without onctl login) -- as `onctl -p name tui`
+// exits the process when its credentials are missing (boxes without
+// onctl login) -- as `onctl -p name tui`
 // does, with the same message.
 func switchProvider(name string) error {
 	if !tools.Contains(cloudProviderList, name) {
@@ -123,8 +125,8 @@ func switchProvider(name string) error {
 type tuiStartAt int
 
 const (
-	startHome tuiStartAt = iota // Home
-	startVMs                    // the VMs table, after a provider switch
+	startBoard tuiStartAt = iota // the Board
+	startVMs                     // the VMs table, after a provider switch
 )
 
 // userOnctlCloud is ONCTL_CLOUD as the shell set it, before -p or a
@@ -259,28 +261,38 @@ const tuiRefreshEvery = 15 * time.Second
 // Messages from the commands the model runs.
 type (
 	tuiListMsg struct {
-		resource string // vms, repos, projects, runs, board
-		vms      []cloud.Vm
-		agentVMs map[string]bool // of vms, those onctl agent ran on
-		images   []cloud.CloudImage
-		sizes    []cloud.CloudSize
-		repos    []ghRepo
-		projects *projectCache
-		runs     []boxrun.Run
-		tasks    []*board.Task
-		err      error
+		resource  string // vms, repos, projects, runs, board, capacity
+		vms       []cloud.Vm
+		agentVMs  map[string]bool // of vms, those onctl agent ran on
+		images    []cloud.CloudImage
+		sizes     []cloud.CloudSize
+		harnesses []harness.Entry
+		repos     []ghRepo
+		projects  *projectCache
+		runs      []boxrun.Run
+		tasks     []*board.Task
+		capacity  []capacitySection
+		saved     map[string]string // of tasks' boxes, the conversation kept for each
+		err       error
 	}
 	tuiActionMsg struct {
 		name, verb string
 		err        error
-		result     string // what to flash on success, "" for the default
-		relist     string // a resource to list again after it, success or not
+		result     string      // what to flash on success, "" for the default
+		relist     string      // a resource to list again after it, success or not
+		added      *board.Task // add: the task added, on the Board at once (showAdded)
 	}
 	tuiChildDoneMsg struct { // `onctl ssh`/`onctl create`/`onctl agent` exited
 		verb   string // ssh, create, claude
 		name   string
 		err    error
 		stderr string
+	}
+	tuiAttachMsg struct { // the ssh that attaches to a box's agent is ready, or the box didn't answer (attachRun)
+		box  string
+		cmd  *exec.Cmd
+		done func()
+		err  error
 	}
 	tuiClaudeDoneMsg struct { // `onctl agent --repo` for a task of the Board ended
 		repo   string
@@ -303,7 +315,6 @@ type pageKind int
 const (
 	pageTable pageKind = iota
 	pageText
-	pageHome // a side's tiles (tuihome.go); only ever the bottom page
 )
 
 // page is one level of the navigation stack: a table view with its own
@@ -313,12 +324,15 @@ type page struct {
 	view     *tableView // pageTable
 	cursor   int
 	selected string // the row key under the cursor, to find it again after a refresh
-	offset   int    // the first row shown (Home: of tiles); it moves only when the cursor leaves the window
+	offset   int    // the first row shown (the Board's cards: of card rows); it moves only when the cursor leaves the window
 
 	title  string   // pageText: the crumb
 	vm     string   // pageText: the VM it describes, "" when not about one
 	lines  []string // pageText
 	scroll int
+	// tail: the page opens at its end and stays there as lines are added
+	// to it (a task's log).
+	tail bool
 	// refresh regenerates lines from the model's data after a refresh
 	// (describe/json pages); nil for fixed text.
 	refresh func(m *tuiModel) []string
@@ -368,6 +382,10 @@ type tuiModel struct {
 	// imageFor is the Board task the image pick is open for: its new box
 	// is made from the image picked. 0 is Settings' Default image.
 	imageFor int
+	// harnessFor is the Board task the harness pick is open for
+	// (tuiharness.go). 0 is Settings' Harness.
+	harnessFor int
+	harnesses  []harness.Entry // the harness pick's rows
 
 	runs        []boxrun.Run      // the Board's sessions (tuiruns.go)
 	runStatuses map[string]string // each box's status at the last poll; nil before the first
@@ -381,7 +399,12 @@ type tuiModel struct {
 	forge      string   // forgeGitHub or forgeAzure: whose repositories Repos and the Board show
 	projectsAt time.Time
 
+	capacity []capacitySection // :capacity's (capacity.go)
+
 	tasks []*board.Task // the Board's: board.json's (tuiboard.go)
+	// saved is, for a task's box, the conversation kept on this machine
+	// for it (conversation.go): a task whose box is gone carries on with it.
+	saved map[string]string
 
 	pages      []page // the navigation stack; the last is shown
 	filter     textinput.Model
@@ -394,9 +417,20 @@ type tuiModel struct {
 	completeAt  int
 	dialog      *tuiDialog
 	create      *tuiCreateForm
+	restartForm *tuiRestartForm   // the Board's restart form (tuiboardrestart.go)
 	pending     map[string]string // VM -> verb in flight
+	attaching   string            // the box whose agent is being gone to, "" for none (attachRun)
+	progress    map[string]string // of pending[...], the last line of what a start has got to (taskPending)
 	marked      map[string]bool   // the VMs space selected, which ctrl-d destroys together
-	showAgents  bool              // :vms lists the AI sessions too, not just how many there are (x)
+	markedTasks map[int]bool      // the Board's tasks space selected (ctrl-a: all listed), which ctrl-d deletes together
+	autoTried   map[int]bool      // the tasks started this run, which don't start by themselves again (tuiautostart.go)
+	autoHalted  bool              // a start failed: none starts by itself until R
+	boardOnly   string            // the Board lists only these tasks (0-4, boardFilters); "" for all
+	vmOnly      string            // :vms lists only the VMs in this state (0-3, vmFilters); "" for all
+	boardCards  bool              // the Board shows a card per task, not a row (v, tuiboardcards.go)
+	prChecked   map[int]time.Time // of tasks, when GitHub was last asked for its pull request (tuiboardpr.go)
+	prRechecked map[int]time.Time // and, of those with no box, for the one they have
+	doneDeleted map[string]bool   // the boxes of done tasks deleted this run, or tried (tuiboarddone.go)
 	spin        bspinner.Model
 	spinning    bool
 
@@ -407,7 +441,7 @@ type tuiModel struct {
 	startFlash    string
 	startFlashErr bool
 	// hostProblems is what this host lacks to make a box on the
-	// provider, said on Home (tuihome.go).
+	// provider, said on the Board (tuiboard.go).
 	hostProblems []string
 	// switchTo is the provider `:provider` asked for; set, the tui
 	// quits and tuiCmd starts it again on that provider.
@@ -418,6 +452,12 @@ type tuiModel struct {
 	// initThen is the provider to switch to once the `onctl init` the tui
 	// ran has finished.
 	initThen string
+	// newRelease is a release newer than this build, as the start's check
+	// found (tuiupdate.go); "" when none is known. updatedTo is the release
+	// :update installed over this binary, which runs the old one until it
+	// is started again.
+	newRelease string
+	updatedTo  string
 
 	width, height int
 	refreshedAt   time.Time
@@ -430,7 +470,7 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 	f.CharLimit = 80
 	cmd := textinput.New()
 	cmd.Prompt = ""
-	cmd.Placeholder = "repos, board, vms, settings, provider, help, q"
+	cmd.Placeholder = "repos, board, vms, capacity, settings, provider, help, q"
 	cmd.CharLimit = 80
 	task := textinput.New()
 	task.Prompt = ""
@@ -444,12 +484,15 @@ func newTUI(p cloud.CloudProviderInterface) tuiModel {
 		listAgain:    map[string]bool{},
 		listErr:      map[string]error{},
 		listErrShown: map[string]string{},
-		pages:        []page{homePage(), {kind: pageTable, view: vmsView}},
+		pages:        []page{{kind: pageTable, view: boardView}, {kind: pageTable, view: vmsView}},
 		filter:       f,
 		command:      cmd,
 		task:         task,
 		pending:      map[string]string{},
+		doneDeleted:  map[string]bool{},
 		marked:       map[string]bool{},
+		markedTasks:  map[int]bool{},
+		autoTried:    map[int]bool{},
 		spin:         sp,
 	}
 	m.hostProblems = hostProblems()
@@ -467,12 +510,15 @@ var tuiSpinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦",
 func (m tuiModel) Init() tea.Cmd {
 	var cmds []tea.Cmd
 	if !m.picking {
-		cmds = append(cmds, m.list("vms"), m.tick(), m.spin.Tick)
+		// The Board is under every page, a view's esc away: listed from
+		// the start, wherever the tui opens.
+		cmds = append(cmds, m.list("vms"), m.list("board"), m.tick(), m.spin.Tick)
 	}
 	if m.startFlash != "" {
 		flash := tuiFlashMsg{text: m.startFlash, isErr: m.startFlashErr}
 		cmds = append(cmds, func() tea.Msg { return flash })
 	}
+	cmds = append(cmds, m.checkUpdate())
 	return tea.Batch(cmds...)
 }
 
@@ -541,8 +587,12 @@ func (m *tuiModel) list(resource string) tea.Cmd {
 			msg.images, msg.err = tuiListImages(c)
 		case "sizes":
 			msg.sizes, msg.err = tuiListSizes(c)
+		case "harnesses":
+			msg.harnesses, msg.err = tuiListHarnesses()
 		case "runs":
 			msg.runs, msg.err = pollRuns()
+		case "capacity":
+			msg.capacity = capacityReport(c) // says its own failures
 		}
 		return msg
 	}
@@ -578,8 +628,10 @@ func (m *tuiModel) refresh() tea.Cmd {
 	}
 	m.hostProblems = hostProblems() // a few stats: the notice goes once they're fixed
 	var boardCmd tea.Cmd
-	if t := m.top(); t.kind == pageTable && t.view == boardView {
-		boardCmd = m.listTasks() // a file: cheap to read on every tick
+	if t := m.top(); t.kind == pageTable && (t.view == boardView || t.view == vmsView) {
+		boardCmd = m.listTasks() // a file: cheap to read on every tick; :vms shows each VM's task
+	} else if t.kind == pageTable && t.view == capacityView {
+		boardCmd = m.list("capacity") // load, memory and boxes move
 	}
 	if m.loaded["runs"] {
 		// Once the Board has been opened its sessions are polled in
@@ -595,6 +647,8 @@ func (m *tuiModel) refreshAll() tea.Cmd {
 	if m.picking {
 		return nil
 	}
+	m.hostProblems = hostProblems() // as refresh does: R is how you say they're fixed
+	m.autoHalted = false
 	cmds := []tea.Cmd{m.list("vms")}
 	if t := m.top(); t.kind == pageTable && t.view.resource != "vms" {
 		cmds = append(cmds, m.list(t.view.resource))
@@ -725,7 +779,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			azure := msg.resource == "repos" && len(azureCollections()) > 0
 			if azure {
 				cmd = tea.Batch(m.setFlash(text, true), m.listProjects(true))
-			} else if m.dialog == nil && m.create == nil && m.listErrShown[msg.resource] != text {
+			} else if m.dialog == nil && m.create == nil && m.restartForm == nil && m.listErrShown[msg.resource] != text {
 				m.listErrShown[msg.resource] = text
 				cmd = m.fail("%s", text)
 			} else {
@@ -734,12 +788,15 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.listErr[msg.resource] = msg.err
 			// One of List/ListPaused failing still leaves the other's
 			// VMs worth showing, and fc's catalog failing (no internet) the
-			// images built here; the rest are all or nothing.
-			if len(msg.vms) == 0 && len(msg.images) == 0 {
+			// images built here, and the harness repository failing (no
+			// internet) your own harnesses; the rest are all or nothing.
+			if len(msg.vms) == 0 && len(msg.images) == 0 && len(msg.harnesses) == 0 {
 				return m, cmd
 			}
 		}
 		switch msg.resource {
+		case "capacity":
+			m.capacity = msg.capacity
 		case "vms":
 			m.vms, m.agentVMs = msg.vms, msg.agentVMs
 			sortVMs(m.vms)
@@ -758,6 +815,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.images = msg.images
 		case "sizes":
 			m.sizes = msg.sizes
+		case "harnesses":
+			m.harnesses = msg.harnesses
 		case "repos":
 			m.repos = msg.repos
 			m.reposAt = time.Now()
@@ -766,28 +825,45 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gotProjects(msg.projects)
 		case "runs":
 			m.gotRuns(msg.runs)
-			cmd = tea.Batch(cmd, m.recordReported())
+			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs(), m.deleteDoneBoxes())
 		case "board":
-			m.tasks = msg.tasks
-			cmd = tea.Batch(cmd, m.recordReported())
+			m.tasks, m.saved = msg.tasks, msg.saved
+			m.pruneMarkedTasks()
+			cmd = tea.Batch(cmd, m.recordReported(), m.recordTaskDone(), m.followPRs(), m.deleteDoneBoxes())
 		}
-		// A describe/json page follows its VM.
-		for i := range m.pages {
-			if p := &m.pages[i]; p.kind == pageText && p.refresh != nil {
-				if lines := p.refresh(&m); lines != nil {
-					p.lines = lines
-				}
-			}
+		if msg.resource == "vms" || msg.resource == "board" {
+			cmd = tea.Batch(cmd, m.autoStart())
 		}
+		m.refreshPages()
 		return m, cmd
+
+	case tuiAutoStartMsg:
+		return m.gotAutoStart(msg.task)
+
+	case tuiCopiedMsg:
+		m.refreshPages() // the log has what the box said since
+		return m, nil
+
+	case tuiRestartMsg:
+		delete(m.pending, fmt.Sprintf("#%d", msg.id))
+		if msg.err != nil { // the task stays on its box, to try again
+			return m, tea.Batch(m.fail("restarting #%d: deleting %s: %v", msg.id, msg.box, msg.err), m.refresh())
+		}
+		next, cmd := m.restartTask(msg.id, msg.pick)
+		m = next.(tuiModel)
+		return m, tea.Batch(cmd, m.listAfterAction("vms"))
 
 	case tuiActionMsg:
 		delete(m.pending, msg.name)
+		if msg.added != nil && msg.err == nil {
+			m.showAdded(msg.added)
+		}
 		var relist tea.Cmd
 		if msg.relist != "" {
 			relist = m.listAfterAction(msg.relist)
 		}
 		if msg.err != nil {
+			m.autoHalted = m.autoHalted || msg.verb == "start"
 			return m, tea.Batch(m.fail("%s %s: %v", presentTense(msg.verb), msg.name, msg.err), m.refresh(), relist)
 		}
 		if msg.verb == "destroy" {
@@ -841,10 +917,20 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.verb == "create" {
 			// To :vms, wherever it was asked from, on the new VM.
 			list := m.openView(vmsView)
+			m.vmOnly = "" // a filter on another state would hide it
 			m.top().selected = msg.name
 			return m, tea.Batch(m.say("created %s", what), list, m.refresh())
 		}
 		return m, m.refresh()
+
+	case tuiChildLineMsg:
+		// A start's progress, as far as it has got: on the crumbs line,
+		// and kept for the task's own row and card.
+		if m.progress == nil {
+			m.progress = map[string]string{}
+		}
+		m.progress[msg.name] = msg.line
+		return m, tea.Batch(m.say("%s: %s", msg.name, msg.line), msg.next)
 
 	case tuiClaudeDoneMsg:
 		if msg.item != 0 {
@@ -867,9 +953,27 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.say("claude on %s ended", msg.repo), m.refresh())
 
+	case tuiAttachMsg:
+		return m.gotAttach(msg)
+
+	case tuiUpdateCheckMsg:
+		return m.gotUpdateCheck(msg)
+
+	case tuiUpdatedMsg:
+		return m.updated(msg)
+
+	case tuiHarnessCheckMsg:
+		return m.askMoveTask(msg)
+
+	case tuiHarnessMovedMsg:
+		return m.movedTask(msg)
+
 	case tuiCatalogMsg:
 		if m.create != nil {
 			m.create.setCatalog(msg)
+		}
+		if m.restartForm != nil {
+			m.restartForm.setCatalog(msg)
 		}
 		return m, nil
 
@@ -905,6 +1009,8 @@ func (m *tuiModel) updateInputs(msg tea.Msg) tea.Cmd {
 		m.task, cmd = m.task.Update(msg)
 	case m.create != nil:
 		cmd = m.create.update(msg)
+	case m.restartForm != nil:
+		cmd = m.restartForm.update(msg)
 	}
 	return cmd
 }
@@ -1031,13 +1137,29 @@ func (m *tuiModel) moveTo(last bool) {
 	t.selected = rows[t.cursor].key
 }
 
-// openView makes v the only page over Home (k9s's `:resource`), listing
-// what it needs.
+// goBoard makes the Board the only page: where the tui opens.
+func (m *tuiModel) goBoard() {
+	m.clearFlash()
+	m.pages = []page{{kind: pageTable, view: boardView}}
+	m.filter.SetValue("")
+	clear(m.markedTasks)
+}
+
+// openView makes v the only page over the Board (k9s's `:resource`),
+// listing what it needs; the Board itself is the only page. Before a
+// provider is picked there is no Board to go back to.
 func (m *tuiModel) openView(v *tableView) tea.Cmd {
 	m.clearFlash()
-	m.pages = []page{homePage(), {kind: pageTable, view: v}}
+	m.pages = []page{{kind: pageTable, view: boardView}}
+	if m.picking {
+		m.pages = nil
+	}
+	if v != boardView || m.picking {
+		m.pages = append(m.pages, page{kind: pageTable, view: v})
+	}
 	m.filter.SetValue("")
 	clear(m.marked)
+	clear(m.markedTasks)
 	return tea.Batch(m.list(v.resource), m.spinIfBusy())
 }
 
@@ -1095,4 +1217,26 @@ func pastTense(verb string) string {
 		return "destroyed"
 	}
 	return verb + "ed"
+}
+
+// refreshPages regenerates the text pages that follow something -- a VM
+// described, a task's log -- from the model's data after a refresh. A
+// page that is tailed stays at its end when lines are added to it.
+func (m *tuiModel) refreshPages() {
+	h := m.tableHeight()
+	for i := range m.pages {
+		p := &m.pages[i]
+		if p.kind != pageText || p.refresh == nil {
+			continue
+		}
+		lines := p.refresh(m)
+		if lines == nil {
+			continue
+		}
+		atEnd := p.scroll >= max(len(p.lines)-h, 0)
+		p.lines = lines
+		if p.tail && atEnd {
+			p.scroll = max(len(lines)-h, 0)
+		}
+	}
 }

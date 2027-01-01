@@ -3,6 +3,7 @@ package cmd
 import (
 	"testing"
 
+	"github.com/cdalar/onctl/pkg/cloud"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -18,17 +19,25 @@ func TestProviderPlaces(t *testing.T) {
 	}
 }
 
+// TestLocalPlacesAreTheMatrixsLocalProviders: "on this machine" in a
+// message and the matrix's host OS are one fact kept in two tables; a
+// provider local in one only is either offered on a host that can't run
+// it or said to be somewhere it isn't.
+func TestLocalPlacesAreTheMatrixsLocalProviders(t *testing.T) {
+	for _, caps := range cloud.Matrix() {
+		assert.Equal(t, caps.Local(), providerPlaces[caps.Provider].kind == placeLocal, caps.Provider)
+	}
+}
+
 // TestCreatingMessage: a local provider's message says it is this
-// machine and what kind of machine; a cloud's says it is a cloud, by its
-// full name; the rest name the place; an unknown name is still usable.
+// machine and what kind of machine; the rest name the place; an unknown
+// name is still usable.
 func TestCreatingMessage(t *testing.T) {
 	saved := cloudProvider
 	t.Cleanup(func() { cloudProvider = saved })
 	for _, tc := range []struct{ provider, want string }{
 		{"ac", "Creating demo as an Apple container on this machine..."},
 		{"fc", "Creating demo as a Firecracker microVM on this machine..."},
-		{"hetzner", "Creating demo in the cloud on Hetzner Cloud..."},
-		{"aws", "Creating demo in the cloud on Amazon Web Services..."},
 		{"boxes", "Creating demo on the boxes service..."},
 		{"nope", "Creating demo on nope..."},
 	} {
