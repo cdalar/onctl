@@ -75,7 +75,7 @@ func TestIdleWatchDeletesDoneTasksBoxes(t *testing.T) {
 		&board.Task{ID: 2, State: board.Done, Box: "fresh", Done: now.Add(-5 * time.Minute)},
 		&board.Task{ID: 3, State: board.Done, Box: "busy", Done: now.Add(-31 * time.Minute)},
 		&board.Task{ID: 4, State: board.Done, Box: "someone-elses", Done: now.Add(-31 * time.Minute)},
-		&board.Task{ID: 5, State: board.Doing, Box: "doing"},
+		&board.Task{ID: 5, State: board.Active, Box: "doing"},
 		&board.Task{ID: 6, State: board.Done, Box: "gone", Done: now.Add(-31 * time.Minute)},
 	)
 	w.runs = []boxrun.Run{{Box: "old", Status: "done"}, {Box: "busy", Status: "working"}}
@@ -89,10 +89,42 @@ func TestIdleWatchDeletesDoneTasksBoxes(t *testing.T) {
 	assert.Equal(t, []string{"old", "fresh", "busy"}, w.deleted, "the 30 minutes of one are up, and the agent of the other stopped")
 }
 
+// The 30 minutes are for work that is only on the box. A box with
+// nothing to lose -- all pushed, no terminal on it -- holds memory for
+// nothing meanwhile, so it goes as soon as its task is done; one with
+// unpushed work, an open terminal, or that didn't answer keeps its time.
+func TestIdleWatchDeletesAPushedDoneBoxAtOnce(t *testing.T) {
+	now := time.Unix(1e9, 0)
+	just := now.Add(-time.Minute)
+	w := watchDone([]string{"pushed", "dirty", "attached", "busy", "silent", "unreachable"},
+		&board.Task{ID: 1, State: board.Done, Box: "pushed", Done: just},
+		&board.Task{ID: 2, State: board.Done, Box: "dirty", Done: just},
+		&board.Task{ID: 3, State: board.Done, Box: "attached", Done: just},
+		&board.Task{ID: 4, State: board.Done, Box: "busy", Done: just},
+		&board.Task{ID: 5, State: board.Done, Box: "silent", Done: just},
+		&board.Task{ID: 6, State: board.Done, Box: "unreachable", Done: just},
+	)
+	w.runs = []boxrun.Run{
+		{Box: "pushed", Status: "done", Pushed: true},
+		{Box: "dirty", Status: "done"},
+		{Box: "attached", Status: "done", Pushed: true, Attached: true},
+		{Box: "busy", Status: "working", Pushed: true},
+		{Box: "unreachable", Pushed: true, Err: "ssh: no route"},
+	}
+	assert.True(t, w.check())
+	assert.Equal(t, []string{"pushed"}, w.deleted)
+
+	// The others still go when their 30 minutes are up.
+	w.clock = w.clock.Add(doneBoxKeep)
+	w.runs = []boxrun.Run{{Box: "dirty", Status: "done"}}
+	w.check()
+	assert.Contains(t, w.deleted, "dirty")
+}
+
 // A task that gets done later is the watch's too, so it goes on while a
 // task has a box here, done or not -- and ends when none has.
 func TestIdleWatchGoesOnWhileATaskHasABox(t *testing.T) {
-	task := &board.Task{ID: 1, State: board.Doing, Box: "b"}
+	task := &board.Task{ID: 1, State: board.Active, Box: "b"}
 	w := watchDone([]string{"b"}, task)
 	assert.True(t, w.check(), "nothing is done yet, but it may get done")
 	assert.Empty(t, w.deleted)

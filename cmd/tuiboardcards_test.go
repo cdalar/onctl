@@ -18,8 +18,8 @@ func TestTUIBoardCardsShowWhatARowCuts(t *testing.T) {
 	long := "make the login test wait for the session cookie instead of sleeping"
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: long + "\nit fails one run in ten on CI", State: board.Todo, Harness: "pr-merge"},
-		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump", PR: "https://github.com/o/r/pull/5", Session: "Bump Go to 1.25"},
-		&board.Task{ID: 3, Repo: "o/r", Task: "fix lint", State: board.Doing, Box: "r-lint"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Active, Box: "r-bump", PR: "https://github.com/o/r/pull/5", Session: "Bump Go to 1.25"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "fix lint", State: board.Active, Box: "r-lint"},
 	)
 	withRuns(t, boxrun.Run{Box: "r-bump", Repo: "o/r", Status: "blocked"}, boxrun.Run{Box: "r-lint", Repo: "o/r", Status: "working", Activity: "Edit"})
 	m := openBoard(t)

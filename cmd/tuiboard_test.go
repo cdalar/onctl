@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/cdalar/onctl/pkg/controlplane"
 	"github.com/cdalar/onctl/pkg/harness"
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	"github.com/cdalar/onctl/pkg/run/vm"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
@@ -66,6 +68,20 @@ func deliver(t *testing.T, m tuiModel, cmd tea.Cmd) tuiModel {
 	return m
 }
 
+// answered is m once the box enter went to (cmd is what enter returned)
+// has answered, or hasn't.
+func answered(t *testing.T, m tuiModel, cmd tea.Cmd) tuiModel {
+	t.Helper()
+	for _, msg := range runCmd(cmd) {
+		if a, ok := msg.(tuiAttachMsg); ok {
+			next, _ := m.Update(a)
+			return next.(tuiModel)
+		}
+	}
+	t.Fatal("enter didn't go to a box")
+	return m
+}
+
 // someRuns is a poll of the agents' boxes that finds runs: their poll is
 // ssh, so the tests say what it finds.
 type someRuns []boxrun.Run
@@ -82,7 +98,12 @@ func withRuns(t *testing.T, runs ...boxrun.Run) {
 	// No box of a test's is there to copy a conversation from.
 	prevSave := saveConversationOf
 	saveConversationOf = func(string) {}
-	t.Cleanup(func() { runsSource, boxExists, saveConversationOf = prev, prevExists, prevSave })
+	// Nor is GitHub asked about a task's pull request.
+	prevPRAt := githubPRAt
+	githubPRAt = func(context.Context, string, int) (taskPR, error) { return taskPR{}, nil }
+	t.Cleanup(func() {
+		runsSource, boxExists, saveConversationOf, githubPRAt = prev, prevExists, prevSave, prevPRAt
+	})
 }
 
 // openBoard is a model on the Board, listed: the file, and the agents'
@@ -104,8 +125,8 @@ func TestTUIBoardShowsTheFile(t *testing.T) {
 	t.Setenv("HOME", t.TempDir()) // no default harness: HARNESS is the pr-only a task gets
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug\nwith detail", State: board.Todo},
-		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump", PR: "https://github.com/o/r/pull/5"},
-		&board.Task{ID: 3, Repo: "o/web", Task: "docs", State: board.Doing, Box: "web-docs"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Active, Box: "r-bump", PR: "https://github.com/o/r/pull/5"},
+		&board.Task{ID: 3, Repo: "o/web", Task: "docs", State: board.Active, Box: "web-docs"},
 		&board.Task{ID: 4, Repo: "o/r", Task: "old", State: board.Done},
 	)
 	withRuns(t, boxrun.Run{Box: "r-bump", Repo: "o/r", Status: "blocked"})
@@ -116,8 +137,8 @@ func TestTUIBoardShowsTheFile(t *testing.T) {
 	assert.Equal(t, []string{"1", "fix the bug", "o/r", "○ todo", "-", "-", "-", "pr-only"}, rows[0].cells, "the task's first line")
 	// STATE is the task's and AGENT its agent's: an agent that waits for
 	// you says nothing of whether the task is done.
-	assert.Equal(t, []string{"2", "bump Go", "o/r", "◐ doing", "▲ asking you", "r-bump", "#5", "pr-only"}, rows[1].cells)
-	assert.Equal(t, []string{"◐ doing", "✘ box gone"}, rows[2].cells[3:5])
+	assert.Equal(t, []string{"2", "bump Go", "o/r", "◐ active", "▲ asking you", "r-bump", "#5", "pr-only"}, rows[1].cells)
+	assert.Equal(t, []string{"◐ active", "✘ box gone"}, rows[2].cells[3:5])
 	assert.Equal(t, []string{"✔ done", "-"}, rows[3].cells[3:5], "a done task's agent isn't the Board's business")
 	assert.NotContains(t, m.View(), "NEEDS YOU", "no groups")
 
@@ -129,7 +150,7 @@ func TestTUIBoardShowsTheFile(t *testing.T) {
 // says; once listed, an agent that starts waiting sends a desktop
 // notification, and the boxes are polled from then on in any view.
 func TestTUIBoardWaiting(t *testing.T) {
-	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Doing, Box: "r-t"})
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	var mu sync.Mutex
 	var notified []string
 	prev := notifyDesktop
@@ -141,10 +162,10 @@ func TestTUIBoardWaiting(t *testing.T) {
 	m.push(page{kind: pageTable, view: boardView})
 	m.tasks = loadTasks(t, boardPath())
 	m.loaded["board"] = true
-	assert.Equal(t, []string{"◐ doing", "-"}, m.rows()[0].cells[3:5], "nothing of the agent until the boxes are listed")
+	assert.Equal(t, []string{"◐ active", "-"}, m.rows()[0].cells[3:5], "nothing of the agent until the boxes are listed")
 
 	m = deliver(t, m, m.openView(boardView))
-	assert.Equal(t, []string{"◐ doing", "● working"}, m.rows()[0].cells[3:5])
+	assert.Equal(t, []string{"◐ active", "● working"}, m.rows()[0].cells[3:5])
 	next, _ := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "r-t", Status: "blocked"}}})
 	m = next.(tuiModel)
 	assert.Equal(t, "▲ asking you", m.rows()[0].cells[4])
@@ -152,7 +173,7 @@ func TestTUIBoardWaiting(t *testing.T) {
 	// row and in the notification.
 	next, _ = m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{{Box: "r-t", Status: "done"}}})
 	m = next.(tuiModel)
-	assert.Equal(t, []string{"◐ doing", "▲ your turn"}, m.rows()[0].cells[3:5], "the agent's done is not the task's")
+	assert.Equal(t, []string{"◐ active", "▲ your turn"}, m.rows()[0].cells[3:5], "the agent's done is not the task's")
 	time.Sleep(20 * time.Millisecond) // notifications go out on their own goroutine
 	mu.Lock()
 	assert.ElementsMatch(t, []string{"The agent asks you: r-t", "The agent's turn ended: r-t"}, notified)
@@ -164,9 +185,10 @@ func TestTUIBoardWaiting(t *testing.T) {
 	assert.True(t, m.loading["runs"], "polled on every tick, whichever view shows")
 }
 
-// n asks which repo -- a list to pick from, narrowed by typing, enter
-// picking at once -- then for the task, and comes back to the Board with
-// it added, todo. An Azure DevOps repository takes tasks too.
+// n asks which repo -- a list to pick from, not a filter prompt: / opens
+// one, and enter in it picks at once -- then for the task, and comes back
+// to the Board with it added, todo. An Azure DevOps repository takes
+// tasks too.
 func TestTUIBoardNew(t *testing.T) {
 	path := useBoard(t)
 	m := openBoard(t)
@@ -177,7 +199,8 @@ func TestTUIBoardNew(t *testing.T) {
 
 	m, _ = press(t, m, "n")
 	require.Equal(t, reposView, m.top().view)
-	require.True(t, m.filtering, "typing filters without a / first")
+	require.False(t, m.filtering, "the pick opens as a list, not in the filter")
+	m, _ = press(t, m, "/")
 	m = typeIn(t, m, "o/r")
 	assert.Equal(t, "o/r", keys(m.rows()))
 	m, _ = press(t, m, "enter")
@@ -207,7 +230,6 @@ func TestTUIBoardNew(t *testing.T) {
 
 	// esc on the pick is back on the Board, nothing added.
 	m, _ = press(t, m, "n")
-	m, _ = press(t, m, "esc")
 	m, _ = press(t, m, "esc")
 	assert.Equal(t, boardView, m.top().view)
 	assert.Len(t, loadTasks(t, path), 2)
@@ -241,9 +263,9 @@ func TestTUIBoardNewIsShown(t *testing.T) {
 	assert.Equal(t, "61", m.top().selected, "the cursor is on the task added")
 	assert.Len(t, loadTasks(t, path), 61)
 
-	// Filtered to the doing tasks, which a new task isn't: the filter goes.
+	// Filtered to the active tasks, which a new task isn't: the filter goes.
 	m, _ = press(t, m, "2")
-	require.Equal(t, string(board.Doing), m.boardOnly)
+	require.Equal(t, string(board.Active), m.boardOnly)
 	m, _ = press(t, m, "n")
 	m, _ = press(t, m, "enter")
 	m = typeIn(t, m, "another")
@@ -298,6 +320,71 @@ func TestTUIBoardNewWithNoTask(t *testing.T) {
 	assert.Contains(t, strings.Join(sessionArgs("o/r", "r-fix-1a2b", "fix it", ""), " "), "--prompt fix it")
 }
 
+// e on a todo task opens the task prompt with its text, to change: what
+// you typed in wrong, or want to say better, before an agent has it.
+// Once the task has started its agent was given the text, so a started or
+// done task keeps it -- also one started meanwhile, between the prompt
+// and enter, by another onctl. A task of several lines (onctl board
+// add -) is refused: the prompt is one line and would flatten it.
+func TestTUIBoardEdit(t *testing.T) {
+	path := seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky tset", State: board.Todo},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Active, Box: "r-bump"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "old", State: board.Done},
+		&board.Task{ID: 4, Repo: "o/r", Task: "fix the bug\nwith detail", State: board.Todo},
+	)
+	m := openBoard(t)
+
+	m, _ = press(t, m, "e")
+	require.True(t, m.tasking, "e on a todo task opens the prompt")
+	assert.Equal(t, taskForEdit, m.taskFor)
+	assert.Equal(t, "fix the flaky tset", m.task.Value(), "with the text as it is")
+	assert.Contains(t, m.View(), "Edit #1")
+	for range 3 {
+		m, _ = press(t, m, "backspace")
+	}
+	m = typeIn(t, m, "est")
+	m, cmd := press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.False(t, m.flashErr, m.flash)
+	assert.Contains(t, m.flash, "edited #1")
+	assert.Equal(t, "fix the flaky test", loadTasks(t, path)[0].Task)
+	assert.Equal(t, "fix the flaky test", m.rows()[0].cells[1], "the Board shows the new text")
+
+	// esc leaves the text as it was.
+	m, _ = press(t, m, "e")
+	m = typeIn(t, m, " now")
+	m, _ = press(t, m, "esc")
+	assert.False(t, m.tasking)
+	assert.Equal(t, "fix the flaky test", loadTasks(t, path)[0].Task)
+
+	// Started between the prompt and enter: its agent has the old text.
+	m, _ = press(t, m, "e")
+	require.NoError(t, board.Change(path, 1, func(t *board.Task) { t.State, t.Box = board.Active, "r-fix" }))
+	m = typeIn(t, m, " now")
+	m, cmd = press(t, m, "enter")
+	m = deliver(t, m, cmd)
+	assert.True(t, m.flashErr, m.flash)
+	assert.Contains(t, m.flash, "active now")
+	assert.Equal(t, "fix the flaky test", loadTasks(t, path)[0].Task)
+	m = ack(t, m)
+
+	for _, c := range []struct{ id, says string }{
+		{"2", "#2 is active"},
+		{"3", "#3 is done"},
+		{"4", "more than one line"},
+	} {
+		m.top().selected = c.id
+		m, _ = press(t, m, "e")
+		assert.False(t, m.tasking, c.id)
+		assert.Contains(t, m.flash, c.says)
+		m = ack(t, m)
+	}
+	tasks := loadTasks(t, path)
+	assert.Equal(t, "bump Go", tasks[1].Task)
+	assert.Equal(t, "fix the bug\nwith detail", tasks[3].Task)
+}
+
 // enter on a task with no box: a new box named for the task, written
 // into the file -- working -- before it's made, and `onctl agent` on it
 // with the task as the first message. When that ends with no box, the
@@ -318,7 +405,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 	assert.Equal(t, boardView, m.top().view, "s asks nothing")
 	assert.False(t, m.flashErr, m.flash)
 	task := loadTasks(t, path)[0]
-	assert.Equal(t, board.Doing, task.State)
+	assert.Equal(t, board.Active, task.State)
 	assert.True(t, strings.HasPrefix(task.Box, "r-"), task.Box)
 	assert.Equal(t, task.Box, m.rows()[0].cells[5], "on the row at once")
 	assert.Contains(t, boxrun.ReadRegistry(), task.Box, "remembered as o/r's, so the poll finds it")
@@ -339,7 +426,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 	m = deliver(t, next.(tuiModel), more)
 	assert.False(t, m.flashErr, m.flash)
 	assert.Contains(t, m.flash, "#1's agent is working: enter goes to it")
-	assert.Equal(t, board.Doing, loadTasks(t, path)[0].State)
+	assert.Equal(t, board.Active, loadTasks(t, path)[0].State)
 }
 
 // enter on a task whose box is there attaches to it; one that can't be
@@ -349,8 +436,8 @@ func TestTUIBoardOpenAttaches(t *testing.T) {
 	withCloudProvider(t, "hetzner")
 	fakeRunBox(t)
 	path := seedBoard(t,
-		&board.Task{ID: 1, Repo: "acme/web", Task: "t", State: board.Doing, Box: "web"},
-		&board.Task{ID: 2, Repo: "acme/web", Task: "t", State: board.Doing, Box: "gone"},
+		&board.Task{ID: 1, Repo: "acme/web", Task: "t", State: board.Active, Box: "web"},
+		&board.Task{ID: 2, Repo: "acme/web", Task: "t", State: board.Active, Box: "gone"},
 		&board.Task{ID: 3, Repo: "acme/web", Task: "new", State: board.Todo},
 	)
 	withRuns(t, boxrun.Run{Box: "web", Repo: "acme/web", Mux: "herdr"}, boxrun.Run{Box: "gone"})
@@ -360,7 +447,8 @@ func TestTUIBoardOpenAttaches(t *testing.T) {
 	_, cmd := press(t, m, "enter")
 	assert.NotNil(t, cmd, "ssh to the box")
 	m.top().selected = "2"
-	m, _ = press(t, m, "enter")
+	m, cmd = press(t, m, "enter")
+	m = answered(t, m, cmd)
 	assert.Equal(t, "can't reach gone", m.flash)
 	m = ack(t, m)
 
@@ -381,7 +469,7 @@ func TestTUIBoardOpenAttaches(t *testing.T) {
 // again, the task stays on its box, and enter tries again.
 func TestTUIBoardOpenNotStarted(t *testing.T) {
 	withCloudProvider(t, "hetzner")
-	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Doing, Box: "r-t"})
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: boxrun.NotStarted})
 	m := openBoard(t)
 	assert.Equal(t, "✘ not started", m.rows()[0].cells[4])
@@ -395,14 +483,14 @@ func TestTUIBoardOpenNotStarted(t *testing.T) {
 	next, more := m.Update(tuiClaudeDoneMsg{repo: "#1", box: "r-t", item: 1, err: errors.New("exit status 1"), stderr: "Error: setting Claude up for the LLM: exit status 3"})
 	m = deliver(t, next.(tuiModel), more)
 	assert.Contains(t, m.flash, "r-t is kept: enter tries again")
-	assert.Equal(t, board.Doing, loadTasks(t, path)[0].State)
+	assert.Equal(t, board.Active, loadTasks(t, path)[0].State)
 }
 
 // The pull request a task's agent opened is written into the task when
 // its box reports it: the box may go, the file stays. o opens it; with
 // none, o says so.
 func TestTUIBoardRecordsPR(t *testing.T) {
-	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Doing, Box: "r-t"})
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	m := openBoard(t)
 	m.top().selected = "1"
 	m, _ = press(t, m, "o")
@@ -421,8 +509,8 @@ func TestTUIBoardRecordsPR(t *testing.T) {
 // it is the first message of a new box.
 func TestTUIBoardRecordsTitle(t *testing.T) {
 	path := seedBoard(t,
-		&board.Task{ID: 1, Repo: "o/r", Task: "look at the tests", State: board.Doing, Box: "r-t"},
-		&board.Task{ID: 2, Repo: "o/r", Task: "other", State: board.Doing, Box: "r-o"})
+		&board.Task{ID: 1, Repo: "o/r", Task: "look at the tests", State: board.Active, Box: "r-t"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "other", State: board.Active, Box: "r-o"})
 	m := openBoard(t)
 	assert.Equal(t, "look at the tests", m.rows()[0].cells[1])
 
@@ -442,25 +530,182 @@ func TestTUIBoardRecordsTitle(t *testing.T) {
 	assert.Equal(t, "Fix the flaky test and its docs", loadTasks(t, path)[0].Title())
 }
 
-// ctrl-d takes a task off the Board, asked first; its box stays.
+// ctrl-d takes a task off the Board, asked first, and deletes its box
+// with it: a task deleted from the Board must not leave a box behind
+// for :vms. The box goes first, so a box that couldn't be deleted keeps
+// its task, to try again. A task whose box is gone already goes alone.
 func TestTUIBoardDelete(t *testing.T) {
+	prevDestroy := beforeDestroy
+	t.Cleanup(func() { beforeDestroy = prevDestroy })
+	beforeDestroy = func(string) {} // the audit and the copy of the conversation: this box isn't real
 	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo},
-		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Doing, Box: "r-b"})
+		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Active, Box: "web"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "c", State: board.Active, Box: "r-gone"})
 	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
 	m.top().selected = "2"
 
 	m, _ = press(t, m, "ctrl+d")
 	require.NotNil(t, m.dialog)
-	assert.Contains(t, m.View(), "r-b stays")
+	assert.Contains(t, m.View(), "deletes web, with whatever on it isn't pushed")
 	m, _ = press(t, m, "esc")
-	assert.Len(t, loadTasks(t, path), 2)
+	assert.Len(t, loadTasks(t, path), 3)
+	assert.Empty(t, f.calls, "nothing goes until y")
+
 	m, _ = press(t, m, "ctrl+d")
 	m, cmd := press(t, m, "y")
 	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
 	tasks := loadTasks(t, path)
-	require.Len(t, tasks, 1)
-	assert.Equal(t, 1, tasks[0].ID)
+	require.Len(t, tasks, 2)
+	assert.Equal(t, "1 3", keys(m.rows()))
+	assert.Equal(t, "deleted #2 and web", m.flash)
+
+	// A box the provider no longer lists: the task goes, nothing is destroyed.
+	m.top().selected = "3"
+	m, _ = press(t, m, "ctrl+d")
+	require.NotNil(t, m.dialog)
+	assert.NotContains(t, m.View(), "r-gone")
+	assert.Contains(t, m.View(), "Takes it off the Board.")
+	m, cmd = press(t, m, "y")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
 	assert.Equal(t, "1", keys(m.rows()))
+}
+
+// Several tasks go at once: space selects one, ctrl-a every task listed
+// -- after the state filter, so 2, ctrl-a, ctrl-d clears the active ones
+// and leaves the rest -- and ctrl-d asks once about the selected tasks,
+// naming them and the boxes that go, instead of the cursor's. The
+// selection is read on the screen (* before the id, the count in the
+// title), and esc drops it before it drops the state filter.
+func TestTUIBoardDeleteSelected(t *testing.T) {
+	prevDestroy := beforeDestroy
+	t.Cleanup(func() { beforeDestroy = prevDestroy })
+	beforeDestroy = func(string) {}
+	withRuns(t, boxrun.Run{Box: "web", Repo: "o/r", Status: "working"})
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo},
+		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Active, Box: "web"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "c", State: board.Active, Box: "r-gone"},
+		&board.Task{ID: 4, Repo: "o/r", Task: "d", State: board.Todo})
+	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
+
+	// space: the cursor's task, and on to the next; space again unselects.
+	m, _ = press(t, m, " ")
+	assert.Equal(t, map[int]bool{1: true}, m.markedTasks)
+	assert.Equal(t, "2", m.currentRow().key, "space moves on")
+	assert.Contains(t, m.View(), "*1 ")
+	assert.Contains(t, m.View(), "1 selected")
+	m, _ = press(t, m, "k")
+	m, _ = press(t, m, " ")
+	assert.Empty(t, m.markedTasks)
+
+	// 2 lists the active tasks; ctrl-a selects those and no other.
+	m, _ = press(t, m, "2")
+	assert.Equal(t, "2 3", keys(m.rows()))
+	m, _ = press(t, m, "ctrl+a")
+	assert.Equal(t, map[int]bool{2: true, 3: true}, m.markedTasks)
+	assert.Contains(t, m.View(), "2 selected")
+	m, _ = press(t, m, "ctrl+a")
+	assert.Empty(t, m.markedTasks, "ctrl-a with them all selected unselects them")
+	m, _ = press(t, m, "ctrl+a")
+
+	// esc: the selection first, the filter after.
+	m, _ = press(t, m, "esc")
+	assert.Empty(t, m.markedTasks)
+	assert.Equal(t, string(board.Active), m.boardOnly)
+	m, _ = press(t, m, "ctrl+a")
+	m, _ = press(t, m, "esc")
+	m, _ = press(t, m, "esc")
+	assert.Equal(t, "", m.boardOnly)
+
+	// Selected tasks the filter hides go too, wherever the cursor is.
+	m, _ = press(t, m, "2")
+	m, _ = press(t, m, "ctrl+a")
+	m, _ = press(t, m, "1") // only the todo ones listed; #2 and #3 stay selected
+	m, _ = press(t, m, "g")
+	assert.Equal(t, "1", m.currentRow().key)
+	m, _ = press(t, m, "ctrl+d")
+	require.NotNil(t, m.dialog)
+	v := m.View()
+	assert.Contains(t, v, "Delete 2 tasks?")
+	assert.Contains(t, v, "#2, #3")
+	assert.Contains(t, v, "deletes 1 box, with whatever there isn't pushed")
+	assert.Contains(t, v, "web")
+	assert.NotContains(t, v, "r-gone", "a box the provider no longer lists isn't deleted")
+	assert.Contains(t, v, "1 agent at work")
+	m, _ = press(t, m, "n")
+	assert.Len(t, loadTasks(t, path), 4)
+	assert.Empty(t, f.calls, "nothing goes until y")
+	assert.Equal(t, map[int]bool{2: true, 3: true}, m.markedTasks, "n keeps the selection")
+
+	m, _ = press(t, m, "ctrl+d")
+	m, cmd := press(t, m, "y")
+	assert.Equal(t, "delete", m.pending["#2"])
+	assert.Equal(t, "delete", m.pending["#3"])
+	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
+	m, _ = press(t, m, "0")
+	assert.Equal(t, "1 4", keys(m.rows()))
+	assert.Empty(t, m.markedTasks, "the tasks that went aren't selected any more")
+	assert.NotContains(t, m.View(), "selected")
+
+	// One task selected: asked about as the cursor's would be.
+	m, _ = press(t, m, "G")
+	m, _ = press(t, m, " ") // #4
+	m, _ = press(t, m, "g")
+	m, _ = press(t, m, "ctrl+d")
+	require.NotNil(t, m.dialog)
+	assert.Contains(t, m.View(), "Delete #4?")
+	m, cmd = press(t, m, "y")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, "1", keys(m.rows()))
+}
+
+// Of several tasks deleted at once, one whose box can't be deleted stays
+// on the Board and stays selected: ctrl-d again tries again with just it.
+func TestTUIBoardDeleteSelectedKeepsTaskWhenBoxStays(t *testing.T) {
+	prevDestroy := beforeDestroy
+	t.Cleanup(func() { beforeDestroy = prevDestroy })
+	beforeDestroy = func(string) {}
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Active, Box: "web"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Todo})
+	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
+	f.destroyErr = errors.New("still booting")
+
+	m, _ = press(t, m, "ctrl+a")
+	m, _ = press(t, m, "ctrl+d")
+	m, cmd := press(t, m, "y")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
+	assert.Equal(t, "1", keys(m.rows()))
+	assert.Len(t, loadTasks(t, path), 1, "the task stays with its box")
+	assert.Equal(t, map[int]bool{1: true}, m.markedTasks)
+	m = ack(t, m) // the popup saying why web stays
+	assert.Contains(t, m.View(), "1 selected")
+}
+
+// A box that can't be deleted keeps its task: the Board says why, and
+// ctrl-d again tries again.
+func TestTUIBoardDeleteKeepsTaskWhenBoxStays(t *testing.T) {
+	prevDestroy := beforeDestroy
+	t.Cleanup(func() { beforeDestroy = prevDestroy })
+	beforeDestroy = func(string) {} // the audit and the copy of the conversation: this box isn't real
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Active, Box: "web"})
+	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
+	f.destroyErr = errors.New("still booting")
+	m.top().selected = "1"
+
+	m, _ = press(t, m, "ctrl+d")
+	m, cmd := press(t, m, "y")
+	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
+	assert.Len(t, loadTasks(t, path), 1, "the task stays with its box")
+	assert.Equal(t, "1", keys(m.rows()))
+	assert.Contains(t, m.flash, "web: still booting; the task stays")
 }
 
 // Nothing on the Board: the keys that act on a row do nothing.
@@ -477,7 +722,7 @@ func TestTUIBoardRestart(t *testing.T) {
 	require.NoError(t, saveAgentSetting("llmBaseURL", "http://llm:8080/v1"))
 	require.NoError(t, saveAgentSetting("llmModel", "gemma"))
 	path := seedBoard(t,
-		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "r-old",
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Active, Box: "r-old",
 			PR: "https://github.com/o/r/pull/7", Session: "Flaky test"},
 		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Todo})
 	withCloudProvider(t, "hetzner")
@@ -527,7 +772,7 @@ func TestTUIBoardRestart(t *testing.T) {
 	require.NotNil(t, cmd, "onctl agent, on the new box")
 	assert.Nil(t, m.restartForm)
 	task := loadTasks(t, path)[0]
-	assert.Equal(t, board.Doing, task.State)
+	assert.Equal(t, board.Active, task.State)
 	assert.NotEqual(t, "r-old", task.Box)
 	assert.True(t, strings.HasPrefix(task.Box, "r-"), task.Box)
 	assert.Empty(t, task.PR, "the first attempt's pull request isn't the new one's")
@@ -658,7 +903,7 @@ func TestBoardImportsBacklogs(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, f.Tasks, 3)
 	assert.Equal(t, board.Task{ID: 1, Repo: "o/r", Task: "queued one", State: board.Todo, Created: created}, *f.Tasks[0])
-	assert.Equal(t, board.Task{ID: 2, Repo: "o/r", Task: "running one", State: board.Doing, Box: "r-run", PR: "https://github.com/o/r/pull/5", Created: created}, *f.Tasks[1])
+	assert.Equal(t, board.Task{ID: 2, Repo: "o/r", Task: "running one", State: board.Active, Box: "r-run", PR: "https://github.com/o/r/pull/5", Created: created}, *f.Tasks[1])
 	assert.Equal(t, 3, f.Tasks[2].ID, "numbered anew: two files may share numbers")
 	assert.Equal(t, board.Todo, f.Tasks[2].State)
 	assert.Equal(t, "https://ado.internal/c/p/_git/web/pullrequest/7", f.Tasks[2].PR)
@@ -796,7 +1041,7 @@ func TestBoardHarnessColumnOnlyWhenTasksDiffer(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Todo},
-		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump", PR: "https://github.com/o/r/pull/5"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Active, Box: "r-bump", PR: "https://github.com/o/r/pull/5"},
 	)
 	withRuns(t)
 	m := openBoard(t)
@@ -823,7 +1068,7 @@ func TestBoardRulesKey(t *testing.T) {
 	withHarnessRepo(t)
 	path := seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo},
-		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Active, Box: "r-bump"},
 	)
 	withRuns(t)
 	m := openBoard(t)
@@ -879,7 +1124,7 @@ func TestHowToOpen(t *testing.T) {
 
 // Continuing doesn't send the task again: the agent would start it over.
 func TestContinueArgs(t *testing.T) {
-	line := strings.Join(continueArgs("o/r", "r-fix-1a2b"), " ")
+	line := strings.Join(continueArgs("o/r", "r-fix-1a2b", ""), " ")
 	assert.Contains(t, line, "--repo o/r")
 	assert.Contains(t, line, "--box r-fix-1a2b")
 	assert.Contains(t, line, "--continue")
@@ -887,12 +1132,24 @@ func TestContinueArgs(t *testing.T) {
 	assert.NotContains(t, line, "--mux", "the box knows its own; another is refused while a session runs in it")
 }
 
+// A continued session has its harness put on the box again, so the task's
+// own must go with it, or Settings' takes its place: a pr-merge task would
+// stop merging once continued.
+func TestContinueArgsKeepsTheTasksHarness(t *testing.T) {
+	withAgentConfig(t)
+	require.NoError(t, saveAgentSetting("harness", "pr-only"))
+	args := continueArgs("o/r", "r-fix-1a2b", "pr-merge")
+	assert.Contains(t, strings.Join(args, " "), "--harness pr-merge")
+	assert.NotContains(t, args, "pr-only")
+	assert.Contains(t, strings.Join(continueArgs("o/r", "r-fix-1a2b", ""), " "), "--harness pr-only")
+}
+
 // A paused task says so, and enter keeps it on its box. A continue that
 // fails leaves the task on that box too, even while the box isn't listed
 // among the sessions: putting it back to todo would lose the session.
 func TestTUIBoardOpenPaused(t *testing.T) {
 	withCloudProvider(t, "hetzner")
-	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Doing, Box: "r-t"})
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: boxrun.Paused})
 	m := openBoard(t)
 	assert.Equal(t, "‖ paused", m.rows()[0].cells[4])
@@ -901,13 +1158,49 @@ func TestTUIBoardOpenPaused(t *testing.T) {
 	require.NotNil(t, cmd)
 	assert.False(t, m.flashErr, m.flash)
 	assert.Equal(t, "r-t", loadTasks(t, path)[0].Box)
+	assert.Equal(t, "start", m.pending["#1"], "resumed behind the screen: a box that doesn't answer would keep the terminal until ssh gives up")
 
 	withRuns(t) // not answering any more
 	boxExists = func(string) (bool, error) { return true, nil }
 	next, more := m.Update(tuiClaudeDoneMsg{repo: "#1", box: "r-t", item: 1, err: errors.New("exit status 1"), stderr: "Error: no ssh"})
 	_ = deliver(t, next.(tuiModel), more)
-	assert.Equal(t, board.Doing, loadTasks(t, path)[0].State)
+	assert.Equal(t, board.Active, loadTasks(t, path)[0].State)
 	assert.Equal(t, "r-t", loadTasks(t, path)[0].Box)
+}
+
+// Going to a task's agent is ssh to its box, and a box that doesn't answer
+// keeps ssh waiting. Enter mustn't do that between two keys: the tui
+// would take no key and draw nothing until ssh gave up.
+func TestTUIBoardEnterReachesTheBoxBehindTheScreen(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "u", State: board.Active, Box: "r-u"})
+	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: "working"}, boxrun.Run{Box: "r-u", Repo: "o/r", Status: "working"})
+	reached := 0
+	prev := agentConn
+	t.Cleanup(func() { agentConn = prev })
+	agentConn = func(context.Context, string) *boxSSH { reached++; return nil } // it doesn't answer
+	m := openBoard(t)
+
+	m.top().selected = "1"
+	m, cmd := press(t, m, "enter")
+	assert.Zero(t, reached, "the box is reached by the command enter returns, not by enter")
+	assert.Equal(t, "r-t", m.attaching)
+
+	// Enter on another task meanwhile waits for the first: two would
+	// each take the terminal when their box answers.
+	m.top().selected = "2"
+	m, second := press(t, m, "enter")
+	assert.Empty(t, runCmd(second))
+	assert.Equal(t, "r-t", m.attaching)
+	assert.Contains(t, m.flash, "r-t")
+
+	m = answered(t, m, cmd)
+	assert.Equal(t, 1, reached)
+	assert.Empty(t, m.attaching, "the next enter tries again")
+	assert.True(t, m.flashErr)
+	assert.Contains(t, m.flash, "can't reach r-t")
 }
 
 // pollsFail is a poll of the agents' boxes that mustn't happen.
@@ -923,7 +1216,7 @@ func (p pollsFail) List(context.Context) ([]boxrun.Run, error) {
 // opening a box's shared connection at once has the loser complain on the
 // tui's screen ("ControlSocket ... already exists").
 func TestTaskStartEndedDoesNotPollTheBoxes(t *testing.T) {
-	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Doing, Box: "r-t"})
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	withRuns(t)
 	runsSource = func() controlplane.Runs { return pollsFail{t} }
 
@@ -931,7 +1224,7 @@ func TestTaskStartEndedDoesNotPollTheBoxes(t *testing.T) {
 	reverted, err := taskStartEnded(1, "r-t")
 	require.NoError(t, err)
 	assert.False(t, reverted)
-	assert.Equal(t, board.Doing, loadTasks(t, path)[0].State)
+	assert.Equal(t, board.Active, loadTasks(t, path)[0].State)
 
 	boxExists = func(string) (bool, error) { return false, nil }
 	reverted, err = taskStartEnded(1, "r-t")
@@ -1005,7 +1298,7 @@ func TestTUIBoardOpenAsksTheImage(t *testing.T) {
 	m, cmd = press(t, m, "enter")
 	require.NotNil(t, cmd, "onctl agent, behind the screen")
 	assert.Equal(t, boardView, m.top().view)
-	assert.Equal(t, board.Doing, loadTasks(t, path)[0].State)
+	assert.Equal(t, board.Active, loadTasks(t, path)[0].State)
 	assert.Equal(t, "debian-12", agentFileSettings()["hetznerImage"], "the default stays")
 
 	assert.Equal(t, []string{"--image", "ubuntu-24.04"}, imageArgs("ubuntu-24.04"))
@@ -1022,11 +1315,11 @@ func TestTUIBoardOpenAsksTheImage(t *testing.T) {
 	assert.Equal(t, boardView, m.top().view)
 }
 
-// r on a task whose agent is running starts nothing, and doesn't go to
+// s on a task whose agent is running starts nothing, and doesn't go to
 // it: that is enter's.
 func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
 	withCloudProvider(t, "hetzner")
-	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Doing, Box: "r-t"})
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: "working"})
 	m := openBoard(t)
 	m.top().selected = "1"
@@ -1041,7 +1334,7 @@ func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
 // name of a box that is gone leaves the task with no way to start again.
 func TestTUIBoardOpenAfterItsBoxIsDeleted(t *testing.T) {
 	withAgentConfig(t)
-	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Doing, Box: "r-gone-1234"})
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Active, Box: "r-gone-1234"})
 	withCloudProvider(t, "hetzner") // the fixture's: it lists images
 	reg := t.TempDir()
 	prevReg := boxrun.RegistryPath
@@ -1059,7 +1352,7 @@ func TestTUIBoardOpenAfterItsBoxIsDeleted(t *testing.T) {
 	require.NotNil(t, cmd, "onctl agent, behind the screen")
 	assert.Equal(t, boardView, m.top().view)
 	got := loadTasks(t, path)[0]
-	assert.Equal(t, board.Doing, got.State)
+	assert.Equal(t, board.Active, got.State)
 	assert.NotEqual(t, "r-gone-1234", got.Box, "a new box, not the deleted one's name")
 	assert.NotEmpty(t, got.Box)
 }
@@ -1073,8 +1366,8 @@ func TestTUIBoardOpenAfterItsBoxIsDeleted(t *testing.T) {
 func TestTUIBoardNumberKeysFilterByState(t *testing.T) {
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Todo},
-		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump"},
-		&board.Task{ID: 3, Repo: "o/web", Task: "docs", State: board.Doing, Box: "web-docs"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Active, Box: "r-bump"},
+		&board.Task{ID: 3, Repo: "o/web", Task: "docs", State: board.Active, Box: "web-docs"},
 		&board.Task{ID: 4, Repo: "o/r", Task: "old", State: board.Done},
 		&board.Task{ID: 5, Repo: "o/web", Task: "fix the docs build", State: board.Todo},
 	)
@@ -1089,9 +1382,9 @@ func TestTUIBoardNumberKeysFilterByState(t *testing.T) {
 	}
 
 	m, _ = press(t, m, "2")
-	assert.Contains(t, m.View(), "Board<doing>[2]", "the title says what is listed")
+	assert.Contains(t, m.View(), "Board<active>[2]", "the title says what is listed")
 	m, _ = press(t, m, "v")
-	assert.Contains(t, m.View(), "Board<doing>[2]", "in the cards too")
+	assert.Contains(t, m.View(), "Board<active>[2]", "in the cards too")
 	assert.NotContains(t, m.View(), "fix the bug")
 	m, _ = press(t, m, "v")
 	m, _ = press(t, m, "2")
@@ -1133,8 +1426,8 @@ func TestTUIBoardMarksAndColours(t *testing.T) {
 	t.Cleanup(func() { lipgloss.SetColorProfile(prev) })
 	seedBoard(t,
 		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug", State: board.Todo},
-		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Doing, Box: "r-bump", PR: "https://github.com/o/r/pull/5"},
-		&board.Task{ID: 3, Repo: "o/web", Task: "docs", State: board.Doing, Box: "web-docs"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "bump Go", State: board.Active, Box: "r-bump", PR: "https://github.com/o/r/pull/5"},
+		&board.Task{ID: 3, Repo: "o/web", Task: "docs", State: board.Active, Box: "web-docs"},
 		&board.Task{ID: 4, Repo: "o/r", Task: "old", State: board.Done},
 	)
 	withRuns(t,
@@ -1152,7 +1445,7 @@ func TestTUIBoardMarksAndColours(t *testing.T) {
 	}
 	for _, layout := range []string{"rows", "cards"} {
 		v := m.View()
-		assert.Contains(t, v, k9s.state["todo"].Render("○ 1")+" "+k9s.state["doing"].Render("◐ 2")+" "+
+		assert.Contains(t, v, k9s.state["todo"].Render("○ 1")+" "+k9s.state["active"].Render("◐ 2")+" "+
 			k9s.state["done"].Render("✔ 1")+" "+waiting.Render("▲ 1"), "%s: the title's tally", layout)
 		assert.Contains(t, v, in(waiting, "▲ asking you"), layout)
 		assert.Contains(t, v, in(working, "● working"), layout)
@@ -1174,7 +1467,7 @@ func TestTUIBoardMarksAndColours(t *testing.T) {
 	assert.Contains(t, m.taskCard(m.boardTask("2"), true)[0], in(selectedBorder, "╭"), "the selected card's is the selection's")
 }
 
-// r starts a task's agent and leaves it, so there is nothing for the
+// s starts a task's agent and leaves it, so there is nothing for the
 // terminal to show but progress: the tui stays on the screen, "starting
 // #N" turns in the header, each line of the start's progress shows on the
 // crumbs line as it comes, and the end of the start takes it all down.
@@ -1214,7 +1507,7 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	// enter while it starts would run a second, attached start against
 	// the half-made box and take the terminal until it answers: the keys
 	// that act on the task wait for the start to end.
-	for _, key := range []string{"enter", "r", "ctrl+r", "h", "ctrl+d"} {
+	for _, key := range []string{"enter", "s", "ctrl+r", "h", "ctrl+d"} {
 		m, _ = press(t, m, key)
 		assert.Equal(t, "#1 is starting: wait for that to end", m.flash, key)
 		assert.False(t, m.flashErr, key)
@@ -1231,12 +1524,37 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	assert.Contains(t, m.flash, "no quota")
 }
 
+// A start on a machine with no memory left for the box waits, for hours
+// when nobody deletes one: a row that says "starting" all that time reads
+// as stuck. It says the task waits for room, and why.
+func TestTUIBoardStartWaitingForRoom(t *testing.T) {
+	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "fix the flaky test", State: board.Todo})
+	withCloudProvider(t, "hetzner")
+	reg := t.TempDir()
+	prevReg := boxrun.RegistryPath
+	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
+	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
+	m := openBoard(t)
+	m.top().selected = "1"
+	m, _ = press(t, m, "s")
+
+	line := vm.RoomWait + "its 11 running boxes are given 88 GB of its 32 GB of memory, and the new one takes 8. Deleting or pausing a box makes room."
+	next, _ := m.Update(tuiChildLineMsg{name: "#1", line: line, next: func() tea.Msg { return nil }})
+	m = next.(tuiModel)
+	assert.Equal(t, "◌ waiting for room · its 11 running boxes are given 88 GB of…", m.rows()[0].cells[4])
+
+	// Room is made, and the start goes on: the row follows it.
+	next, _ = m.Update(tuiChildLineMsg{name: "#1", line: "Creating r-fix-1a2b...", next: func() tea.Msg { return nil }})
+	m = next.(tuiModel)
+	assert.Equal(t, "◌ starting · Creating r-fix-1a2b...", m.rows()[0].cells[4])
+}
+
 // enter on a task whose agent is running attaches: that needs the
 // terminal, so the screen is left for it, and nothing is pending.
 func TestTUIBoardAttachLeavesTheScreen(t *testing.T) {
 	withCloudProvider(t, "hetzner")
 	fakeRunBox(t)
-	seedBoard(t, &board.Task{ID: 1, Repo: "acme/web", Task: "t", State: board.Doing, Box: "web"})
+	seedBoard(t, &board.Task{ID: 1, Repo: "acme/web", Task: "t", State: board.Active, Box: "web"})
 	withRuns(t, boxrun.Run{Box: "web", Repo: "acme/web", Mux: "herdr"})
 	m := openBoard(t)
 	m.top().selected = "1"
@@ -1277,11 +1595,11 @@ func TestTUIBoardFollowsPR(t *testing.T) {
 		return taskPR{}, nil
 	}
 	path := seedBoard(t,
-		&board.Task{ID: 1, Repo: "o/r", Task: "merged", State: board.Doing, Box: "r-a"},
-		&board.Task{ID: 2, Repo: "o/r", Task: "merged, still at work", State: board.Doing, Box: "r-b"},
+		&board.Task{ID: 1, Repo: "o/r", Task: "merged", State: board.Active, Box: "r-a"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "merged, still at work", State: board.Active, Box: "r-b"},
 		&board.Task{ID: 3, Repo: "o/r", Task: "asked for more", State: board.Done, Box: "r-c", PR: "https://github.com/o/r/pull/11"},
-		&board.Task{ID: 4, Repo: "o/r", Task: "no pull request", State: board.Doing, Box: "r-d"},
-		&board.Task{ID: 5, Repo: "o/r", Task: "merged, then more on a new branch", State: board.Doing, Box: "r-e"})
+		&board.Task{ID: 4, Repo: "o/r", Task: "no pull request", State: board.Active, Box: "r-d"},
+		&board.Task{ID: 5, Repo: "o/r", Task: "merged, then more on a new branch", State: board.Active, Box: "r-e"})
 	m := openBoard(t)
 	next, more := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{
 		{Box: "r-a", Branch: "main", Status: "done", Branches: []string{"main", "feat/a"}},
@@ -1295,14 +1613,18 @@ func TestTUIBoardFollowsPR(t *testing.T) {
 	tasks := loadTasks(t, path)
 	assert.Equal(t, board.Done, tasks[0].State, "merged and the agent stopped: done")
 	assert.Equal(t, "https://github.com/o/r/pull/9", tasks[0].PR)
-	assert.Equal(t, board.Doing, tasks[1].State, "merged, but the agent is at work on something")
+	assert.Equal(t, board.Active, tasks[1].State, "merged, but the agent is at work on something")
 	assert.Equal(t, "https://github.com/o/r/pull/10", tasks[1].PR)
-	assert.Equal(t, board.Doing, tasks[2].State, "a new pull request, not merged: the task is open again")
+	assert.Equal(t, board.Active, tasks[2].State, "a new pull request, not merged: the task is open again")
 	assert.Equal(t, "https://github.com/o/r/pull/12", tasks[2].PR)
-	assert.Equal(t, board.Task{ID: 4, Repo: "o/r", Task: "no pull request", State: board.Doing, Box: "r-d"}, *tasks[3])
-	assert.Equal(t, board.Doing, tasks[4].State, "its merged pull request is of an earlier branch")
+	assert.Equal(t, board.Task{ID: 4, Repo: "o/r", Task: "no pull request", State: board.Active, Box: "r-d"}, *tasks[3])
+	assert.Equal(t, board.Active, tasks[4].State, "its merged pull request is of an earlier branch")
 	assert.Equal(t, "https://github.com/o/r/pull/9", tasks[4].PR)
 	assert.Equal(t, "✔ done", m.rows()[0].cells[3], "and the Board shows it without waiting for the next tick")
+	assert.Equal(t, "✔ #9", m.rows()[0].cells[6], "a merged pull request is told apart")
+	assert.Equal(t, "pr-merged", m.rows()[0].colours[6])
+	assert.Equal(t, "○ #12", m.rows()[2].cells[6], "from one still open")
+	assert.Equal(t, "-", m.rows()[3].cells[6])
 }
 
 // A task is done when its agent says so and has ended its turn: no forge
@@ -1318,10 +1640,10 @@ func TestTUIBoardTaskDoneByItsAgent(t *testing.T) {
 	}
 	ado := "https://dev.azure.com/acme/web/_git/web"
 	path := seedBoard(t,
-		&board.Task{ID: 1, Repo: ado, Task: "said done", State: board.Doing, Box: "r-a"},
-		&board.Task{ID: 2, Repo: ado, Task: "its turn ended, no more", State: board.Doing, Box: "r-b"},
-		&board.Task{ID: 3, Repo: ado, Task: "said done, still at work", State: board.Doing, Box: "r-c"},
-		&board.Task{ID: 4, Repo: "o/r", Task: "said done, pull request open", State: board.Doing, Box: "r-d", PR: "https://github.com/o/r/pull/2"})
+		&board.Task{ID: 1, Repo: ado, Task: "said done", State: board.Active, Box: "r-a"},
+		&board.Task{ID: 2, Repo: ado, Task: "its turn ended, no more", State: board.Active, Box: "r-b"},
+		&board.Task{ID: 3, Repo: ado, Task: "said done, still at work", State: board.Active, Box: "r-c"},
+		&board.Task{ID: 4, Repo: "o/r", Task: "said done, pull request open", State: board.Active, Box: "r-d", PR: "https://github.com/o/r/pull/2"})
 	m := openBoard(t)
 	next, more := m.Update(tuiListMsg{resource: "runs", runs: []boxrun.Run{
 		{Box: "r-a", Status: "done", TaskDone: true},
@@ -1333,9 +1655,85 @@ func TestTUIBoardTaskDoneByItsAgent(t *testing.T) {
 
 	tasks := loadTasks(t, path)
 	assert.Equal(t, board.Done, tasks[0].State, "its agent said so")
-	assert.Equal(t, board.Doing, tasks[1].State, "a turn that ended is your turn, not a finished task")
-	assert.Equal(t, board.Doing, tasks[2].State, "not before its turn ends")
+	assert.Equal(t, board.Active, tasks[1].State, "a turn that ended is your turn, not a finished task")
+	assert.Equal(t, board.Active, tasks[2].State, "not before its turn ends")
 	assert.Equal(t, board.Done, tasks[3].State, "the agent's word counts for more than an open pull request")
 	assert.Equal(t, "https://github.com/o/r/pull/3", tasks[3].PR, "which the task still gets")
 	assert.Equal(t, "✔ done", m.rows()[0].cells[3])
+}
+
+// A task's box is deleted some time after it is done, and its pull request
+// may be merged or closed after that: the Board goes on asking about it by
+// its number until it is merged, and leaves the task's state as it is.
+func TestTUIBoardFollowsPRWithNoBox(t *testing.T) {
+	withRuns(t) // before the stub below: it has one of its own
+	var asked []int
+	githubPRAt = func(_ context.Context, repo string, n int) (taskPR, error) {
+		assert.Equal(t, "o/r", repo)
+		asked = append(asked, n)
+		url := fmt.Sprintf("https://github.com/o/r/pull/%d", n)
+		return taskPR{url: url, merged: n == 1, closed: n == 2}, nil
+	}
+	done := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	pr := func(n int) string { return fmt.Sprintf("https://github.com/o/r/pull/%d", n) }
+	path := seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "merged since", State: board.Done, Done: done, PR: pr(1), PRState: board.PROpen},
+		&board.Task{ID: 2, Repo: "o/r", Task: "closed", State: board.Done, Done: done, PR: pr(2)},
+		&board.Task{ID: 3, Repo: "o/r", Task: "known merged", State: board.Done, Done: done, PR: pr(3), PRState: board.PRMerged})
+	m := openBoard(t)
+	next, more := m.Update(tuiListMsg{resource: "runs"})
+	m = deliver(t, next.(tuiModel), more)
+
+	assert.Equal(t, []int{1, 2}, asked, "a merge is final: not asked about again")
+	tasks := loadTasks(t, path)
+	assert.Equal(t, board.PRMerged, tasks[0].PRState)
+	assert.Equal(t, board.PRClosed, tasks[1].PRState)
+	assert.Equal(t, board.Done, tasks[1].State)
+	assert.True(t, tasks[0].Done.Equal(done), "done since when it was")
+	assert.Equal(t, "✘ #2", m.rows()[1].cells[6])
+}
+
+// :vms says which task of the Board a VM is for, so a box is told from
+// the others without going to the Board: the task's number and title in
+// a TASK column, which the / filter looks through too, and on the VM's d
+// page. A done task's box taken up again for another is the open task's.
+// The file is read again on every tick while :vms shows, as on the
+// Board, so a task started elsewhere shows up on its box.
+func TestTUIVMsShowTheirTask(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "fix the bug in the login form, which is long enough to be cut", State: board.Active, Box: "db"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "old work", State: board.Done, Box: "web"},
+		&board.Task{ID: 3, Repo: "o/r", Task: "new work", State: board.Active, Box: "web"},
+		&board.Task{ID: 4, Repo: "o/r", Task: "not started", State: board.Todo},
+	)
+	m := listed(t, tuiFixture(), 160, 40)
+	assert.NotContains(t, m.View(), "TASK", "no VM has a task: the column would only crowd the others")
+	m.tasks = loadTasks(t, boardPath())
+	assert.Contains(t, m.View(), "TASK")
+
+	byName := map[string]tableRow{}
+	for _, r := range m.rows() {
+		byName[r.key] = r
+	}
+	assert.Equal(t, "#1 fix the bug in the login form…", byName["db"].cells[1], "the task's number and title, cut to the column")
+	assert.Equal(t, map[int]string{1: "active"}, byName["db"].colours, "coloured by the task's state, as the Board's STATE is")
+	assert.Equal(t, "#3 new work", byName["web"].cells[1], "the open task, not the done one the box had before")
+	assert.Equal(t, "-", byName["booting"].cells[1], "no task on it")
+	assert.Nil(t, byName["booting"].colours)
+	assert.Equal(t, "running", byName["db"].cells[2], "STATE is still the VM's own")
+
+	m.filter.SetValue("login")
+	assert.Equal(t, "db", keys(m.rows()), "the filter finds a VM by its task")
+	m.filter.SetValue("")
+
+	m.top().selected = "db"
+	m, _ = press(t, m, "d")
+	require.Equal(t, pageText, m.top().kind)
+	assert.Contains(t, m.View(), "Task:           #1 fix the bug in the login form, which is long enough to be cut (active)")
+	m, _ = press(t, m, "esc")
+
+	delete(m.loading, "board")
+	m.refresh()
+	assert.True(t, m.loading["board"], "the Board's file is read on every tick while :vms shows")
 }

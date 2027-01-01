@@ -280,6 +280,64 @@ func (m tuiModel) saveImageSetting(value string) (tea.Model, tea.Cmd) {
 	return m, m.say("new agents on %s get %s", cloudProvider, value)
 }
 
+// The LLM row's two picks (llmKey), as the row and its dialog name them.
+const (
+	llmAnthropicLabel = "Anthropic (Claude's login)"
+	llmServerLabel    = "LLM server (the LLM server row's)"
+)
+
+// llmRow is the row of which LLM the agent talks to: Anthropic's API, or
+// the LLM server row's server, which stays in onctl.yaml either way.
+var llmRow = settingRow{key: llmKey, label: "LLM",
+	value: func(*tuiModel) (string, string) {
+		file := agentFileSettings()
+		base, _ := findAgentSetting("llmBaseURL").value(file)
+		switch strings.TrimSpace(file[llmKey]) {
+		case llmPickAnthropic:
+			return llmAnthropicLabel, "onctl.yaml"
+		case llmPickServer:
+			if base == "" {
+				return llmAnthropicLabel + " (no LLM server is set)", "onctl.yaml"
+			}
+			return llmServerLabel, "onctl.yaml"
+		}
+		if base != "" {
+			return llmServerLabel, "default (a server is set)"
+		}
+		return llmAnthropicLabel, "default"
+	},
+	change: func(m tuiModel) (tea.Model, tea.Cmd) {
+		m.choose("LLM", []string{"Which LLM does the agent talk to? The LLM server's URL and model stay in onctl.yaml either way.", "",
+			"1  " + llmAnthropicLabel, "2  " + llmServerLabel + " (OpenCode talks to it only)"},
+			tuiChoice{key: "1", label: "Anthropic", do: func(m tuiModel) (tea.Model, tea.Cmd) { return m.saveLLMPick(llmPickAnthropic) }},
+			tuiChoice{key: "2", label: "LLM server", do: func(m tuiModel) (tea.Model, tea.Cmd) { return m.saveLLMPick(llmPickServer) }})
+		return m, nil
+	}}
+
+// saveLLMPick writes the LLM row's pick. The server can't be picked before
+// there is one, nor Anthropic while the agent is OpenCode, which talks to
+// an LLM server only.
+func (m tuiModel) saveLLMPick(pick string) (tea.Model, tea.Cmd) {
+	file := agentFileSettings()
+	base, _ := findAgentSetting("llmBaseURL").value(file)
+	switch {
+	case pick == llmPickServer && base == "":
+		return m, m.fail("no LLM server to pick: enter its URL on the LLM server row first")
+	case pick == llmPickAnthropic && currentAgent() == agentOpenCode:
+		return m, m.fail("OpenCode talks to an LLM server only: pick %s on the Agent row first", agentClaude)
+	}
+	if err := saveAgentSetting(llmKey, pick); err != nil {
+		return m, m.fail("saving the setting: %v", err)
+	}
+	if pick == llmPickServer {
+		return m, m.say("the agent talks to the LLM server at %s", base)
+	}
+	if base != "" {
+		return m, m.say("the agent talks to Anthropic; %s is kept for when you pick the LLM server again", base)
+	}
+	return m, m.say("the agent talks to Anthropic")
+}
+
 // settingGroup is a heading of Settings and the rows under it.
 type settingGroup struct {
 	title string
@@ -336,8 +394,20 @@ var settingGroups = []settingGroup{
 		agentSizeRow,
 	}},
 	{"LLM", []settingRow{
-		agentRow("llmBaseURL", "LLM server", "- (Anthropic, on Claude's login)",
-			askSetting("llmBaseURL", "Your LLM server, http://host:port (Claude Code and OpenCode use it in place of Anthropic's API)")),
+		llmRow,
+		{key: "llmBaseURL", label: "LLM server",
+			value: func(*tuiModel) (string, string) {
+				file := agentFileSettings()
+				v, from := findAgentSetting("llmBaseURL").value(file)
+				switch {
+				case v == "":
+					return "- (none: Anthropic, on Claude's login)", "default"
+				case llmPickedAnthropic(file):
+					return v + " (not in use: Anthropic is picked)", from
+				}
+				return v, from
+			},
+			change: askSetting("llmBaseURL", "Your LLM server, http://host:port (Claude Code and OpenCode use it in place of Anthropic's API when the LLM row picks it)")},
 		agentRow("llmModel", "LLM model", "- (the server's only one)",
 			askSetting("llmModel", "Which of the LLM server's models?")),
 		{key: "apiKey", label: "API key",
@@ -631,7 +701,42 @@ func (m tuiModel) saveSetting(key, value string) (tea.Model, tea.Cmd) {
 	if s.env != "" && os.Getenv(s.env) != "" {
 		return m, m.say("saved %s in onctl.yaml, but %s in your shell still wins", shown, s.env)
 	}
+	if said, cmd := m.keepLLMInStep(key, value); said {
+		return m, cmd
+	}
 	return m, m.say("%s: %s", key, shown)
+}
+
+// keepLLMInStep follows a save of key with what the LLM row needs: an
+// LLM server typed in while it picks Anthropic isn't used until it is
+// picked, so that is said; a server removed takes its pick with it; and
+// OpenCode picked as the agent talks to the server only, so that is
+// picked too -- or asked for. said is false when key is none of these.
+func (m *tuiModel) keepLLMInStep(key, value string) (said bool, cmd tea.Cmd) {
+	file := agentFileSettings()
+	switch {
+	case key == "llmBaseURL" && value != "" && llmPickedAnthropic(file):
+		return true, m.say("llmBaseURL: %s; the LLM row still picks Anthropic: enter on it to use the server", value)
+	case key == "llmBaseURL" && value == "" && strings.TrimSpace(file[llmKey]) == llmPickServer:
+		if err := saveAgentSetting(llmKey, ""); err != nil {
+			return true, m.fail("saving the setting: %v", err)
+		}
+		return true, m.say("llmBaseURL: the default; the LLM is Anthropic, on Claude's login")
+	case key == "name" && value == agentOpenCode && llmPickedAnthropic(file):
+		base, _ := findAgentSetting("llmBaseURL").value(file)
+		pick := llmPickServer
+		if base == "" {
+			pick = "" // the default: the server, once one is set
+		}
+		if err := saveAgentSetting(llmKey, pick); err != nil {
+			return true, m.fail("saving the setting: %v", err)
+		}
+		if base == "" {
+			return true, m.say("name: %s; it talks to an LLM server only: enter one on the LLM server row", agentOpenCode)
+		}
+		return true, m.say("name: %s, on the LLM server at %s (OpenCode talks to it only)", agentOpenCode, base)
+	}
+	return false, nil
 }
 
 // saveIdlePause writes the idle limit; the watch reads it at its next
@@ -695,7 +800,7 @@ func currentAgent() string {
 func currentLLM() string {
 	file := agentFileSettings()
 	base, _ := findAgentSetting("llmBaseURL").value(file)
-	if base == "" {
+	if base == "" || llmPickedAnthropic(file) {
 		return "Anthropic"
 	}
 	if model, _ := findAgentSetting("llmModel").value(file); model != "" {

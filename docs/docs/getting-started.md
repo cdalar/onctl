@@ -165,7 +165,7 @@ too: `--vcpu`, `--memory` (MiB), `--rootfs-size`, `--kernel-image`,
 drive.
 
 `onctl images -p fc` lists the root filesystems and the kernel published at
-[images.onctl.sh](https://github.com/boxctl-io/boxctl-images), with the URL
+[images.onctl.sh](https://github.com/cdalar/onctl-images), with the URL
 of each. A root filesystem goes by its name:
 
 ```bash

@@ -233,7 +233,7 @@ func TestAttachCommandForwardsGitHub(t *testing.T) {
 	boxrun.GHToken = func(_ context.Context, host string) (string, error) { return "tok-" + host, nil }
 
 	var progress strings.Builder
-	c, done, err := attachCommand(boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
+	c, done, err := attachCommand(context.Background(), boxrun.Run{Box: "web", Mux: "tmux"}, &progress)
 	require.NoError(t, err)
 
 	var local string
@@ -284,7 +284,7 @@ func runAgentLs(t *testing.T, args ...string) (stdout, stderr string, err error)
 // going is on top, then the newest. A box no session made is not one.
 func TestAgentLsListsSessions(t *testing.T) {
 	now := time.Now()
-	seedBoard(t, &board.Task{ID: 14, Repo: "o/r", Task: "fix", State: board.Doing, Box: "r-fix"})
+	seedBoard(t, &board.Task{ID: 14, Repo: "o/r", Task: "fix", State: board.Active, Box: "r-fix"})
 	withRuns(t,
 		boxrun.Run{Box: "r-fix", Repo: "o/r", Status: "done", Started: now.Add(-2 * time.Hour)},
 		boxrun.Run{Box: "x-new", Repo: "o/x", Status: "working", Started: now.Add(-30 * time.Minute)},

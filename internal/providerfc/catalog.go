@@ -17,7 +17,7 @@ import (
 )
 
 // PublicCatalogURL is where the images an fc microVM can boot are published
-// (github.com/boxctl-io/boxctl-images): root filesystems and the
+// (github.com/cdalar/onctl-images): root filesystems and the
 // kernel they boot with, each a zstd-compressed file anyone can download
 // and hand to `onctl create -p fc --rootfs-image/--kernel-image`.
 const PublicCatalogURL = "https://images.onctl.sh"

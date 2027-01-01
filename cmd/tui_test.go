@@ -25,10 +25,11 @@ import (
 // that records the calls the tui makes, so the tests check the tui
 // drives the provider exactly as the subcommands would.
 type tuiFakeProvider struct {
-	vms     []cloud.Vm // what List returns (a stopped one among them)
-	paused  []cloud.Vm // what ListPaused returns
-	listErr error      // what List fails with, when set
-	calls   []string
+	vms        []cloud.Vm // what List returns (a stopped one among them)
+	paused     []cloud.Vm // what ListPaused returns
+	listErr    error      // what List fails with, when set
+	destroyErr error      // what Destroy fails with, when set
+	calls      []string
 }
 
 func (f *tuiFakeProvider) Deploy(v cloud.Vm) (cloud.Vm, error) {
@@ -37,7 +38,7 @@ func (f *tuiFakeProvider) Deploy(v cloud.Vm) (cloud.Vm, error) {
 }
 func (f *tuiFakeProvider) Destroy(v cloud.Vm) error {
 	f.calls = append(f.calls, "destroy "+v.Name)
-	return nil
+	return f.destroyErr
 }
 func (f *tuiFakeProvider) Pause(v cloud.Vm, hot bool) error {
 	f.calls = append(f.calls, "pause "+v.Name)
@@ -153,11 +154,43 @@ func TestTUIRowsOrderAndFilter(t *testing.T) {
 		}
 	}
 	m.filter.SetValue("")
-	for _, key := range []string{"N", "A", "C", "0", "1", "2"} {
+	for _, key := range []string{"N", "A", "C", "0"} {
 		m, _ = press(t, m, key)
 		if got, want := keys(m.rows()), "booting db web powered-off old-paused"; got != want {
 			t.Errorf("after %s: rows = %q, want the fixed order %q", key, got, want)
 		}
+	}
+}
+
+// 1-3 list only the VMs in one state, so the paused ones or the dead ones
+// are found without reading the table. The AI sessions are looked
+// through too: a paused one still costs, and mustn't look like it isn't.
+func TestTUIVMsStateFilter(t *testing.T) {
+	withCloudProvider(t, "hetzner")
+	f := tuiFixture()
+	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
+	m := listed(t, f, 140, 40)
+	all := keys(m.rows())
+	for key, want := range map[string]string{
+		"1": "g:AI SESSIONS db g:OTHER VMS booting web",
+		"2": "g:OTHER VMS powered-off old-paused",
+		"3": "",
+	} {
+		one, _ := press(t, m, key)
+		if got := keys(one.rows()); got != want {
+			t.Errorf("%s: rows = %q, want %q", key, got, want)
+		}
+		for _, back := range []string{key, "0", "esc"} {
+			two, _ := press(t, one, back)
+			if got := keys(two.rows()); got != all || two.top().view != vmsView {
+				t.Errorf("%s then %s: rows = %q, want %q", key, back, got, all)
+			}
+		}
+	}
+
+	m, _ = press(t, m, "3")
+	if v := m.View(); !strings.Contains(v, "VMs<dead>[0]") || !strings.Contains(v, "No dead VMs. 0 shows them all.") {
+		t.Errorf("view:\n%s", v)
 	}
 }
 
@@ -190,6 +223,8 @@ func press(t *testing.T, m tuiModel, key string) (tuiModel, tea.Cmd) {
 		msg = tea.KeyMsg{Type: tea.KeyEsc}
 	case "ctrl+d":
 		msg = tea.KeyMsg{Type: tea.KeyCtrlD}
+	case "ctrl+a":
+		msg = tea.KeyMsg{Type: tea.KeyCtrlA}
 	case "ctrl+r":
 		msg = tea.KeyMsg{Type: tea.KeyCtrlR}
 	case "tab":
@@ -691,7 +726,7 @@ func TestTUICommandComplete(t *testing.T) {
 	if m.flashErr || !strings.Contains(m.flash, "[board]") || !strings.Contains(m.flash, "settings") {
 		t.Errorf(":<tab> flash=%q, want the candidates, board marked", m.flash)
 	}
-	for _, want := range []string{"help ", "provider ", "q "} {
+	for _, want := range []string{"capacity ", "help ", "provider ", "q "} {
 		m, _ = press(t, m, "tab")
 		if got := m.command.Value(); got != want {
 			t.Errorf("tab again = %q, want %q", got, want)
@@ -933,10 +968,11 @@ func TestTUIRepos(t *testing.T) {
 	if m.loading["repos"] || fetched != 1 {
 		t.Errorf("the tick asked GitHub: loading=%v fetches=%d", m.loading, fetched)
 	}
-	// It opens with the filter ready: typing narrows the list.
-	if !m.filtering {
-		t.Fatal("the pick didn't open with its filter ready")
+	// It opens as a list, not in the filter: / narrows it.
+	if m.filtering {
+		t.Fatal("the pick opened in the filter")
 	}
+	m, _ = press(t, m, "/")
 	m = typeIn(t, m, "acme")
 	if got, want := keys(m.rows()), "acme/web acme/old"; got != want {
 		t.Errorf("filtered = %q, want %q", got, want)
@@ -1707,7 +1743,6 @@ func TestTUIVMsAgentSessionsApart(t *testing.T) {
 	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
 	f.vms[2].Labels = map[string]string{"team": "infra"}                 // booting: labelled, not by an agent
 	m := listed(t, f, 140, 40)
-	m, _ = press(t, m, "x") // shows the sessions
 
 	if got, want := keys(m.rows()), "g:AI SESSIONS db web old-paused g:OTHER VMS booting powered-off"; got != want {
 		t.Fatalf("rows = %q, want %q", got, want)
@@ -1741,7 +1776,6 @@ func TestTUIVMsHeadingBackInView(t *testing.T) {
 	f := tuiFixture()
 	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo}
 	m := listed(t, f, 140, 40)
-	m, _ = press(t, m, "x")                                                                  // shows the sessions
 	short := func() string { _, lines := m.table(130, 4); return strings.Join(lines, "\n") } // 3 rows
 	for range 4 {
 		m, _ = press(t, m, "j")
@@ -1758,50 +1792,26 @@ func TestTUIVMsHeadingBackInView(t *testing.T) {
 	}
 }
 
-// The AI sessions are out of the way until asked for, but never without
-// saying they're there: their VMs run, and may cost, all the same. A VM
-// out of sight can't be under the cursor or in the selection.
-func TestTUIVMsAgentSessionsHidden(t *testing.T) {
+// The AI sessions are listed from the start, under their heading, with
+// the first of them under the cursor like any VM: their boxes run, and
+// may cost, all the same. 1-3 are the only way to narrow the list.
+func TestTUIVMsAgentSessionsListed(t *testing.T) {
 	withCloudProvider(t, "hetzner")
 	f := tuiFixture()
 	f.vms[1].Labels = map[string]string{boxrun.LabelRun: boxrun.RunRepo} // db
 	m := listed(t, f, 140, 40)
-	hidden := "g:AI SESSIONS g:OTHER VMS booting web powered-off old-paused"
-	if got := keys(m.rows()); got != hidden {
-		t.Fatalf("rows = %q, want %q", got, hidden)
+	all := "g:AI SESSIONS db g:OTHER VMS booting web powered-off old-paused"
+	if got := keys(m.rows()); got != all {
+		t.Fatalf("rows = %q, want %q", got, all)
 	}
-	if v := m.View(); !strings.Contains(v, "AI SESSIONS (1) hidden, x shows them") || m.currentRow().key != "booting" {
+	if v := m.View(); !strings.Contains(v, "AI SESSIONS (1)") || strings.Contains(v, "hidden") || m.currentRow().key != "db" {
 		t.Errorf("cursor on %s:\n%s", m.currentRow().key, v)
 	}
 
-	// The filter looks through them too.
-	m.filter.SetValue("db")
-	if got := keys(m.rows()); got != "g:AI SESSIONS db" {
-		t.Errorf("/db: rows = %q", got)
-	}
-	m.filter.SetValue("")
-
-	// Hiding them unselects them, and only them.
+	// x is no key here any more: it changes nothing.
 	m, _ = press(t, m, "x")
-	m, _ = press(t, m, "g")
-	m, _ = press(t, m, " ") // db
-	m, _ = press(t, m, " ") // booting
-	if !m.marked["db"] || !m.marked["booting"] {
-		t.Fatalf("marked=%v", m.marked)
-	}
-	m, _ = press(t, m, "x")
-	if got := keys(m.rows()); got != hidden || m.marked["db"] || !m.marked["booting"] {
-		t.Errorf("hidden again: rows=%q marked=%v", got, m.marked)
-	}
-
-	// With nothing but sessions there's no VM for a key to act on.
-	f.vms, f.paused = f.vms[1:2], nil
-	m = listed(t, f, 140, 40)
-	for _, k := range []string{"enter", " ", "d", "ctrl+d", "p"} {
-		m, _ = press(t, m, k)
-		if len(m.marked) != 0 || len(m.pages) != len(listed(t, f, 140, 40).pages) || m.dialog != nil {
-			t.Errorf("%q acted with every VM hidden: marked=%v dialog=%v", k, m.marked, m.dialog)
-		}
+	if got := keys(m.rows()); got != all || m.currentRow().key != "db" {
+		t.Errorf("x: rows=%q cursor=%s", got, m.currentRow().key)
 	}
 }
 

@@ -47,7 +47,9 @@ Hetzner data, so the keys, columns and colours are what the command draws.
 newest first; repos newest push first -- and no key reorders it. `esc` goes
 back a page; `q` or `ctrl-c` quits.
 
-`?` lists every key for the view you're in:
+`?` is the help: what the screens are, how to move, the keys of the view
+you're in with what each does, and on the Board a legend of its marks and
+the way of a task, from added to done, in boxes:
 
 ![The help page](/img/tui/help.png)
 
@@ -60,6 +62,7 @@ exception is `s`: the Board has no shell, so there it starts a task.
 |---|---|---|---|
 | `enter` | open | the task's agent: attach, or start one on a new box | shell, as `s` |
 | `n` | new | a task, on a repository you pick from a list | a VM (the create form) |
+| `e` | edit | the task's text, while it is still `todo` | |
 | `a` | agent | | on the VM |
 | `s` | shell; on the Board, start | start the task's agent, without going to it | `onctl ssh` |
 | `p` | pause / resume | | pause a running VM (asks), resume a paused one |
@@ -67,8 +70,9 @@ exception is `s`: the Board has no shell, so there it starts a task.
 | `l` | log | the task's conversation, as kept on this machine | |
 | `y` | JSON | | raw |
 | `ctrl-r` | restart | the task from the beginning, on a new box: a form asks for its agent, LLM, model, size and image (its box stays) | from its own disk, `fc` only: a dead VM at once, any other after asking |
-| `ctrl-d` | delete | take the task off the Board (asks; its box stays, unless the task was done) | destroy (asks): the selected ones, else the cursor's |
-| `space` | select | | for `ctrl-d`; again unselects, `esc` unselects all |
+| `ctrl-d` | delete | take the task off the Board and delete its box, with what on it isn't pushed (asks): the selected ones, else the cursor's | destroy (asks): the selected ones, else the cursor's |
+| `space` | select | a task, for `ctrl-d`; again unselects, `esc` unselects all | a VM, for `ctrl-d`; again unselects, `esc` unselects all |
+| `ctrl-a` | select all | the tasks listed (after the state and `/` filters); again unselects them | |
 | `v` | cards | a card per task, or the rows again | |
 | `0`-`4` | state | only the tasks in one state | |
 
@@ -84,15 +88,16 @@ Settings can have an `fc` host restart its dead VMs whenever it boots.
 
 ![Filtering the VMs view](/img/tui/filter.png)
 
+On `:vms` the number keys filter by state: `1` lists only the running VMs,
+`2` the paused ones, `3` the dead ones. `0`, the same number again or `esc`
+lists them all. The title says which state is showing.
+
 ## AI sessions and other VMs
 
 `:vms` lists the VMs `onctl agent` ran on under **AI SESSIONS**, and the rest,
 like those you made with `onctl create`, under **OTHER VMS**. A VM of your own
 moves to AI SESSIONS once you run an agent on it (`a`). With no AI sessions
 the list has no headings.
-
-The sessions are hidden at first: their heading says how many there are, and
-`x` shows them, or hides them again. `/` finds them either way.
 
 On `boxes` the box's labels say which it is. On other providers it's the
 record `onctl agent` keeps on the machine it ran on (`~/.onctl/agents.json`),
@@ -112,6 +117,7 @@ With the cursor on a VM:
 | `ctrl-r` | restart it from its own disk (`onctl restart`, `fc` only): a dead VM at once, any other after asking |
 | `ctrl-d` | destroy it (`onctl destroy`), after asking |
 | `x` | show or hide the AI sessions |
+| `1` `2` `3` | list only the running, paused or dead VMs; `0` lists all |
 | `space` | select it and move to the next row; `space` again unselects it |
 
 With VMs selected (a `*` before the name, and the count in the title), `ctrl-d`
@@ -130,17 +136,29 @@ Destroy asks first:
 `:` opens a command prompt, with `tab` completion: `:se` becomes
 `:settings`; when several commands start with what you typed, `tab` again
 goes to the next, and round (`shift-tab` back); the candidates show at the
-bottom right. `:board`, `:vms` and `:settings` switch view; words after one filter it (`:vms web`).
+bottom right. `:board`, `:vms`, `:capacity` and `:settings` switch view; words after one filter it (`:vms web`).
 `:provider` opens the list of providers to switch to; `:provider hetzner`
-switches without it. `:help` and `:q` are the rest.
+switches without it. `:update` installs the latest onctl release, as `onctl
+update` does, after asking; when one is newer than the onctl you run, the
+header's `Rev` line says so from the start (the same once-a-day check as
+the command line's notice, which `ONCTL_NO_UPDATE_NOTIFIER=1` turns off).
+The tui keeps running the old onctl until you start it again. `:help` and
+`:q` are the rest.
 
 The provider's images and sizes, the ones `--image` and `--type` take, are
 `onctl images` and `onctl sizes`; the create form (`n`) offers them too.
 
+- `:capacity` is how many agents this machine runs at once: how many boxes
+  in all and how many more right now, by box size, with the machine's CPU,
+  memory, swap and disk and the boxes running on it. `onctl capacity` prints
+  the same. It counts by the rule a new agent's box waits on: the boxes are
+  given no more memory than the machine has, and 20 GiB of disk is free.
+  vCPUs are shared, so they don't limit it. Only the selected provider's
+  boxes are counted.
 - `:board` is the tasks in `~/.onctl/board.json`, one row each, in the
   file's order, and nothing else (`onctl board` is the same file on the
   command line). A task is a repository and what to do there; STATE is the
-  task's, from the file: `todo` (no box yet), `doing` (a box is on it) or
+  task's, from the file: `todo` (no box yet), `active` (a box is on it) or
   `done`. A task gets done in one of three ways: its agent said so and
   ended its turn (it runs `~/.boxctl/bin/onctl-task-done` on the box when
   its harness tells it to: `pr-merge` once the pull request is merged,
@@ -148,7 +166,7 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   GitHub is merged and its agent has stopped, which the Board looks up once
   a minute while it is open; or you said so: `onctl board done`. AGENT is
   what the box of a task
-  that is doing says: `working`, `asking you` (a question, in the middle
+  that is active says: `working`, `asking you` (a question, in the middle
   of its work), `your turn` (its turn ended: read what it did, then
   answer it or mark the task done), `paused`, `stopped`, `not started`, `saved`, `box gone` or `unreachable`
   (the box is there but can't be asked). A task on its way to a box says
@@ -159,20 +177,30 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   Each time a Claude Code agent's turn ends, and before `onctl` destroys a
   task's box, the Board copies the conversation from the box to this
   machine, under `~/.onctl/conversations/<box>/`. A task whose box is gone
-  then reads `saved`, and `enter` (or `r`) makes a new box, puts the
+  then reads `saved`, and `enter` (or `s`) makes a new box, puts the
   conversation back and the agent carries on with it, in place of the
   task said again from the start (`onctl agent --conversation` is what it
-  runs). Only the conversation is kept: code the agent had not pushed
-  went with the box. It is copied while the tui is open; a box that goes
-  between two turns loses the turn it was in. `box gone` is a task with
+  runs). The agent's work goes with it: what in the task's clone wasn't
+  pushed -- its branch, the commits on it that aren't on origin, and its
+  uncommitted changes -- is kept beside the conversation, under
+  `~/.onctl/work/<box>/`, as a git bundle, and put back on the new box's
+  clone (`onctl agent --work`), so the agent finds the tree it left.
+  Stashes, and anything on the box outside the clone (packages it
+  installed, files elsewhere), aren't kept: the box's disk is on its
+  host. Both are copied while the tui is open; a box that goes between
+  two turns loses the turn it was in. `box gone` is a task with
   nothing kept: `enter` starts it over. OpenCode's sessions aren't kept
   yet.
 
-  `enter` takes you to the task's agent. When its box is there, it
-  attaches; a paused box is resumed first, and an agent that has stopped is
-  started again on the same conversation. Only when the box is gone it starts a new one with the task as the agent's
-  first message, writes the box into the file, and attaches. Detach
-  (`ctrl-q` in herdr) and the agent keeps working; `enter` again comes
+  `enter` takes you to the task's agent. When its agent is running, it
+  attaches. Otherwise it starts it, as `s` does, and you stay on the
+  Board: a paused box is resumed, an agent that has stopped is started
+  again on the same conversation, and only when the box is gone a new one
+  is made, with the task as the agent's first message, and written into
+  the file. The row says `starting` meanwhile, and `enter` again goes to
+  the agent once it is there. Nothing you start takes the screen while a
+  box is slow to answer. Detach
+  (`ctrl-q`, in herdr and in tmux) and the agent keeps working; `enter` again comes
   back. A start that ends with no box puts the task back to `todo`, with
   why. `o` opens the pull request the agent opened:
   its box reports it, and the Board writes it into the task, so it stays
@@ -180,7 +208,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   session has a title of its own (Claude Code gives it one, and changes it
   as the conversation moves on; `/rename` sets it); the Board then shows
   that, and writes it into the task as `title`. `ctrl-r` starts a task again
-  from the beginning, on a new box with the task as the first message. A
+  from the beginning, on a new box with the task as the first message. Its
+  conversation isn't carried over: to carry on with it, use `s` (or
+  `enter`) instead. A
   form asks what it runs on -- Agent, LLM (your server's URL; empty for
   Anthropic), Model, and the new box's Size and Image -- each filled in
   with what Settings has; `tab` moves, `←`/`→` walk the agent, and the
@@ -188,15 +218,28 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   The agent, LLM and model are written into the task and stay its own
   when it is continued, whatever Settings say by then: this is how one
   task is given to another agent or model. Its pull request and title go
-  from the task; the box it was on stays, for `:vms`. `ctrl-d` takes a task off the Board (asking first);
-  its box stays, for `:vms`. Nothing else starts on its own, and nothing
+  from the task; the box it was on stays, for `:vms`. `ctrl-d` takes a task off the Board and deletes its box (asking first,
+  saying what on it isn't pushed is lost). `space` selects a task (a `*` before its id, and the count in the title),
+  `ctrl-a` selects every task listed -- after the state and `/` filters, so `2`, `ctrl-a`, `ctrl-d` clears the
+  active ones -- and `ctrl-d` then deletes the selected tasks, asking once with their ids and the boxes that go;
+  one whose box can't be deleted stays selected. `esc` unselects them all. Nothing else starts on its own, and nothing
   is asked of GitHub but the pull request.
 
-  A done task's box isn't kept: 30 minutes after the task got done
-  (`done` in the file is when) the Board deletes it, while the tui is
-  open, its conversation copied here first. Until then the task's AGENT
-  says how long the box has left (`box goes in 12m`). A box whose agent
-  is still at work waits. A task done before onctl kept the time counts
+  `s` on a done task that still has its box takes it up again: the task
+  is `active`, the box stays, and the conversation goes on (a paused or
+  stopped agent is started). A pull request merged before then, or the
+  agent's earlier word that it was done, doesn't mark it done again.
+  `enter` only looks: the task stays done and its box still goes.
+
+  So, to take a task further: `s` (or `enter`) keeps the conversation,
+  `ctrl-r` starts over without it.
+
+  A done task's box isn't kept. One with nothing to lose -- all of its
+  work committed and pushed, no terminal open on it -- is deleted at
+  once. Any other goes 30 minutes after the task got done (`done` in the
+  file is when), and until then the task's AGENT says how long the box
+  has left (`rm in 12m`). The conversation is copied here first either
+  way. A box whose agent is still at work waits. A task done before onctl kept the time counts
   from when the Board first sees it. `enter` on the task afterwards makes
   a new box that carries on with the conversation.
 
@@ -231,6 +274,11 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   other, and `enter` on it starts the agent on a new box, waiting for you.
   There is no `:repos` view: the list is only this pick.
 
+  `e` changes the text of a task that is still `todo`, in the same prompt
+  with the text in it. A task that has started keeps its text: its agent
+  was given it already (`ctrl-r` starts the task again from the beginning);
+  so does a done one.
+
   `v` shows the tasks as cards instead of rows, and `v` again brings the
   rows back. A card has room for what a row cuts off: the whole title, the
   task's text under it, the repo and its pull request, and the box with the
@@ -240,10 +288,13 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   run of `onctl`: it opens on rows again.
 
   The Board is made to be seen before it is read. Each state has a mark
-  and a colour: `○ todo`, `◐ doing` (blue), `✔ done` (green, the rest of
+  and a colour: `○ todo`, `◐ active` (blue), `✔ done` (green, the rest of
   the task greyed). So has the agent: `●` at work (green), `▲` waiting for
   you, whether it asks or its turn ended (yellow), `‖` paused or stopped,
-  `✘` gone or not started (red), `!` out of reach. A pull request is blue.
+  `✘` gone or not started (red), `!` out of reach. A pull request is marked for what
+  became of it: `○` open (green), `✔` merged (purple), `✘` closed without
+  being merged (red). It is blue with no mark while GitHub hasn't been
+  asked, as for one on Azure DevOps.
   The title tallies all the tasks by the same marks -- `Board[5] ○ 1 ◐ 3
   ✔ 1 ▲ 1` -- whatever a filter hides, and on the cards the border is the
   agent's colour, so the ones that wait for you stand out.
@@ -256,14 +307,15 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   this machine, its box is deleted, and a new box is made under the new
   harness, where the agent carries on with the conversation: it is told
   it was moved, and goes on with the task without waiting for you. Before
-  anything is deleted the Board says what on the box isn't pushed -- that
-  goes with the box -- and asks. A task whose conversation can't be kept
+  anything is deleted the Board says what on the box isn't pushed, and
+  whether it is kept here to be put back on the new box -- it is, unless
+  it couldn't be copied -- and asks. A task whose conversation can't be kept
   (OpenCode's, or a box that can't be reached and was never copied from)
   isn't moved. The new box is made from the default image and size.
 
   The number keys list only some of the tasks: `1` those that are `todo`,
-  `2` `doing`, `3` `done`, and `4` those whose agent waits for you (`asking
-  you` or `your turn`). The table's title says which (`Board<doing>`). The
+  `2` `active`, `3` `done`, and `4` those whose agent waits for you (`asking
+  you` or `your turn`). The table's title says which (`Board<active>`). The
   same key again, `0` or `esc` lists them all; `/` narrows what is listed.
   It works in both layouts, and is for this run of `onctl`.
 
@@ -273,8 +325,9 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   The first time, with no `board.json` yet, the open tasks of the older
   backlog files (`~/.onctl/backlog.json` and each project's) are copied in.
 - Settings (`,`, or `:settings`) shows where boxes are made and what runs on them: the
-  provider, the agent (Claude Code or OpenCode), your own LLM server and
-  model, whether the API key (`ONCTL_LLM_API_KEY`) is set, the network
+  provider, the agent (Claude Code or OpenCode), its LLM (Anthropic, or
+  your own LLM server, whose URL and model stay in the file while Anthropic
+  is picked), whether the API key (`ONCTL_LLM_API_KEY`) is set, the network
   (direct, or `proxy` through the host's sandbox-proxy), the agent's binary
   and the rules (harness). Each row says where its value comes from: a
   flag beats an environment variable, which beats the `agent:` section of the

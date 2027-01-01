@@ -17,8 +17,9 @@ import (
 // carries on with the conversation (conversation.go) -- the way a task
 // whose box is gone is opened, so there is one way a conversation goes
 // from box to box, and nothing of the old harness is left behind. What
-// the agent hadn't pushed goes with the box, so that is looked for and
-// said before anything is deleted.
+// the agent hadn't pushed is kept here with the conversation and put
+// back on the new box (conversation.go); what is only on the box is
+// looked for and said before anything is deleted, kept or not.
 
 type (
 	// tuiHarnessCheckMsg is what was found on a task's box before it is
@@ -38,8 +39,9 @@ type (
 	}
 )
 
-// checkTaskBox copies the conversation on box to this machine and says
-// what in repo's clone there is only on the box. A variable for tests.
+// checkTaskBox copies the conversation on box, and its work, to this
+// machine and says what in repo's clone there is only on the box. A
+// variable for tests.
 var checkTaskBox = func(box, repo string) (unpushed string, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), conversationSaveTimeout)
 	defer cancel()
@@ -118,7 +120,11 @@ func (m tuiModel) askMoveTask(msg tuiHarnessCheckMsg) (tea.Model, tea.Cmd) {
 	case msg.err != nil:
 		body = append(body, "", "What on it isn't pushed couldn't be looked for: it is lost with the box.")
 	case msg.unpushed != "":
-		body = append(body, "", "Not pushed, and lost with the box:")
+		if boxrun.HasWork(workDir(msg.box)) {
+			body = append(body, "", "Not pushed; kept here, and put back on the new box:")
+		} else {
+			body = append(body, "", "Not pushed, and lost with the box:")
+		}
 		for _, l := range strings.Split(msg.unpushed, "\n") {
 			body = append(body, "  "+l)
 		}
@@ -159,15 +165,20 @@ func (m tuiModel) movedTask(msg tuiHarnessMovedMsg) (tea.Model, tea.Cmd) {
 		m.saved = map[string]string{}
 	}
 	m.saved[msg.box] = savedConversation(msg.box)
-	return m.startNewTaskTold(*t, "", movedTaskPrompt(t.Harness))
+	return m.startNewTaskTold(*t, "", movedTaskPrompt(t.Harness, boxrun.HasWork(workDir(msg.box))))
 }
 
 // movedTaskPrompt is what the agent of a task moved under harness rules
-// is told on its new box. Without it the agent, cut off in the middle of
-// a turn, waits there to be spoken to, and the task stops.
-func movedTaskPrompt(rules string) string {
+// is told on its new box: with workKept, that its branch and changes
+// came along. Without it the agent, cut off in the middle of a turn,
+// waits there to be spoken to, and the task stops.
+func movedTaskPrompt(rules string, workKept bool) string {
+	work := "and so is what wasn't pushed. "
+	if workKept {
+		work = "but your branch, with its unpushed commits and uncommitted changes, was put back on this box's clone. "
+	}
 	return "This task was moved to a new box, to work under another harness (" + harnessWord(rules) + "). " +
 		"Your rules may have changed with it: go by the ones you have now. " +
-		"The box you were on is deleted, so the commands that were running in the background there are gone, and so is what wasn't pushed. " +
+		"The box you were on is deleted, so the commands that were running in the background there are gone, " + work +
 		"Look at where things stand, then carry on with the task from where you were."
 }

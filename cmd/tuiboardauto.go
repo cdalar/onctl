@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/cdalar/onctl/pkg/board"
@@ -49,7 +50,9 @@ func (m *tuiModel) waitsForRoom(t *board.Task) bool {
 // startQueued starts the queued tasks this host has room for, in the
 // Board's order. It runs on a fresh listing of the VMs.
 func (m *tuiModel) startQueued() tea.Cmd {
-	if len(m.autoStart) == 0 || !autoStarts() || len(m.hostProblems) > 0 {
+	// An open question waits too: ctrl-d's says what it deletes, and a box
+	// made under it would be left behind.
+	if len(m.autoStart) == 0 || !autoStarts() || len(m.hostProblems) > 0 || m.dialog != nil {
 		return nil
 	}
 	size := boxSize("", false)
@@ -75,8 +78,10 @@ func (m *tuiModel) startQueued() tea.Cmd {
 			delete(m.autoStart, t.ID)
 			continue
 		}
-		// One whose image or harness is being picked waits for the pick.
-		if v := m.top().view; (v == imagePickView && m.imageFor == t.ID) || (v == harnessPickView && m.harnessFor == t.ID) {
+		// One whose text is being edited, or whose image or harness is being
+		// picked, waits for that.
+		editing := m.tasking && m.taskFor == taskForEdit && m.taskRepo == strconv.Itoa(t.ID)
+		if v := m.top().view; editing || (v == imagePickView && m.imageFor == t.ID) || (v == harnessPickView && m.harnessFor == t.ID) {
 			continue
 		}
 		if why := hostRoom(running, size); why != "" {

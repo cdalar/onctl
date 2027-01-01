@@ -43,7 +43,11 @@ func (m *tuiModel) describeTask(t *board.Task) []string {
 		box = "no box yet"
 	}
 	lines = append(lines, kv("Box", box))
-	lines = append(lines, kv("PR", orDash(t.PR)))
+	pr := orDash(t.PR)
+	if t.PR != "" && t.PRState != "" {
+		pr += " (" + string(t.PRState) + ")"
+	}
+	lines = append(lines, kv("PR", pr))
 	lines = append(lines, kv("Harness", orDash(taskHarness(t, unaskedHarness()))))
 	// The task's own, picked when it was started again (ctrl-r).
 	for _, own := range [][2]string{{"Coder", t.Agent}, {"LLM", t.LLM}, {"Model", t.Model}} {

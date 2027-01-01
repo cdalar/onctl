@@ -117,6 +117,10 @@ type Options struct {
 	// left a box's: a conversation saved from a box that is gone. Empty
 	// is this machine's own ~/.claude/projects.
 	HandoffFrom string
+	// Work is a directory of work saved from a box that is gone
+	// (SaveWork): put back on a project cloned for this run, so the agent
+	// finds the branch and the uncommitted changes it had there.
+	Work string
 	// Prompt is a new session's first message; Args are the agent's own.
 	Prompt string
 	Args   []string
@@ -395,7 +399,19 @@ func (s *Session) Prepare(ctx context.Context) error {
 		wg.Add(1)
 		go func() { defer wg.Done(); f() }()
 	}
+	cloned := s.NeedsCopy
 	err := s.putProject(ctx)
+	if err == nil && cloned && s.o.Work != "" {
+		// After the clone, so the work lands on it; a warning, not an
+		// error, as with the conversation: the agent goes on without it.
+		dirs := s.RepoDirs
+		if len(dirs) == 0 {
+			dirs = []string{s.Dir}
+		}
+		if werr := s.restoreWork(ctx, dirs); werr != nil {
+			say(s.o.Progress, "warning: couldn't put the last box's work back on %s, so the agent starts from the clone: %v", s.Name, werr)
+		}
+	}
 	if err == nil && s.Workspace.Name != "" {
 		if werr := s.Box.Run(ctx, WorktreeScript(s.Dir, s.Workspace.Name), nil); werr != nil {
 			err = fmt.Errorf("making the %s worktree on %s: %w", s.Workspace.Name, s.Name, werr)
@@ -699,7 +715,7 @@ func (s *Session) Start(ctx context.Context) error {
 	}
 	err := s.start(ctx, running, args)
 	if err == nil && s.ephemeral && !s.o.Detach {
-		// Detaching (Ctrl-q in herdr, Ctrl-b d in tmux) returns here
+		// Detaching (Ctrl-q, in herdr and in tmux) returns here
 		// with the agent still running -- maybe mid-task -- so the box
 		// isn't this run's to end: kept, work and all.
 		sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -932,15 +948,35 @@ func UnpushedScript(dirs []string) string {
 	}
 	return `for d in ` + strings.Join(quoted, " ") + `; do
   [ -d "$d/.git" ] || continue
-  ( cd "$d" || exit
+` + unpushedIn + `
+done`
+}
+
+// unpushedIn is UnpushedScript's lines for the clone in $d.
+const unpushedIn = `  ( cd "$d" || exit
     [ -z "$(git status --porcelain)" ] || echo "$d: uncommitted changes"
     [ -z "$(git stash list)" ] || echo "$d: stashed changes"
     git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
       n=$(git rev-list --count "refs/heads/$b" --not --remotes=origin)
       [ "$n" = 0 ] || echo "$d: $n commit(s) on $b not pushed"
-    done )
-done`
-}
+    done )`
+
+// unpushedCountScript prints how many things in the project at $d -- a
+// clone, or a directory of clones -- are only on the box, as
+// UnpushedScript counts them. A project with no clone, or one git can't
+// read, counts as one: what it holds is nowhere else.
+const unpushedCountScript = `( p=$d; found=
+for d in "$p" "$p"/*/; do
+  [ -d "$d/.git" ] || continue
+  found=1
+  git -C "$d" rev-parse HEAD >/dev/null 2>&1 || { echo "$d: unreadable"; continue; }
+` + unpushedIn + `
+done
+[ -n "$found" ] || echo "$p: not a clone" ) 2>/dev/null | wc -l | tr -d ' '`
+
+// unpushedLine is StatusScript's line of it. The space after $( matters:
+// "$((" starts arithmetic.
+const unpushedLine = `echo "unpushed=$( ` + unpushedCountScript + ` )"`
 
 // discard deletes this run's box.
 func (s *Session) discard() {

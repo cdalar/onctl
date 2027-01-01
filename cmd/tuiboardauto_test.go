@@ -68,8 +68,8 @@ func TestTUIBoardStartsAddedTasksWhenThereIsRoom(t *testing.T) {
 	why = ""
 	m = vmsListed(m)
 	tasks := loadTasks(t, path)
-	assert.Equal(t, board.Doing, tasks[0].State)
-	assert.Equal(t, board.Doing, tasks[1].State)
+	assert.Equal(t, board.Active, tasks[0].State)
+	assert.Equal(t, board.Active, tasks[1].State)
 	require.Len(t, beside, listed+1, "the first one's box, not listed yet, takes its memory")
 	assert.Equal(t, tasks[0].Box, beside[listed].Name)
 	assert.Empty(t, m.autoStart, "started once: a start that fails isn't tried again")
@@ -117,4 +117,24 @@ func TestTUIBoardAddQueuesTheStart(t *testing.T) {
 	next, cmd := m.addTask("o/r", "fix it")
 	m = deliver(t, next.(tuiModel), cmd)
 	assert.Contains(t, m.autoStart, 1)
+}
+
+// A task isn't started under a question or while its text is being typed:
+// ctrl-d's would leave the box behind, and the agent would get the old text.
+func TestTUIBoardAutoStartWaitsForYou(t *testing.T) {
+	for _, key := range []string{"ctrl+d", "e"} {
+		t.Run(key, func(t *testing.T) {
+			why := ""
+			withRoom(t, &why, nil)
+			m, path := queueBoard(t, "fc", &board.Task{ID: 1, Repo: "o/r", Task: "added", State: board.Todo})
+			m.top().selected = "1"
+			m, _ = press(t, m, key)
+			m = vmsListed(m)
+			assert.Equal(t, board.Todo, loadTasks(t, path)[0].State)
+
+			m, _ = press(t, m, "esc")
+			vmsListed(m)
+			assert.Equal(t, board.Active, loadTasks(t, path)[0].State)
+		})
+	}
 }

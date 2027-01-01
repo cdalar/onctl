@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cdalar/onctl/pkg/board"
+	boxrun "github.com/cdalar/onctl/pkg/run"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -19,8 +20,16 @@ import (
 // still shows the conversation, and enter on the task makes a new box
 // that carries on with it.
 
-// doneBoxKeep is how long a done task's box is kept.
+// doneBoxKeep is how long a done task's box is kept when something on
+// it is only there. One with nothing to lose goes at once (nothingToLose).
 const doneBoxKeep = 30 * time.Minute
+
+// nothingToLose reports whether the box r is of can be deleted without
+// waiting: all of its project's work is committed and pushed, and nobody
+// has a terminal open on it. False for a box that didn't answer.
+func nothingToLose(r *boxrun.Run) bool {
+	return r != nil && r.Err == "" && r.Pushed && !r.Attached
+}
 
 // doneBoxWord is the AGENT cell of a done task whose box is still there:
 // how long the box has left, counted from since (zero: from now).
@@ -32,11 +41,12 @@ func doneBoxWord(since, now time.Time) string {
 	if left <= 0 {
 		return "box going"
 	}
-	return fmt.Sprintf("box goes in %dm", int((left+time.Minute-1)/time.Minute))
+	return fmt.Sprintf("rm in %dm", int((left+time.Minute-1)/time.Minute))
 }
 
-// deleteDoneBoxes deletes the box of each task that has been done for
-// doneBoxKeep. One whose agent is at work waits: its turn would be cut
+// deleteDoneBoxes deletes the box of each done task: at once when it has
+// nothingToLose, else when the task has been done for doneBoxKeep. One
+// whose agent is at work waits: its turn would be cut
 // off and lost. A task done before the time was kept (an older onctl, or
 // the file edited by hand) is done from now, which is written into it.
 // A box whose deletion failed is left alone until the tui is started
@@ -73,18 +83,23 @@ func (m *tuiModel) deleteDoneBoxes() tea.Cmd {
 			})
 			continue
 		}
-		if now.Sub(t.Done) < doneBoxKeep {
+		r := findRun(m.runs, t.Box)
+		if r != nil && r.Status == "working" {
 			continue
 		}
-		if r := findRun(m.runs, t.Box); r != nil && r.Status == "working" {
-			continue
+		why := fmt.Sprintf("has been done for %d minutes", int(doneBoxKeep.Minutes()))
+		if now.Sub(t.Done) < doneBoxKeep {
+			if !nothingToLose(r) {
+				continue
+			}
+			why = "is done and all its work is pushed"
 		}
 		m.doneDeleted[t.Box] = true
 		m.pending[t.Box] = "destroy"
 		id, box, c := t.ID, t.Box, m.c
 		cmds = append(cmds, func() tea.Msg {
 			return tuiActionMsg{name: box, verb: "destroy", relist: "board", err: c.Destroy(box),
-				result: fmt.Sprintf("deleted %s: #%d has been done for %d minutes; its conversation is kept here (l shows it)", box, id, int(doneBoxKeep.Minutes()))}
+				result: fmt.Sprintf("deleted %s: #%d %s; its conversation is kept here (l shows it)", box, id, why)}
 		})
 	}
 	if len(cmds) == 0 {

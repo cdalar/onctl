@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/cdalar/onctl/pkg/boxesapi"
 	"github.com/cdalar/onctl/pkg/cloud"
 	boxrun "github.com/cdalar/onctl/pkg/run"
+	"github.com/cdalar/onctl/pkg/run/vm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -39,7 +41,7 @@ func TestVMClaudeImage(t *testing.T) {
 // image ("" or one asked for) has no Go counterpart and is kept.
 func TestGoImage(t *testing.T) {
 	assert.Equal(t, "claude-agent-go", goImage(claudeDefaultImage))
-	assert.Equal(t, "ghcr.io/boxctl-io/claude-agent-go:latest", goImage(acClaudeImage))
+	assert.Equal(t, "ghcr.io/cdalar/claude-agent-go:latest", goImage(acClaudeImage))
 	assert.Equal(t, "", goImage(""))
 	assert.Equal(t, "ubuntu-24.04", goImage("ubuntu-24.04"))
 }
@@ -276,4 +278,30 @@ func TestTUISettingsImagePick(t *testing.T) {
 	m, _ = press(t, m, "enter")
 	assert.True(t, m.tasking)
 	assert.Equal(t, settingsView, m.top().view)
+}
+
+// A box the tui opens in the background (its Board and runs poll them)
+// says nothing on the terminal: "Waiting for ssh on ..." would be drawn
+// across the screen. Off the tui, the same lines are the user's to see.
+func TestClaudeBoxesSayNothingUnderTheTUI(t *testing.T) {
+	said := func() (progress, stderr io.Writer) {
+		boxes, err := claudeBoxes()
+		require.NoError(t, err)
+		v, ok := boxes.(*vm.Boxes)
+		require.True(t, ok)
+		return v.Progress, v.Stderr
+	}
+	saved := cloudProvider
+	cloudProvider = "hetzner"
+	t.Cleanup(func() { cloudProvider = saved })
+
+	progress, stderr := said()
+	assert.NotNil(t, progress)
+	assert.NotNil(t, stderr)
+
+	tuiOnScreen.Store(true)
+	t.Cleanup(func() { tuiOnScreen.Store(false) })
+	progress, stderr = said()
+	assert.Nil(t, progress)
+	assert.Nil(t, stderr)
 }
