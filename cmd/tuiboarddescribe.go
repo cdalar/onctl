@@ -64,6 +64,9 @@ func (m *tuiModel) describeTask(t *board.Task) []string {
 	case t.Box != "":
 		lines = append(lines, kv("Log", "nothing kept on this machine yet"))
 	}
+	if t.Box != "" {
+		lines = append(lines, kv("Network", "a shows what its box asked of sandbox-proxy"))
+	}
 	lines = append(lines, "")
 	text := strings.TrimSpace(plain(t.Task))
 	if text == "" {
@@ -83,7 +86,7 @@ func (m *tuiModel) describeTask(t *board.Task) []string {
 // openTaskDetails is d on t: its details page, which follows the Board.
 func (m tuiModel) openTaskDetails(t board.Task) (tea.Model, tea.Cmd) {
 	id := t.ID
-	m.push(page{kind: pageText, title: "#" + strconv.Itoa(id), lines: m.describeTask(&t),
+	m.push(page{kind: pageText, title: "#" + strconv.Itoa(id), task: id, lines: m.describeTask(&t),
 		refresh: func(m *tuiModel) []string {
 			if t := m.boardTask(strconv.Itoa(id)); t != nil {
 				return m.describeTask(t)
