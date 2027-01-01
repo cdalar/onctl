@@ -27,7 +27,7 @@ import (
 // on it, or starts one on a new box. The tui's Board (tuiboard.go) is the
 // same file.
 
-var boardRepo, boardHarness, boardImage string
+var boardRepo, boardHarness, boardImage, boardState string
 
 // board restart's flags: what the task's new attempt runs on.
 var boardAgent, boardLLM, boardModel, boardSize string
@@ -51,14 +51,14 @@ Board (:board) shows the same file.
   onctl board restart 3                          # from the beginning, on a new box
   onctl board done 3`,
 	Args: cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error { return boardList() },
+	RunE: func(cmd *cobra.Command, args []string) error { return boardList("") },
 }
 
 var boardLsCmd = &cobra.Command{
 	Use:   "ls",
-	Short: "List the tasks",
+	Short: "List the tasks (--state todo|active|done keeps one state)",
 	Args:  cobra.NoArgs,
-	RunE:  func(cmd *cobra.Command, args []string) error { return boardList() },
+	RunE:  func(cmd *cobra.Command, args []string) error { return boardList(boardState) },
 }
 
 var boardAddCmd = &cobra.Command{
@@ -473,6 +473,7 @@ var boardDoneCmd = &cobra.Command{
 
 func init() {
 	boardAddCmd.Flags().StringVar(&boardRepo, "repo", "", "the task's repository: owner/name, or an Azure DevOps repository's URL (default: this directory's GitHub origin)")
+	boardLsCmd.Flags().StringVar(&boardState, "state", "", "only the tasks in this state: todo, active or done")
 	boardAddCmd.Flags().StringVar(&boardHarness, "harness", "", "the harness for the task's agent: a name (pr-only, pr-merge, ...), a directory, or none (default: Harness in the tui's Settings, else pr-only)")
 	for _, c := range []*cobra.Command{boardStartCmd, boardOpenCmd, boardRestartCmd} {
 		c.Flags().StringVar(&boardImage, "image", "", "the image a new box for the task is made from (default: Default image in the tui's Settings, else the provider's)")
@@ -541,10 +542,26 @@ func addBoardTask(repo, text, rules string) (*board.Task, error) {
 	return t, err
 }
 
-func boardList() error {
+// boardList prints the tasks, only those in state when it isn't empty.
+func boardList(state string) error {
+	switch board.State(state) {
+	case "", board.Todo, board.Active, board.Done:
+	default:
+		return fmt.Errorf("--state %q: want todo, active or done", state)
+	}
 	f, err := loadBoard()
 	if err != nil {
 		return err
+	}
+	var tasks []*board.Task
+	for _, t := range f.Tasks {
+		if state == "" || string(t.State) == state {
+			tasks = append(tasks, t)
+		}
+	}
+	if len(f.Tasks) > 0 && len(tasks) == 0 {
+		fmt.Printf("No %s tasks on the Board.\n", state)
+		return nil
 	}
 	if len(f.Tasks) == 0 {
 		fmt.Println("The Board is empty. onctl board add --repo owner/name \"...\" adds a task.")
@@ -553,7 +570,7 @@ func boardList() error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "ID\tTASK\tREPO\tSTATE\tBOX\tPR\tHARNESS")
 	unasked := unaskedHarness()
-	for _, t := range f.Tasks {
+	for _, t := range tasks {
 		_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, truncateLine(boardTitle(t), boardTaskWidth),
 			repoLabel(t.Repo), t.State, orDash(t.Box), orDash(prCell(t)), orDash(taskHarness(t, unasked)))
 	}
