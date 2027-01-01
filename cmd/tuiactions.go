@@ -763,7 +763,9 @@ func (m tuiModel) claude(name string) (tea.Model, tea.Cmd) {
 	if m.agentVMs[name] {
 		args = append(args, "--continue") // its session, not a new one
 	}
-	return m.runChild("claude", name, args)
+	return m.sayingDetachKey("the VMs", func(m tuiModel) (tea.Model, tea.Cmd) {
+		return m.runChild("claude", name, args)
+	})
 }
 
 // claudeArgs is the `onctl agent` command line for the box named name.
