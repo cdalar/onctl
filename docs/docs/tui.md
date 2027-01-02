@@ -256,7 +256,10 @@ The provider's images and sizes, the ones `--image` and `--type` take, are
   off, with its repo, state (and when it got done), what its agent says,
   its box, pull request, harness, the agent, LLM and model it was started
   again with, when it was added, and whether its conversation is kept
-  here. The page follows the Board, so the agent's word changes as the
+  here. Under those come the agent's run on the box (its branch,
+  directory, multiplexer, whether a terminal is attached) and the box's
+  VM as `d` on `:vms` describes it: its state, type (the size: vCPUs and
+  memory on fc and ch), image, IPs, age and cost. The page follows the Board, so the agent's word changes as the
   row's does; `esc` comes back.
 
   `l` shows a task's log: its conversation as kept on this machine, under

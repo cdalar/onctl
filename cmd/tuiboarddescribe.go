@@ -14,7 +14,9 @@ import (
 // cuts off -- the whole of the task's text first of all -- and what the
 // Board knows of the task besides: its repo, state, agent, box, pull
 // request, harness, what it was started with, when it was added and
-// whether its conversation is kept here. It follows the Board's data, as
+// whether its conversation is kept here; then the agent's run on the box
+// (its branch, directory, multiplexer) and the box's VM as d on :vms has
+// it, its size included. It follows the Board's data, as
 // a VM's describe does, so the agent's word on it changes as the row's
 // does.
 
@@ -67,6 +69,7 @@ func (m *tuiModel) describeTask(t *board.Task) []string {
 	if t.Box != "" {
 		lines = append(lines, kv("Network", "a shows what its box asked of sandbox-proxy"))
 	}
+	lines = append(lines, m.describeTaskBox(t)...)
 	lines = append(lines, "")
 	text := strings.TrimSpace(plain(t.Task))
 	if text == "" {
@@ -79,6 +82,38 @@ func (m *tuiModel) describeTask(t *board.Task) []string {
 			continue
 		}
 		lines = append(lines, wrapLines(para, width)...)
+	}
+	return lines
+}
+
+// describeTaskBox is the details page's word on t's box: the agent's run
+// there, when the box answered for it, and the VM (describeVM), when the
+// provider lists it. Nothing for a task with no box, or whose box is gone.
+func (m *tuiModel) describeTaskBox(t *board.Task) []string {
+	if t.Box == "" {
+		return nil
+	}
+	var lines []string
+	if r := findRun(m.runs, t.Box); r != nil && r.Err == "" {
+		kv := func(k, v string) string { return fmt.Sprintf("  %-16s%s", k+":", v) }
+		attached := "no"
+		if r.Attached {
+			attached = "yes"
+		}
+		lines = append(lines, "", "Run:",
+			kv("Branch", orDash(r.Branch)),
+			kv("Dir", orDash(r.Dir)),
+			kv("Mux", orDash(r.Mux)),
+			kv("Attached", attached))
+	}
+	if vm := m.vm(t.Box); vm != nil {
+		lines = append(lines, "", "VM:")
+		for _, l := range describeVM(*vm) {
+			if l != "" {
+				l = "  " + l
+			}
+			lines = append(lines, l)
+		}
 	}
 	return lines
 }
