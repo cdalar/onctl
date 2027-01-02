@@ -65,7 +65,7 @@ func TestTUIBoardCarriesOnWithASavedConversation(t *testing.T) {
 	assert.Equal(t, "✘ box gone", m.rows()[1].cells[4], "nothing was kept of this one")
 
 	m.top().selected = "1"
-	m, cmd := press(t, m, "s")
+	m, cmd := press(t, m, "r")
 	require.NotNil(t, cmd)
 	assert.False(t, m.flashErr, m.flash)
 	box := loadTasks(t, path)[0].Box

@@ -328,6 +328,7 @@ type page struct {
 
 	title  string   // pageText: the crumb
 	vm     string   // pageText: the VM it describes, "" when not about one
+	task   int      // pageText: the Board task it describes (a shows its proxy audit), 0 when not about one
 	lines  []string // pageText
 	scroll int
 	// tail: the page opens at its end and stays there as lines are added
@@ -1203,6 +1204,8 @@ func presentTense(verb string) string {
 		return "destroying"
 	case "create":
 		return "creating"
+	case "stop":
+		return "stopping"
 	case "merge":
 		return "merging"
 	}
@@ -1215,6 +1218,8 @@ func pastTense(verb string) string {
 		return verb + "d"
 	case "destroy":
 		return "destroyed"
+	case "stop":
+		return "stopped"
 	}
 	return verb + "ed"
 }

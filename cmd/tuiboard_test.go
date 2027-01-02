@@ -401,7 +401,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 	m := openBoard(t)
 
 	m.top().selected = "1"
-	m, cmd := press(t, m, "s")
+	m, cmd := press(t, m, "r")
 	require.NotNil(t, cmd, "onctl agent, behind the screen")
 	assert.Equal(t, boardView, m.top().view, "r asks nothing")
 	assert.False(t, m.flashErr, m.flash)
@@ -420,7 +420,7 @@ func TestTUIBoardOpenStarts(t *testing.T) {
 
 	// Made, then left: working, on its box.
 	m = ack(t, m)
-	m, _ = press(t, m, "s")
+	m, _ = press(t, m, "r")
 	task = loadTasks(t, path)[0]
 	withRuns(t, boxrun.Run{Box: task.Box, Repo: "o/r", Status: "working"})
 	next, more = m.Update(tuiClaudeDoneMsg{repo: "#1", box: task.Box, item: 1})
@@ -457,7 +457,7 @@ func TestTUIBoardOpenAttaches(t *testing.T) {
 	t.Cleanup(func() { boxrun.RegistryPath = prevReg })
 	boxrun.RegistryPath = func() (string, error) { return "", errors.New("no home") }
 	m.top().selected = "3"
-	m, cmd = press(t, m, "s")
+	m, cmd = press(t, m, "r")
 	assert.True(t, m.flashErr)
 	assert.Contains(t, m.flash, "remembering web-new-")
 	assert.Nil(t, cmd, "no onctl agent ran")
@@ -789,7 +789,7 @@ func TestTUIBoardRestart(t *testing.T) {
 	assert.Nil(t, m.restartForm)
 	require.NotNil(t, m.dialog)
 	assert.True(t, m.dialog.alert, "said, not asked")
-	assert.Contains(t, m.View(), "s starts it")
+	assert.Contains(t, m.View(), "r starts it")
 	assert.Equal(t, board.Todo, loadTasks(t, path)[1].State)
 }
 
@@ -1385,15 +1385,18 @@ func TestTUIBoardOpenAsksTheImage(t *testing.T) {
 
 // r on a task whose agent is running starts nothing, and doesn't go to
 // it: that is enter's.
-func TestTUIBoardStartKeyLeavesARunningAgent(t *testing.T) {
+// r on a task whose agent is running restarts it: the form of ctrl-r asks
+// what the new attempt runs on, and nothing is deleted before enter.
+func TestTUIBoardRestartKeyOnARunningAgentOpensTheForm(t *testing.T) {
 	withCloudProvider(t, "boxes")
 	seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "t", State: board.Active, Box: "r-t"})
 	withRuns(t, boxrun.Run{Box: "r-t", Repo: "o/r", Status: "working"})
 	m := openBoard(t)
 	m.top().selected = "1"
-	m, _ = press(t, m, "s")
-	assert.Contains(t, m.flash, "running already")
-	assert.Equal(t, boardView, m.top().view)
+	m, _ = press(t, m, "r")
+	require.NotNil(t, m.restartForm)
+	assert.Equal(t, 1, m.restartForm.id)
+	assert.Equal(t, "r-t", m.restartForm.box)
 }
 
 // A task whose box was deleted still has the box's name in the file, and
@@ -1550,7 +1553,7 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	m := openBoard(t)
 
 	m.top().selected = "1"
-	m, cmd := press(t, m, "s")
+	m, cmd := press(t, m, "r")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "start", m.pending["#1"], "the header's spinner is for it")
 	assert.Contains(t, m.View(), "starting #1")
@@ -1575,7 +1578,7 @@ func TestTUIBoardStartKeyStaysOnScreen(t *testing.T) {
 	// enter while it starts would run a second, attached start against
 	// the half-made box and take the terminal until it answers: the keys
 	// that act on the task wait for the start to end.
-	for _, key := range []string{"enter", "r", "ctrl+r", "h", "ctrl+d"} {
+	for _, key := range []string{"enter", "r", "s", "ctrl+r", "h", "ctrl+d"} {
 		m, _ = press(t, m, key)
 		assert.Equal(t, "#1 is starting: wait for that to end", m.flash, key)
 		assert.False(t, m.flashErr, key)
@@ -1604,7 +1607,7 @@ func TestTUIBoardStartWaitingForRoom(t *testing.T) {
 	boxrun.RegistryPath = func() (string, error) { return filepath.Join(reg, "agents.json"), nil }
 	m := openBoard(t)
 	m.top().selected = "1"
-	m, _ = press(t, m, "s")
+	m, _ = press(t, m, "r")
 
 	line := vm.RoomWait + "its 11 running boxes are given 88 GB of its 32 GB of memory, and the new one takes 8. Deleting or pausing a box makes room."
 	next, _ := m.Update(tuiChildLineMsg{name: "#1", line: line, next: func() tea.Msg { return nil }})
@@ -1804,4 +1807,39 @@ func TestTUIVMsShowTheirTask(t *testing.T) {
 	delete(m.loading, "board")
 	m.refresh()
 	assert.True(t, m.loading["board"], "the Board's file is read on every tick while :vms shows")
+}
+
+// s stops a task: its box is deleted, after asking, and the task stays on
+// the Board with its box's name, so that r starts it again on a new one.
+// A task with no box has nothing to stop.
+func TestTUIBoardStopDeletesBoxKeepsTask(t *testing.T) {
+	prevDestroy := beforeDestroy
+	t.Cleanup(func() { beforeDestroy = prevDestroy })
+	beforeDestroy = func(string) {}
+	withRuns(t, boxrun.Run{Box: "web", Repo: "o/r", Status: "working"})
+	path := seedBoard(t, &board.Task{ID: 1, Repo: "o/r", Task: "a", State: board.Todo},
+		&board.Task{ID: 2, Repo: "o/r", Task: "b", State: board.Active, Box: "web"})
+	m := openBoard(t)
+	f := m.c.Provider().(*tuiFakeProvider)
+
+	m.top().selected = "1"
+	m, _ = press(t, m, "s")
+	require.NotNil(t, m.dialog)
+	assert.True(t, m.dialog.alert, "said, not asked")
+	assert.Contains(t, m.View(), "has no box to stop")
+	m = ack(t, m)
+
+	m.top().selected = "2"
+	m, _ = press(t, m, "s")
+	require.NotNil(t, m.dialog)
+	assert.Contains(t, m.View(), "Stop #2?")
+	m, _ = press(t, m, "n")
+	assert.Empty(t, f.calls, "nothing goes until y")
+
+	m, _ = press(t, m, "s")
+	m, cmd := press(t, m, "y")
+	assert.Equal(t, "stop", m.pending["#2"])
+	m = deliver(t, m, cmd)
+	assert.Equal(t, []string{"destroy web"}, f.calls)
+	assert.Len(t, loadTasks(t, path), 2, "stopping is not deleting: the task stays")
 }

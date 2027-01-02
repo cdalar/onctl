@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 
 	boxrun "github.com/cdalar/onctl/pkg/run"
@@ -550,6 +551,14 @@ func (m tuiModel) handleTextKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.describe()
 	case "ctrl+d":
 		return m.askDestroy()
+	case "a":
+		if t.task != 0 {
+			if bt := m.boardTask(strconv.Itoa(t.task)); bt != nil {
+				return m.openTaskAudit(*bt)
+			}
+			return m, nil
+		}
+		return m.handleVMKey(msg)
 	default:
 		return m.handleVMKey(msg)
 	}

@@ -57,7 +57,7 @@ func fakeRunBox(t *testing.T) (root string, log func() string, connected func() 
 	scripts := map[string]string{
 		"ssh": `for a; do last=$a; done
 case " $* " in *" root@unreachable "*) echo "ssh: connect to host unreachable port 22: Connection refused" >&2; exit 255;; esac
-exec sh -c "$(printf '%s' "$last" | sed "s#/root/.boxctl#$FAKE_ROOT/boxctl#g")"`,
+exec sh -c "$(printf '%s' "$last" | sed -e "s#/root/.boxctl#$FAKE_ROOT/boxctl#g" -e "s#/proc/#$FAKE_ROOT/proc/#g")"`,
 		"herdr": `echo "herdr $*" >>"$FAKE_LOG"
 [ "$1 $2" != "workspace list" ] || cat "$FAKE_ROOT/herdr.json"`,
 		"gh": `echo "gh $*" >>"$FAKE_LOG"

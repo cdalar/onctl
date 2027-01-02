@@ -45,7 +45,7 @@ var boardView = &tableView{
 	stateCol:   4,
 	lastVaries: true,
 	empty:      "Nothing on the board. Press n to add a task.",
-	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {"s", "start"}, {"ctrl-r", "restart"}, {"n", "new"}, {"e", "edit"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"space", "select"}, {"ctrl-a", "select all"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
+	hotkeys:    []hotkey{{"enter", "open"}, {"d", "describe"}, {"r/s", "start/stop"}, {"ctrl-r", "restart"}, {"n", "new"}, {"e", "edit"}, {"h", "harness"}, {"o", "open PR"}, {"l", "log"}, {"space", "select"}, {"ctrl-a", "select all"}, {"ctrl-d", "delete"}, {"v", "cards"}, {"0-4", "state"}},
 	rows: func(m *tuiModel) []tableRow {
 		rows := make([]tableRow, 0, len(m.tasks))
 		unasked := unaskedHarness()
@@ -217,7 +217,7 @@ const agentSaved = "saved"
 // pendingWords is the AGENT cell of a task on its way to a box, by what
 // is being done to it (m.pending): its old box looked at and deleted (h
 // on a started task, tuiboardharness.go), then its agent started.
-var pendingWords = map[string]string{"check": "checking its box", "move": "deleting its box", "delete": "deleting its box", "start": "starting"}
+var pendingWords = map[string]string{"check": "checking its box", "move": "deleting its box", "delete": "deleting its box", "start": "starting", "stop": "stopping"}
 
 // taskPending is what is being done to t behind the screen, in a word or
 // two, and the last line of its progress ("" for none yet); busy is false
@@ -548,7 +548,7 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		t = m.boardTask(r.key)
 	}
 	switch key {
-	case "enter", "d", "s", "ctrl+r", "o", "e", "h", "l", "ctrl+d":
+	case "enter", "d", "s", "r", "ctrl+r", "o", "e", "h", "l", "ctrl+d":
 		if t == nil {
 			return m, nil, true
 		}
@@ -569,11 +569,21 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		next, cmd = m.openTaskDetails(*t)
 		return next, cmd, true
 	case "s":
-		next, cmd = m.startTaskNow(*t)
+		next, cmd = m.askStopTask(t)
+		return next, cmd, true
+	case "r":
+		// A task whose agent isn't running is started, or carried on
+		// with; one whose agent is running is started over: the form.
+		if r := findRun(m.runs, t.Box); t.State == board.Active && r != nil && r.Err == "" &&
+			howToOpen(t.Box, r, m.vm(t.Box) != nil) == openAttach {
+			next, cmd = m.openRestart(*t)
+		} else {
+			next, cmd = m.startTaskNow(*t)
+		}
 		return next, cmd, true
 	case "ctrl+r":
 		if t.Box == "" {
-			return m, m.fail("#%d has no box to start again from: s starts it", t.ID), true
+			return m, m.fail("#%d has no box to start again from: r starts it", t.ID), true
 		}
 		next, cmd = m.openRestart(*t)
 		return next, cmd, true
@@ -597,6 +607,37 @@ func (m tuiModel) handleBoardKey(key string) (next tea.Model, cmd tea.Cmd, ok bo
 		return next, cmd, true
 	}
 	return m, nil, false
+}
+
+// askStopTask is s on a task: its box deleted, after asking, with the
+// task left on the Board. Its agent goes with the box; r starts it again
+// on a new one, carrying on with its conversation where that is kept.
+func (m tuiModel) askStopTask(t *board.Task) (tea.Model, tea.Cmd) {
+	if t.Box == "" {
+		return m, m.fail("#%d has no box to stop: r starts it", t.ID)
+	}
+	if !m.loaded["vms"] {
+		return m, tea.Batch(m.list("vms"), m.say("listing the boxes first: s again in a moment"))
+	}
+	id, box := t.ID, t.Box
+	if m.vm(box) == nil {
+		return m, m.fail("#%d's box %s is gone already: r starts it again", id, box)
+	}
+	lines := []string{"Deletes " + box + ", with whatever on it isn't pushed. The task stays: r starts it again."}
+	if agent, _ := m.taskAgent(t); agent == "working" {
+		lines = append(lines, "Its agent is at work: what it is in the middle of is cut off.")
+	}
+	m.ask(fmt.Sprintf("Stop #%d?", id), lines, func(m tuiModel) (tea.Model, tea.Cmd) {
+		m.pending[fmt.Sprintf("#%d", id)] = "stop"
+		m.doneDeleted[box] = true // a done task's box isn't deleted twice
+		c := m.c
+		return m, tea.Batch(func() tea.Msg {
+			err := c.Destroy(box)
+			return tuiActionMsg{name: fmt.Sprintf("#%d", id), verb: "stop", relist: "vms", err: err,
+				result: fmt.Sprintf("stopped #%d, %s is deleted", id, box)}
+		}, m.spinIfBusy())
+	})
+	return m, nil
 }
 
 // askDeleteTask is ctrl-d on one task: the question, then deleteTask.
@@ -829,7 +870,7 @@ func howToOpen(box string, r *boxrun.Run, exists bool) taskOpening {
 // its agent where one is running, else it is started, behind the screen:
 // enter again goes to it once it is there. A task with no box asks first
 // which image the new one is made from, where the provider lists its
-// images (s starts it without asking).
+// images (r starts it without asking).
 func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 	r := findRun(m.runs, t.Box)
 	if r == nil && !m.loaded["runs"] {
@@ -855,20 +896,20 @@ func (m tuiModel) openTask(t board.Task) (tea.Model, tea.Cmd) {
 		m.say("which image is #%d's box made from? enter on default takes Settings'; esc cancels", t.ID))
 }
 
-// startTaskNow is s on a task: its agent started, with nothing asked and
+// startTaskNow is r on a task: its agent started, with nothing asked and
 // without going to it. A new box is made from the default image; a paused
 // or stopped session is continued. One that is running is left alone. A
 // done task with a box is active again (reopenTask), which keeps the box.
 func (m tuiModel) startTaskNow(t board.Task) (tea.Model, tea.Cmd) {
 	r := findRun(m.runs, t.Box)
 	if r == nil && !m.loaded["runs"] {
-		return m, tea.Batch(m.list("runs"), m.say("listing the agents' boxes first: s again in a moment"))
+		return m, tea.Batch(m.list("runs"), m.say("listing the agents' boxes first: r again in a moment"))
 	}
 	how := howToOpen(t.Box, r, m.vm(t.Box) != nil)
 	reopened := t.State == board.Done && how != openNewBox
 	if reopened {
 		if _, going := m.pending[t.Box]; going {
-			return m, m.say("%s is being deleted: s again once it's gone", t.Box)
+			return m, m.say("%s is being deleted: r again once it's gone", t.Box)
 		}
 		if err := reopenTask(&t); err != nil {
 			return m, m.fail("#%d: %v", t.ID, err)
