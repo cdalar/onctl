@@ -8,7 +8,9 @@ import (
 )
 
 func TestOpenCodePackage(t *testing.T) {
-	for _, m := range []string{"x86_64", "aarch64"} {
+	// -musl: Alpine's libc can't run the other build, so the box's own
+	// install has to be able to pick it.
+	for _, m := range []string{"x86_64", "aarch64", "x86_64-musl", "aarch64-musl"} {
 		url, sum, ok := OpenCodePackage(m)
 		require.True(t, ok, m)
 		assert.Contains(t, url, OpenCodeVersion+".tgz")
@@ -16,6 +18,10 @@ func TestOpenCodePackage(t *testing.T) {
 		assert.Contains(t, OpenCode.Install, url)
 		assert.Contains(t, OpenCode.Install, sum)
 	}
+	glibc, _, _ := OpenCodePackage("aarch64")
+	musl, _, _ := OpenCodePackage("aarch64-musl")
+	assert.NotEqual(t, glibc, musl)
+	assert.Contains(t, musl, "cli-linux-arm64-musl")
 	_, _, ok := OpenCodePackage("riscv64")
 	assert.False(t, ok)
 }

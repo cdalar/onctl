@@ -100,10 +100,11 @@ func TestClaudeSetupScriptInstallsOnlyWhatIsMissing(t *testing.T) {
 		got, _ := os.ReadFile(log)
 		return string(got)
 	}
-	if got := run(t, "tmux", "git", "curl", "jq"); got != "" {
+	// bash: a Debian box has it; an Alpine one gets it, from apk.
+	if got := run(t, "tmux", "git", "curl", "jq", "bash"); got != "" {
 		t.Errorf("apt ran with everything installed: %q", got)
 	}
-	if got := run(t, "tmux"); !strings.Contains(got, "install -y -qq git curl jq") {
+	if got := run(t, "tmux", "bash"); !strings.Contains(got, "install -y -qq git curl jq") {
 		t.Errorf("git, curl and jq not installed: %q", got)
 	}
 }
