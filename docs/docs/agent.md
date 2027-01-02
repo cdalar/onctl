@@ -39,7 +39,10 @@ onctl -p boxes agent      # a hosted box (see [Hosted boxes](./boxes))
 On a cloud VM, `--size` and `--image` are the provider's type and image (unset,
 the `onctl.yaml` defaults), and onctl installs tmux, git and Claude Code on
 first use: with apt, or with apk on an Alpine image (`onctl -p ac agent --image
-alpine:latest`), which also gets bash. The `ac` provider boots `ghcr.io/cdalar/claude-agent`, which has
+alpine:latest`), which also gets bash. `claude-agent-alpine` is the Alpine
+image with all of it baked in, so nothing is installed: `--image
+claude-agent-alpine` on `fc`, `--image ghcr.io/cdalar/claude-agent-alpine` on
+`ac`. The `ac` provider boots `ghcr.io/cdalar/claude-agent`, which has
 them baked in, so nothing is installed. A hosted box is paused after 24 hours
 unused (`--idle-ttl`); a VM is paused and resumed with `onctl pause`/`resume`, and on `fc` and `ch` also
 when its session is idle ([Idle sessions](#idle-sessions)).
