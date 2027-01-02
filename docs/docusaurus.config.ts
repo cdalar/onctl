@@ -10,7 +10,7 @@ const config: Config = {
   // its own headline directly in src/pages/index.tsx instead of reusing
   // this.
   title: 'onctl',
-  tagline: 'A CLI for VMs -- every cloud, or your own machine',
+  tagline: 'A sandbox for coding agents: a microVM each, on your own hardware',
   favicon: 'img/favicon.ico',
 
   stylesheets: [

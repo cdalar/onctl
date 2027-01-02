@@ -3,9 +3,15 @@ sidebar_position: 1
 ---
 # Onctl
 
-`onctl` is a tool to manage virtual machines in multi-cloud. 
+`onctl` is a sandbox for coding agents. It gives Claude Code or OpenCode a fresh
+microVM with your repository on it, on your Linux host or your Mac, and gives
+you back a pull request. Behind its proxy the agent reaches only its repository
+and its LLM, and holds no credentials.
 
-Check 🌍 https://onctl.sh for detailed documentation
+- [A coding agent on a box](./agent): sessions, unattended tasks, coming back to them
+- [On your own hardware, without internet](./on-prem): your own Git server and LLM
+- [Terminal UI](./tui): the Board of tasks, and your VMs
+- [Getting started](./getting-started): boxes without an agent, and what each provider needs
 
 [![build](https://github.com/cdalar/onctl/actions/workflows/build.yml/badge.svg)](https://github.com/cdalar/onctl/actions/workflows/build.yml)
 [![Lint](https://github.com/cdalar/onctl/actions/workflows/lint.yml/badge.svg)](https://github.com/cdalar/onctl/actions/workflows/lint.yml)
@@ -17,10 +23,9 @@ Check 🌍 https://onctl.sh for detailed documentation
 
 ## What onctl brings 
 
-- 🌍 Simple intuitive CLI to run VMs in seconds.
+- 🤖 `onctl agent`: run a coding agent (Claude Code, or OpenCode) on a box instead of your laptop, with your project on it, and get the work back as git branches. See [A coding agent on a box](./agent).
 - ⛅️ One CLI for local microVMs with Firecracker (`fc`), Cloud Hypervisor (`ch`) and, on a Mac, Apple containers (`ac`) -- no cloud account needed.
 - 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run. `onctl login` once, then `onctl create -p boxes`. See [Hosted boxes](./boxes).
-- 🤖 `onctl agent`: run a coding agent (Claude Code, or OpenCode) on a box instead of your laptop, with your project on it, and get the work back as git branches. See [A coding agent on a box](./agent).
 - 🖥️ `onctl`: your VMs and agents in a k9s-style terminal UI -- shell, Claude, create, pause, resume, destroy, GitHub repos. See [Terminal UI](./tui).
 - 🚀 Sets your public key and gives you SSH access with `onctl ssh <vm-name>`; `onctl port-forward` brings the VM's ports here.
 - ⏸️ `onctl pause` snapshots a VM and deletes the server so it costs nothing, keeping its IP; `onctl resume` brings it back.

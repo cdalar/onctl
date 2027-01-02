@@ -1,11 +1,11 @@
 .section {
-  padding: 4rem 0;
+  padding: 4rem 0 5rem;
   border-top: 1px solid var(--ifm-color-emphasis-200);
 }
 
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.1fr);
   gap: 3rem;
   align-items: center;
 }
@@ -18,7 +18,7 @@
 }
 
 .text {
-  max-width: 30rem;
+  max-width: 26rem;
 }
 
 .text p {
@@ -26,20 +26,12 @@
   line-height: 1.6;
 }
 
-.text code {
-  font-size: 0.85em;
-}
-
-.note {
-  font-size: 0.85rem;
-  color: var(--ifm-color-emphasis-600);
-  margin-bottom: 0;
-}
-
-.code {
+.terminal {
   min-width: 0;
 }
 
-.code :global(.prism-code) {
-  margin: 0;
+.text li {
+  color: var(--ifm-color-emphasis-700);
+  line-height: 1.6;
+  margin-bottom: 0.6rem;
 }
