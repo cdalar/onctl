@@ -94,3 +94,38 @@ func TestTUIBoardDescribe(t *testing.T) {
 	require.Equal(t, pageText, m.top().kind)
 	assert.Contains(t, strings.Join(m.top().lines, "\n"), "Agent:    ◌ starting")
 }
+
+// The details page is where you look to see what a task is running on,
+// without going to :vms and finding its box there: the agent's run on
+// the box (branch, directory, multiplexer) and the VM itself, its size
+// (Type) included. A task whose box the provider doesn't list has no VM
+// to describe, and one the box didn't answer for has no run.
+func TestTUIBoardDescribeShowsTheRunAndTheVM(t *testing.T) {
+	useOnctlHome(t)
+	seedBoard(t,
+		&board.Task{ID: 1, Repo: "o/r", Task: "on a listed vm", State: board.Active, Box: "web"},
+		&board.Task{ID: 2, Repo: "o/r", Task: "its box is gone", State: board.Active, Box: "r-gone"},
+	)
+	withRuns(t, boxrun.Run{Box: "web", Status: "working", Branch: "fix/parser", Dir: "/root/r", Mux: "herdr", Attached: true})
+	m := openBoard(t)
+
+	next, _, ok := m.handleBoardKey("d")
+	require.True(t, ok)
+	m = next.(tuiModel)
+	text := strings.Join(m.top().lines, "\n")
+	assert.Contains(t, text, "Run:\n  Branch:         fix/parser\n  Dir:            /root/r\n  Mux:            herdr\n  Attached:       yes")
+	assert.Contains(t, text, "VM:\n  Name:           web")
+	assert.Contains(t, text, "  Type:           cpx21", "the VM's size")
+	assert.Contains(t, text, "  Image:          ubuntu-24.04")
+	assert.Contains(t, text, "  Public IP:      1.2.3.4")
+	assert.Less(t, strings.Index(text, "VM:"), strings.Index(text, "on a listed vm"), "the task's text stays last")
+	m.pop()
+
+	m.move(1) // #2
+	next, _, ok = m.handleBoardKey("d")
+	require.True(t, ok)
+	m = next.(tuiModel)
+	text = strings.Join(m.top().lines, "\n")
+	assert.NotContains(t, text, "Run:")
+	assert.NotContains(t, text, "VM:")
+}
