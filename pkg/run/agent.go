@@ -52,7 +52,9 @@ func (a *Agent) path() string { return `PATH="$HOME/` + a.BinDir + `:$PATH"` }
 // for herdr) does anything, once; other images (a cloud VM's) get tmux,
 // git, curl and jq (StateScript's) from apt -- after cloud-init is done
 // with apt, on a VM that was just created -- and the multiplexer its own
-// way (m.Setup). The
+// way (m.Setup). An Alpine image gets them from apk, and bash with them,
+// which it doesn't come with: the agent's installer and the shell a
+// session is left with are bash. The
 // agent's directory goes on an interactive shell's PATH too (~/.bashrc),
 // which a non-login shell -- a pane you open, ssh -- doesn't have
 // otherwise.
@@ -60,10 +62,12 @@ func (a *Agent) SetupScript(m Multiplexer) string {
 	return `set -e
 export ` + a.path() + `
 grep -qsF ` + ShellQuote("export "+a.path()) + ` "$HOME/.bashrc" || printf '%s\n' ` + ShellQuote("export "+a.path()) + ` >>"$HOME/.bashrc"
-missing=""; for t in tmux git curl jq; do command -v $t >/dev/null || missing="$missing $t"; done
+missing=""; for t in tmux git curl jq bash; do command -v $t >/dev/null || missing="$missing $t"; done
 if [ -n "$missing" ]; then
   ! command -v cloud-init >/dev/null || cloud-init status --wait >/dev/null 2>&1 || true
-  echo "Installing$missing..." >&2; apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $missing >/dev/null
+  echo "Installing$missing..." >&2
+  if command -v apk >/dev/null; then apk add --no-cache -q $missing >/dev/null
+  else apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $missing >/dev/null; fi
 fi
 ` + m.Setup() + `
 command -v ` + a.Bin + ` >/dev/null || { echo "Installing ` + a.Product + `..." >&2; ` + a.Install + ` >&2; }`

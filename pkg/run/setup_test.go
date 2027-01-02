@@ -38,13 +38,28 @@ func runScript(t *testing.T, script, path, home string) {
 // many runs set the box up.
 func TestSetupScriptPutsTheAgentOnAShellsPath(t *testing.T) {
 	home := t.TempDir()
-	path := stubs(t, "tmux", "git", "curl", "jq", "claude")
+	path := stubs(t, "tmux", "git", "curl", "jq", "bash", "claude")
 	for range 2 {
 		runScript(t, Claude.SetupScript(Tmux{}), path, home)
 	}
 	rc, err := os.ReadFile(filepath.Join(home, ".bashrc"))
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(rc), `export PATH="$HOME/.local/bin:$PATH"`), string(rc))
+}
+
+// An Alpine box has apk, not apt, and no bash, which the agent's
+// installer and the shell a session is left with are: setup takes what's
+// missing from apk, bash included, or the agent couldn't start there.
+func TestSetupScriptInstallsFromApkOnAlpine(t *testing.T) {
+	bin := stubs(t, "git", "claude")
+	log := filepath.Join(t.TempDir(), "calls")
+	for _, n := range []string{"apk", "apt-get"} {
+		require.NoError(t, os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\necho \""+n+" $*\" >>"+log+"\n"), 0o755))
+	}
+	runScript(t, Claude.SetupScript(Tmux{}), bin, t.TempDir())
+	calls, _ := os.ReadFile(log)
+	first, _, _ := strings.Cut(string(calls), "\n")
+	assert.Equal(t, "apk add --no-cache -q tmux curl jq bash", first)
 }
 
 // herdr's first-run screen would cover every attach until someone
