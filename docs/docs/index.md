@@ -3,15 +3,15 @@ sidebar_position: 1
 ---
 # Onctl
 
-`onctl` runs coding agents on your own hardware, each in its own VM. It gives
-Claude Code or OpenCode a fresh VM with your repository on it, on a Linux host,
-a Mac or in the cloud, and gives you back a pull request. It manages plain VMs
-too.
+`onctl` is a sandbox for coding agents. It gives Claude Code or OpenCode a fresh
+microVM with your repository on it, on your Linux host or your Mac, and gives
+you back a pull request. Behind its proxy the agent reaches only its repository
+and its LLM, and holds no credentials.
 
 - [A coding agent on a box](./agent): sessions, unattended tasks, coming back to them
 - [On your own hardware, without internet](./on-prem): your own Git server and LLM
 - [Terminal UI](./tui): the Board of tasks, and your VMs
-- [Getting started](./getting-started): plain VMs, and what each provider needs
+- [Getting started](./getting-started): boxes without an agent, and what each provider needs
 
 [![build](https://github.com/cdalar/onctl/actions/workflows/build.yml/badge.svg)](https://github.com/cdalar/onctl/actions/workflows/build.yml)
 [![Lint](https://github.com/cdalar/onctl/actions/workflows/lint.yml/badge.svg)](https://github.com/cdalar/onctl/actions/workflows/lint.yml)
@@ -24,7 +24,6 @@ too.
 ## What onctl brings 
 
 - 🤖 `onctl agent`: run a coding agent (Claude Code, or OpenCode) on a box instead of your laptop, with your project on it, and get the work back as git branches. See [A coding agent on a box](./agent).
-- 🌍 Simple intuitive CLI to run VMs in seconds.
 - ⛅️ One CLI for local microVMs with Firecracker (`fc`), Cloud Hypervisor (`ch`) and, on a Mac, Apple containers (`ac`) -- no cloud account needed.
 - 📦 Hosted microVMs with the `boxes` provider: no cloud account, no host to run. `onctl login` once, then `onctl create -p boxes`. See [Hosted boxes](./boxes).
 - 🖥️ `onctl`: your VMs and agents in a k9s-style terminal UI -- shell, Claude, create, pause, resume, destroy, GitHub repos. See [Terminal UI](./tui).

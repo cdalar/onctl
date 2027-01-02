@@ -4,16 +4,16 @@ import styles from './styles.module.css';
 
 const STEPS = [
   {
-    title: 'A VM of its own',
-    text: 'The agent gets a fresh VM with a kernel of its own, and a clone of your repository on a new branch. Its shell and file tools are in there, not on your machine.',
+    title: 'A task on the Board',
+    text: 'A task is one line of text and a repository. Add as many as you like: each starts when the host has room for it.',
   },
   {
-    title: 'It works, you don\u2019t wait',
-    text: 'Attach and talk to it, or leave it a task. Run as many as your host has room for. On Firecracker, a session idle for 10 minutes is paused with its memory, and resumes in about 2 seconds.',
+    title: 'A box of its own',
+    text: 'The agent gets a fresh microVM, a clone of the repository on a new branch, and a harness: the instructions it works under. A session idle for 10 minutes is paused with its memory, and resumes where it was.',
   },
   {
-    title: 'You get a pull request',
-    text: 'The work comes back as a branch or a pull request on GitHub or Azure DevOps. Only you merge it.',
+    title: 'A pull request, and the box is gone',
+    text: 'The work comes back as a pull request on GitHub or Azure DevOps. Under the pr-only harness only you merge it. The box is deleted once its work is pushed, and the conversation is kept.',
   },
 ];
 

@@ -13,13 +13,13 @@ export default function OnPrem(): ReactNode {
           <div className={styles.text}>
             <Heading as="h2" id="on-prem">Nothing has to leave your network</Heading>
             <p>
-              Use your own LLM and Git server, on a Linux host without internet. One file
-              installs it.
+              The sandbox works without internet. Point it at your own LLM and your own Git
+              server, and the code, the prompts and the credentials stay where they are.
             </p>
             <ul>
-              <li>The box reaches its repository and your LLM, and nothing else.</li>
-              <li>The Git token stays on the host. The agent never holds it.</li>
-              <li>Commands, requests and refusals go to a log you keep.</li>
+              <li>One file installs a host: onctl, Firecracker, the VM image and the proxy.</li>
+              <li>OpenCode or Claude Code, with a model you serve: llama-server or vLLM.</li>
+              <li>Azure DevOps Server or GitHub. Tested on Ubuntu 24.04 and AlmaLinux 9.</li>
             </ul>
             <Link to="/docs/on-prem">Set up a host</Link>
           </div>
@@ -27,11 +27,13 @@ export default function OnPrem(): ReactNode {
             <TerminalWindow
               title="root@your-host"
               lines={[
-                { type: 'prompt', text: './onctl offline-bundle install onctl-offline-x86_64.tar' },
-                { type: 'prompt', text: 'onctl -p fc agent --egress proxy --agent opencode --llm-base-url http://llm:8080 --repo $REPO --box demo --task "Refuse discounts over 100 percent"' },
-                { type: 'output', text: '# now try to get out of the box', dim: true },
-                { type: 'prompt', text: "onctl -p fc ssh demo -- 'curl -sS https://github.com'" },
-                { type: 'output', text: 'curl: (56) CONNECT tunnel failed, response 403', dim: true },
+                { type: 'prompt', text: 'sudo ./onctl host install onctl-offline-x86_64.tar' },
+                { type: 'prompt', text: 'export ONCTL_AGENT=opencode ONCTL_EGRESS=proxy ONCTL_LLM_BASE_URL=http://llm:8080' },
+                { type: 'prompt', text: 'onctl -p fc board add --repo $REPO "Refuse discounts over 100 percent, and add tests"' },
+                { type: 'prompt', text: 'onctl -p fc board start 1' },
+                { type: 'output', text: '# meanwhile, is the token in the box?', dim: true },
+                { type: 'prompt', text: "onctl -p fc ssh $BOX -- 'env | grep ADO_PAT || echo no PAT here'" },
+                { type: 'output', text: 'no PAT here', dim: true },
               ]}
             />
           </div>

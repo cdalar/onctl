@@ -3,9 +3,9 @@ import Link from '@docusaurus/Link';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import TerminalWindow from '@site/src/components/TerminalWindow';
+import Sandbox from '@site/src/components/Sandbox';
 import Run from '@site/src/components/Run';
 import OnPrem from '@site/src/components/OnPrem';
-import Lifecycle from '@site/src/components/Lifecycle';
 import Tui from '@site/src/components/Tui';
 
 import styles from './index.module.css';
@@ -16,11 +16,12 @@ function HomepageHeader() {
       <div className="container">
         <div className={styles.heroText}>
           <Heading as="h1" className={styles.heroTitle}>
-            Coding agents on your own hardware.
+            A sandbox for coding agents.
           </Heading>
           <p className={styles.heroSubtitle}>
-            onctl gives each agent its own VM, on your Linux host or your Mac, and
-            gives you back a pull request.
+            onctl runs each agent in a microVM of its own, on your Linux host or your Mac.
+            Behind its proxy the agent reaches only its repository and its LLM, holds no
+            credentials, and ends in a pull request.
           </p>
           <div className={styles.ctaRow}>
             <Link className={styles.ctaPrimary} to="/docs/agent">
@@ -49,14 +50,14 @@ function HomepageHeader() {
             showCursor
             lines={[
               { type: 'prompt', text: 'curl -fsSL https://onctl.sh/get.sh | bash' },
-              { type: 'output', text: '# on a Mac; -p fc on a Linux host', dim: true },
-              { type: 'prompt', text: 'onctl -p ac agent --repo acme/web --box login --task "Fix the login redirect"' },
-              { type: 'output', text: 'Cloning acme/web on login...', dim: true },
-              { type: 'output', text: 'Box:    login', dim: true },
-              { type: 'output', text: 'Status: onctl -p ac agent status login [--wait]', dim: true },
-              { type: 'prompt', text: 'onctl -p ac agent status login' },
-              { type: 'output', text: 'Status:  done', dim: true },
-              { type: 'output', text: 'PR:      https://github.com/acme/web/pull/7', dim: true },
+              { type: 'prompt', text: 'export ONCTL_CLOUD=fc ONCTL_EGRESS=proxy' },
+              { type: 'prompt', text: 'onctl board add --repo acme/web "Fix the login redirect"' },
+              { type: 'output', text: 'Added #1 on acme/web. onctl board start 1 starts it.', dim: true },
+              { type: 'prompt', text: 'onctl board start 1' },
+              { type: 'output', text: 'Starting #1 on a new box, web-fix-login (LLM: Anthropic).', dim: true },
+              { type: 'output', text: '# now try to get out of the box', dim: true },
+              { type: 'prompt', text: "onctl ssh web-fix-login -- 'curl -sS https://example.com'" },
+              { type: 'output', text: 'curl: (56) CONNECT tunnel failed, response 403', dim: true },
             ]}
           />
         </div>
@@ -72,13 +73,13 @@ export default function Home(): ReactNode {
     // title === siteConfig.title, so passing "onctl" here would render
     // the tab title as "onctl | onctl". Omitting it falls back to
     // siteConfig.title alone, which is exactly what the homepage wants.
-    <Layout description="Run coding agents on your own hardware, each in its own VM: Claude Code or OpenCode, on a Linux host or a Mac, with your own LLM and Git server if you want.">
+    <Layout description="A sandbox for coding agents: each in a microVM of its own on your Linux host or Mac, behind a proxy that lets it reach only its repository and its LLM, and keeps the credentials out of it.">
       <HomepageHeader />
       <main>
+        <Sandbox />
         <Run />
-        <OnPrem />
         <Tui />
-        <Lifecycle />
+        <OnPrem />
       </main>
     </Layout>
   );

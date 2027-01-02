@@ -1,8 +1,8 @@
 # Onctl
 
-**Run coding agents on your own hardware, each in its own VM.**
+**A sandbox for coding agents: each one in a microVM of its own, on your own hardware.**
 
-onctl gives Claude Code or OpenCode a fresh VM with your repository on it, on your Linux host or your Mac, and gives you back a pull request. Point it at your own LLM and Git server, and nothing has to leave your network.
+onctl gives Claude Code or OpenCode a fresh microVM with your repository on it, on your Linux host or your Mac, and gives you back a pull request. Behind its proxy the agent reaches only its repository and its LLM, and holds no credentials.
 
 🌍 [onctl.sh](https://onctl.sh) · 📖 [Docs](https://onctl.sh/docs/agent) · ▶️ [Try the terminal UI in your browser](https://onctl.sh/play/)
 
@@ -18,42 +18,53 @@ onctl gives Claude Code or OpenCode a fresh VM with your repository on it, on yo
 
 ![The Board: tasks, the agents working on them, and their pull requests](docs/static/img/board.png)
 
-## Why
+## What the agent can't do
 
-An agent that works on its own needs a shell, your code and credentials. On your laptop it gets everything else too. In a VM of its own:
+An agent that works on its own needs a shell, your code and credentials. On your laptop it gets everything else too. onctl puts it in a VM, and puts a proxy between that VM and the network.
 
-- 🔒 **It can't touch your machine.** Its shell and its file tools are in the VM, with a kernel of its own.
-- 🏃 **Many can work at once.** Each task gets a box and a branch, and they don't get in each other's way.
-- 💤 **Idle ones make room.** On `fc` and `ch`, a session idle for 10 minutes is paused with its memory, and resumes in about 2 seconds where it was.
-- 🏢 **It can stay in your network.** With `--egress proxy` (`fc`), a box reaches only its repository and your LLM, through a proxy on the host. The Git token never enters the box.
+```text
+┌─ your host ───────────────────────────────────────┐
+│  box (microVM)                  sandbox-proxy     │
+│  Claude Code or OpenCode ─────▶ adds credentials ─┼─▶ the task's repository
+│  no credentials                 the only way out ─┼─▶ its LLM
+│                                                   │ ✗ everything else
+└───────────────────────────────────────────────────┘
+```
+
+- 🔒 **A kernel of its own.** Each agent runs in a microVM: Firecracker (`fc`) or Cloud Hypervisor (`ch`) on Linux, Apple container (`ac`) on a Mac. Its shell and file tools are in there, so it needs no permission prompts and can't touch your machine.
+- 🌐 **Only the network you allow.** With `--egress proxy` (`fc`), the VM reaches one address: the proxy on its host. That lets through the task's repository and its LLM, and refuses the rest.
+- 🔑 **No credentials inside.** The Git token and the LLM key stay on the host. The proxy adds them to the requests it lets through, so a prompt injection finds nothing in the VM to steal.
+- 📜 **A log the agent can't edit.** The proxy records every request and every refusal, outside the VM. On the Board, `a` on a task's details shows its own lines, with denials in red.
+
+The proxy is [sandbox-proxy](https://github.com/cdalar/sandbox-proxy), open source as onctl is. It is off until you turn it on: `--egress proxy`, `ONCTL_EGRESS=proxy`, or Network in the tui's Settings. A [harness](https://onctl.sh/docs/agent)'s rules are instructions to the agent; the VM and the proxy are the locks.
 
 ## Quick start
 
+### On a Linux host
+
+Needs x86_64 and KVM.
+
+```bash
+curl -fsSL https://onctl.sh/get.sh | bash
+sudo onctl host install         # Firecracker, the VM image and the proxy
+export ONCTL_CLOUD=fc ONCTL_EGRESS=proxy
+onctl board add --repo owner/web "Fix the login redirect"
+onctl board start 1             # an agent on a new box, working without you
+onctl                           # the Board: what each agent is at, and its pull request
+```
+
+A host without internet gets all of it from one file, and uses your own Git server and LLM: see [On your own hardware, without internet](https://onctl.sh/docs/on-prem).
+
 ### On a Mac
 
-Needs macOS 26 and [Apple container](https://github.com/apple/container).
+Needs macOS 26 and [Apple container](https://github.com/apple/container). There is no proxy here: the agent is in a VM, with the network your Mac has.
 
 ```bash
 curl -fsSL https://onctl.sh/get.sh | bash
 container system start
 cd my-project
-onctl -p ac agent              # a session you're attached to
+onctl -p ac agent               # a session you're attached to
 ```
-
-When you exit, the work is in your repository as `box/*` branches, and the box is gone.
-
-### On a Linux host, also without internet
-
-Needs x86_64 and KVM. One bundle installs onctl, Firecracker, the VM images and the proxy: see [On your own hardware](https://onctl.sh/docs/on-prem). Then, as root:
-
-```bash
-onctl -p fc agent --egress proxy --agent opencode \
-  --llm-base-url http://<llm-host>:8080 \
-  --repo https://<host>/<collection>/<project>/_git/<repo> \
-  --task "Refuse discounts over 100 percent, and add tests for it"
-```
-
-It works unattended until there's a pull request.
 
 ### Without a host
 
@@ -61,13 +72,15 @@ It works unattended until there's a pull request.
 
 ## Many agents at once
 
-Run bare `onctl` for the terminal UI, k9s-style: your repos, the Board and your VMs. A task on the Board is one line of text. `enter` starts an agent on it, or takes you back to the one at work, and the Board shows which ones wait for you. The same from the shell:
+Run bare `onctl` for the Board, k9s-style: your tasks, the agent on each and what it is at, and whether its pull request is open or merged. `n` adds a task, `enter` takes you to its agent, `:vms` is your VMs and `?` is the help. See [TUI](https://onctl.sh/docs/tui), or [try it in your browser](https://onctl.sh/play/). The same from the shell:
 
 ```bash
 onctl board add --repo owner/web "Fix the login redirect"
-onctl board open 1
-onctl agent ls
+onctl board start 1
+onctl board open 1              # attach; Ctrl-q leaves it working
 ```
+
+A session idle for 10 minutes is paused with its memory (`fc`, `ch`), and resumes where it was.
 
 ## Install
 
@@ -91,9 +104,9 @@ This installs `onctl` to `~/.local/bin` with tab completion and the short name `
 
 A task's agent opens a pull request. Under `pr-only` only you merge it; under `pr-merge` the agent does, once its checks pass. The task is done when its agent says so, when its pull request is merged, or when you mark it, and a done task's box goes at once when all its work is pushed, 30 minutes later otherwise.
 
-## It's a VM tool too
+## Boxes without an agent
 
-The same command makes plain VMs, for whatever you need them for:
+The same command makes a plain box, for whatever you need one for:
 
 ```bash
 onctl init                      # writes onctl.yaml; set what your provider needs

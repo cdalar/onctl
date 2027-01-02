@@ -3,13 +3,13 @@ sidebar_position: 5
 ---
 # On your own hardware, without internet
 
-onctl can run coding agents on a Linux host of yours, with your own Git server
+onctl's sandbox for coding agents runs on a Linux host of yours, with your own Git server
 and your own LLM. Each agent works in a microVM of its own. With
 `--egress proxy` the only way out of that VM is a proxy on the host, so the
 code, the prompts and the credentials stay in your network.
 
 ```text
-you ── onctl agent --task ──┐
+you ── onctl board start ───┐
                             ▼
 ┌─ your Linux host ─────────────────────────────────┐
 │  box (microVM)                  sandbox-proxy     │
@@ -24,7 +24,7 @@ you ── onctl agent --task ──┐
 - **The box reaches only what the run needs**: its repository and the LLM.
   Anything else is refused and logged.
 - **Everything is on record.** onctl's audit log has who ran what on which
-  repository, the agent's commands and the pull request. The proxy's has every
+  repository, Claude Code's commands and the pull request. The proxy's has every
   request a box made.
 
 The proxy, [sandbox-proxy](https://github.com/cdalar/sandbox-proxy), is open
@@ -37,9 +37,10 @@ source, as onctl is.
 - A Git server: Azure DevOps Server, or GitHub.
 - An LLM server the host can reach.
 
-This was tested end to end on an Ubuntu 24.04 host without internet, with
-Azure DevOps Server, OpenCode, and Gemma 4 26B on llama-server. vLLM and RHEL
-hosts haven't been tried yet: if you do, please
+This was tested end to end on hosts without internet: Ubuntu 24.04, and
+AlmaLinux 9.9 (a rebuild of RHEL 9) with SELinux enforcing and firewalld on,
+with Azure DevOps Server, OpenCode, and a model on llama-server and on vLLM.
+RHEL itself and vLLM on an NVIDIA GPU haven't been tried yet: if you do, please
 [tell us how it went](https://github.com/cdalar/onctl/issues).
 
 ## Install
@@ -57,8 +58,11 @@ Then on the host:
 
 ```bash
 tar -xf onctl-offline-x86_64.tar onctl
-sudo ./onctl offline-bundle install onctl-offline-x86_64.tar
+sudo ./onctl host install onctl-offline-x86_64.tar
 ```
+
+A bundle with onctl v0.1.46 or older inside says `offline-bundle install`
+instead of `host install`.
 
 To upgrade, install a newer bundle: your configuration is kept.
 
@@ -71,16 +75,16 @@ As root on the host:
 
 ```bash
 export ONCTL_ADO_PAT=...   # a token with the Code (read & write) scope
-onctl -p fc agent --egress proxy --agent opencode \
-  --llm-base-url http://<llm-host>:8080 \
-  --repo https://<host>/<collection>/<project>/_git/<repo> \
-  --task "Refuse discounts over 100 percent, and add tests for it"
+export ONCTL_AGENT=opencode ONCTL_EGRESS=proxy ONCTL_LLM_BASE_URL=http://<llm-host>:8080
+onctl -p fc board add --repo https://<host>/<collection>/<project>/_git/<repo> \
+  "Refuse discounts over 100 percent, and add tests for it"
+onctl -p fc board start 1
 ```
 
-It prints the box's name. Follow the run, and find its pull request, with:
+It prints the box's name, and the agent works until there is a pull request.
+Follow it on the Board (bare `onctl`), or with:
 
 ```bash
-onctl -p fc agent logs <box> -f
 onctl -p fc agent status <box>
 ```
 

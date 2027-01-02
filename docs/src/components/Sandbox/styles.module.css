@@ -1,0 +1,165 @@
+.section {
+  padding: 4rem 0;
+  border-top: 1px solid var(--ifm-color-emphasis-200);
+}
+
+.text {
+  max-width: 40rem;
+  margin-bottom: 2.25rem;
+}
+
+.text p,
+.layers p,
+.note {
+  color: var(--ifm-color-emphasis-700);
+  line-height: 1.6;
+}
+
+/* Drawn as boxes, since it is one: what is inside the VM, what is on the
+   host around it, and the three places a request can be headed. */
+.diagram {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+}
+
+.host {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex: 1 1 auto;
+  padding: 2.25rem 1.25rem 1.25rem;
+  border: 1px dashed var(--ifm-color-emphasis-400);
+  border-radius: 6px;
+}
+
+.vm,
+.proxy {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  gap: 0.2rem;
+  padding: 1.75rem 1rem 1rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 4px;
+  background: var(--ifm-background-surface-color);
+  color: var(--ifm-color-emphasis-700);
+}
+
+.proxy {
+  border-color: var(--ifm-color-primary);
+}
+
+.vm strong,
+.proxy strong {
+  color: var(--ifm-font-color-base);
+}
+
+.label {
+  position: absolute;
+  top: 0.5rem;
+  left: 1rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ifm-color-emphasis-600);
+}
+
+.proxy .label {
+  color: var(--ifm-color-primary);
+}
+
+.arrow {
+  flex: 0 0 2rem;
+  height: 1px;
+  background: var(--ifm-color-emphasis-500);
+  position: relative;
+}
+
+.arrow::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: -3px;
+  border-left: 6px solid var(--ifm-color-emphasis-500);
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+}
+
+.targets {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  line-height: 2;
+}
+
+.denied {
+  color: var(--ifm-color-emphasis-600);
+  text-decoration: line-through;
+}
+
+.layers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2rem;
+  margin: 2.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layers h3 {
+  font-size: 1.05rem;
+}
+
+.layers p {
+  font-size: 0.95rem;
+  margin-bottom: 0;
+}
+
+.note {
+  max-width: 46rem;
+  margin: 2rem 0 0;
+  font-size: 0.9rem;
+}
+
+@media screen and (max-width: 996px) {
+  .diagram,
+  .host {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .vm,
+  .proxy {
+    flex: 0 0 auto;
+  }
+  .arrow {
+    flex: 0 0 1.5rem;
+    width: 1px;
+    height: 1.5rem;
+    align-self: center;
+  }
+  .arrow::after {
+    right: -3px;
+    top: auto;
+    bottom: 0;
+    border-top: 6px solid var(--ifm-color-emphasis-500);
+    border-left: 3.5px solid transparent;
+    border-right: 3.5px solid transparent;
+    border-bottom: 0;
+  }
+  .layers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 600px) {
+  .layers {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+}

@@ -13,10 +13,10 @@ export default function Tui(): ReactNode {
         <div className={styles.text}>
           <Heading as="h2" id="board">See which ones need you</Heading>
           <p>
-            Bare <code>onctl</code> opens a terminal UI with your repos, your VMs and a Board of
-            tasks. <code>n</code> adds a task, <code>enter</code> starts an agent on it or takes
-            you back to the one at work, and <code>o</code> opens its pull request.{' '}
-            <a href="/play/">Try it in your browser</a>.
+            Bare <code>onctl</code> opens the Board: every task, what its agent is at, and its
+            pull request. <code>n</code> adds a task, <code>enter</code> takes you to its agent,{' '}
+            <code>d</code> shows its details, and <code>a</code> there what its box asked of the
+            network. <a href="/play/">Try it in your browser</a>.
           </p>
         </div>
         <div className={styles.screenshot}>
